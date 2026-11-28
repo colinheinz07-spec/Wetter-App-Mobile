@@ -119,3 +119,15 @@ assert ev[0][0][0]==6 and ev[1][1][0]==6 and np.isnan(ev[2][0][0]) and ev[3][0][
 # Stau diagnosis cannot raise an unsupported warning and must have wind data.
 assert not r.stau_signal({},end,fill(100),fill(3)).any()
 assert not r.stau_signal(field(end,u850=10,v850=0,rh850=90,z850=1500,orog=500),end,fill(100),fill(3)).any()
+
+# Missing hourly data or a thaw cannot produce a Dauerfrost diagnosis.
+from datetime import datetime
+from zoneinfo import ZoneInfo
+z=ZoneInfo('Europe/Berlin');a=int(datetime(2026,11,29,tzinfo=z).timestamp())
+f={(a+i*3600,'temp2'):fill(-2) for i in range(25)}
+assert r.daily_frost(f,a+13*3600)[0]
+f[(a+14*3600,'temp2')]=fill(.1)
+assert not r.daily_frost(f,a+13*3600)[0]
+del f[(a+14*3600,'temp2')]
+assert not r.daily_frost(f,a+13*3600)[0]
+assert r.maximum_gust({**field(end,gust=50),**field(end-3600,gust=120)},end)[0]==120

@@ -6,6 +6,7 @@ declared observed, and convective/road-ice signals remain potential only.
 import base64
 from concurrent.futures import ThreadPoolExecutor
 import datetime as dt
+from zoneinfo import ZoneInfo
 import gzip
 import json
 from pathlib import Path
@@ -85,6 +86,19 @@ def stau_signal(fields,end,amount,level):
     xx=x-ux;yy=y-uy;covered=(xx>=0)&(xx<GRID['nx'])&(yy>=0)&(yy<GRID['ny'])
     j=np.clip(yy,0,GRID['ny']-1)*GRID['nx']+np.clip(xx,0,GRID['nx']-1)
     return (valid&covered&(level>=2)&(level<255)&(h-h[j]>=100)&np.isfinite(amount)&np.isfinite(amount[j])&(amount>=1.3*amount[j])&(amount-amount[j]>=15)).astype(np.uint8)
+
+def daily_frost(fields,end):
+    # Full local civil day, including DST. Missing hours never count as frost.
+    zone=ZoneInfo('Europe/Berlin')
+    day=dt.datetime.fromtimestamp(end-1,zone).date()
+    a=int(dt.datetime.combine(day,dt.time.min,zone).timestamp())
+    b=int(dt.datetime.combine(day+dt.timedelta(days=1),dt.time.min,zone).timestamp())
+    result=np.ones(N,dtype=bool)
+    for t in range(a,b+1,3600):
+        value=field_value(fields,t,'temp2')
+        result &= np.isfinite(value)&(value<0)
+        if not result.any():break
+    return result
 
 def frost_block(fields,end):
     values=np.stack([field_value(fields,end-s,'temp2') for s in (7200,3600,0)])
@@ -174,7 +188,7 @@ def load_model(name,branch,max_age,now,ends):
             return (run+h*3600,k),arr
         except Exception as e:
             print(name,h,k,str(e)[:100],flush=True);return (run+h*3600,k),None
-    jobs=[(h,k) for h in hours for k in FIELDS if k in m['frames'][str(h)] and (run+h*3600 in ends or run+h*3600 in targets and k in ('rainTotal','convTotal','temp2','ww','ptype','snowWaterTotal','snowGspTotal','snowConTotal') or run+h*3600 in hourly_rain and k in ('rainTotal','temp2','ww','ptype','snowWaterTotal','snowGspTotal','snowConTotal'))]
+    jobs=[(h,k) for h in hours for k in FIELDS if k in m['frames'][str(h)] and (run+h*3600 in ends or run+h*3600 in targets and k in ('rainTotal','convTotal','temp2','ww','ptype','snowWaterTotal','snowGspTotal','snowConTotal') or run+h*3600 in hourly_rain and k in ('rainTotal','temp2','gust','ww','ptype','snowWaterTotal','snowGspTotal','snowConTotal'))]
     with ThreadPoolExecutor(max_workers=10) as pool:fields={k:v for k,v in pool.map(load,jobs) if v is not None}
     if not fields:raise ValueError('no valid fields')
     return dict(model=name,run=run,fields=fields,step=g['step'])
@@ -256,6 +270,9 @@ def direct_storm(fields,end):
     cin=field_value(fields,end,'mlcin');convective=delta(fields,end,'convTotal')
     return np.isin(ww,[95,96,99])|((convective>=.5)&(cape>=500)&(np.abs(cin)<=125))
 
+def maximum_gust(fields,end):
+    return np.fmax.reduce([field_value(fields,end-s,'gust') for s in (0,3600,7200)])
+
 def minimum_temp(fields,end):
     return np.fmin.reduce([field_value(fields,end-offset,'temp2') for offset in (0,3600,7200)])
 
@@ -265,7 +282,7 @@ def frost_level(temp):
 
 def analyze(fields,end):
     def val(k,t=end):return fields.get((t,k),np.full(N,np.nan,dtype=np.float32))
-    t=val('temp2');gust=val('gust');v=val('visibility');ww=val('ww');pt=val('ptype');ground=val('tground');rh=val('rh2');orog=val('orog')
+    t=val('temp2');gust=maximum_gust(fields,end);v=val('visibility');ww=val('ww');pt=val('ptype');ground=val('tground');rh=val('rh2');orog=val('orog')
     precip=delta(fields,end,'rainTotal')
     snow=np.isin(ww,[70,71,72,73,74,75,77,85,86])|np.isin(pt,[5,6,7,8]);freeze=np.isin(ww,[56,57,66,67])|np.isin(pt,[3,12]);wet=np.isfinite(precip)&(precip>=.1)
     phase_known=np.isfinite(ww)|np.isfinite(pt)
@@ -396,13 +413,20 @@ def build(now,models,ends,watch=False,hail=None,prepared=None):
         priority=sorted(zip(models,rows),key=lambda mr:mr[0]['step'])
         prepared_by_model={id(m):prepared[i][ei] for i,m in enumerate(models)}
         snow_start=np.full(N,0,np.uint8);snow_end=np.full(N,3,np.uint8);timing_known=np.zeros(N,bool)
-        frost_start=np.zeros(N,np.uint8);frost_end=np.full(N,3,np.uint8);frost_timing=np.zeros(N,bool)
+        frost_start=np.zeros(N,np.uint8);frost_end=np.full(N,3,np.uint8);frost_timing=np.zeros(N,bool);frost_daily=np.zeros(N,np.uint8);frost_max=np.full(N,np.nan,np.float32)
         stau=np.zeros(N,np.uint8)
         for model,row in priority:
             ev=prepared_by_model[id(model)];match=(row['snow']==codes['snow']%10)&(row['snow']>0)&(row['snow']<255)&~timing_known
             snow_start[match]=ev['snowStart'][match];snow_end[match]=ev['snowEnd'][match];timing_known|=match
             frost_match=(row['frost']==codes['frost']%10)&(row['frost']>0)&(row['frost']<255)&~frost_timing
             fs,fz,_=frost_block(model['fields'],end);frost_start[frost_match]=fs[frost_match];frost_end[frost_match]=fz[frost_match];frost_timing|=frost_match
+            if frost_match.any():
+                f=model['fields'];daily=daily_frost(f,end)
+                frost_daily[frost_match]=daily[frost_match]
+                vals=np.stack([field_value(f,end-o,'temp2') for o in (7200,3600,0)])
+                lev=frost_level(vals);qual=lev==row['frost'][None,:]
+                vmax=np.max(np.where(qual,vals,-np.inf),axis=0)
+                frost_max[frost_match]=np.where(np.isfinite(vmax),vmax,np.nan)[frost_match]
             stau=np.maximum(stau,np.where((row['durationrain']==codes['durationrain']%10)&(row['durationrain']<255),ev['rainStau'],0).astype(np.uint8))
         if hail_size is not None:metrics['hail']=pack(np.where(np.isfinite(hail_size)&(hail_size>=0)&(hail_size<3276),np.rint(hail_size*10),-32768).astype('<i2'))
         for kind,field in {'frost':'temp2','heat':'temp2','wind':'gust','fog':'visibility','snow':'snowCm','rain':'rainTotal','freezing':'rainTotal','durationrain':'rainTotal','stormrain':'rainTotal','stormwind':'gust','stormhour':'hourRain','rainHour':'hourRain','iceCause':'iceCause'}.items():
@@ -414,6 +438,7 @@ def build(now,models,ends,watch=False,hail=None,prepared=None):
                 elif field=='hourRain':values=peak_hour_rain(f,end)
                 elif field=='iceCause':values=ice_causes(f,end).astype(np.float32)
                 elif kind=='frost':values=minimum_temp(f,end)
+                elif field=='gust':values=maximum_gust(f,end)
                 else:values=field_value(f,end,field)
                 valid=(row[hazard]>0)&(row[hazard]<255)&np.isfinite(values)&~np.isfinite(chosen)
                 if kind=='frost':
@@ -423,6 +448,7 @@ def build(now,models,ends,watch=False,hail=None,prepared=None):
             packed=np.where(np.isfinite(chosen)&(np.abs(chosen)<3276),np.rint(chosen*10),-32768).astype('<i2')
             metrics[kind]=pack(packed)
         metrics['rainStau']=pack((stau.astype('<i2')*10).astype('<i2'))
+        metrics['frostMax']=pack(np.where(np.isfinite(frost_max),np.rint(frost_max*10),-32768).astype('<i2'))
         # Model spread, not a calibrated probability interval. Retain all
         # independent models with a valid snow phase and quantified snowfall.
         # This avoids a single rounded "0 cm" despite a snow signal.
@@ -439,7 +465,7 @@ def build(now,models,ends,watch=False,hail=None,prepared=None):
         for key,values in [('snowMin',snow_lower),('snowMax',snow_upper)]:
             packed=np.where(np.isfinite(values)&(values>=0)&(values<3276),np.rint(values*10),-32768).astype('<i2')
             metrics[key]=pack(packed)
-        periods.append(dict(start=end-10800,end=end,layers=layers,metrics=metrics,metricVersion=2,frostThresholdVersion=2,warningVersion=3,timing={'snowStart':pack(snow_start),'snowEnd':pack(snow_end),'frostStart':pack(frost_start),'frostEnd':pack(frost_end)}))
+        periods.append(dict(start=end-10800,end=end,layers=layers,metrics=metrics,metricVersion=2,frostThresholdVersion=2,warningVersion=3,timing={'snowStart':pack(snow_start),'snowEnd':pack(snow_end),'frostStart':pack(frost_start),'frostEnd':pack(frost_end),'frostDaily':pack(frost_daily)}))
     grid=dict(GRID,step=.04,nx=241,ny=206) if watch else GRID
     return dict(schema=1,generated=now,grid=grid,terrain=terrain_packed,models=[{k:m[k] for k in ('model','run','step')} for m in models],periods=periods)
 

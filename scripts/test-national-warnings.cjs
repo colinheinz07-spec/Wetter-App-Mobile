@@ -158,3 +158,5 @@ assert.equal(w.MAX_ZOOM,16);assert.deepEqual(w.heightSteps(2500),[200,400,600,80
 const l5=w.contourMarkup(Uint8Array.from([1,5,255,0]),{west:7,south:50,nx:2,ny:2,step:.02},true);assert.match(l5[5],/#450568/);assert.match(l5[0],/#85929b/);
 
 assert.deepEqual([-7.3,7.3,-.3,-7.5,7.5].map(w.wholeTemperature),['-7','7','0','-8','8']);
+
+{const start=Date.parse('2026-11-29T11:00:00Z')/1000,b=Buffer.alloc(2),c=Buffer.alloc(2);b.writeInt16LE(-41);c.writeInt16LE(-7);const p={start,end:start+10800,warningVersion:3,decoded:{frost:[11]},metricValues:{frost:b.toString('latin1'),frostMax:c.toString('latin1')},timingDecoded:{frostStart:[0],frostEnd:[3],frostDaily:[1]}};const e=w.groupWarnings([p],{nx:1,ny:1},'frost',0,'active')[0];assert.match(e.summary,/Dauerfrost/);assert.match(e.summary,/-1 und -4/);}
