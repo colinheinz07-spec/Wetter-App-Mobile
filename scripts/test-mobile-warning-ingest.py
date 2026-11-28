@@ -131,3 +131,12 @@ assert not r.daily_frost(f,a+13*3600)[0]
 del f[(a+14*3600,'temp2')]
 assert not r.daily_frost(f,a+13*3600)[0]
 assert r.maximum_gust({**field(end,gust=50),**field(end-3600,gust=120)},end)[0]==120
+
+# Native events: exact 5h and split across a dry hour, no fixed-clock requirement.
+a=[fill(v) for v in [0,3,3,3,3,3,0,4,0,np.nan,4]]
+e=r.native_event_totals(a)
+assert e[1][0][0]==15 and e[5][1][0]==5 and e[7][0][0]==4 and e[10][1][0]==1
+lo,_=r.hourly_precip_levels(a,[fill(300)]*len(a),True)
+assert lo[1][0]>=3 and lo[6][0]==0 and lo[9][0]==255
+rain,long=r.hourly_precip_levels([fill(v) for v in [0,5,60,5,0]],[fill(300)]*5)
+assert rain[2][0]==4 and rain[0][0]==0

@@ -60,7 +60,9 @@ def event_totals(blocks,ends):
 def hourly_snow(fields,end):
     water=delta(fields,end,'snowWaterTotal',3600)
     water=np.fmax(water,delta(fields,end,'snowGspTotal',3600)+delta(fields,end,'snowConTotal',3600))
-    temp=field_value(fields,end,'temp2')
+    temp=field_value(fields,end,'temp2');precip=delta(fields,end,'rainTotal',3600)
+    ww=field_value(fields,end,'ww');pt=field_value(fields,end,'ptype');pure=np.isin(ww,[70,71,72,73,74,75,77,85,86])|np.isin(pt,[5,6])
+    water=np.where(np.isfinite(water),water,np.where(precip==0,0,np.where(pure,precip,np.nan)))
     return np.where(water==0,0,water*np.clip(7-temp*1.2,4,16)/10)
 
 def block_snow(fields,end):
@@ -135,6 +137,114 @@ def prepare_events(model,ends):
         long=reference_level(ra,rh,LONG_RAIN)
         long=np.where(np.isfinite(ra)&(rh>=12),long,np.where(np.isfinite(rain[i]),0,255)).astype(np.uint8)
         result.append(dict(snow=np.where(np.isfinite(a)&(a>=.1),np.maximum(1,snow_level),np.where(np.isfinite(a),0,255)).astype(np.uint8),snowAmount=a,snowStart=start,snowEnd=finish,durationrain=long,rain=short,rainStau=stau_signal(f,e,ra,long)))
+    return result
+
+# Native hourly event analysis, independent from the 3-hour transport blocks.
+# 254 is an explicit "no hourly refinement" sentinel, not a weather state.
+HOURLY_KINDS=('frost','snow','rain','durationrain','wind')
+def hourly_liquid(fields,end):
+    return liquid_amount(fields,end,3600)
+
+def native_event_totals(amounts):
+    # Forward/backward continuous wet run; a dry or missing hour breaks it.
+    totals=[];lengths=[];total=np.zeros(N,np.float32);length=np.zeros(N,np.uint16)
+    for a in amounts:
+        wet=np.isfinite(a)&(a>=.1)
+        total=np.where(wet,total+a,0);length=np.where(wet,length+1,0).astype(np.uint16)
+        totals.append(total);lengths.append(length)
+    out=[None]*len(amounts);total=np.zeros(N,np.float32);length=np.zeros(N,np.uint16)
+    for i in range(len(amounts)-1,-1,-1):
+        a=amounts[i];wet=np.isfinite(a)&(a>=.1)
+        total=np.where(wet,total+a,0);length=np.where(wet,length+1,0).astype(np.uint16)
+        out[i]=(np.where(wet,totals[i]+total-a,np.nan),np.where(wet,lengths[i]+length-1,0))
+    return out
+
+def hourly_precip_levels(amounts,orogs,snow=False):
+    events=native_event_totals(amounts)
+    out=[];long=[]
+    for a,h,(total,duration) in zip(amounts,orogs,events):
+        wet=np.isfinite(a)&(a>=.1)
+        if snow:
+            level=snow_reference(total,duration,h)
+            out.append(np.where(wet,np.maximum(1,np.where(level==255,0,level)),np.where(np.isfinite(a),0,255)).astype(np.uint8))
+        else:
+            level=reference_level(a,1,SHORT_RAIN)
+            out.append(level)
+            sustained=reference_level(total,duration,LONG_RAIN)
+            # A prolonged event can be shorter than the first 12-hour reference.
+            # Six hours is a conservative minimum; do not extrapolate below it.
+            long.append(np.where(wet&(duration>=6),sustained,np.where(np.isfinite(a),0,255)).astype(np.uint8))
+    # Local moving windows, not fixed clock blocks. Promote only the hours
+    # inside the qualifying window, not an entire longer event.
+    for width in ((3,6,12,24,48) if snow else (3,6)):
+        if width>len(amounts):continue
+        total=np.zeros(N,np.float32);known=np.zeros(N,np.int16);wet_count=np.zeros(N,np.int16)
+        for i,a in enumerate(amounts):
+            ok=np.isfinite(a);total+=np.where(ok,a,0);known+=ok;wet_count+=ok&(a>=.1)
+            if i>=width:
+                old=amounts[i-width];okold=np.isfinite(old);total-=np.where(okold,old,0);known-=okold;wet_count-=okold&(old>=.1)
+            if i+1<width:continue
+            complete=(known==width)&((wet_count==width) if snow else (wet_count>0))
+            if not complete.any():continue
+            peak=snow_reference(total,width,orogs[i]) if snow else reference_level(total,width,SHORT_RAIN)
+            for j in range(i-width+1,i+1):
+                hit=complete&(amounts[j]>=.1)&(peak<255)&(out[j]<255)
+                out[j]=np.where(hit,np.maximum(out[j],peak),out[j]).astype(np.uint8)
+    return out,long
+
+def prepare_hourly(model,ends):
+    if not ends:return {}
+    f=model['fields'];times=list(range(ends[0]-7200,ends[-1]+1,3600))
+    if not any((t,'temp2') in f and t%10800!=0 for t in times):return {}
+    # Static model orography can be reused at native hours; never synthesize weather.
+    terrain=next((f[(e,'orog')] for e in ends if (e,'orog') in f),np.full(N,np.nan,np.float32))
+    orogs=[terrain]*len(times)
+    snow=[hourly_snow(f,t) for t in times];rain=[hourly_liquid(f,t) for t in times]
+    sl,_=hourly_precip_levels(snow,orogs,True);rl,dl=hourly_precip_levels(rain,orogs)
+    result={}
+    for i,t in enumerate(times):
+        temp=field_value(f,t,'temp2');gust=field_value(f,t,'gust')
+        wind=levels(gust,WIND_LOW);high=levels(gust,WIND_HIGH);wind[terrain>=800]=high[terrain>=800]
+        result[t]={'frost':(frost_level(temp),temp),'snow':(sl[i],snow[i]),'rain':(rl[i],rain[i]),'durationrain':(dl[i],rain[i]),'wind':(wind,gust)}
+    return result
+
+def hourly_block(models,hourly,end,codes,pack):
+    # Only refine cells with three native, valid consecutive hourly values from
+    # at least one independent model. Coarse-only cells retain the old window.
+    result={}
+    times=[end-7200,end-3600,end]
+    for k in HOURLY_KINDS:
+        usable=[]
+        for m,h in zip(models,hourly):
+            if not all(t in h for t in times):continue
+            rows=[h[t][k] for t in times]
+            complete=np.logical_and.reduce([a<255 for a,v in rows])
+            if complete.any():usable.append((m,rows,complete))
+        if not usable:continue
+        refined=np.logical_or.reduce([ok for m,r,ok in usable])
+        blocks=[]
+        for j in range(3):
+            members=[np.where(ok,rows[j][0],255).astype(np.uint8) for m,rows,ok in usable]
+            chosen=combine(family_arrays([m for m,r,ok in usable],members),k)
+            # Regional hourly timing of a coarser agreed hazard is a forecast,
+            # but a stronger single-model hourly signal stays a risk.
+            parent=codes[k];positive=(chosen>0)&(chosen<=5)
+            corroborated=positive&(parent>=11)&(parent<=15)&(chosen<=parent%10)
+            chosen[corroborated]+=30
+            # Don't erase a coarser warning when all hourly models disagree
+            # with it completely. Preserve coarse interval, not invented timing.
+            values=np.full(N,np.nan,np.float32);lo=np.full(N,np.inf,np.float32);hi=np.full(N,-np.inf,np.float32)
+            for (m,rows,ok),member in sorted(zip(usable,members),key=lambda q:q[0][0]['step']):
+                a,v=rows[j];match=ok&(a>0)&(a<255)&np.isfinite(v)&(a>=chosen%10)
+                values=np.where(match&~np.isfinite(values),v,values)
+                lo=np.where(match,np.minimum(lo,v),lo);hi=np.where(match,np.maximum(hi,v),hi)
+            blocks.append((chosen,values,lo,hi))
+        any_hit=np.logical_or.reduce([(a>0)&(a<255) for a,v,l,h in blocks])
+        parent_hit=(codes[k]>0)&(codes[k]<255)
+        refined &= ~(parent_hit&~any_hit)
+        if not refined.any():continue
+        def num(a):return pack(np.where(np.isfinite(a)&(np.abs(a)<3276),np.rint(a*10),-32768).astype('<i2'))
+        result[k]=[dict(code=pack(np.where(refined,a,254).astype(np.uint8)),value=num(np.where(refined,v,np.nan)),**({'lo':num(np.where(refined,l,np.nan)),'hi':num(np.where(refined,h,np.nan))} if k=='snow' else {})) for a,v,l,h in blocks]
     return result
 
 def load_hail(now,ends):
@@ -245,10 +355,10 @@ def peak_hour_rain(fields,end):
     # a 3-hour total by three or claim an hourly amount without hourly inputs.
     return np.maximum.reduce([delta(fields,end-shift,'rainTotal',3600) for shift in (0,3600,7200)])
 
-def liquid_amount(fields,end):
+def liquid_amount(fields,end,seconds=10800):
     """Three-hour liquid amount with phase evidence; never count mixed snow as rain."""
     ww=field_value(fields,end,'ww');pt=field_value(fields,end,'ptype');temp=field_value(fields,end,'temp2')
-    amount=delta(fields,end,'rainTotal')
+    amount=delta(fields,end,'rainTotal',seconds)
     nonliquid=np.isin(ww,[56,57,66,67,68,69,70,71,72,73,74,75,77,83,84,85,86])|np.isin(pt,[3,5,6,7,8,12])
     liquid=(np.isin(ww,[51,53,55,61,63,65,80,81,82,95,96,99])|np.isin(pt,[1])|(temp>2))&~nonliquid
     return np.where(liquid|(amount==0),amount,np.nan)
@@ -343,7 +453,7 @@ def family_arrays(models,arrays):
         families[family]=np.where(families[family]==255,a,families[family]) if family in families else a.copy()
     return list(families.values())
 
-def build(now,models,ends,watch=False,hail=None,prepared=None):
+def build(now,models,ends,watch=False,hail=None,prepared=None,hourly=None):
     periods=[]
     # Keep long-range outlooks smaller than the high-resolution 24h product.
     selection=(slice(None,None,2),slice(None,None,2)) if watch else (slice(None),slice(None))
@@ -352,6 +462,7 @@ def build(now,models,ends,watch=False,hail=None,prepared=None):
     continuation={k:np.zeros(N,dtype=bool) for k in TYPES}
     cutoff=now+86400
     prepared=prepared if prepared is not None else [prepare_events(m,ends) for m in models]
+    if hourly is None:hourly=[prepare_hourly(m,[e for e in ends if e<=now+48*3600]) for m in models] if not watch else []
     terrain=np.full(N,np.nan,np.float32)
     for m in sorted(models,key=lambda m:m['step']):
         for e in ends:
@@ -465,7 +576,8 @@ def build(now,models,ends,watch=False,hail=None,prepared=None):
         for key,values in [('snowMin',snow_lower),('snowMax',snow_upper)]:
             packed=np.where(np.isfinite(values)&(values>=0)&(values<3276),np.rint(values*10),-32768).astype('<i2')
             metrics[key]=pack(packed)
-        periods.append(dict(start=end-10800,end=end,layers=layers,metrics=metrics,metricVersion=2,frostThresholdVersion=2,warningVersion=3,timing={'snowStart':pack(snow_start),'snowEnd':pack(snow_end),'frostStart':pack(frost_start),'frostEnd':pack(frost_end),'frostDaily':pack(frost_daily)}))
+        refinement=hourly_block(models,hourly,end,codes,pack) if hourly and not watch else {}
+        periods.append(dict(start=end-10800,end=end,layers=layers,metrics=metrics,metricVersion=2,frostThresholdVersion=2,warningVersion=3,hourly=refinement,timing={'snowStart':pack(snow_start),'snowEnd':pack(snow_end),'frostStart':pack(frost_start),'frostEnd':pack(frost_end),'frostDaily':pack(frost_daily)}))
     grid=dict(GRID,step=.04,nx=241,ny=206) if watch else GRID
     return dict(schema=1,generated=now,grid=grid,terrain=terrain_packed,models=[{k:m[k] for k in ('model','run','step')} for m in models],periods=periods)
 
