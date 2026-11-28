@@ -3518,7 +3518,7 @@ function timelineLabels(info){
  const kind=liveMinute<0?'Rückblick':'Vorhersage',time=timeText(info.date);
  el('map-layer-title').textContent='Satellitenwolken + Niederschlagsradar';
  el('map-model-badge').textContent=kind;
- el('map-overlay-model').textContent=info.available?(info.img?'Satellit · '+localTime(info.imageTime,{hour:'2-digit',minute:'2-digit'}):info.mask?.source||info.source):'Wolkenbild lädt …';
+ el('map-overlay-model').textContent=info.available?(info.img?'Satellit · '+localTime(info.imageTime,{hour:'2-digit',minute:'2-digit'}):info.mask?.source||info.source):'Wolkendaten fehlen · lädt …';
  const shown=displayedSatelliteRadar(info)?.frame,matching=shown&&shown.key===info.frame?.key;
  el('map-overlay-data').textContent=matching&&shown.time===info.date.getTime()?shown.source:shown?(shown.forecast?'Letzte Prognose ':'Letzter Scan ')+localTime(shown.time,{hour:'2-digit',minute:'2-digit'})+' · lädt …':'Radar lädt …';
  el('map-valid').textContent=kind+' · '+time+(liveMinute<0?' · Satellit: '+(info.img?timeText(new Date(info.imageTime)):info.mask?timeText(new Date(info.mask.time)):'lädt'):'')+(shown&&(!matching||shown.time!==info.date.getTime())?' · Radar: '+timeText(new Date(shown.time)): '');

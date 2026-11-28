@@ -12,7 +12,7 @@ const forecastPeriod=(p,start,n,end)=>({start,end,duration:(end-start)/hour,step
 const context=vm.createContext({HOUR_MS:hour,frameAt,frameVal,forecastPeriod,consensusPeriod:forecastPeriod,radarForecastRows:()=>[],radarNowcastData:null,forecastIcon:()=>rain,frameWeather:()=>rain,isNightAt:()=>true,periodNewSnow:()=>0,periodNewSnowBounds:()=>[0,0],dailyWeatherFrame:()=>null,dailyBoundaries:(n,i)=>[0,6,12,18,24].map(h=>(h+i*24)*hour),localBoundary:(t,i,h)=>(Math.floor(t/(24*hour))+i)*24*hour+h*hour});
 const start=source.indexOf('function localPrecipitationHour('),end=source.indexOf('// Colin',start),display=source.slice(source.indexOf('const periodDisplay='),source.indexOf('function consensusPeriod('));
 assert.ok(start>=0&&end>start);
-const api=vm.runInContext(display+source.slice(start,end)+'\n({applyCurrentHour,forecastCalendarDays,hourlyForecast,upcomingNight,periodDisplay,summarizeTemperatureHours,periodHourTemperature,periodTemperature})',context);
+const api=vm.runInContext(source.slice(source.indexOf('function frameHumidity('),source.indexOf('\n',source.indexOf('function frameHumidity(')))+'\n'+display+source.slice(start,end)+'\n({applyCurrentHour,forecastCalendarDays,hourlyForecast,upcomingNight,periodDisplay,summarizeTemperatureHours,periodHourTemperature,periodTemperature})',context);
 const live={start:20*hour,temperature:{kind:'analysis',value:-1},weather:snow,rate:.4};
 const days=api.forecastCalendarDays(point,now,live),hours=api.hourlyForecast(days,now,point);
 assert.equal(hours[0].temperature,-1);
