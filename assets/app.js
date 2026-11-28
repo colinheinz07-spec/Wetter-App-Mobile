@@ -849,7 +849,7 @@ function liveSampleText(lon,lat){
  const typeName=({none:'Trocken',rain:'Regen',mixed:'Schneeregen',snow:'Schnee',freezing:'Gefrierender Regen',hail:'Hagel'})[s.type];
  if(liveLayer==='types')return typeName;
  if(liveLayer==='radar')return typeName+' · '+f(s.rate)+' mm/h';
- if(liveLayer==='temperature')return f(s.temp)+' °C';
+ if(liveLayer==='temperature')return temperatureText(s.temp)+' °C';
  if(['wind','gust'].includes(liveLayer))return f(s.wind)+' km/h · '+Math.round(s.direction)+'°';
  if(liveLayer==='lightning'){
   const count=demoObservationAdapter.strikes(liveDisplayMinute(),liveScenario).filter(p=>Math.hypot((p.lon-lon)*111*Math.cos(lat*Math.PI/180),(p.lat-lat)*111)<=20).length;
@@ -3040,7 +3040,7 @@ function warningLine(w){
  const state=observed?'Aktuell beobachtet':w.state==='analysis'?'Modellgestützte Analyse':w.state==='risk'?(w.type==='Nebelpotenzial'?'Nebelpotenzial · nicht bestätigt':'Gefahrenpotenzial · nicht beobachtet'):'Warnprognose';
  const value=w.type==='Schneefall'&&w.range?'Möglicher Neuschnee: '+snowfallText(w.range):
   w.type==='Schneefall'?'Schneefallsignal · Neuschneemenge unklar':
-  Number.isFinite(w.value)?localFormat(w.value)+' '+w.unit+(['Starkregen','Dauerregen'].includes(w.type)?' / '+w.period+' h · '+warningTime(w.peakStart,w.peakEnd):''):
+  Number.isFinite(w.value)?displayValue(w.value,w.unit)+' '+w.unit+(['Starkregen','Dauerregen'].includes(w.type)?' / '+w.period+' h · '+warningTime(w.peakStart,w.peakEnd):''):
   observed?'Beobachtung':w.note?'Modellsignal':'Modell-Wettercode; Begleiterscheinungen nicht vollständig bewertbar';
  return '<div class="warning-window-row"><b style="color:'+warningColor(w.level)+'">'+(w.level>=2?ui('alert',16):'')+' '+(w.type==='Luftfrost'?['','Luftfrost','Strenger Frost','Sehr strenger Frost'][w.level]:w.type)+' · L'+w.level+' '+warningNames[w.level]+'</b><p>'+warningTime(w.start,w.end)+' · Ortszeit · '+state+'</p><p>'+value+' · '+w.models.join(' / ')+'</p>'+(w.note?'<p>'+w.note+'</p>':'')+(w.exceptionalCandidate?'<p>Außergewöhnlicher Modellwert · Level 5 erst nach zusätzlicher Bestätigung.</p>':'')+'</div>';
 }
@@ -3375,7 +3375,7 @@ function validStationRows(layer=liveLayer){const now=Date.now();return (stationD
 function drawRealStations(ctx,b){if(!realStationOverlay())return;const used=new Set(),rows=validStationRows().sort((a,z)=>Date.parse(z.time)-Date.parse(a.time));
  ctx.save();ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold 11px Arial,sans-serif';
  for(const s of rows){if(s.lon<b.west||s.lon>b.east||s.lat<b.south||s.lat>b.north)continue;const [x,y]=xy(s.lon,s.lat,b),key=Math.floor(x/42)+':'+Math.floor(y/32);if(used.has(key))continue;used.add(key);
-  const v=liveLayer==='wind'?s.wind:s.temp,color=liveColor(liveLayer,liveLayer==='wind'?{wind:v}:{temp:v});ctx.beginPath();ctx.arc(x,y,11,0,Math.PI*2);ctx.fillStyle=color;ctx.fill();ctx.lineWidth=1.8;ctx.strokeStyle='#fff';ctx.stroke();ctx.lineWidth=2.5;ctx.strokeStyle='#15233c';const text=String(Math.round(v));ctx.strokeText(text,x,y);ctx.fillStyle='#fff';ctx.fillText(text,x,y);
+  const v=liveLayer==='wind'?s.wind:s.temp,color=liveColor(liveLayer,liveLayer==='wind'?{wind:v}:{temp:v});ctx.beginPath();ctx.arc(x,y,11,0,Math.PI*2);ctx.fillStyle=color;ctx.fill();ctx.lineWidth=1.8;ctx.strokeStyle='#fff';ctx.stroke();ctx.lineWidth=2.5;ctx.strokeStyle='#15233c';const text=liveLayer==='temperature'?temperatureText(v):String(Math.round(v));ctx.strokeText(text,x,y);ctx.fillStyle='#fff';ctx.fillText(text,x,y);
  }ctx.restore();
 }
 function radarBaseTime(){
@@ -4382,7 +4382,7 @@ function legend(){
  el('legend-ticks').innerHTML=p.stops.map(v=>'<span>'+v.toLocaleString('de-DE')+'</span>').join('');
 }
 function renderSample(){
- const p=fields[mapLayer];if(!mapPoint){el('map-sample').innerHTML='<span>Tippe auf die Karte, um einen Beispielwert abzulesen.</span>';return}
+ const p=fields[mapLayer];if(!mapPoint){el('map-sample').innerHTML='<span>Ort antippen für Wetterwerte.</span>';return}
  if(mapSource==='live'&&terrainMode!=='topo'){
   const [lon,lat]=mapPoint;el('map-sample').innerHTML='<div>'+el('map-layer-title').textContent+(typeof realLiveEnabled!=='undefined'&&realLiveEnabled?' · '+realLiveInfo().source:liveIsFuture()?' · Prognose (Demo)':' · Demo')+'<br><span>'+lat.toFixed(3)+'° N · '+Math.abs(lon).toFixed(3)+'° '+(lon<0?'W':'O')+'</span></div><b>'+liveSampleText(lon,lat)+'</b>';
   const district=districtAt(lon,lat),name=mapPointName||(district?district.type+' '+district.name:'');

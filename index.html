@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="assets/base.css?v=3640453f1e6b">
 
 <link rel="stylesheet" href="assets/mobile-design.css?v=f067f6beeb24">
-<link rel="stylesheet" href="assets/national-warnings.css?v=20261122-local-values">
+<link rel="stylesheet" href="assets/national-warnings.css?v=20261128-compact">
 </head>
 <body>
 <div class="wrap">
@@ -70,22 +70,22 @@
         <div class="map-temperature-days" id="map-temperature-days" aria-label="Zeitraum der Wetterkarte" hidden><button id="map-radar-nowcast" aria-pressed="true" hidden>Kurzfrist<br>90 Min.</button><button data-temperature-day="0" aria-pressed="true" class="active">Heute</button><button data-temperature-day="1" aria-pressed="false">Morgen</button><button data-temperature-day="2" aria-pressed="false">Übermorgen</button></div>
         <div class="map-nowcast-key" id="map-nowcast-key" hidden><span>−120 Min.</span><button class="now-anchor" id="map-nowcast-now" aria-label="Zur aktuellen Radarzeit zurückspringen" style="background:none;border:0;padding:0;font:inherit;color:var(--text);text-decoration:underline">Jetzt</button><button class="forecast-end" id="map-nowcast-forward" aria-label="90 Minuten in die Radarprognose springen" style="background:none;border:0;padding:0;font:inherit;color:#ffc96c;text-decoration:underline">+90 Min. · Prognose</button></div>
         <div class="map-actions" id="map-time-controls"><button class="map-play" id="satellite-now" type="button" hidden>Jetzt</button><button class="map-play map-step" id="map-back" aria-label="Einen Zeitschritt zurück">‹</button><button class="map-play" id="map-play" aria-label="Vorhersage abspielen">▶</button><div class="map-control"><input type="range" id="map-time" min="0" max="48" value="0" aria-label="Vorhersagezeit"><strong id="map-time-label">+0 Std.</strong></div><button class="map-play map-step" id="map-next" aria-label="Einen Zeitschritt vor">›</button></div>
-        <div class="map-sample" id="map-sample"><span>Tippe auf die Karte, um einen Beispielwert abzulesen.</span></div>
+        <div class="map-sample" id="map-sample"><span>Ort antippen für Wetterwerte.</span></div>
         <div id="map-info-panel"><div class="map-info-head"><h2>Karteninformationen</h2><button id="map-info-close" aria-label="Informationen schließen">×</button></div><p id="map-info-summary" class="map-info-summary"></p><div id="map-interval" class="map-interval"></div>
-        <div class="map-hint" id="map-gesture-hint">Ziehen zum Verschieben · Zwei Finger zum Zoomen · Antippen zum Ablesen eines Modellrasterwerts</div>
-        <div class="map-hint" style="display:flex;flex-wrap:wrap;gap:10px"><span><span style="display:inline-block;width:16px;border-top:3px solid #eee;vertical-align:middle;margin-right:4px"></span>Staatsgrenze</span><span><span style="display:inline-block;width:16px;border-top:2px solid #ddd;vertical-align:middle;margin-right:4px"></span>Bundesland</span><span><span style="display:inline-block;width:16px;border-top:1px solid #ccc;vertical-align:middle;margin-right:4px"></span>Kreis / Gemeinde</span></div>
+        <div class="map-hint" id="map-gesture-hint">Antippen für Wetterwerte</div>
+        <details class="map-hint"><summary>Grenzen und Kartenstatus</summary><div style="display:flex;flex-wrap:wrap;gap:10px"><span><span style="display:inline-block;width:16px;border-top:3px solid #eee;vertical-align:middle;margin-right:4px"></span>Staatsgrenze</span><span><span style="display:inline-block;width:16px;border-top:2px solid #ddd;vertical-align:middle;margin-right:4px"></span>Bundesland</span><span><span style="display:inline-block;width:16px;border-top:1px solid #ccc;vertical-align:middle;margin-right:4px"></span>Kreis / Gemeinde</span></div>
         <div id="map-terrain-status" class="map-hint" role="status"></div>
-        <div id="map-tile-status" class="map-hint" role="status">Straßen und zusätzliche Ortsdetails werden online geladen.</div>
+        <div id="map-tile-status" class="map-hint" role="status">Straßen und zusätzliche Ortsdetails werden online geladen.</div></details>
         <div class="map-hint"><a style="color:inherit" href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a> · © <a style="color:inherit" href="https://openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a> · Daten von <a style="color:inherit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></div>
         <div class="map-legend"><div class="legend-head"><span id="legend-name"></span><span id="legend-unit"></span></div><div class="legend-strip" id="legend-strip"></div><div class="legend-ticks" id="legend-ticks"></div><div class="radar-type-legend" id="radar-type-legend" hidden></div></div>
         <div class="live-lightning-note" id="live-lightning-note" hidden><span><i style="background:#ffec55"></i>0–5 min</span><span><i style="background:#ffaa3b"></i>5–15 min</span><span><i style="background:#e97143"></i>15–30 min</span></div>
-        <p class="map-caption">Relief: <a href="https://www.ncei.noaa.gov/products/etopo-global-relief-model" target="_blank" rel="noopener">NOAA ETOPO1</a> (Offline-Raster, 20′; resampled via <a href="https://github.com/linad3d/contourlines" target="_blank" rel="noopener">Contourlines</a>); <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">Mapzen/Tilezen Terrain Tiles</a>, <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">Höhendaten-Quellen und Lizenzen</a>. Europe terrain data produced using Copernicus data and information funded by the European Union – EU-DEM layers; © offene Daten Österreichs – Digitales Geländemodell (DGM) Österreich; © Kartverket; UK terrain data © Environment Agency copyright and/or database right 2015; ETOPO1: NOAA; GMTED2010 and SRTM courtesy of USGS. Relief visuell überhöht, Höhenwerte unverändert.</p>
-        <p class="map-caption">Geografie: <a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener">Natural Earth</a> (europäische Staatsgrenzen 1:50 Mio., Orte, Gebirgsnamen, Gipfel und Gewässer, generalisiert); © GeoBasis-DE / <a href="https://www.bkg.bund.de" target="_blank" rel="noopener">BKG</a> 2019, VG250 (31.12.2018, Geometrie vereinfacht, Staatsgrenze aus Bundesländern abgeleitet), <a href="https://www.govdata.de/dl-de/by-2-0" target="_blank" rel="noopener">dl-de/by-2-0</a>. Orte: <a href="https://www.destatis.de/DE/Themen/Gesellschaft-Umwelt/Bevoelkerung/Regionales/Gemeindeverzeichnis/_inhalt.html" target="_blank" rel="noopener">Statistisches Bundesamt (Destatis)</a>, Gemeindeverzeichnis, verändert/gerundet. Wetterfelder im Demo-Modus sind simuliert. Realdaten: Quelle Deutscher Wetterdienst; Rasterdaten räumlich abgetastet und bildlich wiedergegeben.</p>
+        <details class="map-caption"><summary>Weitere Kartenquellen und Lizenzen</summary><p>Relief: <a href="https://www.ncei.noaa.gov/products/etopo-global-relief-model" target="_blank" rel="noopener">NOAA ETOPO1</a> (Offline-Raster, 20′; resampled via <a href="https://github.com/linad3d/contourlines" target="_blank" rel="noopener">Contourlines</a>); <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">Mapzen/Tilezen Terrain Tiles</a>, <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">Höhendaten-Quellen und Lizenzen</a>. Europe terrain data produced using Copernicus data and information funded by the European Union – EU-DEM layers; © offene Daten Österreichs – Digitales Geländemodell (DGM) Österreich; © Kartverket; UK terrain data © Environment Agency copyright and/or database right 2015; ETOPO1: NOAA; GMTED2010 and SRTM courtesy of USGS. Relief visuell überhöht, Höhenwerte unverändert.</p>
+        <p>Geografie: <a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener">Natural Earth</a> (europäische Staatsgrenzen 1:50 Mio., Orte, Gebirgsnamen, Gipfel und Gewässer, generalisiert); © GeoBasis-DE / <a href="https://www.bkg.bund.de" target="_blank" rel="noopener">BKG</a> 2019, VG250 (31.12.2018, Geometrie vereinfacht, Staatsgrenze aus Bundesländern abgeleitet), <a href="https://www.govdata.de/dl-de/by-2-0" target="_blank" rel="noopener">dl-de/by-2-0</a>. Orte: <a href="https://www.destatis.de/DE/Themen/Gesellschaft-Umwelt/Bevoelkerung/Regionales/Gemeindeverzeichnis/_inhalt.html" target="_blank" rel="noopener">Statistisches Bundesamt (Destatis)</a>, Gemeindeverzeichnis, verändert/gerundet. Wetterfelder im Demo-Modus sind simuliert. Realdaten: Quelle Deutscher Wetterdienst; Rasterdaten räumlich abgetastet und bildlich wiedergegeben.</p></details>
         </div>
       </div>
     </section>
     <section id="page-warnings" class="page" aria-label="Warnungen">
-      <div class="page-title"><h2>Wetterwarnungen</h2><p>Deutschland · aktuelle Gefahren und kurzfristige Risiken</p></div>
+      <div class="page-title"><h2>Wetterwarnungen</h2><p>Deutschland</p></div>
       <div class="warning-detail">
         <section class="panel level-card" id="national-warning" aria-label="Deutschlandweite Warnlage"><p>Warnlage wird geladen …</p></section>
         <div id="local-warning-list" hidden aria-hidden="true"></div>
@@ -126,9 +126,9 @@
 <script src="assets/weather-icons.js?v=20261122-cloud-fraction"></script>
 <script src="assets/observations.js?v=08476059737f"></script>
 <script src="assets/satellite-timeline.js?v=d812c057b517"></script>
-<script src="assets/app.js?v=20261128-warning-rework"></script>
+<script src="assets/app.js?v=20261128-compact"></script>
 <script src="assets/hazards.js?v=f7b1d159863b" defer></script>
-<script src="assets/national-warnings.js?v=20261128-warning-rework-2" defer></script>
+<script src="assets/national-warnings.js?v=20261128-compact" defer></script>
 </body>
 </html>
 

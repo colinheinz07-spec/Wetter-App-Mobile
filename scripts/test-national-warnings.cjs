@@ -156,3 +156,5 @@ assert.deepEqual([[12,-2],[13,-9],[13,-10],[14,-20],[14,-21],[31,-1],[255,NaN]].
 assert.equal(w.modelStage(15),'active');assert.equal(w.modelStage(25),'risk');assert.equal(w.modelStage(35),'active');
 assert.equal(w.MAX_ZOOM,16);assert.deepEqual(w.heightSteps(2500),[200,400,600,800,1000,1500,2000,2500]);
 const l5=w.contourMarkup(Uint8Array.from([1,5,255,0]),{west:7,south:50,nx:2,ny:2,step:.02},true);assert.match(l5[5],/#450568/);assert.match(l5[0],/#85929b/);
+
+assert.deepEqual([-7.3,7.3,-.3,-7.5,7.5].map(w.wholeTemperature),['-7','7','0','-8','8']);
