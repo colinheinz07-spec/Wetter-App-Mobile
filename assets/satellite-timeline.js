@@ -14,7 +14,7 @@ function loadSatelliteIndex(){
   .then(async res=>{
    if(!res.ok)return;
    const d=await res.json();
-   if(d.schema===1 && Array.isArray(d.frames)&&d.frames.length<=160&&d.frames.every(t=>Number.isInteger(t)&&t%600===0)&&Array.isArray(d.radar)&&d.radar.length<=310&&d.radar.every(t=>Number.isInteger(t)&&t%300===0) && String(d.bounds)==='1,44,19,58')archiveIndex=d;
+   if(d.schema===1 && Array.isArray(d.frames)&&d.frames.length<=160&&d.frames.every(t=>Number.isInteger(t)&&t%600===0)&&Array.isArray(d.radar)&&d.radar.length<=310&&d.radar.every(t=>Number.isInteger(t)&&t%300===0) && String(d.bounds)==='1,44,19,58'&&(d.cth===undefined||Array.isArray(d.cth)&&d.cth.length<=289&&d.cth.every(t=>Number.isInteger(t)&&t%300===0)))archiveIndex=d;
   }).catch(()=>{}).finally(()=>{archiveIndexPending=false;scheduleMap()});
 }
 async function readArchiveFile(kind,stamp){
@@ -23,21 +23,24 @@ async function readArchiveFile(kind,stamp){
   if(img.naturalWidth!==900||img.naturalHeight!==700)throw Error('Unexpected satellite geometry');
   return img;
  }
- const r=await fetch(satelliteArchive+stamp+'.json.gz?v='+Math.floor(Date.now()/300000),{signal:AbortSignal.timeout(20000)});
+ const r=await fetch(satelliteArchive+stamp+(kind==='cth'?'.cth.json.gz':'.json.gz')+'?v='+Math.floor(Date.now()/300000),{signal:AbortSignal.timeout(20000)});
  if(!r.ok)throw Error('Missing radar scan');
  const bytes=await r.arrayBuffer(),header=new Uint8Array(bytes);
  const body=new Blob([bytes]).stream();
- const data=decodeRadarPoints(await new Response(header[0]===31&&header[1]===139?body.pipeThrough(new DecompressionStream('gzip')):body).json());
+ const packet=await new Response(header[0]===31&&header[1]===139?body.pipeThrough(new DecompressionStream('gzip')):body).json();
+ if(kind==='cth'){const g=packet.grid;if(packet.schema!==1||packet.product!=='DWD-METEOSAT-CTH'||packet.time!==stamp||!g||!Number.isInteger(g.nx)||!Number.isInteger(g.ny)||g.nx<2||g.ny<2||g.nx*g.ny>2000000||![g.west,g.south,g.step].every(Number.isFinite)||g.step!==.03||typeof packet.cloud!=='string'||packet.cloud.length!==4*Math.ceil(g.nx*g.ny/3))throw Error('Invalid CTH archive');const b=atob(packet.cloud);if(b.length!==g.nx*g.ny)throw Error('Invalid CTH raster');const values=Float32Array.from(b,c=>{const v=c.charCodeAt(0);return v<=100?v:NaN;});return {grid:g,values,time:stamp*1000,kind:'satellite',source:'DWD / EUMETSAT · Meteosat CTH'};}
+ const data=decodeRadarPoints(packet);
  if(Date.parse(data.time)!==stamp*1000)throw Error('Mismatched radar observation');
  return {time:stamp*1000,grid:data.grid,amount:data.amount,key:'archive/'+stamp,source:'DWD RADOLAN RY',forecast:false};
 }
 function archiveFile(kind,time){
  loadSatelliteIndex();
  const stamp=time/1000;
- if(!Number.isInteger(stamp)||stamp%(kind==='radar'?300:600)!==0||!['frames','radar'].includes(kind))return null;
+ if(!Number.isInteger(stamp)||stamp%(kind==='frames'?600:300)!==0||!['frames','radar','cth'].includes(kind))return null;
  // The index is published separately from the objects. For a recent scan,
  // try the timestamped file even while the index is loading or lagging.
- if(!archiveIndex?.[kind]?.includes(stamp)&&Date.now()-time>45*60000)return null;
+ if(Date.now()-time>24*3600000||time>Date.now())return null;
+ if(!archiveIndex?.[kind]?.includes(stamp)&&(kind==='cth'||Date.now()-time>45*60000))return null;
  const key=kind+'/'+stamp, existing=archiveCache.get(key);
  if(existing && (existing.value || existing.pending || Date.now()-existing.started<15000))return existing.value;
  if([...archiveCache.values()].filter(e=>e.pending).length>=4)return null;
@@ -52,8 +55,8 @@ function archiveFile(kind,time){
 }
 function atOrBefore(kind,time,maxAge){
  loadSatelliteIndex();
- const step=kind==='radar'?300000:600000,exact=Math.floor(time/step)*step;
- const direct=archiveFile(kind,exact);if(direct)return {value:direct,time:exact};
+ const step=kind==='frames'?600000:300000,exact=Math.floor(time/step)*step;
+ const direct=time-exact<=maxAge?archiveFile(kind,exact):null;if(direct)return {value:direct,time:exact};
  const stamps=(archiveIndex?.[kind]||[]).filter(t=>t*1000<=time&&time-t*1000<=maxAge).sort((a,b)=>b-a);
  for(const stamp of stamps.slice(0,3)){const value=archiveFile(kind,stamp*1000);if(value)return {value,time:stamp*1000};}
  return null;
