@@ -55,9 +55,9 @@ export function stormEvents(d,p,t){
 export function selectEvents(events,t,min=2){
  const accepted=events.filter(e=>Number.isInteger(e.level)&&e.level>=Math.max(MIN_LEVEL,min)&&e.level<=5&&Number.isFinite(e.start)&&Number.isFinite(e.end)&&e.end>Math.max(t,e.start)&&e.start<=t+43200);
  const merged=[];
- for(const e of accepted.sort((a,b)=>a.kind.localeCompare(b.kind)||a.start-b.start)){
+ for(const e of accepted.sort((a,b)=>String(a.placeId??'').localeCompare(String(b.placeId??''))||a.kind.localeCompare(b.kind)||a.start-b.start)){
   const last=merged.at(-1);
-  if(last&&last.kind===e.kind&&e.start<=last.end){last.end=Math.max(last.end,e.end);if(e.level>last.level){last.level=e.level;last.summary=e.summary;last.source=e.source}}
+  if(last&&last.placeId===e.placeId&&last.kind===e.kind&&e.start<=last.end){last.end=Math.max(last.end,e.end);if(e.level>last.level){last.level=e.level;last.summary=e.summary;last.source=e.source}}
   else merged.push({...e});
  }
  return merged;
