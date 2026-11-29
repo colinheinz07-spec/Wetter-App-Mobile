@@ -1,4 +1,4 @@
-"""Build a rolling 25-hour GeoColour archive. Keep actual capture times only."""
+"""Build a rolling 24-hour GeoColour archive. Keep actual capture times only."""
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from io import BytesIO
@@ -18,6 +18,7 @@ from PIL import Image
 ROOT = 'https://view.eumetsat.int/geoserver/mtg_fd/wms'
 BOUNDS = [1, 44, 19, 58]
 STEP = 600
+RETENTION_SECONDS = 24 * 3600
 
 
 def epoch(value):
@@ -91,6 +92,7 @@ def radar_download(dest, stamp):
 
 def main(dest):
     now = int(datetime.now(timezone.utc).timestamp())
+    cutoff = now - RETENTION_SECONDS
     dest.mkdir(exist_ok=True, parents=True)
     # Satellite and radar clocks are independent. A delayed satellite image
     # must never prevent a new radar observation from entering the archive.
@@ -98,7 +100,7 @@ def main(dest):
         latest = latest_capture()
         if not now - 3600 <= latest <= now or latest % STEP:
             raise ValueError('No fresh aligned GeoColour capture')
-        stamps = list(range(latest, latest - 25 * 3600 - 1, -STEP))
+        stamps = list(range(latest, cutoff - 1, -STEP))
         with ThreadPoolExecutor(max_workers=4) as pool:
             list(pool.map(lambda t: download(dest, t), stamps))
     except Exception as exc:
@@ -106,11 +108,10 @@ def main(dest):
     radar_step = 300
     latest_radar = (now // radar_step) * radar_step - radar_step
     # Backfill recent missing five-minute frames gradually, keeping each job bounded.
-    radar_stamps = list(range(latest_radar, latest_radar - 25 * 3600 - 1, -radar_step))
+    radar_stamps = list(range(latest_radar, cutoff - 1, -radar_step))
     missing = [t for t in radar_stamps if not (dest / f'{t}.json.gz').exists()]
     with ThreadPoolExecutor(max_workers=4) as pool:
         list(pool.map(lambda t: radar_download(dest, t), missing[:24]))
-    cutoff = now - 25 * 3600
     def retained(pattern, suffix, step):
         stamps = []
         for path in dest.glob(pattern):
