@@ -91,7 +91,7 @@ vm.runInContext(chunk('const realModelFiles=','async function fetchRealModel')+`
  let builds=0,rendered=null,draws=0;
  const canvas=()=>({getContext:()=>({createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),putImageData:im=>{rendered=im.data;builds++}})});
  const c=vm.createContext({liveLayer:'radar',liveMinute:0,Date:TestDate,Map,Math,Number,atob,console,drawSatelliteClouds:()=>{},satelliteLayerInfo:()=>({}),radarBaseTime:()=>t,operaRadarData:null,radarPointData:{time:iso,grid,amount},radarPhaseData:{time:iso,grid:{...grid,missing:255},classes},radarNowcastData:null,document:{createElement:canvas},scheduleMap:()=>{},xy:(x,y)=>[x,y],drawContext:{drawImage:()=>draws++}});
- vm.runInContext(chunk('const radarCoverage=','function drawRealLiveField'),c);
+ vm.runInContext(chunk('function radarAdvectedIndex(','let radarMotionState=')+chunk('const radarCoverage=','function drawRealLiveField'),c);
  const r=s=>vm.runInContext(s,c);
  assert.equal(r('ownRadarObservation().source'),'DWD RY · Phase: DWD HymecNG');
  r('const f=ownRadarObservation();ownRadarRaster(f);ownRadarRaster(f);');
@@ -127,7 +127,7 @@ vm.runInContext(chunk('const realModelFiles=','async function fetchRealModel')+`
  const packet=(age,values)=>({time:new Date(now-age*60000).toISOString(),grid,amount:pack(values)});
  let pixels;
  const radar=vm.createContext({console,Date:TestDate,Map,Math,Number,atob,operaRadarData:packet(6,[100,500,-32768,-32768,100,0]),swissRadarData:packet(5,[150,250,300,-32768,200,-32768]),radarPointData:packet(2,[0,-32768,-32768,25,400,100]),radarPhaseData:{time:new Date(now-3*60000).toISOString(),grid:{...grid,missing:255},classes:Buffer.from([3,3,3,3,3,3]).toString('base64')},radarNowcastData:null,document:{createElement:()=>({getContext:()=>({createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),putImageData:im=>pixels=im.data})})},scheduleMap:()=>{}});
- vm.runInContext(html.match(/^function packedCell.*$/m)[0]+'\n'+chunk('const radarCoverage=','function drawRealLiveField'),radar);const r=s=>vm.runInContext(s,radar);
+ vm.runInContext(html.match(/^function packedCell.*$/m)[0]+'\n'+chunk('function radarAdvectedIndex(','let radarMotionState=')+chunk('const radarCoverage=','function drawRealLiveField'),radar);const r=s=>vm.runInContext(s,radar);
  const sample=(p)=>r(`pointRadarAt(${JSON.stringify(p)})`);
  assert.equal(sample([8,50]).rate,0,'dry national primary cannot be overwritten by complementary radar');
  assert.match(sample([8.01,50]).source,/OPERA/);assert.equal(sample([8.01,50]).rate,5);
@@ -154,7 +154,7 @@ vm.runInContext(chunk('const realModelFiles=','async function fetchRealModel')+`
  const radarGrid={west:2,south:45,step:1,nx:2,ny:2,scale:.01,missing:-32768},radarAmount=Buffer.from([100,0,0,0,100,0,100,0]).toString('base64');
  const base=now-10*60000,draws=[];let builds=0;
  const radar=vm.createContext({liveLayer:'radar',liveMinute:0,console,Date:TestDate,Map,Math,Number,atob,drawSatelliteClouds:()=>{},satelliteLayerInfo:()=>({}),base,operaRadarData:{time:new Date(base).toISOString(),grid:radarGrid,amount:radarAmount},radarPointData:null,radarPhaseData:null,radarNowcastData:null,radarBaseTime:()=>base,document:{createElement:()=>({getContext:()=>({createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),putImageData:()=>builds++})})},scheduleMap:()=>{},xy:(lon,lat,b)=>[(lon-b.west)*b.w/(b.east-b.west),(b.north-lat)*b.h/(b.north-b.south)],drawContext:{drawImage:(...a)=>draws.push(a)}});
- vm.runInContext(chunk('const radarCoverage=','function drawRealLiveField'),radar);
+ vm.runInContext(chunk('function radarAdvectedIndex(','let radarMotionState=')+chunk('const radarCoverage=','function drawRealLiveField'),radar);
  const r=s=>vm.runInContext(s,radar);
  r("const time=new Date(radarBaseTime()),a={west:2,south:45,east:18,north:57,w:360,h:160},b={west:7,south:49,east:9,north:51,w:800,h:600};drawRealRadar(drawContext,a,time);drawRealRadar(drawContext,b,time)");
  assert.equal(builds,1);assert.equal(draws.length,2);assert.notEqual(draws[0][3],draws[1][3]);
