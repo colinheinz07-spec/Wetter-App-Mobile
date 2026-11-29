@@ -14,11 +14,11 @@ import numpy as np
 ROOT='https://opendata.dwd.de/weather/satellite/clouds/CTH/'
 UTC=dt.timezone.utc
 
-def decode(blob, filename, now):
+def decode(blob, filename, now, max_age_seconds=45*60):
     match=re.fullmatch(r'CTHin(\d{12})n?EU\.nc\.bz2',filename)
     if not match:raise ValueError('Unexpected CTH filename')
     scan=dt.datetime.strptime(match[1],'%Y%m%d%H%M').replace(tzinfo=UTC)
-    if not 0<=(now-scan).total_seconds()<=45*60:raise ValueError('CTH scan is not current')
+    if not 0<=(now-scan).total_seconds()<=max_age_seconds:raise ValueError('CTH scan is outside retention window')
     with netCDF4.Dataset('CTH',memory=bz2.decompress(blob)) as ds:
         # The producer's CF time units are truncated in some files. Validate
         # the scan against the independent nominal timestamp, not that offset.
