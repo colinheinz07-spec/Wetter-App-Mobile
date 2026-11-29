@@ -5,7 +5,7 @@ on:
     - cron: '1,6,11,16,21,26,31,36,41,46,51,56 * * * *'
   push:
     branches: [main]
-    paths: ['scripts/ingest-radar-phase.py','scripts/ingest-radar-points.py','scripts/ingest-radar-nowcast.py','scripts/ingest-opera-radar.py','scripts/ingest-swiss-radar.py','assets/app.js','assets/national-warnings.js','.github/workflows/mobile-radar.yml']
+    paths: ['scripts/ingest-radar-phase.py','scripts/ingest-radar-points.py','scripts/ingest-radar-nowcast.py','scripts/split-radar-nowcast.py','scripts/ingest-opera-radar.py','scripts/ingest-swiss-radar.py','assets/app.js','assets/national-warnings.js','.github/workflows/mobile-radar.yml']
 permissions:
   contents: write
 jobs:
@@ -98,5 +98,25 @@ jobs:
           blob=$(git hash-object -w "data/$PACKET")
           if test -n "$previous" && test "$(git rev-parse "$previous:$PACKET")" = "$blob"; then exit 0; fi
           tree=$(printf '100644 blob %s\t%s\n' "$blob" "$PACKET" | git mktree)
+          commit=$(git commit-tree "$tree" -m "$subject")
+          git push --force-with-lease="$ref:$previous" origin "$commit:$ref"
+      - name: Publish independently compressed RV frames
+        if: matrix.kind == 'rv'
+        run: |
+          python scripts/split-radar-nowcast.py
+          ref="refs/heads/mobile-radar-rv-frames"
+          subject="Generated mobile RV frame snapshot"
+          previous=$(git ls-remote --heads origin "$ref" | cut -f1)
+          if test -n "$previous"; then
+            git fetch --depth=1 origin "$previous"
+            test "$(git log -1 --format=%s "$previous")" = "$subject"
+          fi
+          tree=$(
+            for file in data/rv-split/*; do
+              blob=$(git hash-object -w "$file")
+              printf '100644 blob %s\t%s\n' "$blob" "$(basename "$file")"
+            done | git mktree
+          )
+          if test -n "$previous" && test "$(git rev-parse "$previous^{tree}")" = "$tree"; then exit 0; fi
           commit=$(git commit-tree "$tree" -m "$subject")
           git push --force-with-lease="$ref:$previous" origin "$commit:$ref"
