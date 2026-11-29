@@ -1,0 +1,9 @@
+{
+  "name": "wetter-warning-push",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-11-23",
+  "compatibility_flags": ["nodejs_compat"],
+  "triggers": {"crons": ["*/5 * * * *"]},
+  "vars": {"APP_ORIGIN": "https://REPLACE_WITH_APP_HOST", "APP_URL": "https://REPLACE_WITH_APP_HOST/", "VAPID_SUBJECT": "mailto:REPLACE_WITH_CONTACT"},
+  "d1_databases": [{"binding":"PUSH_DB","database_name":"wetter-warning-push","database_id":"REPLACE_WITH_D1_ID"}]
+}
