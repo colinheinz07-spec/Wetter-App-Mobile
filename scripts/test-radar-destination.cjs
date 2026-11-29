@@ -43,7 +43,8 @@ function testRadarDestination(source, decode){
  [3,5,7,1].forEach((code,i)=>eq(api.radarModelPhase([model],...points[i]),code,'destination phase '+i));
  const rv={time:valid,forecast:true,grid:g,amount:'ZABkAGQAZAA=',key:'fc/'+base+'/10',source:'RV'};
  mock.frames.set(valid,rv);
- const fc=api.observedRadarForecast(valid);
+ const originalClasses=mock.baseFrame.classes;mock.baseFrame.classes=null;
+ const fc=api.observedRadarForecast(valid);mock.baseFrame.classes=originalClasses;
  eq(fc.source.startsWith('DWD RV'),true,'fresh RV preferred');
  eq(fc.classes,null,'observed phase not transported');
  eq(fc.time,valid,'exact valid time');
@@ -62,6 +63,23 @@ function testRadarDestination(source, decode){
  mock.frames.set(valid,{...rv,time:valid+300000});
  eq(api.observedRadarForecast(valid).forecast,undefined,'wrong valid time rejected');
  eq(mock.requested.length,1,'failed requests throttled');
+ // A directly observed freezing-rain area must not suddenly become snow
+ // when RV takes over five minutes later, despite a colder model.
+ mock.baseFrame.classes='BQUFBQ==';
+ const anchored=api.destinationRadarFrame({...rv,time:base+300000});
+ points.forEach((p,i)=>eq(api.ownRadarPixel(anchored,p).code,5,'five-minute observation continuity '+i));
+ const a=new Uint8Array(api.radarWorkerPaint(anchored,'radar',api.ownRadarColors,300000));
+ const orange=parseInt(api.ownRadarColors[5][3].slice(1),16);
+ eq(a[0],orange>>16,'anchored worker color');
+ eq(a[1],orange>>8&255,'anchored worker color green');
+ eq(api.ownRadarPixel({...anchored,amount:'AAAAAGQAAIA='},points[0]).code,0,'anchor never creates precipitation');
+ eq(api.ownRadarPixel({...anchored,amount:'AAAAAGQAAIA='},points[3]),null,'anchor never fills nodata');
+ eq(api.ownRadarPixel(api.destinationRadarFrame({...rv,time:base+25*60000}),points[2]).code,5,'same hourly model is not evidence of change');
+ eq(api.ownRadarPixel(api.destinationRadarFrame({...rv,time:base+40*60000}),points[2]).code,1,'unresolved disagreement becomes uncertain');
+ mock.model.time=base+20*60000;
+ eq(api.ownRadarPixel(api.destinationRadarFrame({...rv,time:base+25*60000}),points[2]).code,7,'later model phase can change');
+ eq(api.ownRadarPixel(api.destinationRadarFrame({...rv,time:base+50*60000}),points[2]).code,7,'anchor expires');
+
  return count;
 }
 if(typeof module!=='undefined'&&require.main===module){
