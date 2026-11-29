@@ -34,7 +34,7 @@ const server=http.createServer((req,res)=>{
   const analysisManifest={schema:1,product:'ruc-surface-analysis',model:'ICON-D2-RUC',gridMapping:'native-triangular-cells',coordScale:.00001,scale:.1,terrainScale:1,tileStep:1,missing:-32768,run:analysisRun,generated:scan,fields:analysisFields,tiles:['13_52'],gust:{run:analysisRun,valid:analysisRun,intervalMinutes:0}};
   const coord=n=>{const b=Buffer.alloc(4);b.writeInt32LE(n);return b.toString('base64')},n16=n=>{const b=Buffer.alloc(2);b.writeInt16LE(n);return b.toString('base64')};
   const analysisValues={temp2:-12,dew:-20,wind:80,winddir:900,gust:192,rh2:900,slp:10120,cloud:850};
-  page.on('pageerror',e=>errors.push(e.message));
+  page.on('pageerror',e=>errors.push(e.message));page.on('crash',()=>errors.push('Browser renderer crashed'));
   await page.route('**/*',route=>{
    const u=new URL(route.request().url()),p=u.pathname;
    if(u.origin===url)return route.continue();
@@ -155,6 +155,17 @@ const server=http.createServer((req,res)=>{
   assert.match(await page.locator('#map-interval').innerText(),/kein Tornadonachweis/);
   assert.equal(requests.filter(s=>new URL(s).pathname.endsWith('/live-imagery.json')).length,1);
   assert.ok(!requests.some(s=>/\/main\/data\/(icon-d2|icon-eu|ifs|gfs|aifs)\.json(?:\.gz)?(?:\?|$)/.test(s)),'no all-fields country package when the native packets suffice');
+  // Exercise the recorded navigation and explicit canvas disposal.
+  await page.locator('#map-full-close').click();
+  await page.locator('[data-page="weather"]').click();
+  await page.waitForFunction(()=>document.querySelector('#page-weather').classList.contains('active')&&document.querySelector('#model-canvas').width===1&&document.querySelector('#model-canvas').height===1);
+  await page.locator('#weather-right .parameter-panel').scrollIntoViewIfNeeded();
+  await page.waitForTimeout(800);assert.ok(await page.locator('.hero .temp').textContent());
+  await page.locator('[data-page="map"]').click();
+  await page.waitForFunction(()=>document.querySelector('#model-canvas').width>1);
+  await page.locator('[data-page="weather"]').click();
+  await page.waitForFunction(()=>document.querySelector('#model-canvas').width===1);
+  assert.deepEqual(errors,[]);
   // Simulate the real failure: classification delivery expires but wet radar
   // and a fresh ground report still confirm snow; forecast rain cannot.
   groundFallback=true;

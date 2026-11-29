@@ -121,7 +121,7 @@ function dayRow(d,i){
  const warningNote=i===1?'<div class="day-warning">'+ui('alert',17)+'<span>Glätte · 05–09 Uhr und 17–20 Uhr<br>Besonders auf Nebenstrecken und Brücken.</span></div>':'';
  return '<button class="day" data-day="'+i+'" aria-expanded="'+(openDay===i)+'"><div><div class="dayname">'+d[0]+warning+'</div><div class="daydate">'+d[1]+'</div></div>'+weather(d[4],d[5])+'<div class="tempgroup">'+forecastTemperature(d[2]+location.offset,'low')+'<div class="range"><div class="range-fill" style="left:'+left+'%;width:'+width+'%;'+forecastTempGradient(d[2]+location.offset,d[3]+location.offset)+'"></div></div>'+forecastTemperature(d[3]+location.offset,'high')+'</div>'+ui('chevron',18,'chev')+'</button>'+(openDay===i?'<div class="day-open"><p class="day-summary">'+d[5]+'</p>'+warningNote+'<div class="period-grid">'+d[6].map((p,j)=>'<div class="period"><span>'+p[0]+'</span>'+weather(p[2])+'<b>'+forecastTemperature(p[1]+location.offset)+'</b><span class="rain">'+p[3]+' %</span><span class="rain">'+fmt(extra.prec[j])+' mm</span>'+((i===1&&(j===0||j===2))?'<span class="period-risk">Glätte</span>':'')+'</div>').join('')+'</div><p class="section-label">Tageswerte</p><div class="day-values">'+daysValues.map(parameterValue).join('')+'</div></div>':'')
 }
-function setPage(page){if(page!=='map')stopPlay();activePage=page;document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id==='page-'+page));document.querySelectorAll('[data-page]').forEach(b=>{b.classList.toggle('active',b.dataset.page===page);if(b.dataset.page===page)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});window.scrollTo(0,0);if(weatherRealEnabled&&page==='weather')renderWeather();if(weatherRealEnabled&&page==='warnings')renderLocalWarnings();if(weatherRealEnabled&&page==='expert')renderRealExpert();if(page==='map'){renderMap();if(mapSource==='model'&&modelDataMode==='real')fetchMapAvailability(mapModel);else{fetchLiveImagery();if(liveLayer==='doppler')fetchDoppler();if(solarLayers.has(liveLayer))fetchSolar();}}if(page==='hazards')window.WeatherHazards?.open()}
+function setPage(page){if(page!=='map')stopPlay();if(activePage==='map'&&page!=='map')releaseMapGraphics();activePage=page;document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id==='page-'+page));document.querySelectorAll('[data-page]').forEach(b=>{b.classList.toggle('active',b.dataset.page===page);if(b.dataset.page===page)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});window.scrollTo(0,0);if(weatherRealEnabled&&page==='weather')renderWeather();if(weatherRealEnabled&&page==='warnings')renderLocalWarnings();if(weatherRealEnabled&&page==='expert')renderRealExpert();if(page==='map'){renderMap();if(mapSource==='model'&&modelDataMode==='real')fetchMapAvailability(mapModel);else{fetchLiveImagery();if(liveLayer==='doppler')fetchDoppler();if(solarLayers.has(liveLayer))fetchSolar();}}if(page==='hazards')window.WeatherHazards?.open()}
 window.WEATHER_APP_CONTEXT={getLocation:()=>{
  const point=homeLocationPoint(location);
  return point?{...location,lon:point[0],lat:point[1]}:null;
@@ -1430,9 +1430,9 @@ function mapFieldRequirements(d,p,h){
  const keys=diagnosticKeys(id)|| (id==='radiation'?['solarTotal']:id==='conv'?['convTotal']:id==='strat'?['convTotal','rainTotal']:interval?['rainTotal']:[id]);
  return keys.flatMap(k=>interval?[[h,k],[h-interval,k]]:[[h,k]]);
 }
-const nativeFieldQueue=[];let nativeFieldActive=0;
+const nativeFieldQueue=[];let nativeFieldActive=0,nativeMapEpoch=0;
 function pumpNativeFields(){
- while(nativeFieldActive<6&&nativeFieldQueue.length){
+ while(nativeFieldActive<2&&nativeFieldQueue.length){
   const job=nativeFieldQueue.shift();nativeFieldActive++;
   job.run().then(job.resolve,()=>job.resolve(false)).finally(()=>{nativeFieldActive--;pumpNativeFields()});
  }
@@ -1450,8 +1450,11 @@ function fetchNativeMapFields(d,p,h,priority=true){
    return nativeFieldLoading.get(key);
   }
   if(Date.now()-(nativeFieldFailures.get(key)||0)<10000)return Promise.resolve(false);
+  const epoch=nativeMapEpoch;
   const run=async()=>{
+   if(epoch!==nativeMapEpoch)return null;
    const v=await nativeMapRead(d.file,t+'-'+k+'.json.gz',true,d.generated);
+   if(epoch!==nativeMapEpoch)return null;
    if(!v||v.schema!==2||v.run!==d.run||v.generated!==d.generated||v.hour!==t||v.field!==k||typeof v.values!=='string'){
     // The rolling generated branch may have changed during the download.
     if(v&&v.generated!==d.generated)nativeMapChecks.delete(d.file);
@@ -4149,8 +4152,28 @@ let mapModel='ICON-D2',mapRun=12,mapHour=0,mapZoom=1,mapPoint=null,mapPointName=
 const mapCanvas=el('model-canvas');
 const mapBuffer=document.createElement('canvas');
 const modelRasterCache=new Map();
+function freeCanvas(c){if(c){c.width=1;c.height=1;}}
+function clearModelRasters(){for(const r of modelRasterCache.values())freeCanvas(r.canvas);modelRasterCache.clear();}
 const mapSnapshot=document.createElement('canvas');
 let snapshotBounds=null,snapshotKey='',mapGesture=false,gestureTimer=null;
+function releaseMapGraphics(){
+ if(mapFrame!==null){cancelAnimationFrame(mapFrame);mapFrame=null}
+ if(gestureTimer!==null){clearTimeout(gestureTimer);gestureTimer=null}
+ mapGesture=false;snapshotBounds=null;snapshotKey='';mapView=null;
+ clearModelRasters();
+ for(const c of [mapCanvas,mapSnapshot,mapBuffer,terrainCanvas,liveBuffer])freeCanvas(c);
+ terrainRenderKey='';liveRasterKey='';terrainCanvas=null;liveBuffer=null;
+ for(const r of ownRadarCache.values())freeCanvas(r.canvas);ownRadarCache.clear();
+ if(radarRasterJob?.timeout)clearTimeout(radarRasterJob.timeout);
+ radarRasterJob=null;radarRasterWorker?.terminate();radarRasterWorker=null;
+ if(radarWarmTimer!==null){clearTimeout(radarWarmTimer);radarWarmTimer=null}
+ radarModelCellCache.clear();nowcastMapFrames.clear();brightRadarFrames.clear();brightForecastFrames.clear();
+ for(const c of observationImages.values())freeCanvas(c);observationImages.clear();
+ demQueue=[];demVisible=[];demCache.clear();tileQueue=[];tileActive=[];tileViewKey='';tileCache.clear();
+ nativeMapEpoch++;for(const q of nativeFieldQueue.splice(0))q.resolve(null);
+ for(const d of nativeMapModels.values())d.decoded.clear();
+}
+
 const modelSelect=el('map-model'),parameterSelect=el('map-parameter');
 const fields=Object.fromEntries(mapParameters.map(p=>[p.id,p]));
 const mapOptions=()=>mapLayer==='hail'&&mapSource==='model'?['ICON-D2-RUC']:Object.keys(mapModels).filter(m=>m!=='ICON-D2-RUC'&&(mapRegion==='Deutschland'||m!=='ICON-D2'));
@@ -4327,26 +4350,33 @@ function drawModelCells(ctx,b,p){
  const x0=Math.max(0,Math.floor((b.west-g.west)/dx+.5)),x1=Math.min(g.nx-1,Math.ceil((b.east-g.west)/dx+.5));
  const y0=Math.max(0,Math.floor((b.south-g.south)/dy+.5)),y1=Math.min(g.ny-1,Math.ceil((b.north-g.south)/dy+.5));
  if(x1<x0||y1<y0)return;const w=x1-x0+1,h=y1-y0+1;
- const baseKey=[d.model,d.file,d.generated,d.run,p.id,mapHour,native?.meta.generated||''].join('/'),tile=64,start=performance.now();let pending=false;
+ const baseKey=[d.model,d.file,d.generated,d.run,p.id,mapHour,native?.meta.generated||''].join('/'),tile=64,start=performance.now();let pending=false,worked=false;
  ctx.fillStyle='#5f6e7d';ctx.fillRect(0,0,b.w,b.h);
- // Fixed geographical tiles survive pan and zoom. Yield between tiles instead
- // of blocking the main thread with a full-resolution viewport raster.
- for(let ty=Math.floor(y0/tile)*tile;ty<=y1;ty+=tile)for(let tx=Math.floor(x0/tile)*tile;tx<=x1;tx+=tile){
- const x0=tx,y0=ty,x1=Math.min(g.nx-1,tx+tile-1),y1=Math.min(g.ny-1,ty+tile-1),w=x1-x0+1,h=y1-y0+1,key=baseKey+'/'+tx+'/'+ty;
- let modelRaster=modelRasterCache.get(key);
- if(!modelRaster){if(performance.now()-start>7){pending=true;continue}modelRaster=document.createElement('canvas');modelRaster.width=w;modelRaster.height=h;const buf=modelRaster.getContext('2d'),img=buf.createImageData(w,h);
+ // One native-resolution canvas, rather than hundreds of separate backing stores.
+ let entry=modelRasterCache.get(baseKey);
+ if(!entry){
+  clearModelRasters();
+  if(!Number.isInteger(g.nx)||!Number.isInteger(g.ny)||g.nx*g.ny>2000000)return;
+  const canvas=document.createElement('canvas');canvas.width=g.nx;canvas.height=g.ny;
+  const buf=canvas.getContext('2d');if(!buf){freeCanvas(canvas);return}
+  entry={canvas,buf,done:new Set()};modelRasterCache.set(baseKey,entry);
+ }
  const directId=({synoptic:'z500',syn850:'t850',syn500:'t500',rh:'rh2'})[p.id]||p.id,direct=!native&&p.id!=='jet'&&!diagnosticKeys(p.id)&&!/^rain\d+$/.test(p.id)&&!['rainrate','radiation','conv','strat'].includes(p.id)?d.decoded.get(mapHour+'/'+directId):null;
  const scale=d.scales?.[directId]??g.scale,parameter=['rainrate','radiation'].includes(p.id)?{...p,mapIntervalHours:mapInterval(d,p.id,mapHour)}:p;
- for(let j=0;j<h;j++)for(let i=0;i<w;i++){
-  const x=x0+i,y=y1-j,lon=g.west+x*dx,lat=g.south+y*dy,raw=direct?.[y*g.nx+x],v=native?nativeMapTemperatureValue(native,lon,lat):direct?(raw===g.missing?NaN:raw*scale):realModelValue(d,parameter,lon,lat,mapHour);
-  const c=Number.isFinite(v)?colorAt(p,v):[95,110,125],n=(j*w+i)*4;
-  img.data[n]=c[0];img.data[n+1]=c[1];img.data[n+2]=c[2];img.data[n+3]=255;
+ for(let ty=Math.floor(y0/tile)*tile;ty<=y1;ty+=tile)for(let tx=Math.floor(x0/tile)*tile;tx<=x1;tx+=tile){
+  const key=tx+'/'+ty;if(entry.done.has(key))continue;
+  if(worked&&performance.now()-start>7){pending=true;continue}
+  const right=Math.min(g.nx-1,tx+tile-1),top=Math.min(g.ny-1,ty+tile-1),w=right-tx+1,h=top-ty+1,img=entry.buf.createImageData(w,h);
+  for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+   const x=tx+i,y=top-j,lon=g.west+x*dx,lat=g.south+y*dy,raw=direct?.[y*g.nx+x],v=native?nativeMapTemperatureValue(native,lon,lat):direct?(raw===g.missing?NaN:raw*scale):realModelValue(d,parameter,lon,lat,mapHour);
+   const c=Number.isFinite(v)?colorAt(p,v):[95,110,125],n=(j*w+i)*4;
+   img.data[n]=c[0];img.data[n+1]=c[1];img.data[n+2]=c[2];img.data[n+3]=255;
+  }
+  entry.buf.putImageData(img,tx,g.ny-1-top);entry.done.add(key);worked=true;
  }
- buf.putImageData(img,0,0);modelRasterCache.set(key,modelRaster);}
- else{modelRasterCache.delete(key);modelRasterCache.set(key,modelRaster)}
- const [left,top]=xy(g.west+(x0-.5)*dx,g.south+(y1+.5)*dy,b),[right,bottom]=xy(g.west+(x1+.5)*dx,g.south+(y0-.5)*dy,b);
- ctx.save();ctx.imageSmoothingEnabled=false;ctx.drawImage(modelRaster,left,top,right-left,bottom-top);ctx.restore();
- }if(pending)scheduleMap();else while(modelRasterCache.size>Math.max(384,Math.ceil((x1-x0+1)/tile+1)*Math.ceil((y1-y0+1)/tile+1)))modelRasterCache.delete(modelRasterCache.keys().next().value);
+ const [left,top]=xy(g.west-.5*dx,g.south+(g.ny-.5)*dy,b),[right,bottom]=xy(g.west+(g.nx-.5)*dx,g.south-.5*dy,b);
+ ctx.save();ctx.imageSmoothingEnabled=false;ctx.drawImage(entry.canvas,left,top,right-left,bottom-top);ctx.restore();
+ if(pending)scheduleMap();
 }
 function drawMap(fast=false){
  const p=fields[mapLayer],b=bounds();mapView=b;
