@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {createECDH,randomBytes} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+import {DatabaseSync} from 'node:sqlite';
 import {modelEvents,radarEvents,stormEvents,planNotifications,normalizePlaces,selectEvents} from '../cloudflare/push/decisions.mjs';
-import worker,{validSubscription,deliver,payload} from '../cloudflare/push/worker.mjs';
+import worker,{validSubscription,deliver,payload,tick,consumeMessage} from '../cloudflare/push/worker.mjs';
 const require=createRequire(new URL('../cloudflare/push/package.json',import.meta.url));
 const webpush=require('web-push');
 const t=Date.parse('2026-11-29T16:45:00Z')/1000,p=[7.84,50.56];
@@ -45,3 +47,50 @@ const body=payload([one],env.APP_URL,t);assert.match(body.body,/Freilingen/);ass
 assert.equal((await worker.fetch(new Request('https://example.test/api/weather-push/config'),{})).status,503);
 assert.equal((await worker.fetch(new Request('https://example.test/api/weather-push/config',{headers:{Origin:'https://evil.test'}}),{APP_ORIGIN:'https://example.test'})).status,403);
 console.log('PASS: shared warning tiles, exact 12h gate, freezing drizzle, place isolation, deduplication, escalation, encrypted Web Push request and expiry handling.');
+
+ // Real SQLite schema with a minimal D1 adapter; no real provider calls.
+ const sqlite=new DatabaseSync(':memory:');
+ sqlite.exec(readFileSync(new URL('../cloudflare/push/schema.sql',import.meta.url),'utf8'));
+ const db={prepare(sql){const st=sqlite.prepare(sql);return {bind(...args){return {async first(){return st.get(...args)??null},async all(){return {results:st.all(...args)}},async run(){return {meta:{changes:Number(st.run(...args).changes)}}}}}}}};
+ const messages=[];
+ const env2={...env,APP_ORIGIN:'https://example.test',PUSH_DB:db,PUSH_QUEUE:{async send(body){messages.push(body)},async sendBatch(batch){assert.ok(batch.length<=100);messages.push(...batch.map(x=>x.body))}},PUSH_RATE_LIMITER:{async limit(){return {success:true}}}};
+ const insert=sqlite.prepare('INSERT INTO subscribers(id,subscription,places,min_level,updated) VALUES(?,?,?,?,?)');
+ for(let i=1;i<=421;i++)insert.run(i.toString(16).padStart(64,'0'),JSON.stringify(subscription),JSON.stringify([place]),2,i);
+ const {cycle}=await tick(env2,t);
+ assert.equal(messages.length,1);
+ const source=async()=>[one];let deliveries=0;
+ const provider=async()=>{deliveries++;return new Response(null,{status:201})};
+ const jobs=[];
+ while(messages.length){const m=messages.shift();if(m.type==='scan')assert.equal(await consumeMessage(env2,m,t,source,provider),true);else jobs.push(m)}
+ assert.equal(jobs.flatMap(j=>j.ids).length,421,'all subscribers, not only first ten');
+ assert.equal(new Set(jobs.flatMap(j=>j.ids)).size,421,'no missed or duplicated IDs at page boundary');
+ assert.ok(jobs.every(j=>j.ids.length<=5));
+ for(const job of jobs.slice(0,5))assert.equal(await consumeMessage(env2,job,t,source,provider),true);
+ assert.equal(deliveries,25);
+ await consumeMessage(env2,jobs[0],t,source,provider);
+ assert.equal(deliveries,25,'replayed queue job cannot resend');
+ await consumeMessage(env2,{...jobs[0],cycle:cycle+300},t+300,source,provider);
+ assert.equal(deliveries,25,'next five minute cycle cannot resend same event');
+ assert.equal(await consumeMessage(env2,jobs[5],t,source,async()=>new Response(null,{status:429})),false,'provider failure requests retry');
+ assert.equal(await consumeMessage(env2,jobs[5],t+60,source,provider),true);
+ assert.equal(deliveries,30);
+ await consumeMessage(env2,jobs[6],t,source,async()=>new Response(null,{status:410}));
+ assert.equal(sqlite.prepare('SELECT count(*) AS n FROM subscribers WHERE id=?').get(jobs[6].ids[0]).n,0);
+ assert.equal(await consumeMessage(env2,jobs[7],t+600,source,provider),true,'old jobs expire');
+ assert.equal(deliveries,30);
+ const auth=randomBytes(32).toString('base64url'),headers={Origin:env2.APP_ORIGIN,Authorization:'Bearer '+auth,'Content-Type':'application/json'};
+ const request=(path,method,body)=>new Request(env2.APP_URL+'api/weather-push/'+path,{method,headers,...(body?{body:JSON.stringify(body)}:{})});
+ const oldFetch=globalThis.fetch;
+ try{
+  globalThis.fetch=async(url,opts)=>{assert.equal(url,subscription.endpoint);assert.equal(opts.headers['Content-Encoding'],'aes128gcm');return new Response(null,{status:201})};
+  const reg=await worker.fetch(request('subscription','PUT',{subscription,places:[place],minLevel:2}),env2);
+  assert.equal(reg.status,200);assert.equal((await reg.json()).enabled,true);
+  const test=await worker.fetch(request('test','POST'),env2);assert.equal(test.status,200);
+  assert.deepEqual(await test.json(),{accepted:true,delivered:false});
+  assert.equal((await worker.fetch(request('test','POST'),env2)).status,429);
+  assert.equal((await worker.fetch(request('subscription','DELETE'),env2)).status,200);
+  assert.equal((await worker.fetch(request('test','POST'),env2)).status,404);
+  const denied=await worker.fetch(request('subscription','PUT',{subscription,places:[place],minLevel:2}),{...env2,PUSH_RATE_LIMITER:{async limit(){return {success:false}}}});
+  assert.equal(denied.status,429);
+ }finally{globalThis.fetch=oldFetch;sqlite.close()}
+ console.log('PASS: 421-subscription pagination, queue replay, next-cycle deduplication, provider retry, expiry, registration, test notification, cooldown and opt-out.');
