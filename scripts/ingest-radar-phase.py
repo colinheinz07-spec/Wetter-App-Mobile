@@ -27,14 +27,14 @@ def string(value):
 def stamp(attrs, prefix=''):
     return dt.datetime.strptime(string(attrs[prefix+'date'])+string(attrs[prefix+'time']), '%Y%m%d%H%M%S').replace(tzinfo=dt.timezone.utc)
 
-def decode(blob, now):
+def decode(blob, now, max_age_minutes=25):
     with h5py.File(io.BytesIO(blob), 'r') as h:
         where = h['where'].attrs
         d = h['dataset1']; what = d['what'].attrs
         time = stamp(what, 'end')
         if string(what['prodname']) != 'HymecNG_top_view' or time != stamp(what, 'start') or time != stamp(h['what'].attrs):
             raise ValueError('Not a HymecNG surface analysis')
-        if not now-dt.timedelta(minutes=25) <= time <= now:
+        if not now-dt.timedelta(minutes=max_age_minutes) <= time <= now:
             raise ValueError(f'Invalid scan time {time}')
         item = d['data1']; meta = item['what'].attrs; raw = item['data'][...]
         if string(meta['quantity']) != 'CLASS' or float(meta['gain']) != 1 or float(meta['offset']) != 0:
