@@ -3777,6 +3777,21 @@ function selectedSatelliteInfo(){
  const mask=past?cth?.value??null:null,frame=null;
  return {satellite:true,timeline:true,date:new Date(time),img,imageTime,imageBounds,mask,prediction,hold,frame,available:!!(img||mask||prediction||hold),source:past?(mask?.source||(img?'© EUMETSAT / NASA · GeoColour':'Keine Satellitenmessung zum Zeitpunkt')):prediction?.source||(hold?'Letzte Satellitenmessung · Nowcast nicht verfügbar':'Keine Satellitendaten · kein Nowcast')};
 }
+// Display-only resampling: leave native rate/phase cells, timestamps and
+// point samples untouched. No blurred copy, filter, or extra full-size buffer.
+function drawSmoothRadarImage(ctx,image,x,y,width,height){
+ ctx.save();
+ try{
+  ctx.imageSmoothingEnabled=true;
+  if('imageSmoothingQuality' in ctx)ctx.imageSmoothingQuality='high';
+  ctx.drawImage(image,x,y,width,height);
+ }finally{ctx.restore()}
+}
+function drawSmoothRadarRaster(ctx,b,image,bounds){
+ const [west,south,east,north]=bounds;
+ const [x,y]=xy(west,north,b),[right,bottom]=xy(east,south,b);
+ drawSmoothRadarImage(ctx,image,x,y,right-x,bottom-y);
+}
 function drawTimelineRaster(ctx,b,canvas,bounds){
  const [west,south,east,north]=bounds;
  const [x,y]=xy(west,north,b),[right,bottom]=xy(east,south,b);
@@ -3847,7 +3862,7 @@ function dwdOriginalStatus(time){
 }
 function drawDwdOriginal(ctx,b,time){
  const frame=dwdOriginalFrame(time);if(!frame)return;
- ctx.save();ctx.imageSmoothingEnabled=false;drawTimelineRaster(ctx,b,frame.image,dwdOriginalBounds);ctx.restore();
+ drawSmoothRadarRaster(ctx,b,frame.image,dwdOriginalBounds);
 }
 
 let lastSatelliteRadar=null,lastSatelliteObservation=null;
@@ -4394,7 +4409,7 @@ function ownRadarDescription(frame){if(frame?.advection)return 'Beobachtungsbasi
 function drawRealRadar(ctx,b,date,onChange=scheduleMap,allowOlder=false,mode='radar',cloud=true){
  const requested=ownRadarFrame(date,allowOlder);
  if(cloud&&mode==='radar')drawSatelliteClouds(ctx,b,satelliteLayerInfo());
- try{if(requested)ownRadarRaster(requested,mode);const frame=readyRadarFrame(requested,mode,allowOlder),img=frame&&ownRadarRaster(frame,mode);if(img){const g=frame.grid,[x,y]=xy(g.west-g.step/2,g.south+(g.ny-.5)*g.step,b),[right,bottom]=xy(g.west+(g.nx-.5)*g.step,g.south-g.step/2,b),smooth=ctx.imageSmoothingEnabled;ctx.imageSmoothingEnabled=false;ctx.drawImage(img,x,y,right-x,bottom-y);ctx.imageSmoothingEnabled=smooth;return frame.key===requested?.key?'ready':'cached'}}catch{}
+ try{if(requested)ownRadarRaster(requested,mode);const frame=readyRadarFrame(requested,mode,allowOlder),img=frame&&ownRadarRaster(frame,mode);if(img){const g=frame.grid,[x,y]=xy(g.west-g.step/2,g.south+(g.ny-.5)*g.step,b),[right,bottom]=xy(g.west+(g.nx-.5)*g.step,g.south-g.step/2,b);drawSmoothRadarImage(ctx,img,x,y,right-x,bottom-y);return frame.key===requested?.key?'ready':'cached'}}catch{}
  if(!requested&&typeof fetch==='function'){if(allowOlder){fetchOperaRadar();fetchSwissRadar();if(!ownRadarFresh(radarPointData,12))fetchBrightRadar()}else fetchNowcastMapFrame(date)}
  return 'loading';
 }
@@ -4891,7 +4906,7 @@ function drawMapGesture(){
  if(s&&snapshotKey===mapContentKey()&&b.w===s.w&&b.h===s.h){
   const [x,y]=xy(s.west,s.north,b),[right,bottom]=xy(s.east,s.south,b),w=right-x,h=bottom-y;
   if(w>0&&h>0){
-   ctx.fillStyle='#8393a2';ctx.fillRect(0,0,b.w,b.h);ctx.imageSmoothingEnabled=false;ctx.drawImage(mapSnapshot,x,y,w,h);mapView=b;return;
+   ctx.fillStyle='#8393a2';ctx.fillRect(0,0,b.w,b.h);if(mapSource==='live'&&terrainMode!=='topo'&&['satellite','radar','types','snowfall'].includes(liveLayer))drawSmoothRadarImage(ctx,mapSnapshot,x,y,w,h);else{ctx.imageSmoothingEnabled=false;ctx.drawImage(mapSnapshot,x,y,w,h)}mapView=b;return;
   }
  }
  drawMap(true);
