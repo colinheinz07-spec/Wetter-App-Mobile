@@ -1176,7 +1176,7 @@ function loadPreferences(){
  try{
   const raw=JSON.parse(localStorage.getItem(preferenceKey)||'null');if(!raw||typeof raw!=='object')return defaults;
   const favorites=Array.isArray(raw.favorites)?raw.favorites.map(storedPlace).filter(Boolean):[];
-  return {theme:['system','dark','light'].includes(raw.theme)?raw.theme:defaults.theme,startup:['last','gps','favorite'].includes(raw.startup)?raw.startup:'last',push:raw.push===true,minLevel:Number.isInteger(raw.minLevel)&&raw.minLevel>=1&&raw.minLevel<=5?raw.minLevel:2,warnScope:['current','favorites-current','favorites'].includes(raw.warnScope)?raw.warnScope:defaults.warnScope,favorites:favorites.filter((p,i,a)=>a.findIndex(q=>q.id===p.id)===i).slice(0,100),last:storedPlace(raw.last)};
+  return {theme:['system','dark','light'].includes(raw.theme)?raw.theme:defaults.theme,startup:['last','gps','favorite'].includes(raw.startup)?raw.startup:'last',push:raw.push===true,minLevel:Number.isInteger(raw.minLevel)&&raw.minLevel>=2&&raw.minLevel<=5?raw.minLevel:2,warnScope:['current','favorites-current','favorites'].includes(raw.warnScope)?raw.warnScope:defaults.warnScope,favorites:favorites.filter((p,i,a)=>a.findIndex(q=>q.id===p.id)===i).slice(0,100),last:storedPlace(raw.last)};
  }catch{return defaults}
 }
 let preferences=defaultPreferences(),geoRequestId=0,locationIsGps=false,geoStatus='';
@@ -1187,12 +1187,13 @@ function toggleFavorite(p){
  const stored=storedPlace(p);if(!stored)return;
  const i=preferences.favorites.findIndex(q=>q.id===stored.id);
  if(i>=0)preferences.favorites.splice(i,1);else if(preferences.favorites.length<100)preferences.favorites.push(stored);
- savePreferences();renderQuickPlaces();renderPreferenceControls();if(el('location-dialog').classList.contains('open'))drawPlaceResults();
+ savePreferences();syncWarningPush();renderQuickPlaces();renderPreferenceControls();if(el('location-dialog').classList.contains('open'))drawPlaceResults();
 }
 function rememberWeatherPlace(p,fromGps=false){
  geoRequestId++;locationIsGps=fromGps;geoStatus='';
  // Automatic GPS results do not overwrite the manually selected fallback.
  if(!fromGps){preferences.last=storedPlace(p);savePreferences()}
+ syncWarningPush();
 }
 function applyTheme(){
  const dark=preferences.theme==='dark'||(preferences.theme==='system'&&!(typeof matchMedia==='function'&&matchMedia('(prefers-color-scheme: light)').matches));
@@ -1236,6 +1237,17 @@ function requestCurrentPlace(){
   selectWeatherPlace(p,{fromGps:true});geoStatus='Standort · nächster Ort: '+p.name;renderQuickPlaces();renderPreferenceControls();
  },err=>finish(err.code===1?'Standortfreigabe fehlt. Du kannst jederzeit einen Ort manuell auswählen.':'Standort momentan nicht verfügbar. Bitte erneut versuchen.'),{enableHighAccuracy:false,timeout:10000,maximumAge:300000})}catch{finish('Der Browser erlaubt momentan keinen Standortzugriff. Bitte einen Ort auswählen.')}
 }
+function pushPreferences(){
+ const current=storedPlace(location),favorites=savedPlaces(),places=preferences.warnScope==='current'?[current]:preferences.warnScope==='favorites'?favorites:[current,...favorites];
+ const valid=places.filter(p=>p&&p.countryCode==='DE').filter((p,i,a)=>a.findIndex(q=>q.id===p.id)===i);
+ return {enabled:preferences.push,minLevel:Math.max(2,preferences.minLevel),places:valid};
+}
+function syncWarningPush(interactive=false){
+ const p=globalThis.WeatherPush;if(!p)return Promise.resolve(false);
+ if(!preferences.push&&!interactive&&!p.hasRegistration())return Promise.resolve(false);
+ if(preferences.push&&!interactive&&!p.hasRegistration())return Promise.resolve(false);
+ return p.set(pushPreferences(),interactive);
+}
 function initPreferences(){
  preferences=loadPreferences();applyTheme();
  if(typeof matchMedia==='function'){
@@ -1254,12 +1266,13 @@ function initPreferences(){
  el('pref-gps-now').addEventListener('click',requestCurrentPlace);
  el('pref-add-place').addEventListener('click',openDialog);
  for(const [id,key] of [['pref-theme','theme'],['pref-startup','startup'],['pref-level','minLevel'],['pref-scope','warnScope']]){
-  el(id).addEventListener('change',e=>{preferences[key]=key==='minLevel'?Number(e.target.value):e.target.value;savePreferences();if(key==='theme')applyTheme();if(key==='startup'){geoRequestId++;geoStatus='';if(preferences.startup==='gps')requestCurrentPlace();}renderPreferenceControls();renderQuickPlaces()});
+  el(id).addEventListener('change',e=>{preferences[key]=key==='minLevel'?Number(e.target.value):e.target.value;savePreferences();if(key==='minLevel'||key==='warnScope')syncWarningPush();if(key==='theme')applyTheme();if(key==='startup'){geoRequestId++;geoStatus='';if(preferences.startup==='gps')requestCurrentPlace();}renderPreferenceControls();renderQuickPlaces()});
  }
- el('pref-push').addEventListener('change',e=>{preferences.push=e.target.checked;savePreferences();renderPreferenceControls()});
- el('pref-reset').addEventListener('click',()=>{if(!window.confirm('Alle lokal gespeicherten Favoriten und Einstellungen zurücksetzen?'))return;geoRequestId++;preferences=defaultPreferences();locationIsGps=false;geoStatus='';savePreferences();applyTheme();renderPreferenceControls();renderQuickPlaces()});
+ el('pref-push').addEventListener('change',e=>{preferences.push=e.target.checked;savePreferences();renderPreferenceControls();const checkbox=e.target;checkbox.disabled=true;syncWarningPush(true).then(ok=>{if(preferences.push&&!ok){preferences.push=false;savePreferences();renderPreferenceControls()}}).finally(()=>checkbox.disabled=false)});
+ el('pref-reset').addEventListener('click',()=>{if(!window.confirm('Alle lokal gespeicherten Favoriten und Einstellungen zurücksetzen?'))return;geoRequestId++;preferences=defaultPreferences();syncWarningPush(true);locationIsGps=false;geoStatus='';savePreferences();applyTheme();renderPreferenceControls();renderQuickPlaces()});
  document.querySelectorAll('[data-info]').forEach(b=>b.addEventListener('click',()=>openInfo(b.dataset.info)));
- renderPreferenceControls();renderQuickPlaces();
+ if(preferences.push&&!globalThis.WeatherPush?.hasRegistration()){preferences.push=false;savePreferences()}
+ renderPreferenceControls();renderQuickPlaces();syncWarningPush();window.addEventListener('online',()=>syncWarningPush());
  if(preferences.startup==='gps')requestCurrentPlace();
 }
 const infoPages={
