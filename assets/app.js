@@ -2634,6 +2634,14 @@ function shortRangeFrameValue(f,id){
  if(id==='winddir'&&f?.interpolated){const a=shortRangeFrameValue(f.before,id),b=shortRangeFrameValue(f.after,id);return Number.isFinite(a)&&Number.isFinite(b)?(a+(((b-a+540)%360)-180)*f.fraction+360)%360:NaN;}
  return id==='rh2'?frameHumidity(f):frameVal(f,id);
 }
+function shortRangeFogForecast(h,current,values,weather){
+ const fog=current.weather,lead=(h.end-current.now)/HOUR_MS;
+ if(!fog?.fogObserved||!Number.isFinite(fog.fogTime)||current.now-fog.fogTime>30*60000||fog.fogTime>current.now||lead<=0||lead>2)return weather;
+ if(!Number.isFinite(h.rain)||h.rain>=.1||!(/^(0[1-9]|10)_/.test(weather?.icon||'')))return weather;
+ const t=values.temp2,td=values.dew,rh=values.rh2,wind=values.wind;
+ if(![t,td,rh,wind].every(Number.isFinite)||t-td<-.2||t-td>1.2||rh<93||wind>12||wind<0)return weather;
+ return {icon:t<=0?'66_gefrierender_nebel':'43_nebel',condition:t<=0?'Gefrierender Nebel möglich':'Nebel wahrscheinlich',source:'Kurzfristprognose · beobachteter Nebel + fortbestehende bodennahe Sättigung; keine prognostizierte Messsichtweite'};
+}
 function applyCurrentHour(h,current){
  if(!current)return h;
  const sample=current.temperature,valid=['observation','analysis','estimate'].includes(sample?.kind)&&Number.isFinite(sample.value);
@@ -2662,7 +2670,7 @@ function applyCurrentHour(h,current){
   }
  }
  const sky=/^(0[1-9]|10)_/.test(h.weather?.icon||'');
- const weather=adjustedFields.includes('cloud')&&sky?{...cloudWeather(cloud,isNightAt(h.end,h.point)),source:'Kurzfristprognose · örtliche Analyse + Modelltrend'}:h.weather;
+ const weather=shortRangeFogForecast(h,current,forecastValues,adjustedFields.includes('cloud')&&sky?{...cloudWeather(cloud,isNightAt(h.end,h.point)),source:'Kurzfristprognose · örtliche Analyse + Modelltrend'}:h.weather);
  return {...h,cloud,temperature,weather,forecastValues,nowcastAdjusted:adjustedFields.length>0,adjustedFields};
 }
 function hourlyField(h,id){
@@ -3085,7 +3093,7 @@ function currentFogWeather(point,now){
  if(!fog||!Number.isFinite(fog.time)||fog.time>now||now-fog.time>60*60000)return null;
  if(fog.state==='observed'){
   const dense=Number.isFinite(fog.visibility)&&fog.visibility<200;
-  return {icon:dense?'44_dichter_nebel':'43_nebel',condition:dense?'Dichter Nebel':'Nebel',source:fog.source+(Number.isFinite(fog.visibility)?' · Sicht '+Math.round(fog.visibility)+' m':'')+' · bodennah beobachtet'};
+  return {icon:dense?'44_dichter_nebel':'43_nebel',condition:dense?'Dichter Nebel':'Nebel',fogObserved:true,fogTime:fog.time,source:fog.source+(Number.isFinite(fog.visibility)?' · Sicht '+Math.round(fog.visibility)+' m':'')+' · bodennah beobachtet'};
  }
  if(fog.state==='risk')return {icon:'43_nebel',condition:'Nebel möglich · nicht bestätigt',source:fog.source+' · Sichtweite nicht gemessen'};
  return null;
