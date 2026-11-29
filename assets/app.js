@@ -4081,8 +4081,13 @@ function radarModelPhase(models,lon,lat){
    // Liquid-coded precipitation near/below freezing is not automatically snow.
    // Prefer explicit freezing/snow codes, otherwise require a plausible profile.
    const liquid=[50,51,52,53,54,55,58,59,60,61,62,63,64,65,80,81,82].includes(ww)||type===1||type===2;
-   if(liquid&&temp<=0&&![4,5,6,8,9,10,11].includes(base)&&![5,6,7,8,12].includes(type))base=1;
-   m.cells[n]=radarProfilePhase(get,base)||1
+   const explicitFrozen=[56,57,66,67,68,69,70,71,72,73,74,75,77,83,84,85,86,87,88,89,90,96,99].includes(ww)||[3,5,6,7,8,12].includes(type);
+   if(!explicitFrozen){
+    const diagnosed=radarProfilePhase(get,1);
+    if(diagnosed===5)base=5;
+    else if(liquid&&temp<=0)base=1;
+   }
+   m.cells[n]=base||1
   }
   if(m.cells[n]>1)return m.cells[n];
  }return 1;
