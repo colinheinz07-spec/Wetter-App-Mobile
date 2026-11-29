@@ -82,8 +82,10 @@ function cellsForPoint(g,p){const x=Math.round((p[0]-g.west)/g.step),y=Math.roun
 // unrelated cells in that contour. Sample the clicked cell only.
 function metricAt(period,kind,n){
  if((['snow','snowMin','snowMax','durationrain','stormhour','iceCause'].includes(kind))&&period.metricVersion!==2)return NaN;
- const m=period.metricValues?.[kind];if(!m||n<0||n*2+1>=m.length)return NaN;
- const v=(m.charCodeAt(n*2)|(m.charCodeAt(n*2+1)<<8))<<16>>16;return v===-32768?NaN:v/10;
+ const m=period.metricValues?.[kind];if(n<0)return NaN;let v;
+ if(m){if(n*2+1>=m.length)return NaN;v=(m.charCodeAt(n*2)|(m.charCodeAt(n*2+1)<<8))<<16>>16;}
+ else {const raw=period.metricPackets?.[kind];if(typeof raw!=='string')return NaN;const i=n*2,j=Math.floor(i/3)*4;try{const b=atob(raw.slice(j,j+8)),o=i%3;if(o+1>=b.length)return NaN;v=(b.charCodeAt(o)|(b.charCodeAt(o+1)<<8))<<16>>16;}catch{return NaN}}
+ return v===-32768?NaN:v/10;
 }
 function areaStats(period,g,kind,n,stage){
  const v=metricAt(period,kind,n),known=Number.isFinite(v),maxFrost=kind==='frost'?metricAt(period,'frostMax',n):NaN;
@@ -146,7 +148,7 @@ function pointPeriods(periods,kind,n){
   const rows=hourlyRows(p,kind);if(!rows||rows.some(r=>r.code[n]===254))return [p];
   return rows.map((r,i)=>({start:p.start+i*3600,end:p.start+(i+1)*3600,warningVersion:3,metricVersion:2,
    decoded:{...p.decoded,[kind]:r.code},metricValues:{...p.metricValues,[kind]:r.value,...(kind==='snow'?{snowMin:r.lo,snowMax:r.hi}:{}),...(kind==='frost'?{frostMax:r.value}:{}),...(kind==='rain'?{rainHour:r.value}:{})},
-   timingDecoded:{frostDaily:p.timingDecoded?.frostDaily}}));
+   metricPackets:{...p.metricPackets,[kind]:r.valuePacket,...(kind==='snow'?{snowMin:r.loPacket,snowMax:r.hiPacket}:{}),...(kind==='frost'?{frostMax:r.valuePacket}:{}),...(kind==='rain'?{rainHour:r.valuePacket}:{})},timingDecoded:{frostDaily:p.timingDecoded?.frostDaily}}));
  });
 }
 function windowBounds(t,window){return window==='now'?[t,t+1]:window==='0-6'?[t,t+21600]:window==='6-12'?[t+21600,t+43200]:window==='12-24'?[t+43200,t+86400]:[t,t+86400]}
@@ -428,12 +430,12 @@ let watchRequest=null,lastWatchCheck=0;
 function decodeRisk(d){
  const size=d.grid.nx*d.grid.ny;
  if(typeof d.terrain==='string'&&d.terrain.length===4*Math.ceil(size*2/3))try{d.terrainRaw=atob(d.terrain)}catch{}
- for(const p of d.periods){p.decoded={};p.metricValues={};
+ for(const p of d.periods){p.decoded={};p.metricValues={};p.metricPackets={};
   for(const k in TYPES){const raw=p.layers[k]&&atob(p.layers[k]),a=new Uint8Array(size);if(raw){for(let i=0;i<a.length;i++)a[i]=raw.charCodeAt(i)}else a.fill(255);p.decoded[k]=a}
-  for(const k of [...Object.keys(METRICS),'iceCause','stormhour','snowMin','snowMax','rainHour','rainStau','frostMax']){const metric=p.metrics?.[k];if(typeof metric==='string'&&metric.length===4*Math.ceil(size*2/3))try{p.metricValues[k]=atob(metric)}catch{}}
+  for(const k of [...Object.keys(METRICS),'iceCause','stormhour','snowMin','snowMax','rainHour','rainStau','frostMax']){const metric=p.metrics?.[k];if(typeof metric==='string'&&metric.length===4*Math.ceil(size*2/3)){p.metricPackets[k]=metric;if(k==='frost'&&p.frostThresholdVersion!==2)try{p.metricValues[k]=atob(metric)}catch{}}}
   if(p.warningVersion===3&&p.timing)try{const s=atob(p.timing.snowStart),e=atob(p.timing.snowEnd);if(s.length===size&&e.length===size)p.timingDecoded={snowStart:Uint8Array.from(s,c=>Math.min(2,c.charCodeAt(0))),snowEnd:Uint8Array.from(e,c=>Math.min(3,c.charCodeAt(0)))};if(p.timingDecoded&&p.timing.frostStart&&p.timing.frostEnd){const a=atob(p.timing.frostStart),b=atob(p.timing.frostEnd);if(a.length===size&&b.length===size){p.timingDecoded.frostStart=Uint8Array.from(a,c=>Math.min(2,c.charCodeAt(0)));p.timingDecoded.frostEnd=Uint8Array.from(b,c=>Math.min(3,c.charCodeAt(0)));}}}catch{}
   if(p.timingDecoded&&p.timing?.frostDaily)try{const a=atob(p.timing.frostDaily);if(a.length===size)p.timingDecoded.frostDaily=Uint8Array.from(a,c=>c.charCodeAt(0)===1?1:0)}catch{}
-  p.hourlyDecoded={};for(const k of ['frost','snow','rain','durationrain','wind']){const rows=p.hourly?.[k];if(!Array.isArray(rows)||rows.length!==3)continue;try{const decoded=rows.map(r=>({code:Uint8Array.from(atob(r.code),c=>c.charCodeAt(0)),value:atob(r.value),...(k==='snow'?{lo:atob(r.lo),hi:atob(r.hi)}:{})}));if(decoded.every(r=>r.code.length===size&&r.value.length===size*2&&(k!=='snow'||r.lo.length===size*2&&r.hi.length===size*2)))p.hourlyDecoded[k]=decoded;}catch{}}
+  p.hourlyDecoded={};for(const k of ['frost','snow','rain','durationrain','wind']){const rows=p.hourly?.[k];if(!Array.isArray(rows)||rows.length!==3)continue;try{const packed=v=>typeof v==='string'&&v.length===4*Math.ceil(size*2/3);if(!rows.every(r=>packed(r.value)&&(k!=='snow'||packed(r.lo)&&packed(r.hi))))continue;const decoded=rows.map(r=>{const raw=atob(r.code),code=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)code[i]=raw.charCodeAt(i);return {code,valuePacket:r.value,...(k==='snow'?{loPacket:r.lo,hiPacket:r.hi}:{})}});if(decoded.every(r=>r.code.length===size))p.hourlyDecoded[k]=decoded;}catch{}}
   if(p.frostThresholdVersion!==2){const a=p.decoded.frost;for(let i=0;i<a.length;i++)a[i]=legacyFrostCode(a[i],metricAt(p,'frost',i));}
  }
 }
@@ -442,16 +444,16 @@ async function refreshWatch(force=false){
  lastWatchCheck=now();
  watchRequest=fetchData('mobile-warning-data','national-watches.json.gz',MOBILE_ROOT).then(d=>{
   if(!fresh(d,5400)||!validRisk(d)||d.grid.step!==.04)throw Error('invalid watch');
-  if(watchRisk&&watchRisk.generated>=d.generated){errorWatch=false;return}
+  if(!force&&typeof MutationObserver==='function'&&!page.classList.contains('active'))return;if(watchRisk&&watchRisk.generated>=d.generated){errorWatch=false;return}
   decodeRisk(d);
   watchRisk=d;areaCache.clear();errorWatch=false;
- }).catch(()=>{errorWatch=true}).finally(()=>{watchRequest=null;if(stage==='upcoming')render()});return watchRequest;
+ }).catch(()=>{errorWatch=true}).finally(()=>{watchRequest=null;if(stage==='upcoming'&&(force||page.classList.contains('active')||typeof MutationObserver==='undefined'))render()});return watchRequest;
 }
 async function refresh(force=false){render();if(request)return request;if(!force&&now()-last<60)return;last=now();const forecast=async()=>{if(!force&&riskData(now())&&now()-lastRiskCheck<300)return;lastRiskCheck=now();let d;try{d=await fetchData('mobile-warning-data','national-risks.json.gz',MOBILE_ROOT);if(!fresh(d,5400)||!validRisk(d))throw Error('invalid forecast')}catch{d=await fetchData('national-risks-data','national-risks.json.gz');if(!fresh(d,5400)||!validRisk(d))throw Error('invalid fallback')}
- if(risk&&d.generated===risk.generated&&d.grid.step===risk.grid.step)return;decodeRisk(d);if(!risk||d.generated>=risk.generated||d.grid.step<risk.grid.step){risk=d;areaCache.clear()}errorR=false};request=Promise.allSettled([fetchData('storm-tracks-data','storm-tracks.json',MOBILE_ROOT).then(d=>{if(!stormFresh(d))throw Error('stale storm tracking');if(!stormData||d.observed>=stormData.observed)stormData=d;errorStorm=false;render()}).catch(()=>{errorStorm=true}),forecast().catch(()=>{errorR=true})]).finally(()=>{request=null;render()});return request}
+ if(!force&&typeof MutationObserver==='function'&&!page.classList.contains('active'))return;if(risk&&d.generated===risk.generated&&d.grid.step===risk.grid.step)return;decodeRisk(d);if(!risk||d.generated>=risk.generated||d.grid.step<risk.grid.step){risk=d;areaCache.clear()}errorR=false};request=Promise.allSettled([fetchData('storm-tracks-data','storm-tracks.json',MOBILE_ROOT).then(d=>{if(!stormFresh(d))throw Error('stale storm tracking');if(!stormData||d.observed>=stormData.observed)stormData=d;errorStorm=false;if(force||page.classList.contains('active'))render()}).catch(()=>{errorStorm=true}),forecast().catch(()=>{errorR=true})]).finally(()=>{request=null;if(force||page.classList.contains('active'))render()});return request}
 host.querySelectorAll('[data-nw-stage]').forEach(b=>b.addEventListener('click',()=>{clearSelection();stage=b.dataset.nwStage;filter='all';windowId='all';$('#nw-time').value='all';render();if(stage==='upcoming')return refreshWatch()}));$('#nw-type-tiles').addEventListener('click',e=>{const b=e.target.closest?.('[data-nw-kind]');if(b){clearSelection();filter=b.dataset.nwKind;render()}});$('#nw-time').addEventListener('change',e=>{clearSelection();windowId=e.target.value;render()});$('#nw-refresh').addEventListener('click',()=>stage==='upcoming'?Promise.all([refresh(true),refreshWatch(true)]):refresh(true));$('#nw-close').addEventListener('click',()=>{clearSelection();render()});
 $('#nw-my-location').addEventListener('click',()=>{try{const p=homeLocationPoint(location);if(p){selectedStorm=null;point=p;showDetails()}}catch{}});
 $('#nw-radar').addEventListener('change',e=>{showRadar=e.target.checked;if(showRadar&&typeof refreshRadarClock==='function')Promise.resolve(refreshRadarClock()).then(render);render()});
-const page=document.getElementById('page-warnings');render();if(typeof MutationObserver==='function')new MutationObserver(()=>{if(page.classList.contains('active'))refresh()}).observe(page,{attributes:true,attributeFilter:['class']});setInterval(()=>{if(!document.hidden&&page.classList.contains('active')){refresh();if(stage==='upcoming')refreshWatch()}},60000);if(page.classList.contains('active'))refresh();else if(typeof navigator!=='undefined'&&!navigator.connection?.saveData)setTimeout(()=>{if(!document.hidden)refresh()},2600);
+const page=document.getElementById('page-warnings');render();if(typeof MutationObserver==='function')new MutationObserver(()=>{if(page.classList.contains('active'))refresh();else{clearSelection();areaCache.clear();canvas.innerHTML='';risk=null;watchRisk=null;lastRiskCheck=0;lastWatchCheck=0;last=0;}}).observe(page,{attributes:true,attributeFilter:['class']});setInterval(()=>{if(!document.hidden&&page.classList.contains('active')){refresh();if(stage==='upcoming')refreshWatch()}},60000);if(page.classList.contains('active'))refresh();
 })();
 

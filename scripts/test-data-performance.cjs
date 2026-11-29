@@ -67,6 +67,9 @@ const server=http.createServer((req,res)=>{
   });
   await page.goto(url+'/index.html');
   await page.waitForFunction(()=>document.querySelector('.hero .live-temp-source'));
+  await page.waitForTimeout(2900);
+  assert.ok(!requests.some(s=>/national-(risks|watches)\.json\.gz|storm-tracks\.json/.test(s)),'Home must not preload national warning grids');
+  assert.ok(!requests.some(s=>/live-imagery\.json|doppler-data\/index\.json/.test(s)),'Home must not preload heavyweight map imagery');
   assert.ok(!(await page.locator('.hero .temp').innerText()).includes('10'),'forecast temperature must not appear as current while the measured local analysis is pending');
   releaseAnalysis();
   await page.waitForFunction(()=>document.querySelector('.hero .temp')?.textContent.startsWith('-1'));

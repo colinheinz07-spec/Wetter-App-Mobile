@@ -28,7 +28,7 @@ const path=require('node:path');
   await page.waitForFunction(()=>document.querySelector('#nw-detail-relief')?.getAttribute('href')?.startsWith('data:image/png'));
   assert.ok(terrainRequests.length>0);const initialZoom=Math.max(...terrainRequests);
   for(let i=0;i<4;i++)await page.locator('#nw-zoom-plus').click();
-  await page.waitForFunction(()=>document.querySelector('#nw-canvas')?.classList.contains('nw-terrain-ready')&&document.querySelector('#nw-detail-contours')?.getAttribute('href')?.startsWith('data:image/png'));
+  await page.waitForFunction(()=>{const c=document.querySelector('#nw-canvas'),im=document.querySelector('#nw-detail-contours');return c?.classList.contains('nw-terrain-ready')&&im?.getAttribute('href')?.startsWith('data:image/png')&&Math.abs(+im.getAttribute('width')-c.viewBox.baseVal.width)<.01;});
   assert.ok(Math.max(...terrainRequests)>initialZoom,'zoom requests actual higher resolution terrain tiles');
   await page.locator('#nw-zoom-reset').click();
   const marker=page.locator('#nw-canvas [data-storm-id="test-7"] .nw-zoom-stable circle').last();
