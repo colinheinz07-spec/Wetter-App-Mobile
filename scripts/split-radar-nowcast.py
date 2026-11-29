@@ -3,6 +3,7 @@ import gzip
 import json
 import base64
 import datetime as dt
+import numpy as np
 from pathlib import Path
 
 def split(packet, target):
@@ -13,12 +14,25 @@ def split(packet, target):
     leads = list(range(5, 121, 5))
     assert set(packet['frames']) == {str(lead) for lead in leads}
     target.mkdir(parents=True, exist_ok=True)
-    manifest = dict(schema=1, product='RV-split', time=packet['time'], grid=g, intervalMinutes=5, leads=leads)
+    tile_size = 128
+    manifest = dict(schema=1, product='RV-split', time=packet['time'], grid=g, intervalMinutes=5, leads=leads, pointTileSize=tile_size)
+    decoded = {}
     for lead in leads:
         amount = packet['frames'][str(lead)]
-        assert len(base64.b64decode(amount, validate=True)) == n * 2
+        raw = base64.b64decode(amount, validate=True)
+        assert len(raw) == n * 2
+        decoded[lead] = np.frombuffer(raw, dtype='<i2').reshape(g['ny'], g['nx'])
         frame = dict(schema=1, product='RV-frame', time=packet['time'], lead=lead, grid=g, intervalMinutes=5, amount=amount)
         (target / f'{run}-{lead}.json.gz').write_bytes(gzip.compress(json.dumps(frame, separators=(',', ':')).encode(), compresslevel=5, mtime=0))
+    # Each spatial tile includes all forecast leads. A single point request
+    # now needs only its tile, not the complete 83 MB nationwide payload.
+    for y in range(0, g['ny'], tile_size):
+        for x in range(0, g['nx'], tile_size):
+            nx, ny = min(tile_size, g['nx']-x), min(tile_size, g['ny']-y)
+            tile_grid = {**g, 'west':g['west']+x*g['step'], 'south':g['south']+y*g['step'], 'nx':nx, 'ny':ny}
+            frames = {str(lead):base64.b64encode(a[y:y+ny,x:x+nx].tobytes()).decode('ascii') for lead,a in decoded.items()}
+            tile = dict(schema=1, product='RV-point-tile', time=packet['time'], intervalMinutes=5, grid=tile_grid, x=x, y=y, frames=frames)
+            (target / f'{run}-point-{x}-{y}.json.gz').write_bytes(gzip.compress(json.dumps(tile,separators=(',',':')).encode(), compresslevel=5, mtime=0))
     (target / 'index.json').write_text(json.dumps(manifest, separators=(',', ':')), encoding='utf-8')
 
 if __name__ == '__main__':
