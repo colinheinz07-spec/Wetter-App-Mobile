@@ -4,7 +4,7 @@ on:
   workflow_call:
   push:
     branches: [main]
-    paths: ['scripts/ingest-satellite-archive.py', '.github/workflows/satellite-archive.yml']
+    paths: ['scripts/ingest-satellite-archive.py', 'scripts/ingest-satellite-cloud.py', '.github/workflows/satellite-archive.yml']
 permissions:
   contents: write
 concurrency:
@@ -19,7 +19,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install pillow h5py numpy pyproj
+      - run: pip install pillow h5py numpy pyproj netCDF4
       - name: Refresh verified frames and publish one rolling tree
         shell: bash
         run: |
