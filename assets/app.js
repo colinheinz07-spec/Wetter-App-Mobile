@@ -1283,6 +1283,8 @@ function openInfo(key){const page=infoPages[key];if(!page)return;el('info-title'
 const realModelFiles={'ICON-D2':'icon-d2','ICON-D2-RUC':'icon-d2-ruc','ICON-EU':'icon-eu','IFS':'ifs','GFS':'gfs','AIFS':'aifs','AIFS-ENS Control':'aifs-ens-control'};
 const coreForecastModels=['ICON-D2','ICON-EU','IFS','GFS'];
 const forecastPriority=[...coreForecastModels,'AIFS','AIFS-ENS Control'];
+const longForecastPriority=['IFS','AIFS','AIFS-ENS Control','GFS','ICON-EU','ICON-D2'];
+function forecastLeadPriority(model,at,now){return (at-now>=120*HOUR_MS?longForecastPriority:forecastPriority).indexOf(model);}
 const modelProvider=model=>model==='IFS'||model.startsWith('AIFS')?'ECMWF':model==='GFS'?'NOAA':'DWD';
 const modelMax=model=>model==='ICON-D2'?48:model==='ICON-D2-RUC'?27:model==='ICON-EU'?120:model.startsWith('AIFS')?360:240;
 const modelAgeLimit=model=>model==='ICON-D2-RUC'?6:modelProvider(model)==='DWD'?18:36;
@@ -2406,7 +2408,7 @@ const frameAt=(d,point,time)=>{
  return {d,point,time,interpolated:true,before:native(lo),after:native(hi),fraction:(h-lo)/(hi-lo)};
 };
 function forecastCandidates(start,end,now,point=null){
- return forecastPriority.flatMap(model=>{
+ return (start-now>=120*HOUR_MS?longForecastPriority:forecastPriority).flatMap(model=>{
   if(model==='ICON-D2'&&end>now+48*HOUR_MS)return [];
   const available=locationRuns(model,point).filter(d=>Date.parse(d.run)<=Math.min(now,start)&&now-Date.parse(d.run)<=modelAgeLimit(model)*HOUR_MS&&Date.parse(d.run)+d.hours.at(-1)*HOUR_MS>=end);
   // Prefer the most recent eligible run; hourly resolution breaks same-run ties.
@@ -2512,7 +2514,7 @@ function forecastPeriod(point,start,now,end=start+6*HOUR_MS,preferred=null,exact
  const nativeCoverage=d=>{const run=Date.parse(d.run),step=d.hours[1],lo=Math.floor((start-run)/HOUR_MS/step)*step,hi=Math.ceil((end-run)/HOUR_MS/step)*step;return (end<=now||now-run<=modelAgeLimit(d.model)*HOUR_MS)&&d.hours.filter(h=>h>=lo&&h<=hi).every(h=>Number.isFinite(nativeTemperatureValue(d,point,h,'temp2'))&&nativeTemperatureValue(d,point,h,'temp2')!==null);};
  // Keep the local model hierarchy ahead of global resolution. Only fresh
  // forecast cycles may outrank an archive; D2/EU are preferred for 0–48 h.
- candidates.sort((a,b)=>{const fresh=d=>end<=now||now-Date.parse(d.run)<=(d.model==='ICON-D2'?6:d.model==='ICON-EU'?12:modelAgeLimit(d.model))*HOUR_MS;return Number(fresh(b))-Number(fresh(a))||forecastPriority.indexOf(a.model)-forecastPriority.indexOf(b.model)||Number(nativeCoverage(b))-Number(nativeCoverage(a))||Date.parse(b.run)-Date.parse(a.run)||a.hours[1]-b.hours[1]});
+ candidates.sort((a,b)=>{const fresh=d=>end<=now||now-Date.parse(d.run)<=(d.model==='ICON-D2'?6:d.model==='ICON-EU'?12:modelAgeLimit(d.model))*HOUR_MS;return Number(fresh(b))-Number(fresh(a))||forecastLeadPriority(a.model,start,now)-forecastLeadPriority(b.model,start,now)||Number(nativeCoverage(b))-Number(nativeCoverage(a))||Date.parse(b.run)-Date.parse(a.run)||a.hours[1]-b.hours[1]});
  let fallback=null;
  for(const d of candidates){
   const run=Date.parse(d.run),a=(start-run)/HOUR_MS,b=(end-run)/HOUR_MS,step=d.hours[1];
@@ -2557,7 +2559,7 @@ function forecastPeriod(point,start,now,end=start+6*HOUR_MS,preferred=null,exact
 }
 const periodDisplay=(p,id)=>{if(p?.temperatureHours&&['lo','hi','mean'].includes(id))return p[id]??NaN;const orig=p?.['original'+id[0].toUpperCase()+id.slice(1)];return Number.isFinite(orig)?orig:p?.[id]??NaN};
 function consensusPeriod(point,start,now,end){
- const primary=forecastPeriod(point,start,now,end);if(start<now+48*HOUR_MS)return primary;
+ const primary=forecastPeriod(point,start,now,end);if(start<now+48*HOUR_MS||start-now>=120*HOUR_MS)return primary;
  const candidates=forecastCandidates(start,end,now,point).filter(d=>now-Date.parse(d.run)<=modelAgeLimit(d.model)*HOUR_MS),members=[],families=new Set();
  for(const d of candidates){const family=modelProvider(d.model);if(families.has(family))continue;const p=forecastPeriod(point,start,now,end,d);if(!Number.isFinite(p.rain)||!Number.isFinite(periodDisplay(p,'mean')))continue;families.add(family);members.push(p)}
  if(members.length<2)return primary;
@@ -2571,7 +2573,7 @@ function temperatureForecastAt(point,target,now){
  if(!point||!Number.isFinite(target)||!Number.isFinite(now))return {value:NaN,frame:null,source:'Keine Temperaturprognose'};
  const lead=target-now,candidates=forecastCandidates(target,target,now,point),members=[],families=new Set();
  const fresh=d=>now-Date.parse(d.run)<=(d.model==='ICON-D2'?6:d.model==='ICON-EU'?12:modelAgeLimit(d.model))*HOUR_MS;
- candidates.sort((a,b)=>Number(fresh(b))-Number(fresh(a))||forecastPriority.indexOf(a.model)-forecastPriority.indexOf(b.model)||Date.parse(b.run)-Date.parse(a.run)||Number(!!b.pointNative)-Number(!!a.pointNative)||a.hours[1]-b.hours[1]);
+ candidates.sort((a,b)=>Number(fresh(b))-Number(fresh(a))||forecastLeadPriority(a.model,target,now)-forecastLeadPriority(b.model,target,now)||Date.parse(b.run)-Date.parse(a.run)||Number(!!b.pointNative)-Number(!!a.pointNative)||a.hours[1]-b.hours[1]);
  // A regional run that is still within its accepted age limit is preferable
  // to a coarse fallback when fresh regional input exists. Never average
  // different runs of the same model family as independent evidence.
@@ -2579,7 +2581,7 @@ function temperatureForecastAt(point,target,now){
   const family=modelProvider(d.model);if(families.has(family))continue;
   const f=frameAt(d,point,target),value=frameVal(f,'temp2');if(!Number.isFinite(value))continue;
   families.add(family);members.push({value,frame:f,source:d.model});
-  if(lead<=48*HOUR_MS)break;
+  if(lead<=48*HOUR_MS||lead>=120*HOUR_MS)break;
  }
  if(!members.length)return {value:NaN,frame:null,source:'Keine Temperaturprognose'};
  if(members.length===1)return members[0];
@@ -2759,8 +2761,8 @@ function todayDaytimeExtremes(day,point,height,now,current=null){
  saveDailyTemperatureRecord();
  return {...extrema,hi:maxHour?.temperature??NaN,maxHour,futureCount:remaining.length,history,incomplete:!reliable,estimated:fallback.length>0||!!maxHour?.estimated};
 }
-function forecastCalendarDays(point,now,current=null){
- const days=Array.from({length:7},(_,i)=>{const b=dailyBoundaries(now,i);return forecastDay(point,b[0],now,b,current)});
+function forecastCalendarDays(point,now,current=null,count=7){
+ const days=Array.from({length:Math.max(2,Math.min(16,count))},(_,i)=>{const b=dailyBoundaries(now,i);return forecastDay(point,b[0],now,b,current)});
  for(let i=0;i<days.length;i++){
   const d=days[i],nightHours=d.periods[0].temperatureHours;
   const available=nightHours.filter(h=>Number.isFinite(h.temperature)),night={start:d.periods[0].start,end:d.periods[0].end,complete:available.length===nightHours.length,...summarizeTemperatureHours(available),source:'forecast'};
@@ -3268,8 +3270,9 @@ function renderRealWeather(){
  const now=Date.now(),f=currentGridFrame(point,now),radar=pointRadarAt(point,now),phaseDetail=localRadarPhaseDetail(f,radar,point,now);
  const live=liveLocalWeather(f,point,now),current=currentHourState(f,radar,point,now,live);
  renderedHourSignature=currentHourSignature(current);
- const days=forecastCalendarDays(point,now,current);
- const warnings=localWarnings(days,now,warningElevation(point),point);
+ const days=forecastCalendarDays(point,now,current,16);
+ // Preserve the existing warning horizon; distant forecast rows are trends.
+ const warnings=localWarnings(days.slice(0,7),now,warningElevation(point),point);
  const last=live.temp2.kind==='missing'?lastLocalAnalysis(point,now):null,source=last?'Letzter bekannter Wert · nicht aktuell':liveKind(live.temp2)+' · Werte mit eigener Datenzeit';fetchLiveAnalysis(point);
  const temp=frameVal(f,'temp2'),wind=frameVal(f,'wind'),dew=frameVal(f,'dew');
  const humidity=frameHumidity(f);
@@ -3301,7 +3304,7 @@ function renderRealWeather(){
   const lo=periodDisplay(d,'lo'),hi=periodDisplay(d,'hi'),range=Number.isFinite(lo)&&Number.isFinite(hi)&&hi>=lo&&rangeSpan>0?'<span class="range" aria-hidden="true"><span class="range-fill" style="left:'+Math.max(0,Math.min(100,100*(lo-rangeMin)/rangeSpan)).toFixed(1)+'%;width:'+Math.max(2,Math.min(100,100*(hi-lo)/rangeSpan)).toFixed(1)+'%;'+forecastTempGradient(lo,hi)+'"></span></span>':'';
   return '<button class="day real-day" data-day="'+i+'" aria-expanded="'+(openDay===i)+'"><div><div class="dayname">'+(i===0?'Heute':localTime(d.start,{weekday:'long'}))+periodWarningBadge(dayWarnings,true)+'</div><div class="daydate">'+localTime(d.start,{day:'2-digit',month:'2-digit'})+' · '+forecastPrecipText(d)+'</div><span class="day-model" hidden>'+(models.join(' / ')||'Keine Daten')+(d.blended?' · Modellmittel':d.temperatureNative?' · Originalraster':' · Modellraster')+'</span></div><span class="day-icon">'+(icon||'—')+'</span><div class="tempgroup">'+forecastTemperature(lo,'low')+range+forecastTemperature(hi,'high',i===0&&(d.highIncomplete||d.highEstimated))+'</div>'+ui('chevron',18,'chev')+'</button>'+(openDay===i?'<div class="day-open">'+dayWarnings.map(warningLine).join('')+'<div class="period-grid">'+blocks+'</div>'+periodPanel+'<details class="hourly-info"><summary>ⓘ Prognoseinformationen</summary><p class="day-summary">Zeitabschnitt antippen für Details. Nacht: Tiefstwert 00–06 Uhr; Vormittag: 09-Uhr-Modellwert; Nachmittag: Höchstwert 12–18 Uhr; Abend: 21-Uhr-Modellwert. Vergangene Modellwerte sind keine Messungen. Heute: örtlich belastbarer Höchstwert seit 00 Uhr und nur noch zukünftige Tagesstunden von 06–18 Uhr als Restprognose. Abendprognosen dürfen den bereits beobachteten Höchstwert nicht erhöhen. Fehlende Beobachtungsstunden können durch verfügbare Modellstunden ergänzt werden. Geschätzte oder unvollständige Höchstwerte werden in den Tagesdetails gekennzeichnet. Sonstige Tage: Tagesmaximum 09–18 Uhr. Die Abkühlung am Abend gehört zum Nachtminimum des nächsten Tages. Die Zeitblöcke und Niederschlagsmengen bleiben auf den jeweiligen Kalendertag bezogen. Die laufende Stunde übernimmt die frische Ortsanalyse. — = Eingangsdaten fehlen. Tatsächliche Extremwerte zwischen den Stundenwerten können abweichen. Niederschlag und Neuschnee sind als gerundete Mengenbereiche dargestellt; bei gröberen Modellintervallen bzw. unklarer Schneephase sind sie angenähert.</p></details><div class="hour-detail">'+dailyDetails+'</div>'+(!Number.isFinite(d.rain)?'<p class="small muted">Tagesmenge erst bei vollständiger Datenabdeckung.</p>':'')+'</div>':'');});
  const m=(label,id,unit,desc='Modell')=>{const sample=currentParameterAt(id,point,now,f,fields[id]?.interval||0);return [label,displayValue(sample.value,unit),unit,sample.frame?currentSource(sample.frame)+' · '+(sample.derived?'Berechnet / Näherung':desc):'Nicht verfügbar']}, groups=[['Temperatur & Feuchtigkeit','sun',[['Temperatur',temperatureText(temp),'°C','Ortsraster'],['Gefühlte Temperatur (Näherung)',temperatureText(comfort.value),'°C',comfort.label],['Taupunkt',temperatureText(dew),'°C','Ortsraster'],['Taupunktdifferenz',localFormat(Number.isFinite(temp)&&Number.isFinite(dew)?Math.max(0,temp-dew):NaN),'K','T minus Taupunkt · berechnet'],['Relative Feuchtigkeit',localFormat(humidity),'%','Berechnet'],m('Oberflächentemperatur','tground','°C'),m('Temperatur (850 hPa)','t850','°C'),m('Lufttemperatur (5 cm)','ground','°C')]],['Niederschlag & Schnee','drop',[['Nächste 6 Stunden',quantityRange(upcoming6),'','Radar-Nowcast + Modell · rollierender Zeitraum'],['Nächste 24 Stunden',quantityRange(upcoming24),'','Stundensummen · nur bei vollständiger Abdeckung'],['Niederschlagsart',phaseDetail.name,'',phaseDetail.source],['Niederschlag (Radar · 5 min)',localFormat(radar?.amount,2),'mm',radar?(radar.instantaneous?'Keine gemessene 5-min-Summe · ':'')+(radar.source||'DWD RY')+' · '+localTime(radar.time,{hour:'2-digit',minute:'2-digit'}):'Nicht verfügbar'],['Niederschlagsintensität (Radar)',localFormat(radar?.rate),'mm/h',radar?(radar.source||'DWD RY')+' · '+(radar.instantaneous?'Momentanrate':'5-min-Mittel'):'Nicht verfügbar'],m('Niederschlagsrate (Modell)','rainrate','mm/h','Mittel über Modellintervall'),m('Schneefallgrenze','snowline','m'),m('Nullgradgrenze','freezing','m'),['Neuschnee heute',snowfallRangeText(days[0]),'','Modell · Tagesmenge'],m('Schneetemperatur','tsnow','°C'),m('Schneewasseräquivalent (SWE)','snowWater','mm','Wasseräquivalent der Schneedecke'),m('Schneedichte','snowDensity','kg/m³','Modellfeld, soweit vorhanden'),m('Niederschlagswahrscheinlichkeit','pop','%'),m('Konvektiver Niederschlag · 24 h','conv','mm'),m('Stratiformer Niederschlag · 24 h','strat','mm')]],['Wind & Luftdruck','wind',[['Windgeschwindigkeit',localFormat(wind),'km/h'],['Windstärke',localFormat(windBeaufort(wind),0),'Bft','Aus 10-m-Modellwind umgerechnet'],m('Windböen','gust','km/h'),m('Wind · 100 m','wind100','km/h'),['Windrichtung',localFormat(frameVal(f,'winddir')),'°','Ortsraster'],['Luftdruck (NN)',localFormat(frameVal(f,'slp')),'hPa','Ortsraster']]],['Wolken, Nebel & Sicht','eye',[m('Gesamtbewölkung','cloud','%'),m('Tiefe Bewölkung','lowcloud','%'),m('Mittelhohe Bewölkung','midcloud','%'),m('Hohe Bewölkung','highcloud','%'),m('Sichtweite','visibility','km'),m('Konvektive Wolkenbasis','cloudbase','m'),m('Konvektive Wolkenobergrenze','cloudtop','m'),m('Niederschlagbares Wasser','pwat','mm')]],['Sonne & Strahlung','sun',[['Sonnenaufgang',solar?localTime(solar.rise,{hour:'2-digit',minute:'2-digit'}):'—','Uhr','Für den ausgewählten Ort astronomisch berechnet'],['Sonnenuntergang',solar?localTime(solar.set,{hour:'2-digit',minute:'2-digit'}):'—','Uhr','Für den ausgewählten Ort astronomisch berechnet'],['Tageslänge',solar?Math.floor(solar.hours)+' h '+Math.round((solar.hours%1)*60)+' min':'—','','Astronomisch berechnet'],solarDetail('sunshine',point),solarDetail('solar',point),m('Sonnenstunden (Prognose)','sunhours','h'),m('UV-Index','uv',''),m('Globalstrahlung (Prognose)','radiation','W/m²','Intervallmittel')]]]; /* Full expert catalogue remains available in the Experten tab. */
- el('weather-right').innerHTML='<section class="panel forecast"><div class="section-head"><div><h2>7-Tage-Trend</h2><p></p></div></div>'+dayItems.join('')+'</section><section class="panel parameter-panel"><h2>Wetter im Detail</h2><details class="hourly-info"><summary>ⓘ Dateninformationen</summary><p>Beobachtungsanalyse aus mehreren DWD-Messorten; modellgestützte Analyse ist separat markiert. Böen und Datenzeit je Quelle. — = kein zeitnaher Wert.</p></details>'+liveDetailGroups(groups,live).map(parameterGroup).join('')+'<button type="button" class="expert-shortcut" id="go-home-expert">Expertenanalyse öffnen <span>Alle vertikalen Profile, Scherungswerte und Gewitterparameter ›</span></button></section>'+modelComparison(point,now)+homeMapCards()+'<details class="hourly-info"><summary>ⓘ Datenquellen</summary><p class="demo-note">Quellen: DWD Open Data (SYNOP, RADOLAN RW / RY, HYMEC-NG; ICON-D2-RUC als modellgestützte Analyse; Radar-Rückfallquelle: Bright Sky / DWD RV), ECMWF IFS / AIFS Open Data (CC BY 4.0, © ECMWF), NOAA GFS; Daten gerastert und aufbereitet. Warnhinweise: automatische Basisstufen aus den Ortsprognosen, keine amtlichen Warnungen.</p></details>';
+ el('weather-right').innerHTML='<section class="panel forecast"><div class="section-head"><div><h2>16-Tage-Trend</h2><p>Ab Tag 6 bevorzugt ECMWF · steigende Prognoseunsicherheit · — = keine verfügbaren Daten</p></div></div>'+dayItems.join('')+'</section><section class="panel parameter-panel"><h2>Wetter im Detail</h2><details class="hourly-info"><summary>ⓘ Dateninformationen</summary><p>Beobachtungsanalyse aus mehreren DWD-Messorten; modellgestützte Analyse ist separat markiert. Böen und Datenzeit je Quelle. — = kein zeitnaher Wert.</p></details>'+liveDetailGroups(groups,live).map(parameterGroup).join('')+'<button type="button" class="expert-shortcut" id="go-home-expert">Expertenanalyse öffnen <span>Alle vertikalen Profile, Scherungswerte und Gewitterparameter ›</span></button></section>'+modelComparison(point,now)+homeMapCards()+'<details class="hourly-info"><summary>ⓘ Datenquellen</summary><p class="demo-note">Quellen: DWD Open Data (SYNOP, RADOLAN RW / RY, HYMEC-NG; ICON-D2-RUC als modellgestützte Analyse; Radar-Rückfallquelle: Bright Sky / DWD RV), ECMWF IFS / AIFS Open Data (CC BY 4.0, © ECMWF), NOAA GFS; Daten gerastert und aufbereitet. Warnhinweise: automatische Basisstufen aus den Ortsprognosen, keine amtlichen Warnungen.</p></details>';
  deferHomeMaps();fetchLocationForecast(point);cachePointWeather(point);
  const goWarn=el('go-local-warning');if(goWarn)goWarn.onclick=()=>setPage('warnings');
  const expertShortcut=el('go-home-expert');if(expertShortcut)expertShortcut.onclick=()=>setPage('expert');
