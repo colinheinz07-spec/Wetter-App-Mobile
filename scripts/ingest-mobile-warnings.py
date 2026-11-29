@@ -453,7 +453,7 @@ def family_arrays(models,arrays):
         families[family]=np.where(families[family]==255,a,families[family]) if family in families else a.copy()
     return list(families.values())
 
-def build(now,models,ends,watch=False,hail=None,prepared=None,hourly=None):
+def build(now,models,ends,watch=False,hail=None,prepared=None,hourly=None,near_hours=24):
     periods=[]
     # Keep long-range outlooks smaller than the high-resolution 24h product.
     selection=(slice(None,None,2),slice(None,None,2)) if watch else (slice(None),slice(None))
@@ -516,7 +516,7 @@ def build(now,models,ends,watch=False,hail=None,prepared=None,hourly=None):
             for k,c in codes.items():
                 continuation[k]&=(c>=11)&(c<=15)
                 c[continuation[k]]=0
-        elif end-10800>=cutoff:break
+        elif end-10800>=now+near_hours*3600:break
         layers={k:pack(c) for k,c in codes.items()}
         # Numeric values from the same models/time that actually triggered
         # the hazard, not invented ranges derived from warning thresholds.
@@ -592,7 +592,7 @@ def main():
     try:hail=load_hail(now,ends)
     except Exception as e:print('Hail product unavailable',str(e),flush=True);hail={}
     prepared=[prepare_events(m,ends) for m in models]
-    data=build(now,models,ends,hail=hail,prepared=prepared);path=Path(sys.argv[1] if len(sys.argv)>1 else 'data/national-risks.json.gz');path.parent.mkdir(parents=True,exist_ok=True)
+    data=build(now,models,ends,hail=hail,prepared=prepared,near_hours=48);path=Path(sys.argv[1] if len(sys.argv)>1 else 'data/national-risks.json.gz');path.parent.mkdir(parents=True,exist_ok=True)
     with gzip.open(path,'wt',encoding='utf8') as f:json.dump(data,f,separators=(',',':'))
     with gzip.open(path.with_name('national-watches.json.gz'),'wt',encoding='utf8') as f:json.dump(build(now,models,ends,watch=True,hail=hail,prepared=prepared),f,separators=(',',':'))
     print('Regional forecast',[(m['model'],len(m['fields'])) for m in models],len(ends),'windows',path.stat().st_size,flush=True)

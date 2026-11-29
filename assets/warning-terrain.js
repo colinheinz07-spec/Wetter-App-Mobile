@@ -88,7 +88,7 @@ function paint(bounds,z,width,height,dark){
 function request(bounds,rect,width,height,dark,apply){
  if(!width||!height)return;
  const plan=tilePlan(bounds,width),key=[...Object.values(bounds).map(v=>v.toFixed(4)),Math.round(width),Math.round(height),dark,plan.z].join('/');
- if(current?.key===key){apply(current.image,rect);return}
+ if(current?.key===key){if(desired&&desired.key!==key){serial++;clearTimeout(timer);desired=null;}apply(current.image,rect);return}
  if(desired?.key===key){desired.apply=apply;return}
  const token=++serial;clearTimeout(timer);desired={key,apply};apply(null,rect);
  // Debounce gestures. Already in-flight tiles are reused; drop stale queued requests.

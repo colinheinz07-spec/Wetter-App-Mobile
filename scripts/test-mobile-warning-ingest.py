@@ -140,3 +140,6 @@ lo,_=r.hourly_precip_levels(a,[fill(300)]*len(a),True)
 assert lo[1][0]>=3 and lo[6][0]==0 and lo[9][0]==255
 rain,long=r.hourly_precip_levels([fill(v) for v in [0,5,60,5,0]],[fill(300)]*5)
 assert rain[2][0]==4 and rain[0][0]==0
+
+# A near event may extend across the 24-hour display horizon.
+assert len(r.build(0,models,ends,near_hours=48)['periods'])==16

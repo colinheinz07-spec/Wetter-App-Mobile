@@ -90,7 +90,7 @@ vm.runInContext(chunk('const realModelFiles=','async function fetchRealModel')+`
  const t=now-5*60000,iso=new Date(t).toISOString(),amount=pack([10,10,10,0,-32768,100]),classes=Buffer.from([7,3,255,0,255,9]).toString('base64');
  let builds=0,rendered=null,draws=0;
  const canvas=()=>({getContext:()=>({createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),putImageData:im=>{rendered=im.data;builds++}})});
- const c=vm.createContext({Date:TestDate,Map,Math,Number,atob,console,drawSatelliteClouds:()=>{},satelliteLayerInfo:()=>({}),radarBaseTime:()=>t,operaRadarData:null,radarPointData:{time:iso,grid,amount},radarPhaseData:{time:iso,grid:{...grid,missing:255},classes},radarNowcastData:null,document:{createElement:canvas},scheduleMap:()=>{},xy:(x,y)=>[x,y],drawContext:{drawImage:()=>draws++}});
+ const c=vm.createContext({liveLayer:'radar',liveMinute:0,Date:TestDate,Map,Math,Number,atob,console,drawSatelliteClouds:()=>{},satelliteLayerInfo:()=>({}),radarBaseTime:()=>t,operaRadarData:null,radarPointData:{time:iso,grid,amount},radarPhaseData:{time:iso,grid:{...grid,missing:255},classes},radarNowcastData:null,document:{createElement:canvas},scheduleMap:()=>{},xy:(x,y)=>[x,y],drawContext:{drawImage:()=>draws++}});
  vm.runInContext(chunk('const radarCoverage=','function drawRealLiveField'),c);
  const r=s=>vm.runInContext(s,c);
  assert.equal(r('ownRadarObservation().source'),'DWD RY · Phase: DWD HymecNG');
@@ -126,10 +126,10 @@ vm.runInContext(chunk('const realModelFiles=','async function fetchRealModel')+`
  const pack=values=>{const b=Buffer.alloc(values.length*2);values.forEach((v,i)=>b.writeInt16LE(v,i*2));return b.toString('base64')};
  const packet=(age,values)=>({time:new Date(now-age*60000).toISOString(),grid,amount:pack(values)});
  let pixels;
- const radar=vm.createContext({console,Date:TestDate,Map,Math,Number,atob,operaRadarData:packet(8,[0,500,-32768,-32768,100,0]),swissRadarData:packet(5,[150,250,300,-32768,200,-32768]),radarPointData:packet(2,[100,200,50,25,400,100]),radarPhaseData:{time:new Date(now-3*60000).toISOString(),grid:{...grid,missing:255},classes:Buffer.from([3,3,3,3,3,3]).toString('base64')},radarNowcastData:null,document:{createElement:()=>({getContext:()=>({createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),putImageData:im=>pixels=im.data})})},scheduleMap:()=>{}});
+ const radar=vm.createContext({console,Date:TestDate,Map,Math,Number,atob,operaRadarData:packet(6,[100,500,-32768,-32768,100,0]),swissRadarData:packet(5,[150,250,300,-32768,200,-32768]),radarPointData:packet(2,[0,-32768,-32768,25,400,100]),radarPhaseData:{time:new Date(now-3*60000).toISOString(),grid:{...grid,missing:255},classes:Buffer.from([3,3,3,3,3,3]).toString('base64')},radarNowcastData:null,document:{createElement:()=>({getContext:()=>({createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),putImageData:im=>pixels=im.data})})},scheduleMap:()=>{}});
  vm.runInContext(html.match(/^function packedCell.*$/m)[0]+'\n'+chunk('const radarCoverage=','function drawRealLiveField'),radar);const r=s=>vm.runInContext(s,radar);
  const sample=(p)=>r(`pointRadarAt(${JSON.stringify(p)})`);
- assert.equal(sample([8,50]).rate,0,'dry independent primary cannot be overwritten by DWD');
+ assert.equal(sample([8,50]).rate,0,'dry national primary cannot be overwritten by complementary radar');
  assert.match(sample([8.01,50]).source,/OPERA/);assert.equal(sample([8.01,50]).rate,5);
  assert.match(sample([8.02,50]).source,/MeteoSwiss/);assert.equal(sample([8.02,50]).rate,3);
  assert.match(sample([8,50.01]).source,/DWD/);assert.equal(sample([8,50.01]).rate,3);
@@ -137,24 +137,23 @@ vm.runInContext(chunk('const realModelFiles=','async function fetchRealModel')+`
  assert.equal(r('ownRadarPixel(fused,[8,50]).code'),0);assert.equal(pixels[3*4+3],0);
  assert.equal(r('ownRadarPixel(fused,[8.02,50]).rate'),3);
  assert.equal(r('ownRadarPixel(fused,[8.01,50]).rate'),5);
- // Oberstdorf-like case: the preferred European scan is 6 minutes older
- // than positive snow classification, with matching Swiss and DWD rates.
+ // A phase packet must not change the chosen valid intensity source.
  r('radarPhaseData.time=new Date(Date.now()-2*60000).toISOString();radarPhaseData.classes='+JSON.stringify(Buffer.from([7,7,7,7,7,7]).toString('base64'))+';const snowFrame=ownRadarObservation();ownRadarRaster(snowFrame)');
- assert.match(sample([8.01,50]).source,/MeteoSwiss/);assert.equal(r('ownRadarPixel(snowFrame,[8.01,50]).code'),7);
+ assert.match(sample([8.01,50]).source,/OPERA/);assert.equal(r('ownRadarPixel(snowFrame,[8.01,50]).code'),7);
  assert.deepEqual(Array.from(new Uint8Array(r("radarWorkerPaint(snowFrame,'radar',ownRadarColors,RADAR_SOURCE_TOLERANCE_MS)"))),Array.from(pixels),'phase-paired worker and point map must agree');
- assert.equal(r("selectRadarSample([{time:Date.now()-60000,rate:2,priority:0},{time:Date.now()-9*60000,rate:1,priority:2}],{time:Date.now()-9*60000,code:7}).priority"),2,'newer intensity cannot discard a compatible recent snow scan');
+ assert.equal(r("selectRadarSample([{time:Date.now()-60000,rate:2,priority:0},{time:Date.now()-9*60000,rate:1,priority:2}],{time:Date.now()-9*60000,code:7}).priority"),0,'an older out-of-tolerance intensity cannot replace a valid newer scan');
  r('radarPointData=null;radarPhaseData=null');assert.equal(sample([8.02,50]).rate,3);assert.match(r('ownRadarObservation().source'),/OPERA/);
  r('radarPointData='+JSON.stringify(packet(2,[100,200,50,25,400,100]))+';operaRadarData.time='+JSON.stringify(new Date(now-19*60000).toISOString())+';swissRadarData=null');
  assert.match(sample([8.01,50]).source,/DWD/,'much newer measurement takes precedence');
  r('radarPointData=null;operaRadarData=null;radarPhaseData='+JSON.stringify({time:new Date(now-2*60000).toISOString(),grid,classes:Buffer.from([3,3,3,3,3,3]).toString('base64')}));
  assert.equal(r('ownRadarObservation()'),null,'phase alone cannot create a radar image');
- console.log('Radar-Verbund: OPERA priority, Swiss gap fill, DWD fallback, dry preservation, recent time preference and independence from DWD: OK');
+ console.log('Radar-Verbund: DWD priority, OPERA/Swiss gap fill, dry preservation, time matching and fallback: OK');
 }
 
  // Numeric radar is reused across zoom and fullscreen; no WMS fallback.
  const radarGrid={west:2,south:45,step:1,nx:2,ny:2,scale:.01,missing:-32768},radarAmount=Buffer.from([100,0,0,0,100,0,100,0]).toString('base64');
  const base=now-10*60000,draws=[];let builds=0;
- const radar=vm.createContext({console,Date:TestDate,Map,Math,Number,atob,drawSatelliteClouds:()=>{},satelliteLayerInfo:()=>({}),base,operaRadarData:{time:new Date(base).toISOString(),grid:radarGrid,amount:radarAmount},radarPointData:null,radarPhaseData:null,radarNowcastData:null,radarBaseTime:()=>base,document:{createElement:()=>({getContext:()=>({createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),putImageData:()=>builds++})})},scheduleMap:()=>{},xy:(lon,lat,b)=>[(lon-b.west)*b.w/(b.east-b.west),(b.north-lat)*b.h/(b.north-b.south)],drawContext:{drawImage:(...a)=>draws.push(a)}});
+ const radar=vm.createContext({liveLayer:'radar',liveMinute:0,console,Date:TestDate,Map,Math,Number,atob,drawSatelliteClouds:()=>{},satelliteLayerInfo:()=>({}),base,operaRadarData:{time:new Date(base).toISOString(),grid:radarGrid,amount:radarAmount},radarPointData:null,radarPhaseData:null,radarNowcastData:null,radarBaseTime:()=>base,document:{createElement:()=>({getContext:()=>({createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),putImageData:()=>builds++})})},scheduleMap:()=>{},xy:(lon,lat,b)=>[(lon-b.west)*b.w/(b.east-b.west),(b.north-lat)*b.h/(b.north-b.south)],drawContext:{drawImage:(...a)=>draws.push(a)}});
  vm.runInContext(chunk('const radarCoverage=','function drawRealLiveField'),radar);
  const r=s=>vm.runInContext(s,radar);
  r("const time=new Date(radarBaseTime()),a={west:2,south:45,east:18,north:57,w:360,h:160},b={west:7,south:49,east:9,north:51,w:800,h:600};drawRealRadar(drawContext,a,time);drawRealRadar(drawContext,b,time)");

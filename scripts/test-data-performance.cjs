@@ -77,9 +77,9 @@ const server=http.createServer((req,res)=>{
   await page.waitForFunction(()=>document.querySelector('.hero .condition')?.textContent==='Schneefall');
   assert.equal((await page.locator('.hour-scroll .hour strong').first().innerText()).trim(),'-1°');
   assert.match(await page.locator('.hour-scroll .hour').first().innerText(),/Schneefall/);
-  assert.match(await page.locator('#hour-detail').innerText(),/Temperatur aktuell\s*-1 °C/);
-  assert.match(await page.locator('#hour-detail').innerText(),/Wetter aktuell\s*Schneefall/);
-  assert.equal((await page.locator('.hour-scroll .hour strong').nth(1).innerText()).trim(),'10°');
+  assert.match(await page.locator('#hour-detail').innerText(),/Temperatur\s*-1 °C/);
+  assert.match(await page.locator('#hour-detail').innerText(),/Wetter\s*Schneefall/);
+  assert.ok(Number.parseInt(await page.locator('.hour-scroll .hour strong').nth(1).innerText(),10)<10,'fresh local temperature bias must carry into the next forecast hour');
   await page.locator('[data-page="expert"]').click();
   await page.waitForFunction(()=>document.querySelector('[data-expert-availability="ICON-D2"]')?.textContent.includes('Originalraster verfügbar'));
   assert.ok(await page.locator('[data-expert-help]').count()>=60);
