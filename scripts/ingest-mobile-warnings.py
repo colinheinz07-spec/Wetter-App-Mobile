@@ -231,7 +231,8 @@ def hourly_block(models,hourly,end,codes,pack):
             chosen=combine(family_arrays([m for m,r,ok in usable],members),k)
             if k=='ice':
                 direct=family_arrays([m for m,r,ok in usable],[np.where(ok,((rows[j][1].astype(np.uint8)&7)>0).astype(np.uint8),255).astype(np.uint8) for m,rows,ok in usable])
-                agreed=sum(a==1 for a in direct)>=2
+                positive_direct=sum(a==1 for a in direct)
+                agreed=(positive_direct>=2)&(positive_direct>sum(a!=255 for a in direct)/2)
                 chosen[(chosen>=21)&(chosen<=25)&agreed]-=10
             # Regional hourly timing of a coarser agreed hazard is a forecast,
             # but a stronger single-model hourly signal stays a risk.
@@ -239,6 +240,9 @@ def hourly_block(models,hourly,end,codes,pack):
             corroborated=positive&(parent>=11)&(parent<=15)&(chosen<=parent%10)
             # Icing phase and road surface can change rapidly; do not promote a single hourly model.
             if k in ('freezing','ice'):corroborated[:]=False
+            else:
+                # Do not refine a warning to a single model when a second valid family explicitly disagrees.
+                corroborated&=sum(a!=255 for a in family_arrays([m for m,r,ok in usable],members))==1
             chosen[corroborated]+=30
             # Don't erase a coarser warning when all hourly models disagree
             # with it completely. Preserve coarse interval, not invented timing.
@@ -250,7 +254,11 @@ def hourly_block(models,hourly,end,codes,pack):
             blocks.append((chosen,values,lo,hi))
         any_hit=np.logical_or.reduce([(a>0)&(a<255) for a,v,l,h in blocks])
         parent_hit=(codes[k]>0)&(codes[k]<255)
-        refined &= ~(parent_hit&~any_hit)
+        if k not in ('freezing','ice'):refined &= ~(parent_hit&~any_hit)
+        else:
+            # Complete hourly data from independent families may invalidate an obsolete coarse warning.
+            coverage=sum(a!=255 for a in family_arrays([m for m,r,ok in usable],[np.where(ok,0,255).astype(np.uint8) for m,r,ok in usable]))
+            refined &= ~((parent_hit&~any_hit)&(coverage<2))
         if not refined.any():continue
         def num(a):return pack(np.where(np.isfinite(a)&(np.abs(a)<3276),np.rint(a*10),-32768).astype('<i2'))
         result[k]=[dict(code=pack(np.where(refined,a,254).astype(np.uint8)),value=num(np.where(refined,v,np.nan)),**({'lo':num(np.where(refined,l,np.nan)),'hi':num(np.where(refined,h,np.nan))} if k=='snow' else {})) for a,v,l,h in blocks]
@@ -307,7 +315,7 @@ def load_model(name,branch,max_age,now,ends):
             return (run+h*3600,k),arr
         except Exception as e:
             print(name,h,k,str(e)[:100],flush=True);return (run+h*3600,k),None
-    jobs=[(h,k) for h in hours for k in FIELDS if k in m['frames'][str(h)] and (run+h*3600 in ends or run+h*3600 in targets and k in ('rainTotal','convTotal','temp2','ww','ptype','snowWaterTotal','snowGspTotal','snowConTotal') or run+h*3600 in hourly_rain and k in ('rainTotal','temp2','gust','ww','ptype','snowWaterTotal','snowGspTotal','snowConTotal'))]
+    jobs=[(h,k) for h in hours for k in FIELDS if k in m['frames'][str(h)] and (run+h*3600 in ends or run+h*3600 in targets and k in ('rainTotal','convTotal','temp2','ww','ptype','tground','rh2','snowWaterTotal','snowGspTotal','snowConTotal') or run+h*3600 in hourly_rain and k in ('rainTotal','temp2','gust','ww','ptype','tground','rh2','snowWaterTotal','snowGspTotal','snowConTotal'))]
     with ThreadPoolExecutor(max_workers=10) as pool:fields={k:v for k,v in pool.map(load,jobs) if v is not None}
     if not fields:raise ValueError('no valid fields')
     return dict(model=name,run=run,fields=fields,step=g['step'])
@@ -464,7 +472,7 @@ def combine(arrays,kind):
     # agreement at conservative common severity, 21..24 multi-model potential.
     common=np.sort(np.where(positive,stack,0),axis=0)[-min(2,len(arrays))]
     out=np.where(valid.any(axis=0),peak,255).astype(np.uint8)
-    both=count>=2
+    both=(count>=2)&(count>valid.sum(axis=0)/2)
     out[both]=(20+common[both]) if kind in POTENTIAL else (10+common[both])
     return out
 
@@ -526,8 +534,9 @@ def build(now,models,ends,watch=False,hail=None,prepared=None,hourly=None,near_h
         codes['storm'][active]=confirmed[active]
         # Agreement on wet/snow/ice precipitation justifies a forecast warning;
         # humidity alone remains a risk (road surface state is not measured).
-        direct_ice=sum(a==1 for a in family_arrays(models,[np.where(row['ice']==255,255,(ice_causes(m['fields'],end)&7)>0).astype(np.uint8) for m,row in zip(models,rows)]))
-        codes['ice'][(codes['ice']>=21)&(codes['ice']<=25)&(direct_ice>=2)]-=10
+        direct=family_arrays(models,[np.where(row['ice']==255,255,(ice_causes(m['fields'],end)&7)>0).astype(np.uint8) for m,row in zip(models,rows)])
+        direct_ice=sum(a==1 for a in direct);valid_ice=sum(a!=255 for a in direct)
+        codes['ice'][(codes['ice']>=21)&(codes['ice']<=25)&(direct_ice>=2)&(direct_ice>valid_ice/2)]-=10
         hail_size=(hail or {}).get(end)
         if hail_size is not None:
             hl=hail_level(hail_size);hit=(hl>0)&(hl<255)
@@ -607,7 +616,7 @@ def build(now,models,ends,watch=False,hail=None,prepared=None,hourly=None,near_h
         refinement=hourly_block(models,hourly,end,codes,pack) if hourly and not watch else {}
         periods.append(dict(start=end-10800,end=end,layers=layers,metrics=metrics,metricVersion=2,frostThresholdVersion=2,warningVersion=3,hourly=refinement,timing={'snowStart':pack(snow_start),'snowEnd':pack(snow_end),'frostStart':pack(frost_start),'frostEnd':pack(frost_end),'frostDaily':pack(frost_daily)}))
     grid=dict(GRID,step=.04,nx=241,ny=206) if watch else GRID
-    return dict(schema=1,generated=now,grid=grid,terrain=terrain_packed,models=[{k:m[k] for k in ('model','run','step')} for m in models],periods=periods)
+    return dict(schema=1,warningPolicyVersion=2,generated=now,grid=grid,terrain=terrain_packed,models=[{k:m[k] for k in ('model','run','step')} for m in models],periods=periods)
 
 def unpack_packet(packet,width,grid):
     dtype=np.dtype('u1' if width==1 else '<i2')
