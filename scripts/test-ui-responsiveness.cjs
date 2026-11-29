@@ -10,7 +10,7 @@ const chunk=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b));
   document:{hidden:false,querySelector:()=>panel,createElement:()=>({getContext:()=>({createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),putImageData:im=>{counters.paint++;assert.deepEqual(Array.from(im.data.slice(0,4)),[146,154,168,224]);assert.deepEqual(Array.from(im.data.slice(-4)),[146,154,168,224])}})})},
   setTimeout:fn=>{jobs.push(fn);return jobs.length},renderHomeMaps:()=>counters.home++,scheduleMap:()=>counters.notify++,radarRevision:0,radarModelPhase:models=>models?.length?7:1,
   grid:{nx,ny,west:2,south:45,step:.01,scale:.01},amount:amount.toString('base64')});
- vm.runInContext(chunk('let homePreviewObserver=','function deferHomeMaps')+chunk('const ownRadarCache=','function ownRadarSource'),ctx);
+ vm.runInContext(chunk('let homePreviewObserver=','function deferHomeMaps')+chunk('function radarAdvectedIndex(','let radarMotionState=')+chunk('const ownRadarCache=','function ownRadarSource'),ctx);
  const ev=s=>vm.runInContext(s,ctx);
  ev("scheduleHomeMaps();scheduleHomeMaps()");assert.equal(jobs.length,0,'offscreen previews never schedule a render');
  panel.getBoundingClientRect=()=>({top:100,bottom:300});
