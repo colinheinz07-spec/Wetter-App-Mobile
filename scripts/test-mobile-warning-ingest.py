@@ -21,6 +21,14 @@ assert r.combine([x['storm'],x['storm']],'storm')[0]==13
 assert x['stormwind'][0]==3 and x['stormrain'][0]==1 and x['hail'][0]==255
 assert r.combine([x['stormwind'],x['stormwind']],'stormwind')[0]==23
 assert r.combine([fill(255).astype('uint8')],'wind')[0]==255
+assert r.combine([fill(2).astype('uint8'),fill(2).astype('uint8'),fill(0).astype('uint8')],'freezing')[0]==12
+assert r.combine([fill(2).astype('uint8'),fill(2).astype('uint8'),fill(0).astype('uint8'),fill(0).astype('uint8')],'freezing')[0]==2
+# Screenshot-inspired regression (not a historical replay): explicit freezing drizzle at the valid model hour, no intensity minimum.
+trace_fields={**field(end,ww=56,tground=-.5,rainTotal=.025),**field(0,rainTotal=0)}
+trace_models=[dict(model=m,run=0,step=.02,fields=trace_fields) for m in ('ICON-D2','IFS')]
+trace=r.build(0,trace_models,[end])['periods'][0]
+assert base64.b64decode(trace['layers']['freezing'])[0]==12
+assert base64.b64decode(trace['layers']['ice'])[0]==12
 assert r.analyze(field(end,temp2=39),end)['heat'][0]==4
 assert r.analyze(field(end,temp2=37),end)['heat'][0]==3
 assert r.analyze(field(end,ww=71,rainTotal=31,temp2=-1),end)['rain'][0]==255
