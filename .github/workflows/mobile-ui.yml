@@ -110,3 +110,21 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
 
+
+  cross-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit, firefox]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save playwright
+      - run: npx playwright install --with-deps ${{ matrix.engine }}
+      - run: node scripts/test-warning-cross-browser.cjs
+        env:
+          WEATHER_BROWSER: ${{ matrix.engine }}
