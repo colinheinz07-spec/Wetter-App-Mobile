@@ -2408,7 +2408,7 @@ const frameAt=(d,point,time)=>{
 function forecastCandidates(start,end,now,point=null){
  return forecastPriority.flatMap(model=>{
   if(model==='ICON-D2'&&end>now+48*HOUR_MS)return [];
-  const available=locationRuns(model,point).filter(d=>Date.parse(d.run)<=start&&Date.parse(d.run)+d.hours.at(-1)*HOUR_MS>=end);
+  const available=locationRuns(model,point).filter(d=>Date.parse(d.run)<=Math.min(now,start)&&now-Date.parse(d.run)<=modelAgeLimit(model)*HOUR_MS&&Date.parse(d.run)+d.hours.at(-1)*HOUR_MS>=end);
   // Prefer the most recent eligible run; hourly resolution breaks same-run ties.
   return available.sort((a,b)=>Date.parse(b.run)-Date.parse(a.run)||a.hours[1]-b.hours[1]);
  });

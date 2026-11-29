@@ -453,12 +453,24 @@ def family_arrays(models,arrays):
         families[family]=np.where(families[family]==255,a,families[family]) if family in families else a.copy()
     return list(families.values())
 
-def build(now,models,ends,watch=False,hail=None,prepared=None,hourly=None,near_hours=24):
+def compact_pack(arr):
+    flat=np.ascontiguousarray(arr).reshape(-1)
+    width=flat.dtype.itemsize
+    if width not in (1,2):raise ValueError('warning packet width')
+    ends=np.r_[np.flatnonzero(flat[1:]!=flat[:-1])+1,len(flat)].astype('<u4')
+    if len(ends)*(4+width)+12<len(flat)*width:
+        records=np.empty(len(ends),dtype=[('end','<u4'),('value','u1' if width==1 else '<i2')])
+        records['end']=ends;records['value']=flat[ends-1]
+        return 'r1:'+str(width)+':'+base64.b64encode(records.tobytes()).decode()
+    return base64.b64encode(flat.tobytes()).decode()
+
+def build(now,models,ends,watch=False,hail=None,prepared=None,hourly=None,near_hours=24,compact=False):
     periods=[]
     # Keep long-range outlooks smaller than the high-resolution 24h product.
     selection=(slice(None,None,2),slice(None,None,2)) if watch else (slice(None),slice(None))
     def pack(arr):
-        return base64.b64encode(arr.reshape(GRID['ny'],GRID['nx'])[selection].tobytes()).decode()
+        selected=arr.reshape(GRID['ny'],GRID['nx'])[selection]
+        return compact_pack(selected) if compact else base64.b64encode(selected.tobytes()).decode()
     continuation={k:np.zeros(N,dtype=bool) for k in TYPES}
     cutoff=now+86400
     prepared=prepared if prepared is not None else [prepare_events(m,ends) for m in models]
@@ -592,9 +604,9 @@ def main():
     try:hail=load_hail(now,ends)
     except Exception as e:print('Hail product unavailable',str(e),flush=True);hail={}
     prepared=[prepare_events(m,ends) for m in models]
-    data=build(now,models,ends,hail=hail,prepared=prepared,near_hours=48);path=Path(sys.argv[1] if len(sys.argv)>1 else 'data/national-risks.json.gz');path.parent.mkdir(parents=True,exist_ok=True)
+    data=build(now,models,ends,hail=hail,prepared=prepared,near_hours=48,compact=True);path=Path(sys.argv[1] if len(sys.argv)>1 else 'data/national-risks.json.gz');path.parent.mkdir(parents=True,exist_ok=True)
     with gzip.open(path,'wt',encoding='utf8') as f:json.dump(data,f,separators=(',',':'))
-    with gzip.open(path.with_name('national-watches.json.gz'),'wt',encoding='utf8') as f:json.dump(build(now,models,ends,watch=True,hail=hail,prepared=prepared),f,separators=(',',':'))
+    with gzip.open(path.with_name('national-watches.json.gz'),'wt',encoding='utf8') as f:json.dump(build(now,models,ends,watch=True,hail=hail,prepared=prepared,compact=True),f,separators=(',',':'))
     print('Regional forecast',[(m['model'],len(m['fields'])) for m in models],len(ends),'windows',path.stat().st_size,flush=True)
 
 if __name__=='__main__':main()

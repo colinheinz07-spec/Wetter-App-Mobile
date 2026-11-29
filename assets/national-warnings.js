@@ -80,12 +80,51 @@ function eventsInWindow(events,periods){return events.filter(e=>periods.some(p=>
 function cellsForPoint(g,p){const x=Math.round((p[0]-g.west)/g.step),y=Math.round((p[1]-g.south)/g.step);return x>=0&&y>=0&&x<g.nx&&y<g.ny?y*g.nx+x:-1}
 // Warning contours span connected areas; numeric details must NEVER aggregate
 // unrelated cells in that contour. Sample the clicked cell only.
+const packetCache=new Map();let packetBytes=0;
+function clearPackets(){packetCache.clear();packetBytes=0;}
+function packedShape(s,width,size){
+ if(typeof s!=='string')return false;
+ if(!s.startsWith('r1:'))return s.length===4*Math.ceil(size*width/3);
+ return s.startsWith('r1:'+width+':')&&s.length<=5+4*Math.ceil(size*width/3);
+}
+function runPacket(s,width){
+ if(!s.startsWith('r1:'+width+':'))return null;
+ const b=atob(s.slice(5)),stride=4+width;if(!b.length||b.length%stride)throw Error('warning runs');
+ return {b,stride,count:b.length/stride};
+}
+function runEnd(b,o){return (b.charCodeAt(o)|b.charCodeAt(o+1)<<8|b.charCodeAt(o+2)<<16|b.charCodeAt(o+3)<<24)>>>0}
+function packedValue(s,n,width){
+ if(typeof s!=='string'||n<0)return undefined;
+ if(s.startsWith('r1:')){
+  const {b,stride,count}=runPacket(s,width);let lo=0,hi=count;
+  while(lo<hi){const m=(lo+hi)>>>1;if(runEnd(b,m*stride)<=n)lo=m+1;else hi=m}
+  if(lo===count)return undefined;const o=lo*stride+4;
+  return width===1?b.charCodeAt(o):(b.charCodeAt(o)|b.charCodeAt(o+1)<<8)<<16>>16;
+ }
+ const i=n*width,j=Math.floor(i/3)*4,b=atob(s.slice(j,j+8)),o=i%3;
+ if(o+width>b.length)return undefined;
+ return width===1?b.charCodeAt(o):(b.charCodeAt(o)|b.charCodeAt(o+1)<<8)<<16>>16;
+}
+function unpackRisk(s,size,width=1){
+ if(!packedShape(s,width,size))throw Error('warning packet size');
+ const old=packetCache.get(s);if(old){packetCache.delete(s);packetCache.set(s,old);return old}
+ const a=width===1?new Uint8Array(size):new Int16Array(size);
+ if(s.startsWith('r1:')){
+  const {b,stride,count}=runPacket(s,width);let start=0;
+  for(let i=0;i<count;i++){const o=i*stride,end=runEnd(b,o),v=width===1?b.charCodeAt(o+4):(b.charCodeAt(o+4)|b.charCodeAt(o+5)<<8)<<16>>16;
+   if(end<=start||end>size)throw Error('warning run bounds');a.fill(v,start,end);start=end}
+  if(start!==size)throw Error('incomplete warning runs');
+ }else{const b=atob(s);if(b.length!==size*width)throw Error('warning length');for(let i=0;i<size;i++)a[i]=width===1?b.charCodeAt(i):(b.charCodeAt(i*2)|b.charCodeAt(i*2+1)<<8)<<16>>16}
+ packetCache.set(s,a);packetBytes+=a.byteLength;
+ while(packetBytes>8*1024*1024&&packetCache.size>1){const k=packetCache.keys().next().value;packetBytes-=packetCache.get(k).byteLength;packetCache.delete(k)}
+ return a;
+}
 function metricAt(period,kind,n){
  if((['snow','snowMin','snowMax','durationrain','stormhour','iceCause'].includes(kind))&&period.metricVersion!==2)return NaN;
  const m=period.metricValues?.[kind];if(n<0)return NaN;let v;
  if(m){if(n*2+1>=m.length)return NaN;v=(m.charCodeAt(n*2)|(m.charCodeAt(n*2+1)<<8))<<16>>16;}
- else {const raw=period.metricPackets?.[kind];if(typeof raw!=='string')return NaN;const i=n*2,j=Math.floor(i/3)*4;try{const b=atob(raw.slice(j,j+8)),o=i%3;if(o+1>=b.length)return NaN;v=(b.charCodeAt(o)|(b.charCodeAt(o+1)<<8))<<16>>16;}catch{return NaN}}
- return v===-32768?NaN:v/10;
+ else {const raw=period.metricPackets?.[kind];if(typeof raw!=='string')return NaN;try{v=packedValue(raw,n,2);}catch{return NaN}}
+ return !Number.isFinite(v)||v===-32768?NaN:v/10;
 }
 function areaStats(period,g,kind,n,stage){
  const v=metricAt(period,kind,n),known=Number.isFinite(v),maxFrost=kind==='frost'?metricAt(period,'frostMax',n):NaN;
@@ -147,14 +186,14 @@ function pointPeriods(periods,kind,n){
  return periods.flatMap(p=>{
   const rows=hourlyRows(p,kind);if(!rows||rows.some(r=>r.code[n]===254))return [p];
   return rows.map((r,i)=>({start:p.start+i*3600,end:p.start+(i+1)*3600,warningVersion:3,metricVersion:2,
-   decoded:{...p.decoded,[kind]:r.code},metricValues:{...p.metricValues,[kind]:r.value,...(kind==='snow'?{snowMin:r.lo,snowMax:r.hi}:{}),...(kind==='frost'?{frostMax:r.value}:{}),...(kind==='rain'?{rainHour:r.value}:{})},
+   decoded:Object.defineProperty(Object.create(p.decoded),kind,{value:r.code,enumerable:true}),metricValues:{...p.metricValues,[kind]:r.value,...(kind==='snow'?{snowMin:r.lo,snowMax:r.hi}:{}),...(kind==='frost'?{frostMax:r.value}:{}),...(kind==='rain'?{rainHour:r.value}:{})},
    metricPackets:{...p.metricPackets,[kind]:r.valuePacket,...(kind==='snow'?{snowMin:r.loPacket,snowMax:r.hiPacket}:{}),...(kind==='frost'?{frostMax:r.valuePacket}:{}),...(kind==='rain'?{rainHour:r.valuePacket}:{})},timingDecoded:{frostDaily:p.timingDecoded?.frostDaily}}));
  });
 }
 function windowBounds(t,window){return window==='now'?[t,t+1]:window==='0-6'?[t,t+21600]:window==='6-12'?[t+21600,t+43200]:window==='12-24'?[t+43200,t+86400]:[t,t+86400]}
 function arraysInWindow(p,kind,start,end){
  const rows=hourlyRows(p,kind),base=p.decoded[kind];if(!rows||!base)return base?[base]:[];
- return rows.flatMap((r,i)=>p.start+i*3600<end&&p.start+(i+1)*3600>start?[r.code.some(v=>v===254)?Uint8Array.from(r.code,(v,j)=>v===254?base[j]:v):r.code]:[]);
+ return rows.flatMap((r,i)=>p.start+i*3600<end&&p.start+(i+1)*3600>start?(()=>{const code=r.code;return [code.some(v=>v===254)?Uint8Array.from(code,(v,j)=>v===254?base[j]:v):code]})():[]);
 }
 function groupWarnings(periods,g,kind,n,stage){
  periods=pointPeriods(periods,kind,n);
@@ -243,7 +282,7 @@ function composeWarningAreas(areas){
  return '<g clip-path="url(#nw-de-clip)">'+[0,1,2,3,4,5].map(i=>areas.map(a=>a?.[i]||'').join('')).join('')+'</g>';
 }
 function heightSteps(max=4000){const out=[];for(let h=200;h<=Math.min(max,1000);h+=200)out.push(h);for(let h=1500;h<=max;h+=500)out.push(h);return out}
-function terrainValue(raw,i){if(!raw||i<0||i*2+1>=raw.length)return NaN;const v=(raw.charCodeAt(i*2)|(raw.charCodeAt(i*2+1)<<8))<<16>>16;return v===-32768?NaN:v}
+function terrainValue(raw,i){if(!raw||i<0)return NaN;const v=typeof raw==='string'?((raw.charCodeAt(i*2)|raw.charCodeAt(i*2+1)<<8)<<16>>16):raw[i];return !Number.isFinite(v)||v===-32768?NaN:v}
 const reliefCache=new WeakMap();
 function terrainMarkup(d){
  if(!d?.terrainRaw)return '';if(reliefCache.has(d))return reliefCache.get(d);
@@ -270,9 +309,9 @@ function heightQualifier(d,event,n,stage){
  }
  if(best&&globalThis.WeatherWarningTerrain?.elevation){const real=globalThis.WeatherWarningTerrain.elevation(g.west+x*g.step,g.south+y*g.step);if(Number.isFinite(real)&&(real>=best.h)!==best.above)return '';}return best?(best.above?'Oberhalb':'Unterhalb')+' von '+best.h+' m Höhe':'';
 }
-function validRisk(d){const g=d?.grid;return d?.schema===1&&g&&(g.nx===481&&g.ny===411&&g.step===.02||g.nx===193&&g.ny===165&&g.step===.05||g.nx===241&&g.ny===206&&g.step===.04)&&g.west===5.5&&g.south===47&&Array.isArray(d.models)&&Array.isArray(d.periods)&&d.periods.length<=(g.step===.04?25:17)&&d.periods.every(p=>Number.isFinite(p.start)&&p.end-p.start===10800&&Object.keys(TYPES).every(k=>OPTIONAL.includes(k)&&p.layers?.[k]===undefined||typeof p.layers?.[k]==='string'&&p.layers[k].length===4*Math.ceil(g.nx*g.ny/3)))}
+function validRisk(d){const g=d?.grid;return d?.schema===1&&g&&(g.nx===481&&g.ny===411&&g.step===.02||g.nx===193&&g.ny===165&&g.step===.05||g.nx===241&&g.ny===206&&g.step===.04)&&g.west===5.5&&g.south===47&&Array.isArray(d.models)&&Array.isArray(d.periods)&&d.periods.length<=(g.step===.04?25:17)&&d.periods.every(p=>Number.isFinite(p.start)&&p.end-p.start===10800&&Object.keys(TYPES).every(k=>OPTIONAL.includes(k)&&p.layers?.[k]===undefined||packedShape(p.layers?.[k],1,g.nx*g.ny)))}
 // Export side-effect-free rules for unit tests.
-if(typeof module!=='undefined'&&module.exports){module.exports={radarKind,radarPhaseCode,eventsInWindow,alertStage,modelStage,stageMatches,groupWarnings,areaStats,modelLevel,frostLevel,legacyFrostCode,pointInRing,inPolygons,pickPeriods,cellsForPoint,validRisk,fresh,project,unproject,mapGeometry,districtAt,gridContour,contourMarkup,composeWarningAreas,heightSteps,heightQualifier,hazardTitle,wholeTemperature,pointPeriods,arraysInWindow,cityMarkup,officialKind,warningGlyph,markerCandidates,collectOfficialMarkers,selectMarkers,markerMarkup,mapView,screenMap,mapPoint,zoomMap,panMap,MAX_ZOOM,MAP_W,MAP_H,stormFresh,stormKinds,stormTitle,stormLevel,direction,stormCorridor,stormHit,normalizeOfficial};return}
+if(typeof module!=='undefined'&&module.exports){module.exports={radarKind,radarPhaseCode,eventsInWindow,alertStage,modelStage,stageMatches,groupWarnings,areaStats,modelLevel,frostLevel,legacyFrostCode,pointInRing,inPolygons,pickPeriods,cellsForPoint,validRisk,fresh,project,unproject,mapGeometry,districtAt,gridContour,contourMarkup,composeWarningAreas,heightSteps,heightQualifier,hazardTitle,wholeTemperature,packedValue,unpackRisk,pointPeriods,arraysInWindow,cityMarkup,officialKind,warningGlyph,markerCandidates,collectOfficialMarkers,selectMarkers,markerMarkup,mapView,screenMap,mapPoint,zoomMap,panMap,MAX_ZOOM,MAP_W,MAP_H,stormFresh,stormKinds,stormTitle,stormLevel,direction,stormCorridor,stormHit,normalizeOfficial};return}
 const host=document.getElementById('national-warning');if(!host)return;
 let stage='active',filter='all',windowId='all',point=null,risk=null,watchRisk=null,errorWatch=false,stormData=null,selectedStorm=null,request=null,last=0,lastRiskCheck=0,errorR=false,errorStorm=false,showRadar=true;
 host.innerHTML=`<div class="nw-head"><div><h2>Warnlage Deutschland</h2></div><button type="button" id="nw-refresh" aria-label="Warnlage aktualisieren">↻</button></div>
@@ -339,7 +378,7 @@ function modelArea(periods,g,ks,collector){
  const t=now(),bounds=stage==='upcoming'?[t+86400,t+96*3600]:windowBounds(t,windowId),cacheKey=[displayRisk(t)?.generated,g.step,stage,filter,windowId,Math.floor(t/3600),...periods.map(p=>p.start)].join('/'),cached=areaCache.get(cacheKey);if(cached){for(const m of cached.markers)collector.add(m.kind,m.level,m.p);return cached.markup}
  const n=g.nx*g.ny,level=new Uint8Array(n),known=new Uint8Array(n);for(const k of ks){const hazard=new Uint8Array(n);for(const p of periods)for(const a of arraysInWindow(p,k,...bounds)){for(let i=0;i<n;i++){if(a[i]!==255)known[i]=1;if(stageMatches(a[i],stage)){const l=modelLevel(a[i]);level[i]=Math.max(level[i],l);hazard[i]=Math.max(hazard[i],l)}}}const stride=Math.max(1,Math.round(.1/g.step));for(let y=0;y<g.ny;y++)for(let x=0;x<g.nx;x++){const i=y*g.nx+x;if(hazard[i]&&((x%stride===0&&y%stride===0)||(x===0||!hazard[i-1])&&(y===0||!hazard[i-g.nx]))&&germanCell(g,i))collector.add(k,hazard[i],[g.west+x*g.step,g.south+y*g.step])}}
  for(let i=0;i<n;i++)if(!known[i])level[i]=255;
- const markup=contourMarkup(level,g,true);areaCache.set(cacheKey,{markup,markers:[...collector.byKind.values()].flatMap(m=>[...m.values()])});while(areaCache.size>8)areaCache.delete(areaCache.keys().next().value);return markup;
+ const markup=contourMarkup(level,g,true);areaCache.set(cacheKey,{markup,markers:[...collector.byKind.values()].flatMap(m=>[...m.values()])});while(areaCache.size>2)areaCache.delete(areaCache.keys().next().value);return markup;
 }
 function radarWarningArea(rows,collector,kindFilter='all'){
  const phase=radarPhaseContext(),key=radarCache.key+'|'+(phase?.time??'unknown');if(activeRadarGeometry.key!==key){const markers=[],step=.01,nx=961,ny=821,all=new Uint8Array(nx*ny),byKind=new Map();for(let y=0;y<ny;y++)for(let x=0;x<nx;x++){const p=[5.5+x*step,47+y*step],{rate,time}=radarSampleAt(rows,p),l=rate>=60?3:rate>=30?2:rate>=15?1:0,i=y*nx+x;if(!l)continue;const kind=radarKind(radarPhaseCode(phase,p,time));if(!byKind.has(kind))byKind.set(kind,new Uint8Array(nx*ny));const levels=byKind.get(kind);levels[i]=all[i]=l;if(((x%8===0&&y%8===0)||(!x||!levels[i-1])&&(!y||!levels[i-nx]))&&inGermany(p))markers.push({kind,level:l,p})}activeRadarGeometry={key,grid:{west:5.5,south:47,step,nx,ny},all,byKind,paths:new Map(),markers}}
@@ -425,18 +464,34 @@ function render(){
  }else{popup.hidden=true;detail.innerHTML=''}
  try{draw()}catch(e){canvas.innerHTML='';console.warn('Warnkarte: lokale Grundkarte bleibt sichtbar',e);$('#nw-sources').textContent+=' · Kartenebene konnte nicht dargestellt werden.'}
 }
-async function fetchData(branch,file,root=ROOT){const c=new AbortController(),timer=setTimeout(()=>c.abort(),20000);try{const res=await fetch(root+branch+'/'+file+'?v='+Math.floor(now()/60),{signal:c.signal,cache:'no-store',credentials:'omit'});if(!res.ok)throw Error('HTTP '+res.status);const bytes=await res.arrayBuffer(),b=new Uint8Array(bytes);return b[0]===31&&b[1]===139?await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).json():JSON.parse(new TextDecoder().decode(bytes))}finally{clearTimeout(timer)}}
+async function fetchData(branch,file,root=ROOT){
+ const c=new AbortController(),timer=setTimeout(()=>c.abort(),30000),limit=24*1024*1024;
+ try{const res=await fetch(root+branch+'/'+file+'?v='+Math.floor(now()/60),{signal:c.signal,cache:'no-store',credentials:'omit'});if(!res.ok)throw Error('HTTP '+res.status);
+ if(!res.body){const bytes=await res.arrayBuffer();if(bytes.byteLength>limit)throw Error('warning packet too large');return JSON.parse(new TextDecoder().decode(bytes))}
+ const reader=res.body.getReader(),first=await reader.read();if(first.done)throw Error('empty packet');
+ const stream=new ReadableStream({start(ctrl){ctrl.enqueue(first.value)},async pull(ctrl){try{const r=await reader.read();if(r.done)ctrl.close();else ctrl.enqueue(r.value)}catch(e){ctrl.error(e)}},cancel(){return reader.cancel()}});
+ const decoded=first.value[0]===31&&first.value[1]===139?stream.pipeThrough(new DecompressionStream('gzip')):stream;
+ const input=decoded.getReader(),decoder=new TextDecoder(),chunks=[];let total=0;
+ try{while(true){const r=await input.read();if(r.done)break;total+=r.value.byteLength;if(total>limit)throw Error('warning packet too large');chunks.push(decoder.decode(r.value,{stream:true}));}chunks.push(decoder.decode());return JSON.parse(chunks.join(''));}
+ finally{await input.cancel().catch(()=>{});}
+ }finally{clearTimeout(timer)}
+}
 let watchRequest=null,lastWatchCheck=0;
 function decodeRisk(d){
  const size=d.grid.nx*d.grid.ny;
- if(typeof d.terrain==='string'&&d.terrain.length===4*Math.ceil(size*2/3))try{d.terrainRaw=atob(d.terrain)}catch{}
- for(const p of d.periods){p.decoded={};p.metricValues={};p.metricPackets={};
-  for(const k in TYPES){const raw=p.layers[k]&&atob(p.layers[k]),a=new Uint8Array(size);if(raw){for(let i=0;i<a.length;i++)a[i]=raw.charCodeAt(i)}else a.fill(255);p.decoded[k]=a}
-  for(const k of [...Object.keys(METRICS),'iceCause','stormhour','snowMin','snowMax','rainHour','rainStau','frostMax']){const metric=p.metrics?.[k];if(typeof metric==='string'&&metric.length===4*Math.ceil(size*2/3)){p.metricPackets[k]=metric;if(k==='frost'&&p.frostThresholdVersion!==2)try{p.metricValues[k]=atob(metric)}catch{}}}
-  if(p.warningVersion===3&&p.timing)try{const s=atob(p.timing.snowStart),e=atob(p.timing.snowEnd);if(s.length===size&&e.length===size)p.timingDecoded={snowStart:Uint8Array.from(s,c=>Math.min(2,c.charCodeAt(0))),snowEnd:Uint8Array.from(e,c=>Math.min(3,c.charCodeAt(0)))};if(p.timingDecoded&&p.timing.frostStart&&p.timing.frostEnd){const a=atob(p.timing.frostStart),b=atob(p.timing.frostEnd);if(a.length===size&&b.length===size){p.timingDecoded.frostStart=Uint8Array.from(a,c=>Math.min(2,c.charCodeAt(0)));p.timingDecoded.frostEnd=Uint8Array.from(b,c=>Math.min(3,c.charCodeAt(0)));}}}catch{}
-  if(p.timingDecoded&&p.timing?.frostDaily)try{const a=atob(p.timing.frostDaily);if(a.length===size)p.timingDecoded.frostDaily=Uint8Array.from(a,c=>c.charCodeAt(0)===1?1:0)}catch{}
-  p.hourlyDecoded={};for(const k of ['frost','snow','rain','durationrain','wind']){const rows=p.hourly?.[k];if(!Array.isArray(rows)||rows.length!==3)continue;try{const packed=v=>typeof v==='string'&&v.length===4*Math.ceil(size*2/3);if(!rows.every(r=>packed(r.value)&&(k!=='snow'||packed(r.lo)&&packed(r.hi))))continue;const decoded=rows.map(r=>{const raw=atob(r.code),code=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)code[i]=raw.charCodeAt(i);return {code,valuePacket:r.value,...(k==='snow'?{loPacket:r.lo,hiPacket:r.hi}:{})}});if(decoded.every(r=>r.code.length===size))p.hourlyDecoded[k]=decoded;}catch{}}
-  if(p.frostThresholdVersion!==2){const a=p.decoded.frost;for(let i=0;i<a.length;i++)a[i]=legacyFrostCode(a[i],metricAt(p,'frost',i));}
+ if(packedShape(d.terrain,2,size))try{d.terrainRaw=unpackRisk(d.terrain,size,2)}catch{}
+ const missing=new Uint8Array(size);missing.fill(255);
+ const lazy=(obj,k,packet)=>Object.defineProperty(obj,k,{enumerable:true,configurable:true,get(){try{return packet?unpackRisk(packet,size):missing}catch{return missing}}});
+ for(const p of d.periods){
+  p.decoded={};p.metricValues={};p.metricPackets={};
+  for(const k in TYPES)lazy(p.decoded,k,p.layers[k]);
+  for(const k of [...Object.keys(METRICS),'iceCause','stormhour','snowMin','snowMax','rainHour','rainStau','frostMax'])if(packedShape(p.metrics?.[k],2,size))p.metricPackets[k]=p.metrics[k];
+  if(p.warningVersion===3&&p.timing){p.timingDecoded={};for(const k of ['snowStart','snowEnd','frostStart','frostEnd','frostDaily'])if(packedShape(p.timing[k],1,size))lazy(p.timingDecoded,k,p.timing[k]);}
+  p.hourlyDecoded={};for(const k of ['frost','snow','rain','durationrain','wind']){
+   const rows=p.hourly?.[k];if(!Array.isArray(rows)||rows.length!==3||!rows.every(r=>packedShape(r.code,1,size)&&packedShape(r.value,2,size)&&(k!=='snow'||packedShape(r.lo,2,size)&&packedShape(r.hi,2,size))))continue;
+   p.hourlyDecoded[k]=rows.map(r=>{const a={valuePacket:r.value,...(k==='snow'?{loPacket:r.lo,hiPacket:r.hi}:{})};lazy(a,'code',r.code);return a});
+  }
+  if(p.frostThresholdVersion!==2){const a=p.decoded.frost.slice();let metric=null;try{metric=unpackRisk(p.metricPackets.frost,size,2)}catch{}for(let i=0;i<a.length;i++)a[i]=legacyFrostCode(a[i],metric&&metric[i]!==-32768?metric[i]/10:NaN);Object.defineProperty(p.decoded,'frost',{value:a,enumerable:true});}
  }
 }
 async function refreshWatch(force=false){
@@ -454,6 +509,6 @@ async function refresh(force=false){render();if(request)return request;if(!force
 host.querySelectorAll('[data-nw-stage]').forEach(b=>b.addEventListener('click',()=>{clearSelection();stage=b.dataset.nwStage;filter='all';windowId='all';$('#nw-time').value='all';render();if(stage==='upcoming')return refreshWatch()}));$('#nw-type-tiles').addEventListener('click',e=>{const b=e.target.closest?.('[data-nw-kind]');if(b){clearSelection();filter=b.dataset.nwKind;render()}});$('#nw-time').addEventListener('change',e=>{clearSelection();windowId=e.target.value;render()});$('#nw-refresh').addEventListener('click',()=>stage==='upcoming'?Promise.all([refresh(true),refreshWatch(true)]):refresh(true));$('#nw-close').addEventListener('click',()=>{clearSelection();render()});
 $('#nw-my-location').addEventListener('click',()=>{try{const p=homeLocationPoint(location);if(p){selectedStorm=null;point=p;showDetails()}}catch{}});
 $('#nw-radar').addEventListener('change',e=>{showRadar=e.target.checked;if(showRadar&&typeof refreshRadarClock==='function')Promise.resolve(refreshRadarClock()).then(render);render()});
-const page=document.getElementById('page-warnings');render();if(typeof MutationObserver==='function')new MutationObserver(()=>{if(page.classList.contains('active'))refresh();else{clearSelection();areaCache.clear();canvas.innerHTML='';risk=null;watchRisk=null;lastRiskCheck=0;lastWatchCheck=0;last=0;}}).observe(page,{attributes:true,attributeFilter:['class']});setInterval(()=>{if(!document.hidden&&page.classList.contains('active')){refresh();if(stage==='upcoming')refreshWatch()}},60000);if(page.classList.contains('active'))refresh();
+const page=document.getElementById('page-warnings');render();if(typeof MutationObserver==='function')new MutationObserver(()=>{if(page.classList.contains('active'))refresh();else{clearSelection();areaCache.clear();clearPackets();canvas.innerHTML='';risk=null;watchRisk=null;lastRiskCheck=0;lastWatchCheck=0;last=0;}}).observe(page,{attributes:true,attributeFilter:['class']});setInterval(()=>{if(!document.hidden&&page.classList.contains('active')){refresh();if(stage==='upcoming')refreshWatch()}},60000);if(page.classList.contains('active'))refresh();
 })();
 

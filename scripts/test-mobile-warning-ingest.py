@@ -143,3 +143,9 @@ assert rain[2][0]==4 and rain[0][0]==0
 
 # A near event may extend across the 24-hour display horizon.
 assert len(r.build(0,models,ends,near_hours=48)['periods'])==16
+
+# Compact transport preserves the exact original cell values, including missing.
+import struct
+p=r.compact_pack(np.array([0]*100+[12]*100+[255]*100,dtype=np.uint8));assert p.startswith('r1:1:')
+assert list(struct.iter_unpack('<IB',base64.b64decode(p[5:])))==[(100,0),(200,12),(300,255)]
+p=r.compact_pack(np.array([-32768]*100+[-75]*100,dtype='<i2'));assert list(struct.iter_unpack('<Ih',base64.b64decode(p[5:])))==[(100,-32768),(200,-75)]
