@@ -62,8 +62,20 @@ def decode(blob,now):
         return dict(schema=1,product='RY',source='DWD RADOLAN',time=end.isoformat(),grid=GRID,intervalMinutes=5,amount=base64.b64encode(packed.tobytes()).decode('ascii'))
 
 def main():
-    req=urllib.request.Request(URL,headers={'User-Agent':'WetterApp/1.0'})
-    with urllib.request.urlopen(req,timeout=30) as r:payload=decode(r.read(),dt.datetime.now(dt.timezone.utc))
+    errors=[]
+    for address in (URL, URL.replace('://opendata.dwd.de/', '://opendatao.dwd.de/')):
+        try:
+            req=urllib.request.Request(address,headers={'User-Agent':'WetterApp/1.0'})
+            with urllib.request.urlopen(req,timeout=20) as r:blob=r.read()
+            now=dt.datetime.now(dt.timezone.utc)
+            payload=decode(blob,now)
+            if not now-dt.timedelta(minutes=20)<=dt.datetime.fromisoformat(payload['time'])<=now:
+                raise ValueError('Stale RY scan')
+            break
+        except (OSError, ValueError, KeyError) as exc:
+            errors.append(str(exc))
+    else:
+        raise RuntimeError('No fresh DWD RY scan: '+'; '.join(errors))
     path=Path('data/radar-points.json.gz');temp=path.with_suffix('.tmp')
     with temp.open('wb') as f:
         with gzip.GzipFile(filename='',fileobj=f,mode='wb',mtime=0) as z:z.write(json.dumps(payload,separators=(',',':')).encode())
