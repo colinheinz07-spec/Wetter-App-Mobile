@@ -3705,7 +3705,7 @@ function timelineWaiting(){
  if(key!==lastSatelliteSelection){selectionStarted=Date.now();lastSatelliteSelection=key}
  const ready=!!(info.frame&&readyRadarFrame(info.frame,'radar',false));
  if(info.available&&ready&&liveMinute<0){const next=Math.floor((info.date.getTime()+600000)/600000)*600000;satelliteFrames.file('frames',next);satelliteFrames.file('radar',next);}
- return Date.now()-selectionStarted<15000 && (!info.available || !ready);
+ return Date.now()-selectionStarted<15000 && (!info.available || !ready || !!info.hold);
 }
 
 const liveAreaIds={temperature:'temp2',wind:'wind',gust:'gust',radar:'rainrate',types:'rainrate',snowfall:'rainrate',snowcover:'snowdepth'};
@@ -3907,11 +3907,81 @@ function radarModelPhase(models,lon,lat){
   if(m.cells[n]>1)return m.cells[n];
  }return 1;
 }
+
+const radarTransportCache=new Map();
+// Coarse local block matching between a measured scan and an RV forecast.
+// Rain-rate fields are not modified. Unmatched areas retain model phase.
+function radarPhaseMotion(a,b,w,h,lead){
+ const nx=8,ny=6,flow=new Int8Array(nx*ny*2),valid=new Uint8Array(nx*ny),radius=Math.max(1,Math.min(6,Math.ceil(lead/5)));
+ for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){
+  const cx=Math.floor((i+.5)*w/nx),cy=Math.floor((j+.5)*h/ny),k=j*nx+i;
+  const x0=Math.max(radius,cx-8),x1=Math.min(w-radius-1,cx+8),y0=Math.max(radius,cy-8),y1=Math.min(h-radius-1,cy+8);
+  let wet=0,energy=0;
+  for(let y=y0;y<=y1;y+=2)for(let x=x0;x<=x1;x+=2){const v=b[y*w+x];if(v>.1){wet++;energy+=v*v;}}
+  if(wet<5||energy<.5)continue;
+  let best=Infinity,dx=0,dy=0,zero=Infinity;const scores=[];
+  for(let v=-radius;v<=radius;v++)for(let u=-radius;u<=radius;u++){
+   let err=0,n=0,overlap=0,union=0;
+   for(let y=y0;y<=y1;y+=2)for(let x=x0;x<=x1;x+=2){
+    const z=b[y*w+x],q=a[(y-v)*w+x-u];if(!Number.isFinite(z)||!Number.isFinite(q))continue;
+    if(z>.1||q>.1)union++;if(z>.1&&q>.1)overlap++;err+=(z-q)**2;n++;
+   }
+   if(n<24||overlap<wet*.65||overlap<union*.55)continue;
+   const score=err/energy+.001*(u*u+v*v);scores.push([score,u,v]);
+   if(!u&&!v)zero=score;
+   if(score<best){best=score;dx=u;dy=v;}
+  }
+  if(best>.30)continue;
+  const alternative=scores.filter(q=>Math.abs(q[1]-dx)>1||Math.abs(q[2]-dy)>1).reduce((m,q)=>Math.min(m,q[0]),Infinity);
+  if(alternative<best+.025)continue;
+  if((dx||dy)&&!(best<zero*.85))continue;
+  if((dx||dy)&&(Math.abs(dx)===radius||Math.abs(dy)===radius))continue;
+  flow[2*k]=dx;flow[2*k+1]=dy;valid[k]=1;
+ }
+ return {nx,ny,flow,valid,w,h};
+}
+function radarTransportFor(frame){
+ if(!frame.forecast||!frame.amount)return null;
+ const obs=ownRadarObservation(),lead=(frame.time-obs?.time)/60000;
+ if(!obs?.classes||!ownRadarMatch(obs.grid,frame.grid)||!(lead>0&&lead<=30))return null;
+ const source=obs.rateSources.find(v=>Math.abs(v.time-obs.phaseTime)<=5*60000&&ownRadarMatch(v.grid,frame.grid));
+ if(!source)return null;
+ const key=frame.key+'/'+source.time+'/'+obs.phaseTime;
+ if(radarTransportCache.has(key))return radarTransportCache.get(key);
+ const g=frame.grid,w=120,h=90;
+ const down=(amount,factor,scale)=>Float32Array.from({length:w*h},(_,i)=>{
+  const x=Math.round((i%w+.5)*g.nx/w-.5),y=Math.round((Math.floor(i/w)+.5)*g.ny/h-.5),v=packedCell(amount,y*g.nx+x);
+  return v>=0?Math.log1p(v*factor*scale):NaN;
+ });
+ const m=radarPhaseMotion(down(source.amount,source.rateFactor,source.grid.scale),down(frame.amount,frame.rateFactor??12,g.scale),w,h,lead);
+ const transport=m.valid.some(Boolean)?{...m,classes:obs.classes,lead,key}:null;
+ radarTransportCache.set(key,transport);while(radarTransportCache.size>3)radarTransportCache.delete(radarTransportCache.keys().next().value);return transport;
+}
+function transportedRadarPhase(frame,x,y,modelCode,decoded=null){
+ const t=frame.transport,g=frame.grid;if(!t)return modelCode;
+ const ix=Math.min(t.nx-1,Math.floor(x/g.nx*t.nx)),iy=Math.min(t.ny-1,Math.floor(y/g.ny*t.ny)),k=iy*t.nx+ix;
+ if(!t.valid[k])return modelCode;
+ const X=Math.round(x-t.flow[2*k]*g.nx/t.w),Y=Math.round(y-t.flow[2*k+1]*g.ny/t.h);
+ if(X<0||Y<0||X>=g.nx||Y>=g.ny)return modelCode;
+ const n=Y*g.nx+X,code=decoded?decoded.charCodeAt(n):atob(t.classes.slice(Math.floor(n/3)*4,Math.floor(n/3)*4+4)).charCodeAt(n%3);
+ if(![2,3,6,7].includes(code))return modelCode;
+ if([4,5,8,9,10,11].includes(modelCode))return modelCode;
+ const family=c=>c===2||c===3?3:c;
+ if(family(code)===family(modelCode)||modelCode===1)return code;
+ // Conflicting classifications must not persist indefinitely. Respect a
+ // model phase boundary along the motion path and stop carrying conflicts
+ // after fifteen minutes; the longer forecast remains model diagnosed.
+ if(t.lead>15)return modelCode;
+ const origin=radarModelPhase(frame.models,g.west+X*g.step,g.south+Y*g.step);
+ return origin>1&&family(origin)!==family(modelCode)?modelCode:code;
+}
+
 function ownRadarWithModels(frame){
  if(!frame||(!frame.amount&&!frame.rateSources))return frame;
  if(frame.models?.length)return frame;
- const models=radarPhaseModels(frame.time,!!frame.forecast);if(!models.length)return frame;
- return {...frame,models,key:frame.key+'/model/'+models.map(m=>m.key).join('|')};
+ const models=radarPhaseModels(frame.time,!!frame.forecast),transport=radarTransportFor(frame);
+ if(!models.length&&!transport)return frame;
+ return {...frame,models,transport,key:frame.key+'/model/'+models.map(m=>m.key).join('|')+(transport?'/transport/'+transport.key:'')};
 }
 
 
@@ -4002,7 +4072,7 @@ function ownRadarPixel(frame,point){
  if(!Number.isFinite(rate))return null;
  if(rate===0)return {code:0,rate,estimated:false,source,time};
  if(rate>0&&code>=2&&code<=11)return {code,rate,estimated:false,source,time};
- if(rate>0){const modelCode=radarModelPhase(frame.models,...point);return {code:modelCode,rate,estimated:modelCode>1,source,time};}
+ if(rate>0){const modelCode=transportedRadarPhase(frame,x,y,radarModelPhase(frame.models,...point));return {code:modelCode,rate,estimated:modelCode>1,source,time};}
  if(code===1)return {code:1,rate,estimated:false,source,time};return null;
 }
 function drawOwnRadarSymbols(ctx,b,frame,mode='radar'){
@@ -4034,6 +4104,7 @@ function radarWorkerPaint(frame,mode,colors,tolerance){
  const missing=new Uint32Array(new Uint8Array([100,110,125,65]).buffer)[0];
  const sources=frame.rateSources?.map(s=>({data:atob(s.amount),factor:s.rateFactor*s.grid.scale,time:s.time,priority:s.priority??2})),amount=!sources&&frame.amount?atob(frame.amount):null,classes=frame.classes?atob(frame.classes):null;
  if((amount&&amount.length!==n*2)||(classes&&classes.length!==n)||sources?.some(s=>s.data.length!==n*2))throw Error('Invalid raster');
+ const transported=frame.transport?atob(frame.transport.classes):null;
  for(const m of frame.models||[])m.cells=new Uint8Array(m.d.grid.nx*m.d.grid.ny);
  for(let y=0;y<g.ny;y++)for(let x=0;x<g.nx;x++){
   const i=y*g.nx+x,out=(g.ny-1-y)*g.nx+x;let rate=NaN,time=frame.time;
@@ -4041,7 +4112,7 @@ function radarWorkerPaint(frame,mode,colors,tolerance){
   else if(amount){const v=(amount.charCodeAt(i*2)|amount.charCodeAt(i*2+1)<<8)<<16>>16;if(v>=0)rate=v*g.scale*(frame.rateFactor??12)}
   if(!Number.isFinite(rate))continue;if(!(rate>0))continue;
   let code=classes&&Math.abs(time-frame.phaseTime)<=300000?classes.charCodeAt(i):255;
-  if(code===0||code===1||code===255)code=radarModelPhase(frame.models,g.west+x*g.step,g.south+y*g.step);
+  if(code===0||code===1||code===255)code=transportedRadarPhase(frame,x,y,radarModelPhase(frame.models,g.west+x*g.step,g.south+y*g.step),transported);
   if(mode==='snowfall'&&code!==6&&code!==7)continue;
   pixels[out]=(palette[code]||palette[1])[mode==='types'?2:ownRadarTier(rate)];
  }return pixels.buffer;
@@ -4050,7 +4121,7 @@ function rememberRadarRaster(key,frame,mode,canvas){ownRadarCache.set(key,{canva
 function startRadarWorker(frame,mode,key){
  if(radarWorkerFailed||typeof Worker==='undefined'||frame.models?.some(m=>!m.d.nativeMap))return false;
  try{
-  if(!radarRasterWorker){const src=[phaseCodeFromModel,radarModelPhase,ownRadarTier,useMatchedPhase,radarPackedSelection,radarWorkerPaint].map(f=>f.toString()).join('\n')+'\nonmessage=e=>{try{const p=e.data,b=radarWorkerPaint(p.frame,p.mode,p.colors,p.tolerance);postMessage({key:p.key,b},[b])}catch{postMessage({key:e.data.key,error:true})}}';const url=URL.createObjectURL(new Blob([src],{type:'text/javascript'}));try{radarRasterWorker=new Worker(url)}finally{URL.revokeObjectURL(url)}}
+  if(!radarRasterWorker){const src=[phaseCodeFromModel,radarModelPhase,transportedRadarPhase,ownRadarTier,useMatchedPhase,radarPackedSelection,radarWorkerPaint].map(f=>f.toString()).join('\n')+'\nonmessage=e=>{try{const p=e.data,b=radarWorkerPaint(p.frame,p.mode,p.colors,p.tolerance);postMessage({key:p.key,b},[b])}catch{postMessage({key:e.data.key,error:true})}}';const url=URL.createObjectURL(new Blob([src],{type:'text/javascript'}));try{radarRasterWorker=new Worker(url)}finally{URL.revokeObjectURL(url)}}
   const job={key,worker:true};radarRasterJob=job;
   const fail=()=>{if(radarRasterJob!==job)return;clearTimeout(job.timeout);radarRasterWorker?.terminate();radarRasterWorker=null;radarWorkerFailed=true;radarRasterJob=null;refreshOwnRadarViews()};
   job.timeout=setTimeout(fail,15000);radarRasterWorker.onerror=fail;
@@ -4074,6 +4145,7 @@ function ownRadarRaster(frame,mode='radar'){
  const sources=frame.rateSources?.map(s=>({data:atob(s.amount),factor:s.rateFactor*s.grid.scale,time:s.time,priority:s.priority??2})),amount=!sources&&frame.amount?atob(frame.amount):null,classes=frame.classes?atob(frame.classes):null;
  if((amount&&amount.length!==n*2)||(classes&&classes.length!==n)||sources?.some(s=>s.data.length!==n*2))return null;
  // Packets are south-to-north; canvas rows are north-to-south.
+ const transported=frame.transport?atob(frame.transport.classes):null;
  const paintRows=(start,end)=>{for(let y=start;y<end;y++){let i=y*g.nx,out=(g.ny-1-y)*g.nx;for(let x=0;x<g.nx;x++,i++,out++){
   let rate=NaN,sampleTime=frame.time;
   if(sources)[rate,sampleTime]=radarPackedSelection(sources,i,classes?.charCodeAt(i),frame.phaseTime,RADAR_SOURCE_TOLERANCE_MS,frame.time);
@@ -4083,7 +4155,7 @@ function ownRadarRaster(frame,mode='radar'){
   // different network's phase classification, even at the same timestamp.
   if(!Number.isFinite(rate))continue;
   if(!(rate>0))continue;
-  if(rate>0&&(code===0||code===1||code===255))code=radarModelPhase(frame.models,g.west+x*g.step,g.south+y*g.step);
+  if(rate>0&&(code===0||code===1||code===255))code=transportedRadarPhase(frame,x,y,radarModelPhase(frame.models,g.west+x*g.step,g.south+y*g.step),transported);
   if(mode==='snowfall'&&![6,7].includes(code))continue;
   const color=palette[code]||palette[1],tier=mode==='types'?2:rate>0?ownRadarTier(rate):0;
   pixels[out]=color[tier];
@@ -4349,7 +4421,7 @@ function releaseMapGraphics(){
  if(radarRasterJob?.timeout)clearTimeout(radarRasterJob.timeout);
  radarRasterJob=null;radarRasterWorker?.terminate();radarRasterWorker=null;
  if(radarWarmTimer!==null){clearTimeout(radarWarmTimer);radarWarmTimer=null}
- clearCloudNowcast();forecastCloudCache.clear();lastSatelliteRadar=null;lastSatelliteObservation=null;
+ clearCloudNowcast();forecastCloudCache.clear();radarTransportCache.clear();lastSatelliteRadar=null;lastSatelliteObservation=null;
  radarModelCellCache.clear();nowcastMapFrames.clear();brightRadarFrames.clear();brightForecastFrames.clear();
  for(const c of observationImages.values())freeCanvas(c);observationImages.clear();
  demQueue=[];demVisible=[];demCache.clear();tileQueue=[];tileActive=[];tileViewKey='';tileCache.clear();
