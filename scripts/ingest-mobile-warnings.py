@@ -141,7 +141,7 @@ def prepare_events(model,ends):
 
 # Native hourly event analysis, independent from the 3-hour transport blocks.
 # 254 is an explicit "no hourly refinement" sentinel, not a weather state.
-HOURLY_KINDS=('frost','snow','rain','durationrain','wind')
+HOURLY_KINDS=('frost','snow','rain','durationrain','wind','freezing','ice')
 def hourly_liquid(fields,end):
     return liquid_amount(fields,end,3600)
 
@@ -205,7 +205,10 @@ def prepare_hourly(model,ends):
     for i,t in enumerate(times):
         temp=field_value(f,t,'temp2');gust=field_value(f,t,'gust')
         wind=levels(gust,WIND_LOW);high=levels(gust,WIND_HIGH);wind[terrain>=800]=high[terrain>=800]
-        result[t]={'frost':(frost_level(temp),temp),'snow':(sl[i],snow[i]),'rain':(rl[i],rain[i]),'durationrain':(dl[i],rain[i]),'wind':(wind,gust)}
+        causes=ice_causes(f,t,3600)
+        result[t]={'frost':(frost_level(temp),temp),'snow':(sl[i],snow[i]),'rain':(rl[i],rain[i]),'durationrain':(dl[i],rain[i]),'wind':(wind,gust),
+                   'freezing':(freezing_level(f,t),delta(f,t,'rainTotal',3600)),
+                   'ice':(ice_level(f,t,3600),causes.astype(np.float32))}
     return result
 
 def hourly_block(models,hourly,end,codes,pack):
@@ -226,10 +229,16 @@ def hourly_block(models,hourly,end,codes,pack):
         for j in range(3):
             members=[np.where(ok,rows[j][0],255).astype(np.uint8) for m,rows,ok in usable]
             chosen=combine(family_arrays([m for m,r,ok in usable],members),k)
+            if k=='ice':
+                direct=family_arrays([m for m,r,ok in usable],[np.where(ok,((rows[j][1].astype(np.uint8)&7)>0).astype(np.uint8),255).astype(np.uint8) for m,rows,ok in usable])
+                agreed=sum(a==1 for a in direct)>=2
+                chosen[(chosen>=21)&(chosen<=25)&agreed]-=10
             # Regional hourly timing of a coarser agreed hazard is a forecast,
             # but a stronger single-model hourly signal stays a risk.
             parent=codes[k];positive=(chosen>0)&(chosen<=5)
             corroborated=positive&(parent>=11)&(parent<=15)&(chosen<=parent%10)
+            # Icing phase and road surface can change rapidly; do not promote a single hourly model.
+            if k in ('freezing','ice'):corroborated[:]=False
             chosen[corroborated]+=30
             # Don't erase a coarser warning when all hourly models disagree
             # with it completely. Preserve coarse interval, not invented timing.
@@ -335,17 +344,30 @@ def fresh_snow_cm(fields,end):
     # Temperature-dependent fresh-snow ratio; same approximation as mobile forecast.
     return np.where(water==0,0,water*np.clip(7-t*1.2,4,16)/10)
 
-def ice_causes(fields,end):
+def freezing_level(fields,end):
+    ww=field_value(fields,end,'ww');pt=field_value(fields,end,'ptype')
+    freeze=np.isin(ww,[56,57,66,67])|np.isin(pt,[3,12])
+    return categorical(np.isfinite(ww)|np.isfinite(pt),freeze,2)
+
+def ice_level(fields,end,seconds=10800):
+    causes=ice_causes(fields,end,seconds)
+    ground=field_value(fields,end,'tground');rh=field_value(fields,end,'rh2');precip=delta(fields,end,'rainTotal',seconds)
+    level=categorical((causes>0)|(np.isfinite(ground)&(np.isfinite(precip)|np.isfinite(rh))),causes>0)
+    level[(causes&4)>0]=2
+    return level
+
+def ice_causes(fields,end,seconds=10800):
     ground=field_value(fields,end,'tground');rh=field_value(fields,end,'rh2')
     ww=field_value(fields,end,'ww');pt=field_value(fields,end,'ptype')
-    amount=delta(fields,end,'rainTotal');previous=delta(fields,end-10800,'rainTotal')
-    before_ww=field_value(fields,end-10800,'ww');before_pt=field_value(fields,end-10800,'ptype')
+    amount=delta(fields,end,'rainTotal',seconds);previous=delta(fields,end-seconds,'rainTotal',seconds)
+    before_ww=field_value(fields,end-seconds,'ww');before_pt=field_value(fields,end-seconds,'ptype')
     frozen=ground<=0
     freeze=np.isin(ww,[56,57,66,67])|np.isin(pt,[3,12])
     snow=np.isin(ww,[68,69,70,71,72,73,74,75,77,83,84,85,86])|np.isin(pt,[5,6,7,8])
     liquid=np.isin(ww,[51,53,55,61,63,65,80,81,82,95,96,99])|np.isin(pt,[1])
     previous_liquid=np.isin(before_ww,[51,53,55,61,63,65,80,81,82,95,96,99])|np.isin(before_pt,[1])
-    wet=frozen&~freeze&~snow&((liquid&(amount>=.1))|(previous_liquid&(previous>=.1)))
+    previous_freeze=np.isin(before_ww,[56,57,66,67])|np.isin(before_pt,[3,12])
+    wet=frozen&~freeze&~snow&((liquid&(amount>=.1))|(previous_liquid&(previous>=.1))|previous_freeze)
     snow_ice=frozen&snow&((amount>=.1)|np.isin(ww,[70,71,72,73,74,75,77,85,86]))
     rime=frozen&(rh>=95)&~wet&~snow_ice&~freeze
     return wet.astype(np.uint8)|(snow_ice.astype(np.uint8)<<1)|(freeze.astype(np.uint8)<<2)|(rime.astype(np.uint8)<<3)
@@ -428,8 +450,8 @@ def analyze(fields,end):
     return dict(frost=frost,wind=wind,heat=heat,
                 fog=levels(np.where(v>=0,-v,np.nan),[-.25,-.05]),
                 fogpotential=categorical(fog_known,fog_signal),
-                snow=snow_levels,freezing=categorical(phase_known,freeze),
-                ice=categorical((causes>0)|(np.isfinite(ground)&(np.isfinite(precip)|np.isfinite(rh))),causes>0),
+                snow=snow_levels,freezing=freezing_level(fields,end),
+                ice=ice_level(fields,end),
                 rain=np.where(np.isfinite(rain),np.maximum(levels(rain,SHORT_RAIN[3]),np.where(np.isfinite(hour_peak),levels(hour_peak,SHORT_RAIN[1]),0)),255).astype(np.uint8),durationrain=levels(sustained,LONG_RAIN[12]),storm=storm,stormwind=conv_gust,stormrain=conv_rain,
                 hail=categorical(conv_known&np.isfinite(ship),conv&(ship>=1)),
                 rotation=categorical(conv_known&np.isfinite(stp),conv&(stp>=1)))
@@ -492,14 +514,8 @@ def build(now,models,ends,watch=False,hail=None,prepared=None,hourly=None,near_h
             row['stormrain']=np.where(conv&(row['rain']<255),np.maximum(np.where(row['stormrain']<255,row['stormrain'],0),row['rain']),row['stormrain'])
             row['storm']=np.where(conv,np.maximum(row['storm'],np.where(row['stormrain']<255,row['stormrain'],0)),row['storm'])
         codes={k:combine(family_arrays(models,[r[k] for r in rows]),k) for k in TYPES}
-        # A localized frost indication in the high-resolution regional model
-        # can justify a precautionary forecast even without global agreement.
-        # Keep this distinct from multiple independent model families.
-        if not watch:
-            regional=next((r['frost'] for m,r in zip(models,rows) if m['model']=='ICON-D2'),None)
-            if regional is not None:
-                local=(regional>0)&(regional<255)&(codes['frost']>=1)&(codes['frost']<=5)
-                codes['frost'][local]=30+regional[local]
+        # Single-model indications remain risks. Independent family agreement
+        # is a minimum prerequisite for a model-based warning.
         # CAPE/CIN plus precipitation are ingredients, not proof of a storm.
         # A forecast warning requires independent explicit thunder/convection
         # signals; otherwise keep the event visibly in the risk layer.
@@ -518,8 +534,8 @@ def build(now,models,ends,watch=False,hail=None,prepared=None,hourly=None,near_h
             codes['hail'][hit]=20+hl[hit]
             storm=codes['storm'];base=storm%10
             supported=hit&(storm>0)&(storm<255)&(hl>base)
-            active=supported&(storm>=11)&(storm<=15)
-            storm[supported]=20+hl[supported];storm[active]=30+hl[active]
+            uncertain=supported&~((storm>=11)&(storm<=15))
+            storm[uncertain]=20+hl[uncertain]
         # Do not create another Watch for a continuous, already warned event.
         if watch:
             if end-10800<cutoff:
