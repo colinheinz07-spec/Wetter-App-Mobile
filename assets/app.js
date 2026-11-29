@@ -3942,10 +3942,11 @@ function radarPhaseMotion(a,b,w,h,lead){
 }
 function radarTransportFor(frame){
  if(!frame.forecast||!frame.amount)return null;
- const obs=ownRadarObservation(),lead=(frame.time-obs?.time)/60000;
- if(!obs?.classes||!ownRadarMatch(obs.grid,frame.grid)||!(lead>0&&lead<=30))return null;
+ const obs=ownRadarObservation();
+ if(!obs?.classes||!ownRadarMatch(obs.grid,frame.grid))return null;
  const source=obs.rateSources.find(v=>Math.abs(v.time-obs.phaseTime)<=5*60000&&ownRadarMatch(v.grid,frame.grid));
  if(!source)return null;
+ const lead=(frame.time-source.time)/60000;if(!(lead>0&&lead<=30))return null;
  const key=frame.key+'/'+source.time+'/'+obs.phaseTime;
  if(radarTransportCache.has(key))return radarTransportCache.get(key);
  const g=frame.grid,w=120,h=90;
@@ -3981,7 +3982,7 @@ function ownRadarWithModels(frame){
  if(frame.models?.length)return frame;
  const models=radarPhaseModels(frame.time,!!frame.forecast),transport=radarTransportFor(frame);
  if(!models.length&&!transport)return frame;
- return {...frame,models,transport,key:frame.key+'/model/'+models.map(m=>m.key).join('|')+(transport?'/transport/'+transport.key:'')};
+ return {...frame,models,transport,source:frame.source+(transport?' · HymecNG-Fortschreibung':''),key:frame.key+'/model/'+models.map(m=>m.key).join('|')+(transport?'/transport/'+transport.key:'')};
 }
 
 
@@ -4187,7 +4188,7 @@ function readyRadarFrame(frame,mode='radar',allowOlder=false){
  const now=Date.now();return [...ownRadarCache.values()].filter(e=>e.mode===mode&&!e.frame.forecast&&e.frame.time<=now&&now-e.frame.time<=20*60000&&(!frame||e.frame.time<=frame.time)).sort((a,b)=>b.frame.time-a.frame.time)[0]?.frame||null;
 }
 function ownRadarSource(frame){return frame?'Eigenes Radar · '+frame.source:'Radarquelle wird geladen'}
-function ownRadarDescription(frame){const scans=frame?.rateSources?.map(s=>s.source+' '+localTime(s.time,{hour:'2-digit',minute:'2-digit'})).join(' / ');return (scans?'Radar-Verbund · '+scans+' · DWD bevorzugt, Europa/Schweiz ergänzend (max. 5 Min. Versatz) · ':frame?.rateFactor===1?'Momentanrate · ':frame?.forecast?'Radar-Nowcast · ':'')+(frame?.classes?'Beobachtete Niederschlagsart: HymecNG · max. 5 Min. Versatz':'Radarintensität')+(frame?.models?.length?' · fehlende Phase aus '+[...new Set(frame.models.map(m=>m.d.model))].join(' / ')+' geschätzt':frame?.classes?'':' · Art unbekannt')+(scans?' · Transparente Lücken: keine Radarmessung':'')}
+function ownRadarDescription(frame){const scans=frame?.rateSources?.map(s=>s.source+' '+localTime(s.time,{hour:'2-digit',minute:'2-digit'})).join(' / ');return (scans?'Radar-Verbund · '+scans+' · DWD bevorzugt, Europa/Schweiz ergänzend (max. 5 Min. Versatz) · ':frame?.rateFactor===1?'Momentanrate · ':frame?.forecast?'Radar-Nowcast · ':'')+(frame?.classes?'Beobachtete Niederschlagsart: HymecNG · max. 5 Min. Versatz':'Radarintensität')+(frame?.models?.length?' · fehlende Phase aus '+[...new Set(frame.models.map(m=>m.d.model))].join(' / ')+' geschätzt':frame?.classes?'':' · Art unbekannt')+(frame?.transport?' · HymecNG-Klassen bis 30 min bei übereinstimmender Radarstruktur, Widerspruch zum Modell max. 15 min; prognostizierte Phase':'')+(scans?' · Transparente Lücken: keine Radarmessung':'')}
 
 function drawRealRadar(ctx,b,date,onChange=scheduleMap,allowOlder=false,mode='radar',cloud=true){
  const requested=ownRadarFrame(date,allowOlder);
