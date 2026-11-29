@@ -117,6 +117,33 @@ def update_cth(dest, now, cutoff):
             print('CTH', name, str(exc)[:160], flush=True)
 
 
+def update_phase(dest, now, cutoff):
+    ingest = runpy.run_path(str(Path(__file__).with_name('ingest-radar-phase.py')))
+    root = ingest['URL'].rsplit('/', 1)[0] + '/'
+    current = datetime.fromtimestamp(now, timezone.utc)
+    with urllib.request.urlopen(root, timeout=30) as response:
+        names = sorted(set(re.findall(r'composite_HymecNG_\d{8}_\d{4}_000-hd5', response.read().decode())), reverse=True)
+    pending = []
+    for name in names:
+        scan = datetime.strptime(name, 'composite_HymecNG_%Y%m%d_%H%M_000-hd5').replace(tzinfo=timezone.utc)
+        stamp = int(scan.timestamp())
+        if cutoff <= stamp <= now and stamp % 300 == 0 and not (dest / f'{stamp}.phase.json.gz').exists():
+            pending.append((name, stamp))
+    for name, stamp in pending[:24]:
+        target = dest / f'{stamp}.phase.json.gz'
+        try:
+            with urllib.request.urlopen(root + name, timeout=25) as response:
+                packet = ingest['decode'](response.read(), current, RETENTION_SECONDS / 60)
+            if epoch(packet['time']) != stamp:
+                raise ValueError('HymecNG capture mismatch')
+            temp = target.with_suffix('.tmp')
+            with gzip.open(temp, 'wt', compresslevel=4) as out:
+                json.dump(packet, out, separators=(',', ':'))
+            os.replace(temp, target)
+        except Exception as exc:
+            print('HymecNG', name, str(exc)[:160], flush=True)
+
+
 def main(dest):
     now = int(datetime.now(timezone.utc).timestamp())
     cutoff = now - RETENTION_SECONDS
@@ -143,6 +170,10 @@ def main(dest):
         update_cth(dest, now, cutoff)
     except Exception as exc:
         print('CTH update delayed:', str(exc)[:160], flush=True)
+    try:
+        update_phase(dest, now, cutoff)
+    except Exception as exc:
+        print('HymecNG update delayed:', str(exc)[:160], flush=True)
     def retained(pattern, suffix, step):
         stamps = []
         for path in dest.glob(pattern):
@@ -158,10 +189,11 @@ def main(dest):
     frames = retained('*.jpg', '.jpg', STEP)
     radar = retained('*.json.gz', '.json.gz', radar_step)
     cth = retained('*.cth.json.gz', '.cth.json.gz', radar_step)
-    if not frames and not radar and not cth:
+    phase = retained('*.phase.json.gz', '.phase.json.gz', radar_step)
+    if not frames and not radar and not cth and not phase:
         raise ValueError('Neither radar nor satellite archive has valid data')
-    (dest / 'index.json').write_text(json.dumps(dict(schema=1, bounds=BOUNDS, frames=frames, radar=radar, cth=cth)))
-    print(len(frames), 'verified images;', len(radar), 'verified radar scans;', len(cth), 'verified CTH captures', flush=True)
+    (dest / 'index.json').write_text(json.dumps(dict(schema=1, bounds=BOUNDS, frames=frames, radar=radar, cth=cth, phase=phase)))
+    print(len(frames), 'verified images;', len(radar), 'verified radar scans;', len(cth), 'verified CTH captures;', len(phase), 'verified HymecNG captures', flush=True)
 
 
 if __name__ == '__main__':
