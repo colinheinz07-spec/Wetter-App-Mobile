@@ -729,8 +729,7 @@ function liveColor(layer,s){
 const liveRGB=new Map();
 function rgbForLive(hex){if(!liveRGB.has(hex))liveRGB.set(hex,[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)));return liveRGB.get(hex)}
 let liveBuffer=null,liveRasterKey='';
-function drawLiveBase(ctx,b){
- const neutral=liveLayer==='satellite'&&realLiveEnabled;
+function drawLiveBase(ctx,b,neutral=liveLayer==='satellite'&&realLiveEnabled){
  ctx.fillStyle=neutral?'#263c45':'#7e9faf';ctx.fillRect(0,0,b.w,b.h);
  ctx.fillStyle=neutral?'#294b36':'#739369';
  for(const f of mapBoundaries){const polys=f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates;for(const poly of polys){ctx.beginPath();for(const ring of poly)pathRing(ctx,ring,b);ctx.fill('evenodd')}}
@@ -1423,6 +1422,7 @@ function mapInterval(d,id,h){
  return Number.isFinite(before)?h-before:NaN;
 }
 function mapFieldRequirements(d,p,h){
+ if(p.id==='weathercombo'){const interval=mapInterval(d,'rainrate',h);return [[h,'cloud'],[h,'rainTotal'],[Number.isFinite(interval)?h-interval:-1,'rainTotal'],...['ww','ptype','temp2','dew','rh2'].filter(k=>d.frames?.[h]?.[k]).map(k=>[h,k])];}
  if(p.id==='synoptic')return [[h,'z500'],[h,'slp']];
  if(p.id==='syn850')return [[h,'t850'],[h,'slp']];
  if(p.id==='syn500')return [[h,'t500'],[h,'z500']];
@@ -4113,6 +4113,7 @@ const palettes={
 };
 const P=(id,group,label,unit,stops,palette,mode,interval=0)=>({id,group,label,unit,stops,palette,mode,interval});
 const mapParameters=[
+ P('weathercombo','Großwetterlage','Wetterentwicklung · Wolken & Niederschlag','mm/h',[0,.5,2,5,15],'rain','cloud'),
  P('synoptic','Großwetterlage','Großwetterlage · 500 hPa + Bodendruck','dam',[480,500,520,535,550,565,580,595,610],'temp','z500'),
  P('syn850','Großwetterlage','Temperatur · 850 hPa + Bodendruck','°C',[-30,-20,-15,-10,-5,0,10,20,30],'temp','t850'),
  P('syn500','Großwetterlage','Temperatur · 500 hPa + Geopotential','°C',[-55,-45,-40,-35,-30,-25,-20,-15,-5],'temp','t500'),
@@ -4389,6 +4390,18 @@ function drawSynopticOverlay(ctx,b,p){
 }
 // Plot exactly one pixel per published grid cell, scaled with nearest-neighbour.
 // Geographic cell edges remain fixed when the map is panned or zoomed.
+function combinedWeatherSample(d,lon,lat,h,interval){
+ const read=id=>realModelValue(d,{id},lon,lat,h);
+ const cloud=read('cloud'),rate=realModelValue(d,{id:'rainrate',mapIntervalHours:interval},lon,lat,h);
+ const phase=Number.isFinite(rate)&&rate>0?phaseCodeFromModel(read('ww'),read('ptype'),read('temp2'),read('dew'),read('rh2'),true):0;
+ return {cloud,rate,phase};
+}
+function combinedWeatherPixel(sample,phaseColors){
+ const {cloud,rate,phase}=sample;
+ if(!Number.isFinite(cloud)||!Number.isFinite(rate))return [95,110,125,255];
+ if(rate>=.1){const c=(phaseColors[phase]||phaseColors[1])[ownRadarTier(rate)];return [...c,255];}
+ return [242,246,250,Math.round(Math.pow(Math.max(0,Math.min(100,cloud))/100,1.7)*220)];
+}
 function drawModelCells(ctx,b,p){
  const d=realData(),native=!d?.nativeMap&&p.id==='temp2'?matchingNativeMap():null;
  if(!modelValidDate()||(d?.nativeMap?!nativeFieldsReady(d,p,mapHour):!native)){ctx.fillStyle='#5f6e7d';ctx.fillRect(0,0,b.w,b.h);return;}
@@ -4397,7 +4410,7 @@ function drawModelCells(ctx,b,p){
  const y0=Math.max(0,Math.floor((b.south-g.south)/dy+.5)),y1=Math.min(g.ny-1,Math.ceil((b.north-g.south)/dy+.5));
  if(x1<x0||y1<y0)return;const w=x1-x0+1,h=y1-y0+1;
  const baseKey=[d.model,d.file,d.generated,d.run,p.id,mapHour,native?.meta.generated||''].join('/'),tile=64,start=performance.now();let pending=false,worked=false;
- ctx.fillStyle='#5f6e7d';ctx.fillRect(0,0,b.w,b.h);
+ if(p.id!=='weathercombo'){ctx.fillStyle='#5f6e7d';ctx.fillRect(0,0,b.w,b.h);}
  // One native-resolution canvas, rather than hundreds of separate backing stores.
  let entry=modelRasterCache.get(baseKey);
  if(!entry){
@@ -4408,6 +4421,7 @@ function drawModelCells(ctx,b,p){
   entry={canvas,buf,done:new Set()};modelRasterCache.set(baseKey,entry);
  }
  const directId=({synoptic:'z500',syn850:'t850',syn500:'t500',rh:'rh2'})[p.id]||p.id,direct=!native&&p.id!=='jet'&&!diagnosticKeys(p.id)&&!/^rain\d+$/.test(p.id)&&!['rainrate','radiation','conv','strat'].includes(p.id)?d.decoded.get(mapHour+'/'+directId):null;
+ const combined=p.id==='weathercombo',phaseColors=combined?Object.fromEntries(Object.entries(ownRadarColors).map(([k,v])=>[k,v.map(rgb)])):null,interval=combined?mapInterval(d,'rainrate',mapHour):NaN;
  const scale=d.scales?.[directId]??g.scale,parameter=['rainrate','radiation'].includes(p.id)?{...p,mapIntervalHours:mapInterval(d,p.id,mapHour)}:p;
  for(let ty=Math.floor(y0/tile)*tile;ty<=y1;ty+=tile)for(let tx=Math.floor(x0/tile)*tile;tx<=x1;tx+=tile){
   const key=tx+'/'+ty;if(entry.done.has(key))continue;
@@ -4415,7 +4429,9 @@ function drawModelCells(ctx,b,p){
   const right=Math.min(g.nx-1,tx+tile-1),top=Math.min(g.ny-1,ty+tile-1),w=right-tx+1,h=top-ty+1,img=entry.buf.createImageData(w,h);
   for(let j=0;j<h;j++)for(let i=0;i<w;i++){
    const x=tx+i,y=top-j,lon=g.west+x*dx,lat=g.south+y*dy,raw=direct?.[y*g.nx+x],v=native?nativeMapTemperatureValue(native,lon,lat):direct?(raw===g.missing?NaN:raw*scale):realModelValue(d,parameter,lon,lat,mapHour);
-   const c=Number.isFinite(v)?colorAt(p,v):[95,110,125],n=(j*w+i)*4;
+   const n=(j*w+i)*4;
+   if(combined){img.data.set(combinedWeatherPixel(combinedWeatherSample(d,lon,lat,mapHour,interval),phaseColors),n);continue;}
+   const c=Number.isFinite(v)?colorAt(p,v):[95,110,125];
    img.data[n]=c[0];img.data[n+1]=c[1];img.data[n+2]=c[2];img.data[n+3]=255;
   }
   entry.buf.putImageData(img,tx,g.ny-1-top);entry.done.add(key);worked=true;
@@ -4432,6 +4448,7 @@ function drawMap(fast=false){
  if(mapSource==='live'&&terrainMode!=='topo'){
   drawLiveBase(ctx,b);
  }else if(terrainMode!=='topo'&&modelDataMode==='real'){
+  if(p.id==='weathercombo')drawLiveBase(ctx,b,true);
   fetchNativeMapModel(mapModel);const d=realData();if(modelValidDate()){if(d?.nativeMap){fetchNativeMapFields(d,p,mapHour);prefetchNextMapField(d,p,mapHour)}else if(mapLayer==='temp2')fetchNativeMapTemperature()}drawModelCells(ctx,b,p);
  }else if(terrainMode!=='topo'){
   const bw=Math.round(b.w/(fast?7:3.5)),bh=Math.round(b.h/(fast?7:3.5));
@@ -4467,7 +4484,9 @@ function legend(){
  el('radar-type-legend').hidden=true;el('legend-strip').hidden=false;el('legend-ticks').hidden=false;
  if(terrainMode==='topo'){el('legend-name').textContent='Geländehöhe';el('legend-unit').textContent='m';el('legend-strip').style.background='linear-gradient(90deg,'+topoPalette.join(',')+')';el('legend-ticks').innerHTML=topoStops.map(v=>'<span>'+v.toLocaleString('de-DE')+'</span>').join('');return}
  if(mapSource==='live'){liveLegend();return}
- const p=fields[mapLayer];el('legend-name').textContent=p.id==='synoptic'?'500 hPa · Farbflächen / Isobaren · hPa':p.label;el('legend-unit').textContent=p.unit;
+ const p=fields[mapLayer];
+ if(p.id==='weathercombo'){el('legend-name').textContent='Bewölkung · hellgrau bis weiß';el('legend-unit').textContent='mm/h';el('legend-strip').hidden=true;el('legend-ticks').hidden=true;const root=el('radar-type-legend');root.hidden=false;root.innerHTML='<div style="display:grid;gap:4px">'+[[3,'Regen'],[7,'Schnee'],[6,'Schneeregen'],[5,'Gefrierender Niederschlag'],[8,'Graupel'],[9,'Hagelhinweis'],[1,'Art unbestimmt']].map(([k,label])=>'<div style="display:flex;align-items:center;gap:8px"><span style="display:flex;width:90px;height:9px">'+ownRadarColors[k].map(c=>'<i style="flex:1;background:'+c+'"></i>').join('')+'</span><span class="small">'+label+'</span></div>').join('')+'<div class="small">Stufen: &lt;0,5 · 0,5–2 · 2–5 · 5–15 · ≥15 mm/h · Modellphase geschätzt</div></div>';return;}
+ el('legend-name').textContent=p.id==='synoptic'?'500 hPa · Farbflächen / Isobaren · hPa':p.label;el('legend-unit').textContent=p.unit;
  el('legend-strip').style.background='linear-gradient(90deg,'+palettes[p.palette].join(',')+')';
  el('legend-ticks').innerHTML=p.stops.map(v=>'<span>'+v.toLocaleString('de-DE')+'</span>').join('');
 }
@@ -4478,6 +4497,7 @@ function renderSample(){
   const district=districtAt(lon,lat),name=mapPointName||(district?district.type+' '+district.name:'');
   if(name){const label=document.createElement('span');label.textContent=name+' · ';el('map-sample').firstElementChild.prepend(label)}return;
  }
+ if(p.id==='weathercombo'&&terrainMode!=='topo'&&modelDataMode==='real'){const [lon,lat]=mapPoint,d=realData(),sample=d?.nativeMap&&modelValidDate()&&nativeFieldsReady(d,p,mapHour)?combinedWeatherSample(d,lon,lat,mapHour,mapInterval(d,'rainrate',mapHour)):null;el('map-sample').textContent=sample&&Number.isFinite(sample.cloud)&&Number.isFinite(sample.rate)?Math.round(sample.cloud)+' % Bewölkung · '+(sample.rate<.1?'Unter 0,1 mm/h':radarTypeNames[sample.phase]+' · '+localFormat(sample.rate,1)+' mm/h'):'Keine Modellwerte am Ort';return;}
  const [lon,lat]=mapPoint,value=terrainMode==='topo'?terrainHeight(lon,lat):gridSample(p,lon,lat).value;
  const v=p.unit==='°C'?temperatureText(value):value.toLocaleString('de-DE',{maximumFractionDigits:p.id==='visibility'?2:1});
  el('map-sample').innerHTML='<div>'+(terrainMode==='topo'?'Geländehöhe (ca.)':p.label)+'<br><span>'+lat.toFixed(3)+'° N · '+Math.abs(lon).toFixed(3)+'° '+(lon<0?'W':'O')+'</span></div><b>'+(!Number.isFinite(value)?'Keine Daten':terrainMode==='topo'?Math.round(value).toLocaleString('de-DE')+' m':v+' '+p.unit)+'</b>';
@@ -4519,7 +4539,7 @@ function mapLabels(){
  const n=p.id==='rainTotal'?mapHour:p.interval,available=realData()&&realModelSupported(p,effectiveModel().step,effectiveModel().max);
  el('map-interval').textContent=modelDataMode==='real'&&!available?'Für diesen Parameter sind keine zukünftigen Realdaten verfügbar.':date&&n>0?'Summenzeitraum: '+(modelDataMode==='real'?forecastTimeText(new Date(date.getTime()-n*3600000))+' – '+forecastTimeText(date):timeText(new Date(date.getTime()-n*3600000))+' – '+timeText(date)):(p.id==='rainTotal'?'Summe seit Modellstart: 0 mm':p.id==='rainrate'?(modelDataMode==='real'?'Mittlere Niederschlagsrate · letzte '+mapInterval(realData(),p.id,mapHour)+' h':'Momentane Rate (mm/h)'):'');
  if(terrainMode==='topo')el('map-interval').textContent='';
- else if(mapSource==='model'&&modelDataMode==='real'&&available){const synopticHint={syn850:'Farbe: Temperatur auf 850 hPa (etwa 1,5 km) · Isobaren alle 5 hPa · Boden-H/T',syn500:'Farbe: Temperatur auf 500 hPa (etwa 5,5 km) · Isohypsen alle 6 dam · Höhen-H/T',synoptic:'Farbe: 500-hPa-Geopotential (dam) · Linien: Bodendruck (5 hPa) · H/T: Bodenhochs und -tiefs',slp:'Isobaren alle 5 hPa · H/T: lokale Druckzentren',z500:'Isohypsen alle 6 dam · Höhen-H/T: lokale Geopotentialzentren',jet:'Pfeile: Strömungsrichtung · Farben: Geschwindigkeit auf 300 hPa',windp250:'Pfeile: Strömungsrichtung · Farben: Geschwindigkeit auf 250 hPa'}[p.id];if(synopticHint)el('map-interval').textContent=synopticHint;}
+ else if(mapSource==='model'&&modelDataMode==='real'&&available){const synopticHint={syn850:'Farbe: Temperatur auf 850 hPa (etwa 1,5 km) · Isobaren alle 5 hPa · Boden-H/T',syn500:'Farbe: Temperatur auf 500 hPa (etwa 5,5 km) · Isohypsen alle 6 dam · Höhen-H/T',synoptic:'Farbe: 500-hPa-Geopotential (dam) · Linien: Bodendruck (5 hPa) · H/T: Bodenhochs und -tiefs',slp:'Isobaren alle 5 hPa · H/T: lokale Druckzentren',z500:'Isohypsen alle 6 dam · Höhen-H/T: lokale Geopotentialzentren',jet:'Pfeile: Strömungsrichtung · Farben: Geschwindigkeit auf 300 hPa',windp250:'Pfeile: Strömungsrichtung · Farben: Geschwindigkeit auf 250 hPa'}[p.id];if(synopticHint)el('map-interval').textContent=synopticHint;if(p.id==='weathercombo')el('map-interval').textContent='Modellprognose: Bewölkung zum Gültigkeitszeitpunkt · Niederschlagsrate im Mittel der vorherigen '+mapInterval(realData(),'rainrate',mapHour)+' h · Niederschlagsart diagnostisch geschätzt';}
  if(mapSource==='live'&&terrainMode!=='topo'){
   el('map-weather-controls').hidden=true;
   for(const id of ['map-live-scenario','map-live-lightning','map-live-symbols'])el(id).closest('label').hidden=typeof realLiveEnabled!=='undefined'&&realLiveEnabled;
