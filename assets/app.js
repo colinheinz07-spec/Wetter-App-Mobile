@@ -837,7 +837,7 @@ function liveSampleText(lon,lat){
   const info=selectedSatelliteInfo(),point=[lon,lat],cloud=WeatherObservation.sampleField(info.mask,point);
   const displayed=displayedSatelliteRadar(info)?.frame,r=displayed&&ownRadarPixel(displayed,point);
   const inside=info.img&&lon>=1&&lon<=19&&lat>=44&&lat<=58,projected=info.prediction&&lon>=info.prediction.bounds[0]&&lon<=info.prediction.bounds[2]&&lat>=info.prediction.bounds[1]&&lat<=info.prediction.bounds[3];
-  return (Number.isFinite(cloud)?Math.round(cloud)+' % Bedeckung'+(info.mask?.kind?.startsWith('forecast')?' (Prognose)':''):projected?'Satelliten-Wolkenprognose':info.hold?'Letztes Satellitenbild '+localTime(info.hold.time,{hour:'2-digit',minute:'2-digit'}):inside?'Satellit':'Wolkenbild lädt')+' · '+(r?radarSampleLabel(r)+(displayed.time!==info.date.getTime()?' · '+localTime(displayed.time,{hour:'2-digit',minute:'2-digit'}):''):'Radar lädt / außerhalb Messgebiet');
+  return (Number.isFinite(cloud)?Math.round(cloud)+' % Wolkenopazität':projected?'Satelliten-Wolkenprognose':info.hold?'Letzte Satellitenmessung '+localTime(info.hold.time,{hour:'2-digit',minute:'2-digit'}):inside?'Satellit':'Wolkenbild lädt')+' · '+(r?radarSampleLabel(r)+(displayed.time!==info.date.getTime()?' · '+localTime(displayed.time,{hour:'2-digit',minute:'2-digit'}):''):'Radar lädt / außerhalb Messgebiet');
  }
  if(liveLayer==='satellite'&&realLiveEnabled){const info=satelliteLayerInfo(),v=WeatherObservation.sampleField(info.mask,[lon,lat]),frame=displayedSatelliteRadar(info)?.frame,r=frame&&ownRadarPixel(frame,[lon,lat]);return (Number.isFinite(v)?(v===0?'Wolkenfrei':Math.round(v)+' % Wolkenopazität') :info.useImage?'Satellitenbild':'Keine Wolkenmaskendaten')+' · '+(r?radarSampleLabel(r):'Keine Radarmessung am Punkt');}
  if(solarLayers.has(liveLayer)){const p=currentLiveImage(),v=solarValue(p,[lon,lat]);return Number.isFinite(v)?localFormat(v)+' '+p.unit+' · '+timeText(new Date(p.time))+' · DUETT':'Keine aktuelle Rasteranalyse am Punkt'}
@@ -3467,7 +3467,7 @@ function realLiveTime(){
  return new Date(liveLayer==='snowcover'?Date.now():radarBaseTime()+liveMinute*60000);
 }
 const satelliteFrames=createSatelliteArchive(scheduleMap,decodeRadarPoints);
-const forecastCloudCache=new Map();let lastSatelliteSelection, selectionStarted = 0;
+let lastSatelliteSelection, selectionStarted = 0;
 let satelliteTimelineAnchor=null;
 function satelliteTime(){
  const base=Math.floor(radarBaseTime()/300000)*300000;
@@ -3475,28 +3475,24 @@ function satelliteTime(){
  if(!Number.isFinite(satelliteTimelineAnchor))satelliteTimelineAnchor=base;
  return satelliteTimelineAnchor+liveMinute*60000;
 }
-function timelineForecastCloud(time){
- prepareLiveArea(true);
- const f=nativeAreaFrame(time,'cloud',[10,51],true);
- if(!f || time-f.time>=6*3600000)return null;
- const hour=f.hour,next=time===f.time?hour:f.d.hours.find(h=>h>hour&&f.d.frames[h]?.cloud);
- if(next===undefined||!f.d.frames[next]?.cloud)return null;
- const nextTime=mapLeadTime(f.d,next),delta=next===hour?0:(time-f.time)/(nextTime-f.time);
- if(delta<0||delta>1)return null;
- const p=fields.cloud;
- for(const h of new Set([hour,next]))fetchNativeMapFields(f.d,p,h);
- const first=f.d.decoded.get(hour+'/cloud'), last=f.d.decoded.get(next+'/cloud');
- if(!first||!last)return null;
- const key=[f.d.file,f.d.generated,time].join('/');
- if(forecastCloudCache.has(key))return forecastCloudCache.get(key);
- const g=f.d.grid,scale=f.d.scales?.cloud??g.scale;
- const values=new Float32Array(first.length);
- for(let i=0;i<values.length;i++){
-  const a=first[i]*scale,b=last[i]*scale;
-  values[i]=first[i]!==g.missing&&last[i]!==g.missing&&a>=0&&a<=100&&b>=0&&b<=100?a+(b-a)*delta:NaN;
+function cthBounds(g){return [g.west-g.step/2,g.south-g.step/2,g.west+(g.nx-.5)*g.step,g.south+(g.ny-.5)*g.step];}
+const cthRecent=new Map();
+function rememberCth(field){
+ if(!field||field.kind!=='satellite')return;
+ cthRecent.set(field.time,field);while(cthRecent.size>4)cthRecent.delete(cthRecent.keys().next().value);
+}
+function priorCth(time,maxAge){
+ const local=[...cthRecent.values()].filter(f=>f.time<=time&&time-f.time<=maxAge).sort((a,b)=>b.time-a.time)[0];
+ const archive=satelliteFrames.atOrBefore('cth',time,maxAge);
+ return local&&local.time>=(archive?.time??0)?{value:local,time:local.time}:archive;
+}
+function cthInput(field,bounds,w,h){
+ const g=field.grid,[W,S,E,N]=bounds,a=new Float32Array(w*h);
+ for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+  const x=Math.round((W+(i+.5)/w*(E-W)-g.west)/g.step),y=Math.round((N-(j+.5)/h*(N-S)-g.south)/g.step);
+  a[j*w+i]=x>=0&&x<g.nx&&y>=0&&y<g.ny?field.values[y*g.nx+x]:NaN;
  }
- const result={key,grid:g,values,time,kind:'forecast/'+f.d.generated,modelFile:f.d.file,source:f.d.model+' · Gesamtbewölkung'+(delta?' · zeitlich interpoliert':'')};
- forecastCloudCache.set(key,result);while(forecastCloudCache.size>3)forecastCloudCache.delete(forecastCloudCache.keys().next().value);return result;
+ return a;
 }
 
 // Cloud-motion nowcast. GeoColour brightness is a visual proxy, not a
@@ -3566,13 +3562,13 @@ function clearCloudNowcast(){
  if(cloudPredictionCache?.canvas){cloudPredictionCache.canvas.width=1;cloudPredictionCache.canvas.height=1;}cloudPredictionCache=null;
 }
 function cloudMotionFor(base,older,oldest){
- const key=[base.time,older.time,oldest.time,base.bounds.join(',')].join('/');
+ const key=[base.mask?'cth':'geocolour',base.time,older.time,oldest.time,base.bounds.join(',')].join('/');
  if(cloudMotionState?.key===key)return cloudMotionState.motion;
  if(cloudMotionWorker)return null;
  const w=cloudNowcastWidth,h=cloudNowcastHeight;
  const dt1=(older.time-oldest.time)/60000,dt2=(base.time-older.time)/60000;
  if(dt1<5||dt1>25||dt2<5||dt2>25)return null;
- let a,b,c;try{a=satelliteMotionInput(oldest.value,satelliteFrames.bounds,base.bounds,w,h);b=satelliteMotionInput(older.value,satelliteFrames.bounds,base.bounds,w,h);c=satelliteMotionInput(base.img,base.bounds,base.bounds,w,h);}catch{return null;}
+ let a,b,c;try{if(base.mask){a=cthInput(oldest.value,base.bounds,w,h);b=cthInput(older.value,base.bounds,w,h);c=cthInput(base.mask,base.bounds,w,h);}else{a=satelliteMotionInput(oldest.value,satelliteFrames.bounds,base.bounds,w,h);b=satelliteMotionInput(older.value,satelliteFrames.bounds,base.bounds,w,h);c=satelliteMotionInput(base.img,base.bounds,base.bounds,w,h);}}catch{return null;}
  cloudMotionState={key,motion:null};
  if(typeof Worker==='undefined')return null;
  let url;
@@ -3585,46 +3581,48 @@ function cloudMotionFor(base,older,oldest){
  }catch{cloudMotionWorker?.terminate();cloudMotionWorker=null;}finally{if(url)URL.revokeObjectURL(url);}
  return null;
 }
-function sampleCloudTrend(field,lon,lat){
+function sampleCloudOpacity(field,lon,lat){
  if(!field)return NaN;const g=field.grid,x=Math.round((lon-g.west)/g.step),y=Math.round((lat-g.south)/g.step);
  return x>=0&&x<g.nx&&y>=0&&y<g.ny?field.values[y*g.nx+x]:NaN;
 }
 function cloudNowcastBase(time){
  const live=satelliteLayerInfo(),stamp=live.date.getTime(),p=currentLiveImage('satellite');
  const direct=live.useImage&&!live.img&&p?prepareLiveImage('satellite',p):null;
- const img=live.img||(direct?.state==='ready'?direct.img:null),bounds=live.img?satelliteFrames.bounds:p?.bounds;
- return img&&bounds&&Number.isFinite(stamp)&&time>=stamp&&time-stamp<=165*60000?{img,bounds,time:stamp}:null;
+ const img=live.img||(direct?.state==='ready'?direct.img:null),mask=live.mask,bounds=mask?cthBounds(mask.grid):live.img?satelliteFrames.bounds:p?.bounds;
+ return (img||mask)&&bounds&&Number.isFinite(stamp)&&time>=stamp&&time-stamp<=165*60000?{img,mask,bounds,time:stamp}:null;
 }
 function cloudPrediction(time,base=cloudNowcastBase(time)){
  if(!base)return null;
- const {img,bounds,time:stamp}=base;
- const older=satelliteFrames.atOrBefore('frames',stamp-5*60000,20*60000);
- const oldest=older?satelliteFrames.atOrBefore('frames',older.time-5*60000,20*60000):null;
+ const {img,mask,bounds,time:stamp}=base;
+ const previous=t=>mask?priorCth(t-5*60000,25*60000):satelliteFrames.atOrBefore('frames',t-5*60000,25*60000);
+ const older=previous(stamp),oldest=older?previous(older.time):null;
  if(!older||!oldest)return null;
  const m=cloudMotionFor(base,older,oldest);if(!m)return null;
- const lead=(time-stamp)/60000,anchor=timelineForecastCloud(stamp),target=timelineForecastCloud(time);
- const guidance=anchor&&target&&anchor.kind===target.kind&&anchor.modelFile===target.modelFile;
- const key=[cloudMotionState.key,time,guidance?anchor.key+'/'+target.key:'motion'].join('/');
+ const lead=(time-stamp)/60000,key=[cloudMotionState.key,time].join('/');
  if(cloudPredictionCache?.key===key)return cloudPredictionCache;
- const overlay=satelliteCloudOverlay(img);if(!overlay)return null;
+ const overlay=mask?null:satelliteCloudOverlay(img);if(!mask&&!overlay)return null;
  try{
-  const w=Math.min(600,overlay.width),h=Math.round(w*overlay.height/overlay.width),src=document.createElement('canvas');
-  src.width=w;src.height=h;const sc=src.getContext('2d',{willReadFrequently:true});sc.drawImage(overlay,0,0,w,h);
-  const pixels=sc.getImageData(0,0,w,h).data,c=document.createElement('canvas');c.width=w;c.height=h;const ctx=c.getContext('2d'),im=ctx.createImageData(w,h);
-  const alpha=(x,y)=>{if(x<0||y<0||x>w-1||y>h-1)return NaN;const i=Math.floor(x),j=Math.floor(y),r=Math.min(w-1,i+1),b=Math.min(h-1,j+1),u=x-i,v=y-j;return (1-v)*((1-u)*pixels[(j*w+i)*4+3]+u*pixels[(j*w+r)*4+3])+v*((1-u)*pixels[(b*w+i)*4+3]+u*pixels[(b*w+r)*4+3]);};
-  // Use the model only for the change since the actual scan, never its
-  // absolute coverage over a valid advected satellite pixel.
+  const w=mask?Math.min(600,mask.grid.nx):Math.min(600,overlay.width),h=mask?Math.max(1,Math.round(w*mask.grid.ny/mask.grid.nx)):Math.round(w*overlay.height/overlay.width);
+  const c=document.createElement('canvas');c.width=w;c.height=h;const ctx=c.getContext('2d'),im=ctx.createImageData(w,h);
+  let pixels=null;
+  if(overlay){const src=document.createElement('canvas');src.width=w;src.height=h;const sc=src.getContext('2d',{willReadFrequently:true});sc.drawImage(overlay,0,0,w,h);pixels=sc.getImageData(0,0,w,h).data;src.width=1;src.height=1;}
+  const read=(x,y)=>{
+   if(x<0||y<0||x>w-1||y>h-1)return NaN;
+   if(mask)return sampleCloudOpacity(mask,bounds[0]+(x+.5)/w*(bounds[2]-bounds[0]),bounds[3]-(y+.5)/h*(bounds[3]-bounds[1]));
+   const i=Math.floor(x),j=Math.floor(y),r=Math.min(w-1,i+1),b=Math.min(h-1,j+1),u=x-i,v=y-j;
+   return (1-v)*((1-u)*pixels[(j*w+i)*4+3]+u*pixels[(j*w+r)*4+3])+v*((1-u)*pixels[(b*w+i)*4+3]+u*pixels[(b*w+r)*4+3]);
+  };
+  // Advect observations only. No numerical forecast can supply missing
+  // pixels, modify their opacity, or replace a satellite observation.
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){
-   const n=(y*w+x)*4,[u,v]=cloudMotionAt(m,(x+.5)/w,(y+.5)/h),lon=bounds[0]+(x+.5)/w*(bounds[2]-bounds[0]),lat=bounds[3]-(y+.5)/h*(bounds[3]-bounds[1]);
-   const old=sampleCloudTrend(anchor,lon,lat),next=sampleCloudTrend(target,lon,lat);let a=alpha(x-u*lead*w/cloudNowcastWidth,y-v*lead*h/cloudNowcastHeight);
-   if(Number.isFinite(a)){if(guidance&&Number.isFinite(old)&&Number.isFinite(next))a+=(next-old)*2.2*Math.min(1,lead/60)*.65;}
-   else if(guidance&&Number.isFinite(next))a=Math.pow(Math.max(0,Math.min(100,next))/100,1.7)*145;
-   else{im.data.set([95,110,125,160],n);continue;}
+   const n=(y*w+x)*4,[u,v]=cloudMotionAt(m,(x+.5)/w,(y+.5)/h),value=read(x-u*lead*w/cloudNowcastWidth,y-v*lead*h/cloudNowcastHeight);
+   if(!Number.isFinite(value)){im.data.set([95,110,125,160],n);continue;}
+   const a=mask?Math.pow(Math.max(0,Math.min(100,value))/100,1.7)*145:value;
    im.data.set([242,246,250,Math.max(0,Math.min(255,Math.round(a)))],n);
   }
-  ctx.putImageData(im,0,0);src.width=1;src.height=1;
+  ctx.putImageData(im,0,0);
   if(cloudPredictionCache?.canvas){cloudPredictionCache.canvas.width=1;cloudPredictionCache.canvas.height=1;}
-  cloudPredictionCache={key,canvas:c,bounds,time,imageTime:stamp,source:'Satelliten-Nowcast · Wolkenbewegung'+(guidance?' + Modelltrend':' · Extrapolation')};return cloudPredictionCache;
+  cloudPredictionCache={key,canvas:c,bounds,time,imageTime:stamp,source:(mask?'Meteosat CTH':'GeoColour')+' · beobachtungsbasierte Wolkenfortschreibung'};return cloudPredictionCache;
  }catch{return null;}
 }
 
@@ -3632,12 +3630,12 @@ const forecastAttempts=new Map();
 function timelineRadar(time){
  if(liveMinute<0){
   const archived=satelliteFrames.file('radar',Math.floor(time/300000)*300000);if(archived)return ownRadarWithModels(archived);
-  const exact=ownRadarFrame(new Date(time));if(exact&&!exact.forecast)return exact;
+  const exact=ownRadarFrame(new Date(time));if(exact&&!exact.forecast)return observationOnlyRadar(exact);
   fetchBrightRadarFrame(new Date(time),false);const prior=satelliteFrames.atOrBefore('radar',time,10*60000);return prior?ownRadarWithModels(prior.value):null;
  }
  fetchRadarNowcast();
  const f=ownRadarFrame(new Date(time)),bright=brightForecastFrames.get(time);
- if(f?.forecast&&f.time===time)return f;
+ if(f?.forecast&&f.time===time)return observationOnlyRadar(f);
  if(bright?.forecast)return ownRadarWithModels(bright);
  // Positive offsets must use forecasts, never a measurement with the same timestamp.
  if(!nowcastFramePending.has(time)&&!brightRadarPending.has(time+'/forecast')&&Date.now()-(forecastAttempts.get(time)||0)>10000){
@@ -3650,18 +3648,17 @@ function timelineRadar(time){
  return null;
 }
 function selectedSatelliteInfo(){
- const time=satelliteTime(), past=liveMinute<0;
- // Archive products are captured every ten minutes; never invent a five-minute scan.
- const archive=past?satelliteFrames.atOrBefore('frames',time,45*60000):null;
- const current=past?currentLiveImage('satellite'):null,ct=Date.parse(current?.time);
+ const time=satelliteTime(),past=liveMinute<0;
+ const observedMask=WeatherObservation.cloudField();rememberCth(observedMask);
+ const cth=past?priorCth(time,45*60000):null;
+ const archive=past&&!cth?satelliteFrames.atOrBefore('frames',time,45*60000):null;
+ const current=past&&!cth?currentLiveImage('satellite'):null,ct=Date.parse(current?.time);
  const entry=current&&ct<=time&&time-ct<=45*60000&&ct>(archive?.time??0)?prepareLiveImage('satellite',current):null;
  const direct=entry?.state==='ready',img=direct?entry.img:archive?.value??null,imageTime=direct?ct:archive?.time??NaN,imageBounds=direct?current.bounds:satelliteFrames.bounds;
- const observedMask=past?WeatherObservation.cloudField():null;
  const base=past?null:cloudNowcastBase(time),prediction=past?null:cloudPrediction(time,base);
  const hold=!past&&!prediction&&base?base:null;
- const mask=past?(!img&&observedMask&&observedMask.time<=time&&time-observedMask.time<=45*60000?observedMask:null):prediction||hold?null:timelineForecastCloud(time);
- const frame=timelineRadar(time);
- return {satellite:true,timeline:true,date:new Date(time),img,imageTime,imageBounds,mask,prediction,hold,frame,available:!!(img||mask||prediction||hold),source:past?'© EUMETSAT / NASA · GeoColour':prediction?.source||(hold?'Letzte Satellitenaufnahme · Nowcast nicht verfügbar':mask?mask.source+' · Modell-Ersatz':'Wolkenprognose lädt')};
+ const mask=past?cth?.value??null:null,frame=timelineRadar(time);
+ return {satellite:true,timeline:true,date:new Date(time),img,imageTime,imageBounds,mask,prediction,hold,frame,available:!!(img||mask||prediction||hold),source:past?(mask?.source||(img?'© EUMETSAT / NASA · GeoColour':'Keine Satellitenmessung zum Zeitpunkt')):prediction?.source||(hold?'Letzte Satellitenmessung · Nowcast nicht verfügbar':'Keine Satellitendaten · kein Nowcast')};
 }
 function drawTimelineRaster(ctx,b,canvas,bounds){
  const [west,south,east,north]=bounds;
@@ -3676,16 +3673,16 @@ function satelliteCloudOverlay(image){
 function drawSatelliteOverlay(ctx,b,image,bounds){const overlay=satelliteCloudOverlay(image);if(overlay)drawTimelineRaster(ctx,b,overlay,bounds);}
 let lastSatelliteRadar=null,lastSatelliteObservation=null;
 function displayedSatelliteRadar(info){
- const live=!info.timeline,requested=live?(ownRadarFrame(new Date(radarBaseTime()),true)||satelliteFrames.latestRadar(Date.now()-20*60000)):info.frame;
+ const live=!info.timeline,requested=observationOnlyRadar(live?(ownRadarFrame(new Date(radarBaseTime()),true)||satelliteFrames.latestRadar(Date.now()-20*60000)):info.frame);
  if(requested){const canvas=ownRadarRaster(requested);if(canvas){const ready={frame:requested,canvas};lastSatelliteRadar=ready;if(!requested.forecast)lastSatelliteObservation=ready;return ready;}}
- if(live){const archived=satelliteFrames.latestRadar(Date.now()-20*60000);if(archived){const canvas=ownRadarRaster(archived);if(canvas){lastSatelliteObservation={frame:archived,canvas};return lastSatelliteObservation}}return lastSatelliteObservation?.canvas.width>1&&lastSatelliteObservation.canvas.height>1&&Date.now()-lastSatelliteObservation.frame.time<=20*60000?lastSatelliteObservation:null;}
+ if(live){const archived=observationOnlyRadar(satelliteFrames.latestRadar(Date.now()-20*60000));if(archived){const canvas=ownRadarRaster(archived);if(canvas){lastSatelliteObservation={frame:archived,canvas};return lastSatelliteObservation}}return lastSatelliteObservation?.frame.observationOnly&&lastSatelliteObservation.canvas.width>1&&lastSatelliteObservation.canvas.height>1&&Date.now()-lastSatelliteObservation.frame.time<=20*60000?lastSatelliteObservation:null;}
  const prior=liveMinute<0&&lastSatelliteRadar?.frame.forecast?lastSatelliteObservation:lastSatelliteRadar;
- return prior&&prior.canvas.width>1&&prior.canvas.height>1&&prior.frame.time<=info.date.getTime()&&info.date.getTime()-prior.frame.time<=10*60000?prior:null;
+ return prior&&prior.frame.observationOnly&&prior.canvas.width>1&&prior.canvas.height>1&&prior.frame.time<=info.date.getTime()&&info.date.getTime()-prior.frame.time<=10*60000?prior:null;
 }
 function drawSatelliteTimeline(ctx,b,info){
  if(info.img)drawSatelliteOverlay(ctx,b,info.img,info.imageBounds||satelliteFrames.bounds);
  if(info.prediction)drawTimelineRaster(ctx,b,info.prediction.canvas,info.prediction.bounds);
- if(info.hold)drawSatelliteOverlay(ctx,b,info.hold.img,info.hold.bounds);
+ if(info.hold?.mask)drawObservedField(ctx,b,'cloud',info.hold.mask);else if(info.hold?.img)drawSatelliteOverlay(ctx,b,info.hold.img,info.hold.bounds);
  if(info.mask)drawObservedField(ctx,b,'cloud',info.mask);
  const shown=displayedSatelliteRadar(info),f=shown?.frame;
  if(!f)return;
@@ -3706,7 +3703,7 @@ function timelineLabels(info){
  el('map-data-notice').textContent=kind;
  el('map-time-label').textContent=localTime(info.date.getTime(),{hour:'2-digit',minute:'2-digit'})+' · '+(liveMinute>0?'+':'')+liveMinute+' min';
  el('map-view-description').textContent=info.source;
- el('map-interval').textContent=liveMinute<0?'GeoColour: letzte verfügbare Aufnahme vor dem gewählten Zeitpunkt (max. 45 Minuten alt). Radar: Fünf-Minuten-Aufnahmen, ältere Ersatzbilder mit tatsächlicher Messzeit.':(info.prediction?'Wolkenbewegung aus drei Satellitenaufnahmen · Basis '+timeText(new Date(info.prediction.imageTime))+' · Niederschlag separat (RV). Wolkenhelligkeit ist kein gemessener Bedeckungsgrad.':info.hold?'Letzte tatsächliche Satellitenaufnahme: '+timeText(new Date(info.hold.time))+' · keine Wolkenprognose verfügbar.':'Modell-Ersatzdarstellung ohne Satelliten-Bewegungsfeld.');
+ el('map-interval').textContent=liveMinute<0?'GeoColour: letzte verfügbare Aufnahme vor dem gewählten Zeitpunkt (max. 45 Minuten alt). Radar: Fünf-Minuten-Aufnahmen, ältere Ersatzbilder mit tatsächlicher Messzeit.':(info.prediction?'Wolkenbewegung aus drei Satellitenaufnahmen · Basis '+timeText(new Date(info.prediction.imageTime))+' · Niederschlag separat (RV). Wolkenhelligkeit ist kein gemessener Bedeckungsgrad.':info.hold?'Letzte tatsächliche Satellitenaufnahme: '+timeText(new Date(info.hold.time))+' · keine Wolkenprognose verfügbar.':'Keine belastbare Satellitenfortschreibung verfügbar.');
 }
 function timelineWaiting(){
  const info=selectedSatelliteInfo(),key=info.date.getTime();
@@ -3734,7 +3731,8 @@ function prepareLiveArea(germany=true){
  for(const model of germany?['ICON-D2','ICON-EU']:['ICON-EU','IFS'])fetchNativeMapModel(model,false,germany);
 }
 function satelliteLayerInfo(){
- const mask=WeatherObservation.cloudField();
+ const mask=WeatherObservation.cloudField();rememberCth(mask);
+ if(mask)return {satellite:true,useImage:false,mask,date:new Date(mask.time),source:mask.source,available:true,kind:'Beobachtung'};
  const image=currentLiveImage('satellite');
  const imageTime=Date.parse(image?.time);
  const ready=image&&prepareLiveImage('satellite',image).state==='ready';
@@ -3985,8 +3983,16 @@ function transportedRadarPhase(frame,x,y,modelCode,decoded=null){
  return origin>1&&family(origin)!==family(modelCode)?modelCode:code;
 }
 
+function observationOnlyRadar(frame){
+ if(!frame)return null;if(frame.observationOnly)return frame;
+ const {models,transport:oldTransport,...raw}=frame;
+ raw.key=String(raw.key).split('/model/')[0];raw.source=String(raw.source||'Radar').split(' · HymecNG-Fortschreibung')[0];
+ const transport=radarTransportFor(raw);
+ return {...raw,models:[],transport,observationOnly:true,key:raw.key+'/observed-only'+(transport?'/'+transport.key:''),source:raw.source+(transport?' · HymecNG-Fortschreibung':'')};
+}
 function ownRadarWithModels(frame){
  if(!frame||(!frame.amount&&!frame.rateSources))return frame;
+ if(mapSource==='live'&&liveLayer==='satellite')return observationOnlyRadar(frame);
  if(frame.models?.length)return frame;
  const models=radarPhaseModels(frame.time,!!frame.forecast),transport=radarTransportFor(frame);
  if(!models.length&&!transport)return frame;
@@ -4232,7 +4238,7 @@ function drawObservedField(ctx,b,id,selected=null){
  if(!field)return false;
  const g=field.grid,key=id+'/'+field.kind+'/'+field.time;let c=observationImages.get(key);
  if(!c){c=document.createElement('canvas');c.width=g.nx;c.height=g.ny;const cx=c.getContext('2d'),im=cx.createImageData(g.nx,g.ny);
-  for(let j=0;j<g.ny;j++)for(let i=0;i<g.nx;i++){const v=field.values[(g.ny-1-j)*g.nx+i],n=(j*g.nx+i)*4;if(!Number.isFinite(v)){if(id!=='cloud')im.data.set([155,164,166,255],n);continue;}
+  for(let j=0;j<g.ny;j++)for(let i=0;i<g.nx;i++){const v=field.values[(g.ny-1-j)*g.nx+i],n=(j*g.nx+i)*4;if(!Number.isFinite(v)){im.data.set(id==='cloud'?[95,110,125,160]:[155,164,166,255],n);continue;}
    if(id==='cloud'){if(v===0)continue;im.data[n]=242;im.data[n+1]=246;im.data[n+2]=250;im.data[n+3]=Math.round(Math.pow(Math.min(100,v)/100,1.7)*145);}
    else{const rgb=rgbForLive(liveColor(id==='temp2'?'temperature':'wind',id==='temp2'?{temp:v}:{wind:v}));im.data.set([...rgb,255],n);}}
   cx.putImageData(im,0,0);observationImages.set(key,c);while(observationImages.size>6)observationImages.delete(observationImages.keys().next().value);
@@ -4430,7 +4436,7 @@ function releaseMapGraphics(){
  if(radarRasterJob?.timeout)clearTimeout(radarRasterJob.timeout);
  radarRasterJob=null;radarRasterWorker?.terminate();radarRasterWorker=null;
  if(radarWarmTimer!==null){clearTimeout(radarWarmTimer);radarWarmTimer=null}
- clearCloudNowcast();forecastCloudCache.clear();radarTransportCache.clear();lastSatelliteRadar=null;lastSatelliteObservation=null;
+ clearCloudNowcast();cthRecent.clear();radarTransportCache.clear();lastSatelliteRadar=null;lastSatelliteObservation=null;
  radarModelCellCache.clear();nowcastMapFrames.clear();brightRadarFrames.clear();brightForecastFrames.clear();
  for(const c of observationImages.values())freeCanvas(c);observationImages.clear();
  demQueue=[];demVisible=[];demCache.clear();tileQueue=[];tileActive=[];tileViewKey='';tileCache.clear();
