@@ -354,3 +354,7 @@ a{color:var(--accent2)}
 #hour-detail .hour-source-details{margin:0}
 #hour-detail .hour-source-details p{font-size:12px;line-height:1.4;overflow-wrap:anywhere;margin:5px 0}
 @media(max-width:360px){#hour-detail{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Compact home: data provenance stays available without wrapping in narrow columns. */
+.welcome-banner{padding:10px 13px;min-height:0}.welcome-banner h2{font-size:16px;margin:0}.welcome-date{max-width:none}.hero-weather{min-height:132px;align-items:center}.hero .hero-weather .condition{margin-top:4px}.hero .live-temp-source{font-size:11px;margin-top:5px}.hero .metrics{gap:8px}.hero .metric-label{white-space:nowrap;overflow-wrap:normal;display:flex;gap:4px;align-items:center}.hero .live-metric-source{font-size:10px;white-space:normal;overflow-wrap:normal;line-height:1.3}.hero .hero-precip{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}.hero-precip-source{font-size:11px;color:#d5ebf9;margin-top:5px}.hero-sources{font-size:11px;color:#d5ebf9;margin-top:10px;border-top:1px solid rgba(227,242,255,.24);padding-top:8px}.hero-sources summary{cursor:pointer;font-weight:600}.live-source-list{display:grid;gap:7px;padding:8px 0}.live-source-list>div{display:grid;gap:2px;overflow-wrap:anywhere}.live-source-list b{font-size:11px}.hero-sources p{line-height:1.4;margin:4px 0}.hero .metric strong{white-space:nowrap}
+@media(min-width:760px){.hero-weather{min-height:150px}}

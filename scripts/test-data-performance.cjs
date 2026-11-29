@@ -70,8 +70,9 @@ const server=http.createServer((req,res)=>{
   assert.ok(!(await page.locator('.hero .temp').innerText()).includes('10'),'forecast temperature must not appear as current while the measured local analysis is pending');
   releaseAnalysis();
   await page.waitForFunction(()=>document.querySelector('.hero .temp')?.textContent.startsWith('-1'));
-  assert.match(await page.locator('.hero .metrics').innerText(),/Böen · Modellgestützte Analyse[\s\S]*19 km\/h[\s\S]*diagnostizierte Böe/);
-  assert.match(await page.locator('.hero .live-temp-source').innerText(),/ICON-D2-RUC.*Originalzelle/);
+  assert.match(await page.locator('.hero .metrics').innerText(),/Böen[\s\S]*19 km\/h/);
+  assert.equal(await page.locator('.hero-sources').evaluate(e=>e.open),false);await page.locator('.hero-sources summary').click();assert.match(await page.locator('.hero-sources').innerText(),/diagnostizierte Böe/);await page.locator('.hero-sources summary').click();
+  assert.match(await page.locator('.hero .live-temp-source').innerText(),/ICON-D2-RUC/);
   assert.ok(!requests.some(s=>/api\.brightsky\.dev\/(sources|synop)/.test(s)),'must never query a nearby station');
   await page.waitForFunction(()=>[...document.querySelectorAll('.hour-scroll .hour strong')].some(e=>e.textContent.trim()==='10°'));
   await page.waitForFunction(()=>document.querySelector('.hero .condition')?.textContent==='Schneefall');
@@ -159,7 +160,7 @@ const server=http.createServer((req,res)=>{
   await page.waitForFunction(()=>document.querySelector('.hero .condition')?.textContent==='Schneefall'&&document.querySelector('.hero').textContent.includes('Bodenbeobachtung Berlin'));
   await page.waitForFunction(()=>document.querySelector('.hour-scroll .hour strong')?.textContent.trim()==='-1°');
   assert.match(await page.locator('.hour-scroll .hour').first().innerText(),/Schneefall/);
-  assert.match(await page.locator('.hero').innerText(),/Bodenbeobachtung Berlin/);
+  await page.locator('.hero-sources summary').click();assert.match(await page.locator('.hero-sources').innerText(),/Bodenbeobachtung Berlin/);
   assert.deepEqual(errors,[]);
   console.log('Mobile UI: expert explanation/X/Escape, original grid fallback, next-step prefetch, field reuse, radar zoom/fullscreen reuse, no forecast/measurement substitution, imagery reuse and no bulk package: OK');
  }finally{await browser.close();server.close()}
