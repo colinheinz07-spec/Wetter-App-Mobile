@@ -3629,6 +3629,7 @@ function cloudPrediction(time,base=cloudNowcastBase(time)){
 const forecastAttempts=new Map();
 function timelineRadar(time){
  if(liveMinute<0){
+  satelliteFrames.atOrBefore('phase',time,5*60000);
   const archived=satelliteFrames.file('radar',Math.floor(time/300000)*300000);if(archived)return ownRadarWithModels(archived);
   const exact=ownRadarFrame(new Date(time));if(exact&&!exact.forecast)return observationOnlyRadar(exact);
   fetchBrightRadarFrame(new Date(time),false);const prior=satelliteFrames.atOrBefore('radar',time,10*60000);return prior?ownRadarWithModels(prior.value):null;
@@ -3984,11 +3985,16 @@ function transportedRadarPhase(frame,x,y,modelCode,decoded=null){
 }
 
 function observationOnlyRadar(frame){
- if(!frame)return null;if(frame.observationOnly)return frame;
+ if(!frame)return null;if(frame.observationOnly&&(frame.forecast||frame.classes))return frame;
  const {models,transport:oldTransport,...raw}=frame;
- raw.key=String(raw.key).split('/model/')[0];raw.source=String(raw.source||'Radar').split(' · HymecNG-Fortschreibung')[0];
+ raw.key=String(raw.key).split('/model/')[0].split('/observed-only')[0];raw.source=String(raw.source||'Radar').split(' · HymecNG-Fortschreibung')[0];
+ // Historical radar contains intensity only. Attach an actual coincident
+ // phase scan from the archive; never use a current phase for older scans.
+ const ph=!raw.forecast&&!raw.classes?satelliteFrames.atOrBefore('phase',raw.time,5*60000):null;
+ const phase=ph&&ownRadarMatch(raw.grid,ph.value.grid)?ph.value:null;
+ if(phase){raw.classes=phase.classes;raw.phaseTime=ph.time;}
  const transport=radarTransportFor(raw);
- return {...raw,models:[],transport,observationOnly:true,key:raw.key+'/observed-only'+(transport?'/'+transport.key:''),source:raw.source+(transport?' · HymecNG-Fortschreibung':'')};
+ return {...raw,models:[],transport,observationOnly:true,key:raw.key+'/observed-only'+(phase?'/phase/'+ph.time:'')+(transport?'/'+transport.key:''),source:raw.source+(phase?' · HymecNG':transport?' · HymecNG-Fortschreibung':'')};
 }
 function ownRadarWithModels(frame){
  if(!frame||(!frame.amount&&!frame.rateSources))return frame;
@@ -4004,7 +4010,7 @@ function ownRadarWithModels(frame){
 // Only combine intensity and phase when their observation times and grids match.
 const ownRadarCache=new Map();
 const ownRadarColors={
- 1:['#b4b9c4','#929aa8','#778393','#5d697a','#444e60'],
+ 1:['#8cf4ec','#38d7c9','#00b3a7','#008f8c','#006568'],
  2:['#a0dbff','#68baff','#3694ee','#215ad4','#4b1594'],
  3:['#319dff','#0879df','#1260dc','#2736b7','#56178e'],
  4:['#ffd790','#ffb34c','#f68727','#e74b1b','#ae2c12'],
@@ -4267,8 +4273,8 @@ function realRadarLegend(){
  el('legend-strip').hidden=true;el('legend-ticks').hidden=true;el('radar-type-legend').hidden=false;el('live-lightning-note').hidden=true;
  const frame=liveLayer==='satellite'&&liveMinute!==0?timelineRadar(satelliteTime()):liveLayer==='satellite'?readyRadarFrame(ownRadarFrame(new Date(radarBaseTime()),true),'radar',true):!liveHourlyMode()?readyRadarFrame(ownRadarFrame(realLiveTime(),liveMinute===0),liveLayer,liveMinute===0):null,root=el('radar-type-legend'),typed=liveLayer==='types',snow=liveLayer==='snowfall';
  
- const key=[liveLayer,!!frame?.amount,!!frame?.classes,!!frame?.models?.length,liveHourlyMode()].join('/');if(root.dataset.ownRadar===key&&root.querySelector('[data-own-radar-legend]'))return;root.dataset.ownRadar=key;
- const rows=snow?[[7,'Schnee'],[6,'Schneeregen']]:[[3,'Regen / Niesel'],[7,'Schnee'],[6,'Schneeregen'],[5,'Gefrierender Niederschlag'],[8,'Graupel'],[11,'Eiskörner'],[9,'Hagel'],[1,'Niederschlag · Art unbekannt']];
+ const key=[liveLayer,!!frame?.amount,!!frame?.classes,!!frame?.transport,!!frame?.models?.length,liveHourlyMode()].join('/');if(root.dataset.ownRadar===key&&root.querySelector('[data-own-radar-legend]'))return;root.dataset.ownRadar=key;
+ const rows=snow?[[7,'Schnee'],[6,'Schneeregen']]:[[3,'Regen / Niesel'],[7,'Schnee'],[6,'Schneeregen'],[5,'Gefrierender Niederschlag'],[8,'Graupel'],[11,'Eiskörner'],[9,'Hagel'],[1,'Niederschlag · Art nicht bestimmt (Radarintensität)']];
  root.innerHTML='<div data-own-radar-legend style="display:grid;gap:5px">'+rows.map(([id,label])=>'<div style="display:flex;align-items:center;gap:8px"><span style="display:flex;width:90px;flex-shrink:0;height:9px;border-radius:3px;overflow:hidden">'+(typed?[ownRadarColors[id][2]]:ownRadarColors[id]).map(c=>'<i style="flex:1;background:'+c+'"></i>').join('')+'</span><span class="small">'+label+'</span></div>').join('')+'<div class="small">'+(typed?'Niederschlagsart':(snow?'Wasseräquivalent · ':'')+'Stufen: &lt;0,5 · 0,5–2 · 2–5 · 5–15 · ≥15 mm/h')+' · '+(frame?ownRadarDescription(frame):liveHourlyMode()?'Modellprognose · geschätzt':'Daten werden geladen / nicht verfügbar')+'</div></div>';
 }
 function initRealLive(){realLiveEnabled=true;el('map-live-data-mode').value='real';el('doppler-site').addEventListener('change',e=>{dopplerChoice=e.target.value;fetchDoppler();scheduleMap()});el('map-live-data-mode').addEventListener('change',e=>{realLiveEnabled=e.target.value==='real';for(const id of ['map-live-scenario','map-live-lightning','map-live-symbols'])el(id).disabled=realLiveEnabled;stopPlay();resetLiveTime();if(realLiveEnabled&&imageLayers.has(liveLayer)){if(liveLayer==='doppler')fetchDoppler();else if(solarLayers.has(liveLayer))fetchSolar();else fetchLiveImagery()}scheduleMap()});resetLiveTime();scheduleMap();setTimeout(refreshRadarClock,0);setTimeout(warmModelCatalog,7000);setInterval(warmModelCatalog,5*60000);setTimeout(()=>{if(!document.hidden&&activePage==='map'&&!navigator.connection?.saveData){fetchLiveImagery();if(liveLayer==='doppler')fetchDoppler();if(solarLayers.has(liveLayer))fetchSolar();prepareLiveArea(true);for(const id of ['temp2','wind','rainrate']){const a=nativeAreaFrame(Date.now(),id,homeLocationPoint(location),true);if(a)fetchNativeMapFields(a.d,fields[id],a.hour,false)}}},1800);setInterval(()=>{if(!document.hidden){refreshRadarClock();if(activePage==='map'&&imageLayers.has(liveLayer)){if(liveLayer==='doppler')fetchDoppler();else if(solarLayers.has(liveLayer))fetchSolar();else fetchLiveImagery()}}},60000)}
