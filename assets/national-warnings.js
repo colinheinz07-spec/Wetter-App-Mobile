@@ -44,6 +44,7 @@ function alertStage(a,t=now()){
 function modelStage(code){return code>=11&&code<=15||code>=31&&code<=35?'active':code>=1&&code<=5||code>=21&&code<=25?'risk':null}
 function stageMatches(code,stage){return stage==='upcoming'?modelStage(code)==='active':modelStage(code)===stage}
 const MAX_WARNING_LEAD=12*3600;
+const timedGridCache=new WeakMap();
 // Confidence and validity are separate: only agreed warnings can enter the 12h window.
 function timedStage(code,start,end,t){const state=modelStage(code);if(!state||end<=t)return null;if(state==='risk'||start>t+MAX_WARNING_LEAD)return 'risk';return start<=t?'active':'upcoming'}
 function modelLevel(code){return code%10}
@@ -192,8 +193,8 @@ function pointPeriods(periods,kind,n){
  return periods.flatMap(p=>{
   const rows=hourlyRows(p,kind);if(!rows||rows.some(r=>r.code[n]===254))return [p];
   return rows.map((r,i)=>({start:p.start+i*3600,end:p.start+(i+1)*3600,warningVersion:3,metricVersion:2,
-   decoded:Object.defineProperty(Object.create(p.decoded),kind,{value:r.code,enumerable:true}),metricValues:{...p.metricValues,[kind]:r.value,...(kind==='snow'?{snowMin:r.lo,snowMax:r.hi}:{}),...(kind==='frost'?{frostMax:r.value}:{}),...(kind==='rain'?{rainHour:r.value}:{})},
-   metricPackets:{...p.metricPackets,[kind]:r.valuePacket,...(kind==='snow'?{snowMin:r.loPacket,snowMax:r.hiPacket}:{}),...(kind==='frost'?{frostMax:r.valuePacket}:{}),...(kind==='rain'?{rainHour:r.valuePacket}:{})},timingDecoded:{frostDaily:p.timingDecoded?.frostDaily}}));
+   decoded:Object.defineProperty(Object.create(p.decoded),kind,{value:r.code,enumerable:true}),metricValues:{...p.metricValues,[kind]:r.value,...(kind==='snow'?{snowMin:r.lo,snowMax:r.hi}:{}),...(kind==='frost'?{frostMax:r.value}:{}),...(kind==='rain'?{rainHour:r.value}:{}),...(kind==='ice'?{iceCause:r.value}:{})},
+   metricPackets:{...p.metricPackets,[kind]:r.valuePacket,...(kind==='snow'?{snowMin:r.loPacket,snowMax:r.hiPacket}:{}),...(kind==='frost'?{frostMax:r.valuePacket}:{}),...(kind==='rain'?{rainHour:r.valuePacket}:{}),...(kind==='ice'?{iceCause:r.valuePacket}:{})},timingDecoded:{frostDaily:p.timingDecoded?.frostDaily}}));
  });
 }
 function windowBounds(t,window){return window==='now'?[t,t+1]:window==='0-6'?[t,t+21600]:window==='6-12'?[t+21600,t+43200]:window==='12-24'?[t+43200,t+86400]:[t,t+86400]}
@@ -334,7 +335,7 @@ function heightQualifier(d,event,n,stage){
 }
 function validRisk(d){const g=d?.grid;return d?.schema===1&&(!d.overview||d.tileSize===64&&Number.isFinite(d.detailEnd))&&g&&(g.nx===481&&g.ny===411&&g.step===.02||g.nx===193&&g.ny===165&&g.step===.05||g.nx===241&&g.ny===206&&g.step===.04)&&g.west===5.5&&g.south===47&&Array.isArray(d.models)&&Array.isArray(d.periods)&&d.periods.length<=(g.step===.04?25:17)&&d.periods.every(p=>Number.isFinite(p.start)&&p.end-p.start===10800&&Object.keys(TYPES).every(k=>OPTIONAL.includes(k)&&p.layers?.[k]===undefined||packedShape(p.layers?.[k],1,g.nx*g.ny)))}
 // Export side-effect-free rules for unit tests.
-if(typeof module!=='undefined'&&module.exports){module.exports={timedStage,radarHazards,radarKind,radarPhaseCode,eventsInWindow,alertStage,modelStage,stageMatches,groupWarnings,areaStats,modelLevel,frostLevel,legacyFrostCode,pointInRing,inPolygons,pickPeriods,cellsForPoint,validRisk,fresh,project,unproject,mapGeometry,districtAt,gridContour,contourMarkup,composeWarningAreas,complexMask,heightSteps,heightQualifier,hazardTitle,wholeTemperature,packedValue,unpackRisk,pointPeriods,arraysInWindow,cityMarkup,officialKind,warningGlyph,markerCandidates,collectOfficialMarkers,selectMarkers,markerMarkup,mapView,screenMap,mapPoint,zoomMap,panMap,MAX_ZOOM,MAP_W,MAP_H,stormFresh,stormKinds,stormTitle,stormLevel,direction,stormCorridor,stormHit,normalizeOfficial};return}
+if(typeof module!=='undefined'&&module.exports){module.exports={timedStage,timedGrid,radarHazards,radarKind,radarPhaseCode,eventsInWindow,alertStage,modelStage,stageMatches,groupWarnings,areaStats,modelLevel,frostLevel,legacyFrostCode,pointInRing,inPolygons,pickPeriods,cellsForPoint,validRisk,fresh,project,unproject,mapGeometry,districtAt,gridContour,contourMarkup,composeWarningAreas,complexMask,heightSteps,heightQualifier,hazardTitle,wholeTemperature,packedValue,unpackRisk,pointPeriods,arraysInWindow,cityMarkup,officialKind,warningGlyph,markerCandidates,collectOfficialMarkers,selectMarkers,markerMarkup,mapView,screenMap,mapPoint,zoomMap,panMap,MAX_ZOOM,MAP_W,MAP_H,stormFresh,stormKinds,stormTitle,stormLevel,direction,stormCorridor,stormHit,normalizeOfficial};return}
 const host=document.getElementById('national-warning');if(!host)return;
 let stage='active',filter='all',windowId='all',point=null,risk=null,watchRisk=null,errorWatch=false,stormData=null,selectedStorm=null,request=null,last=0,lastRiskCheck=0,errorR=false,errorStorm=false,showRadar=true;
 host.innerHTML=`<div class="nw-head"><div><h2>Warnlage Deutschland</h2></div><button type="button" id="nw-refresh" aria-label="Warnlage aktualisieren">↻</button></div>
@@ -399,10 +400,29 @@ function rateAt(rows,p){return radarSampleAt(rows,p).rate}
 let phaseCache=null;function radarPhaseContext(){try{const d=typeof radarPhaseData==='undefined'?null:radarPhaseData,time=Date.parse(d?.time);if(!Number.isFinite(time)||time>Date.now()||Date.now()-time>1200000)return null;if(phaseCache?.time!==time)phaseCache={time,grid:d.grid,raw:atob(d.classes)};return phaseCache}catch{return null}}
 function rectPath(lon,lat,w,h){const [x,y]=project(lon,lat).map(rounded);return `M${x},${y}h${rounded(w*MAP_DX)}v${rounded(h*MAP_DY)}h-${rounded(w*MAP_DX)}Z`}
 const areaCache=new Map();let activeRadarGeometry={key:'',path:'',markers:[]};
-function stageArrays(p,kind,t){const [start,end]=stageBounds(t),rows=hourlyRows(p,kind),base=p.decoded[kind];if(!base)return [];const segments=rows?rows.map((r,i)=>({start:p.start+i*3600,end:p.start+(i+1)*3600,a:r.code.some(v=>v===254)?Uint8Array.from(r.code,(v,j)=>v===254?base[j]:v):r.code})):[{start:p.start,end:p.end,a:base}];return segments.filter(q=>q.end>start&&q.start<end).map(q=>({a:q.a,from:q.start,to:q.end}))}
+function stageArrays(p,kind){const rows=hourlyRows(p,kind),base=p.decoded[kind];if(!base)return [];return rows?rows.map((r,i)=>({from:p.start+i*3600,to:p.start+(i+1)*3600,a:r.code.some(v=>v===254)?Uint8Array.from(r.code,(v,j)=>v===254?base[j]:v):r.code,modern:p.warningVersion===3})):[{from:p.start,to:p.end,a:base,modern:p.warningVersion===3}]}
+function timedGrid(periods,kind,n,t,stage,start,end){
+ const key=[kind,n,t,stage,start,end].join('/');let cache=timedGridCache.get(periods);if(!cache){cache=new Map();timedGridCache.set(periods,cache)}if(cache.has(key))return cache.get(key);
+ const hazard=new Uint8Array(n),known=new Uint8Array(n),lastCode=new Uint8Array(n),onset=new Float64Array(n);
+ let previousEnd=-Infinity;
+ for(const p of periods)for(const {a,from,to,modern} of stageArrays(p,kind)){
+  if(from>=end)break;
+  for(let i=0;i<n;i++){
+   const code=a[i],state=modelStage(code),previous=modelStage(lastCode[i]);
+   if(from!==previousEnd||state!==previous||modern&&modelLevel(code)!==modelLevel(lastCode[i]))onset[i]=from;
+   lastCode[i]=code;
+   if(to>start&&from<end){
+    if(code!==255)known[i]=1;
+    if(timedStage(code,onset[i],to,t)===stage)hazard[i]=Math.max(hazard[i],modelLevel(code));
+   }
+  }
+  previousEnd=to;
+ }
+ const result={hazard,known};cache.set(key,result);while(cache.size>Object.keys(TYPES).length*2)cache.delete(cache.keys().next().value);return result;
+}
 function modelArea(periods,g,ks,collector){
  const t=now(),cacheKey=[displayRisk(t)?.generated,g.step,stage,filter,windowId,Math.floor(t/300),...periods.map(p=>p.start)].join('/'),cached=areaCache.get(cacheKey);if(cached){for(const m of cached.markers)collector.add(m.kind,m.level,m.p);return cached.markup}
- const n=g.nx*g.ny,level=new Uint8Array(n),known=new Uint8Array(n);for(const k of ks){const hazard=new Uint8Array(n);for(const p of periods)for(const {a,from,to} of stageArrays(p,k,t)){for(let i=0;i<n;i++){if(a[i]!==255)known[i]=1;if(timedStage(a[i],from,to,t)===stage){const l=modelLevel(a[i]);level[i]=Math.max(level[i],l);hazard[i]=Math.max(hazard[i],l)}}}const stride=Math.max(1,Math.round(.1/g.step));for(let y=0;y<g.ny;y++)for(let x=0;x<g.nx;x++){const i=y*g.nx+x;if(hazard[i]&&((x%stride===0&&y%stride===0)||(x===0||!hazard[i-1])&&(y===0||!hazard[i-g.nx]))&&germanCell(g,i))collector.add(k,hazard[i],[g.west+x*g.step,g.south+y*g.step])}}
+ const n=g.nx*g.ny,level=new Uint8Array(n),known=new Uint8Array(n),[start,end]=stageBounds(t),allPeriods=displayRisk(t).periods;for(const k of ks){const result=timedGrid(allPeriods,k,n,t,stage,start,end),hazard=result.hazard;for(let i=0;i<n;i++){known[i]|=result.known[i];level[i]=Math.max(level[i],hazard[i])}const stride=Math.max(1,Math.round(.1/g.step));for(let y=0;y<g.ny;y++)for(let x=0;x<g.nx;x++){const i=y*g.nx+x;if(hazard[i]&&((x%stride===0&&y%stride===0)||(x===0||!hazard[i-1])&&(y===0||!hazard[i-g.nx]))&&germanCell(g,i))collector.add(k,hazard[i],[g.west+x*g.step,g.south+y*g.step])}}
  for(let i=0;i<n;i++)if(!known[i])level[i]=255;
  const markup=contourMarkup(level,g,true);areaCache.set(cacheKey,{markup,markers:[...collector.byKind.values()].flatMap(m=>[...m.values()])});while(areaCache.size>1)areaCache.delete(areaCache.keys().next().value);return markup;
 }
@@ -488,7 +508,7 @@ function render(){
  $('#nw-time-label').hidden=stage!=='risk';$('#nw-radar-label').hidden=!currentRadarWindow();$('#nw-level-legend').hidden=false;host.querySelectorAll('[data-nw-stage]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.nwStage===stage)));
  $('#nw-explain').textContent=stage==='active'?'Aktive Gefahren · aktueller Zeitraum':stage==='upcoming'?'Bevorstehende Warnungen · maximal 12 h':'Mögliche Gefahren · ausgewählter Zeitraum';
  $('#nw-sources').textContent=[r?'Modellstand '+fmt(r.generated):'Modelldaten fehlen',stage==='active'?(sf?'Radar '+fmt(stormData.observed):'Zellanalyse fehlt'):'',stage==='active'&&sf&&stormData.missingRadarSites?.length?'Radarabdeckung eingeschränkt':''].filter(Boolean).join(' · ');
- const available=new Set();for(const p of modelPeriods(t))for(const k in TYPES)if(!available.has(k)&&stageArrays(p,k,t).some(({a,from,to})=>a.some((c,i)=>timedStage(c,from,to,t)===stage&&germanCell(r.grid,i))))available.add(k);if(currentRadarWindow()){if(globalThis.WeatherObservation?.gridField('temp2')?.values.some(v=>v<0))available.add('frost');for(const c of stormFresh(stormData,t)?stormData.cells:[])if(inGermany(c.point)||c.path.some(p=>inGermany(p.point)))for(const k of stormKinds(c))available.add(k);const rows=showRadar?radarRows():[];if(rows.length){radarWarningArea(rows,markerCandidates());for(const m of activeRadarGeometry.markers)available.add(m.kind)}}
+ const available=new Set();if(r){const [start,end]=stageBounds(t),n=r.grid.nx*r.grid.ny;for(const k in TYPES){const {hazard}=timedGrid(r.periods,k,n,t,stage,start,end);if(hazard.some((c,i)=>c>0&&germanCell(r.grid,i)))available.add(k);}}if(currentRadarWindow()){if(globalThis.WeatherObservation?.gridField('temp2')?.values.some(v=>v<0))available.add('frost');for(const c of stormFresh(stormData,t)?stormData.cells:[])if(inGermany(c.point)||c.path.some(p=>inGermany(p.point)))for(const k of stormKinds(c))available.add(k);const rows=showRadar?radarRows():[];if(rows.length){radarWarningArea(rows,markerCandidates());for(const m of activeRadarGeometry.markers)available.add(m.kind)}}
  if(fogWindow()){if(stage==='active'&&globalThis.WeatherObservation?.fogStations?.().some(r=>inGermany([r.lon,r.lat])))available.add('fog');if((stage==='active'||stage==='risk')&&currentFogRisk()?.markers.length)available.add('fogpotential');}
  if(filter!=='all'&&!available.has(filter))filter='all';
  const status=$('#nw-map-status'),hasInputs=!!r||sf||currentRadarWindow()&&((showRadar&&radarRows().length>0)||!!globalThis.WeatherObservation?.gridField('temp2'))||fogWindow()&&((globalThis.WeatherObservation?.fogStations?.().length||0)>0||!!currentFogRisk()?.markers.length);
@@ -532,7 +552,7 @@ function decodeRisk(d){
   for(const k in TYPES)lazy(p.decoded,k,p.layers[k]);
   for(const k of [...Object.keys(METRICS),'iceCause','stormhour','snowMin','snowMax','rainHour','rainStau','frostMax'])if(packedShape(p.metrics?.[k],2,size))p.metricPackets[k]=p.metrics[k];
   if(p.warningVersion===3&&p.timing){p.timingDecoded={};for(const k of ['snowStart','snowEnd','frostStart','frostEnd','frostDaily'])if(packedShape(p.timing[k],1,size))lazy(p.timingDecoded,k,p.timing[k]);}
-  p.hourlyDecoded={};for(const k of ['frost','snow','rain','durationrain','wind']){
+  p.hourlyDecoded={};for(const k of ['frost','snow','rain','durationrain','wind','freezing','ice']){
    const rows=p.hourly?.[k];if(!Array.isArray(rows)||rows.length!==3||!rows.every(r=>packedShape(r.code,1,size)&&(d.overview||packedShape(r.value,2,size)&&(k!=='snow'||packedShape(r.lo,2,size)&&packedShape(r.hi,2,size)))))continue;
    p.hourlyDecoded[k]=rows.map(r=>{const a={valuePacket:r.value,...(k==='snow'?{loPacket:r.lo,hiPacket:r.hi}:{})};lazy(a,'code',r.code);return a});
   }
