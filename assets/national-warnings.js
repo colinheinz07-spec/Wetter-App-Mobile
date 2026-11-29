@@ -378,7 +378,7 @@ canvas.addEventListener('pointermove',e=>{if(!mouseDrag||e.pointerId!==mouseDrag
 function endMouse(e){if(mouseDrag?.id!==e.pointerId)return;if(mouseDrag.moved)suppressClickUntil=Date.now()+250;mouseDrag=null}
 canvas.addEventListener('pointerup',endMouse);canvas.addEventListener('pointercancel',endMouse);
 canvas.addEventListener('wheel',e=>{if(!e.ctrlKey)return;const r=canvas.getBoundingClientRect();if(!r.width||!r.height)return;e.preventDefault();const p=localPoint(e.clientX,e.clientY,r);setView(zoomMap(viewport,viewport.zoom*Math.exp(-e.deltaY*.003),p,p,r.width,r.height))},{passive:false});
-canvas.addEventListener('click',e=>{if(Date.now()<suppressClickUntil)return;const r=canvas.getBoundingClientRect();if(!r.width||!r.height)return;const cell=e.target?.closest?.('[data-storm-id]');selectedStorm=cell?.dataset.stormId||null;point=mapPoint(viewport,e.clientX-r.left,e.clientY-r.top,r.width,r.height);showDetails()});
+canvas.addEventListener('click',e=>{if(Date.now()<suppressClickUntil)return;const r=canvas.getBoundingClientRect();if(!r.width||!r.height)return;const cell=e.target?.closest?.('[data-storm-id]'),marker=e.target?.closest?.('[data-warning-kind]');selectedStorm=cell?.dataset.stormId||null;const anchor=marker?[Number(marker.dataset.warningLon),Number(marker.dataset.warningLat)]:null;point=anchor?.every(Number.isFinite)?anchor:mapPoint(viewport,e.clientX-r.left,e.clientY-r.top,r.width,r.height);showDetails()});
 if(typeof ResizeObserver==='function')new ResizeObserver(applyViewport).observe(canvas);
 let geometry=null;function getGeometry(){return geometry||(geometry=mapGeometry(globalThis.WEATHER_BASEMAP,globalThis.WEATHER_EXTRA_GEO))}
 function currentRadarWindow(){return stage==='active'}
