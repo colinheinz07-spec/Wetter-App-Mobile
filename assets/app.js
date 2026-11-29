@@ -4019,7 +4019,7 @@ function ownRadarWithModels(frame){
 // Only combine intensity and phase when their observation times and grids match.
 const ownRadarCache=new Map();
 const ownRadarColors={
- 1:['#8cf4ec','#38d7c9','#00b3a7','#008f8c','#006568'],
+ 1:['#94efff','#42d9ff','#00b9ed','#008dbd','#00688e'],
  2:['#a0dbff','#68baff','#3694ee','#215ad4','#4b1594'],
  3:['#319dff','#0879df','#1260dc','#2736b7','#56178e'],
  4:['#ffd790','#ffb34c','#f68727','#e74b1b','#ae2c12'],
