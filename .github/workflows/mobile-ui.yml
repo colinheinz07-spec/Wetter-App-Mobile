@@ -1,6 +1,11 @@
 name: Mobile weather app quality checks
 on:
   workflow_dispatch:
+    inputs:
+      deploy_push_preview:
+        description: 'Separate Cloudflare HTTPS-Testversion einrichten (keine main-Veröffentlichung)'
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -16,6 +21,9 @@ on:
       - 'scripts/test-today-extremes.cjs'
       - 'scripts/test-cloudflare-updater.mjs'
       - 'cloudflare/**'
+      - 'warning-sw.js'
+      - 'manifest.webmanifest'
+      - 'scripts/test-warning-push.mjs'
       - 'scripts/test-observations.cjs'
       - 'scripts/test-observations-browser.cjs'
       - 'scripts/test-radar-phase.cjs'
@@ -85,6 +93,31 @@ jobs:
         if: success() || failure()
       - run: node scripts/test-unified-hourly.cjs
         if: success() || failure()
+  warning-push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --prefix cloudflare/push --ignore-scripts --no-audit --no-fund
+      - run: node scripts/test-warning-push.mjs
+      - run: node scripts/test-push-preview-config.mjs
+      - run: node --check assets/warning-push.js && node --check warning-sw.js
+      - name: Validate Cloudflare worker bundle without deployment
+        working-directory: cloudflare/push
+        run: npx wrangler deploy --dry-run --config wrangler.example.jsonc --outdir /tmp/wetter-push-build
+  warning-ingest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install numpy
+      - run: python scripts/test-mobile-warning-ingest.py
   browser:
     runs-on: ubuntu-latest
     timeout-minutes: 18
@@ -134,3 +167,25 @@ jobs:
       - run: node scripts/test-warning-cross-browser.cjs
         env:
           WEATHER_BROWSER: ${{ matrix.engine }}
+  deploy-push-preview:
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy_push_preview == true && github.ref == 'refs/heads/fix/dynamic-warning-lifecycle-20261129'
+    needs: [static, warning-push, warning-ingest, browser, cross-browser]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: weather-push-preview
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --prefix cloudflare/push --ignore-scripts --no-audit --no-fund
+      - name: Deploy separate preview only after all checks succeed
+        run: node cloudflare/push/deploy-preview.mjs
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PUSH_CONTACT_EMAIL: ${{ secrets.PUSH_CONTACT_EMAIL }}

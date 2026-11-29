@@ -16,3 +16,10 @@ node_modules/
 # Python importer and test caches
 __pycache__/
 *.pyc
+
+# Local push deployment config and secrets
+/cloudflare/push/wrangler.jsonc
+/cloudflare/push/.dev.vars*
+/cloudflare/push/.env*
+/cloudflare/push/node_modules/
+/cloudflare/push/.wrangler/

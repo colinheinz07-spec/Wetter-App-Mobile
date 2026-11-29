@@ -45,11 +45,11 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
   const selectMinute=minute=>slider.evaluate((el,value)=>{el.value=value;el.dispatchEvent(new Event('input',{bubbles:true}))},minute);
   await selectMinute(-1440);
   await page.waitForFunction(()=>document.querySelector('#map-data-notice').textContent==='Rückblick');
-  assert.match(await page.locator('#map-overlay-model').textContent(),/Wolkendaten fehlen/);
+  assert.match(await page.locator('#map-overlay-model').textContent(),/Wolkendaten fehlen|Letzte Satellitenmessung · Nowcast nicht verfügbar/);
   await selectMinute(120);
   await page.waitForFunction(()=>document.querySelector('#map-data-notice').textContent==='Vorhersage');
   assert.match(await page.locator('#map-time-label').textContent(),/120 min/);
-  assert.match(await page.locator('#map-overlay-model').textContent(),/Wolkendaten fehlen/);
+  assert.match(await page.locator('#map-overlay-model').textContent(),/Wolkendaten fehlen|Letzte Satellitenmessung · Nowcast nicht verfügbar/);
   await page.locator('#satellite-now').click();
   await page.waitForFunction(()=>document.querySelector('#map-data-notice').textContent==='Beobachtung');
   assert.equal(await slider.inputValue(),'0');

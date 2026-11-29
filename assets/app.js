@@ -125,7 +125,7 @@ function setPage(page){if(page!=='map')stopPlay();if(activePage==='map'&&page!==
 window.WEATHER_APP_CONTEXT={getLocation:()=>{
  const point=homeLocationPoint(location);
  return point?{...location,lon:point[0],lat:point[1]}:null;
-}};
+},radarSources:()=>radarObservationSources(),radarPhase:()=>ownRadarFresh(radarPhaseData,20)?radarPhaseData:null,refreshRadar:()=>refreshRadarClock(),refreshHomeWarnings:()=>{if(activePage==='weather')refreshPointUI()},localLivePhase:(point,at=Date.now())=>{const radar=pointRadarAt(point,at);return {radar,phase:resolveLivePhase(point,radar,at)}}};
 const nav=[['weather','Wetter','weather'],['map','Karte','map'],['warnings','Warnungen','alert'],['hazards','Gefahren','road'],['expert','Experten','chart']];
 el('navigation').innerHTML=nav.map(([id,label,icon])=>'<button data-page="'+id+'" class="'+(id==='weather'?'active':'')+'" '+(id==='weather'?'aria-current="page"':'')+'>'+ui(icon,24)+label+'</button>').join('');
 document.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>setPage(b.dataset.page)));
@@ -1176,7 +1176,7 @@ function loadPreferences(){
  try{
   const raw=JSON.parse(localStorage.getItem(preferenceKey)||'null');if(!raw||typeof raw!=='object')return defaults;
   const favorites=Array.isArray(raw.favorites)?raw.favorites.map(storedPlace).filter(Boolean):[];
-  return {theme:['system','dark','light'].includes(raw.theme)?raw.theme:defaults.theme,startup:['last','gps','favorite'].includes(raw.startup)?raw.startup:'last',push:raw.push===true,minLevel:Number.isInteger(raw.minLevel)&&raw.minLevel>=1&&raw.minLevel<=5?raw.minLevel:2,warnScope:['current','favorites-current','favorites'].includes(raw.warnScope)?raw.warnScope:defaults.warnScope,favorites:favorites.filter((p,i,a)=>a.findIndex(q=>q.id===p.id)===i).slice(0,100),last:storedPlace(raw.last)};
+  return {theme:['system','dark','light'].includes(raw.theme)?raw.theme:defaults.theme,startup:['last','gps','favorite'].includes(raw.startup)?raw.startup:'last',push:raw.push===true,minLevel:Number.isInteger(raw.minLevel)&&raw.minLevel>=2&&raw.minLevel<=5?raw.minLevel:2,warnScope:['current','favorites-current','favorites'].includes(raw.warnScope)?raw.warnScope:defaults.warnScope,favorites:favorites.filter((p,i,a)=>a.findIndex(q=>q.id===p.id)===i).slice(0,100),last:storedPlace(raw.last)};
  }catch{return defaults}
 }
 let preferences=defaultPreferences(),geoRequestId=0,locationIsGps=false,geoStatus='';
@@ -1187,12 +1187,13 @@ function toggleFavorite(p){
  const stored=storedPlace(p);if(!stored)return;
  const i=preferences.favorites.findIndex(q=>q.id===stored.id);
  if(i>=0)preferences.favorites.splice(i,1);else if(preferences.favorites.length<100)preferences.favorites.push(stored);
- savePreferences();renderQuickPlaces();renderPreferenceControls();if(el('location-dialog').classList.contains('open'))drawPlaceResults();
+ savePreferences();syncWarningPush();renderQuickPlaces();renderPreferenceControls();if(el('location-dialog').classList.contains('open'))drawPlaceResults();
 }
 function rememberWeatherPlace(p,fromGps=false){
  geoRequestId++;locationIsGps=fromGps;geoStatus='';
  // Automatic GPS results do not overwrite the manually selected fallback.
  if(!fromGps){preferences.last=storedPlace(p);savePreferences()}
+ syncWarningPush();
 }
 function applyTheme(){
  const dark=preferences.theme==='dark'||(preferences.theme==='system'&&!(typeof matchMedia==='function'&&matchMedia('(prefers-color-scheme: light)').matches));
@@ -1236,6 +1237,17 @@ function requestCurrentPlace(){
   selectWeatherPlace(p,{fromGps:true});geoStatus='Standort · nächster Ort: '+p.name;renderQuickPlaces();renderPreferenceControls();
  },err=>finish(err.code===1?'Standortfreigabe fehlt. Du kannst jederzeit einen Ort manuell auswählen.':'Standort momentan nicht verfügbar. Bitte erneut versuchen.'),{enableHighAccuracy:false,timeout:10000,maximumAge:300000})}catch{finish('Der Browser erlaubt momentan keinen Standortzugriff. Bitte einen Ort auswählen.')}
 }
+function pushPreferences(){
+ const current=storedPlace(location),favorites=savedPlaces(),places=preferences.warnScope==='current'?[current]:preferences.warnScope==='favorites'?favorites:[current,...favorites];
+ const valid=places.filter(p=>p&&p.countryCode==='DE').filter((p,i,a)=>a.findIndex(q=>q.id===p.id)===i);
+ return {enabled:preferences.push,minLevel:Math.max(2,preferences.minLevel),places:valid};
+}
+function syncWarningPush(interactive=false){
+ const p=globalThis.WeatherPush;if(!p)return Promise.resolve(false);
+ if(!preferences.push&&!interactive&&!p.hasRegistration())return Promise.resolve(false);
+ if(preferences.push&&!interactive&&!p.hasRegistration())return Promise.resolve(false);
+ return p.set(pushPreferences(),interactive);
+}
 function initPreferences(){
  preferences=loadPreferences();applyTheme();
  if(typeof matchMedia==='function'){
@@ -1254,18 +1266,20 @@ function initPreferences(){
  el('pref-gps-now').addEventListener('click',requestCurrentPlace);
  el('pref-add-place').addEventListener('click',openDialog);
  for(const [id,key] of [['pref-theme','theme'],['pref-startup','startup'],['pref-level','minLevel'],['pref-scope','warnScope']]){
-  el(id).addEventListener('change',e=>{preferences[key]=key==='minLevel'?Number(e.target.value):e.target.value;savePreferences();if(key==='theme')applyTheme();if(key==='startup'){geoRequestId++;geoStatus='';if(preferences.startup==='gps')requestCurrentPlace();}renderPreferenceControls();renderQuickPlaces()});
+  el(id).addEventListener('change',e=>{preferences[key]=key==='minLevel'?Number(e.target.value):e.target.value;savePreferences();if(key==='minLevel'||key==='warnScope')syncWarningPush();if(key==='theme')applyTheme();if(key==='startup'){geoRequestId++;geoStatus='';if(preferences.startup==='gps')requestCurrentPlace();}renderPreferenceControls();renderQuickPlaces()});
  }
- el('pref-push').addEventListener('change',e=>{preferences.push=e.target.checked;savePreferences();renderPreferenceControls()});
- el('pref-reset').addEventListener('click',()=>{if(!window.confirm('Alle lokal gespeicherten Favoriten und Einstellungen zurücksetzen?'))return;geoRequestId++;preferences=defaultPreferences();locationIsGps=false;geoStatus='';savePreferences();applyTheme();renderPreferenceControls();renderQuickPlaces()});
+ el('pref-push').addEventListener('change',e=>{preferences.push=e.target.checked;savePreferences();renderPreferenceControls();const checkbox=e.target;checkbox.disabled=true;syncWarningPush(true).then(ok=>{if(preferences.push&&!ok){preferences.push=false;savePreferences();renderPreferenceControls()}}).finally(()=>checkbox.disabled=false)});
+ el('pref-push-test')?.addEventListener('click',async e=>{const b=e.currentTarget;b.disabled=true;try{await globalThis.WeatherPush?.test()}finally{b.disabled=false}});
+ el('pref-reset').addEventListener('click',()=>{if(!window.confirm('Alle lokal gespeicherten Favoriten und Einstellungen zurücksetzen?'))return;geoRequestId++;preferences=defaultPreferences();syncWarningPush(true);locationIsGps=false;geoStatus='';savePreferences();applyTheme();renderPreferenceControls();renderQuickPlaces()});
  document.querySelectorAll('[data-info]').forEach(b=>b.addEventListener('click',()=>openInfo(b.dataset.info)));
- renderPreferenceControls();renderQuickPlaces();
+ if(preferences.push&&!globalThis.WeatherPush?.hasRegistration()){preferences.push=false;savePreferences()}
+ renderPreferenceControls();renderQuickPlaces();syncWarningPush();window.addEventListener('online',()=>syncWarningPush());
  if(preferences.startup==='gps')requestCurrentPlace();
 }
 const infoPages={
  imprint:['Impressum','<p class="legal-notice">Entwicklungsstand · Noch kein vollständiges Impressum.</p><h3>Anbieter</h3><p>Verantwortlicher Anbieter, ladungsfähige Anschrift und Kontaktdaten werden vor Veröffentlichung ergänzt.</p><p>Weitere erforderliche Anbieterangaben werden nach Festlegung der Betriebsform geprüft. <a href="https://www.gesetze-im-internet.de/ddg/__5.html" target="_blank" rel="noopener noreferrer">Informationen zu § 5 DDG</a></p>'],
  contact:['Kontakt & Support','<p>Hier werden später die Kontaktmöglichkeiten für Fragen, Fehlerberichte, Rückmeldungen und Datenschutzanfragen hinterlegt.</p><p class="legal-notice">Eine Support-E-Mail-Adresse und ein Kontaktformular sind in dieser Demo noch nicht eingerichtet.</p>'],
- privacy:['Datenschutz','<p class="legal-notice">Vorläufige technische Hinweise zur Demo · keine abschließende Datenschutzerklärung.</p><h3>Lokale Einstellungen</h3><p>Design, Favoriten, manuell gewählter Ort und Warnpräferenzen werden lokal im Browser gespeichert. Es gibt derzeit kein Nutzerkonto.</p><h3>Standort</h3><p>Standortzugriff erfolgt nur nach deiner Auswahl und Browserfreigabe. Die Koordinaten werden lokal einem Ort zugeordnet; der genaue GPS-Wert wird nicht als Einstellung gespeichert. Beim Öffnen von Karten können externe Kartenkacheln für die gewählte Region geladen werden.</p><h3>Externe Dienste</h3><p>Die Online-Ortssuche sendet den Suchbegriff an Photon. Karten- und Höhendaten können von externen Kartenservern geladen werden. Die vollständigen Angaben zu Anbietern, Datenverarbeitung und Betroffenenrechten folgen vor Veröffentlichung.</p>'],
+ privacy:['Datenschutz','<p class="legal-notice">Vorläufige technische Hinweise zur Demo · keine abschließende Datenschutzerklärung.</p><h3>Lokale Einstellungen</h3><p>Design, Favoriten, manuell gewählter Ort und Warnpräferenzen werden lokal im Browser gespeichert. Es gibt derzeit kein Nutzerkonto.</p><h3>Standort</h3><p>Standortzugriff erfolgt nur nach deiner Auswahl und Browserfreigabe. Die Koordinaten werden lokal einem Ort zugeordnet; der genaue GPS-Wert wird nicht als Einstellung gespeichert. Beim Öffnen von Karten können externe Kartenkacheln für die gewählte Region geladen werden.</p><h3>Freiwillige Push-Warnungen</h3><p>Bei Aktivierung werden eine Push-Adresse mit Verschlüsselungsdaten, ausgewählte Warnorte im 0,02°-Raster, Warnstufe und Versandstatus in der Datenbank des Zustelldienstes gespeichert. Nachrichten werden über den Push-Anbieter des Browsers zugestellt. Die Funktion ist freiwillig; bei Abmeldung werden die Abonnementdaten gelöscht, soweit die Verbindung zum Dienst verfügbar ist. Es findet keine laufende GPS-Verfolgung statt.</p><h3>Externe Dienste</h3><p>Die Online-Ortssuche sendet den Suchbegriff an Photon. Karten- und Höhendaten können von externen Kartenservern geladen werden. Die vollständigen Angaben zu Anbietern, Datenverarbeitung und Betroffenenrechten folgen vor Veröffentlichung.</p>'],
  terms:['AGB & Nutzungsbedingungen','<p class="legal-notice">Platzhalter · Die verbindlichen Nutzungsbedingungen werden vor Veröffentlichung erstellt und geprüft.</p><h3>Designprototyp</h3><p>Ausdrücklich als Demo markierte Warnungen und Wetterfelder sind simuliert. Standortdaten werden aus ICON-Modellen und verfügbaren DWD-Stationsmeldungen gewonnen. ICON-Realdaten sind separat als DWD gekennzeichnet. Die Anwendung ist kein amtlicher Warnservice. Für sicherheitsrelevante Entscheidungen bitte amtliche Informationen nutzen.</p><h3>Geplante Anwendung</h3><p>Funktionen, Verfügbarkeit der Daten, Bedingungen der Nutzung und gegebenenfalls weitere Vertragsinformationen werden für die veröffentlichte Version festgelegt.</p>'],
  sources:['Datenquellen & Wettermodelle','<p>Offizielle Anbieter und geplante Quellen. Echte ICON-Felder werden aus DWD Open Data erzeugt; IFS-Felder werden aus ECMWF Open Data (CC BY 4.0) abgeleitet; Standortwerte nutzen ICON und IFS und verfügbare SYNOP-Messungen; RV-Radar wird direkt vom DWD angezeigt. Nicht angebundene Werte bleiben leer. Warnungen sind Demo.</p><div class="source-links"><a href="https://opendata.dwd.de/weather/nwp/icon-d2/" target="_blank" rel="noopener noreferrer"><strong>ICON-D2</strong><small>Deutscher Wetterdienst · Open Data</small></a><a href="https://opendata.dwd.de/weather/nwp/icon-eu/" target="_blank" rel="noopener noreferrer"><strong>ICON-EU</strong><small>Deutscher Wetterdienst · Open Data</small></a><a href="https://www.ecmwf.int/en/forecasts/datasets/open-data" target="_blank" rel="noopener noreferrer"><strong>IFS</strong><small>ECMWF · IFS Open Data · CC BY 4.0 · aufbereitet</small></a><a href="https://www.nco.ncep.noaa.gov/pmb/products/gfs/" target="_blank" rel="noopener noreferrer"><strong>GFS</strong><small>NOAA / NCEP</small></a><a href="https://kachelmannwetter.com/de/modellkarten/" target="_blank" rel="noopener noreferrer"><strong>Super HD / Swiss HD</strong><small>Kachelmannwetter · mögliche spätere Integration, Rechte noch zu klären</small></a><a href="https://opendata.dwd.de/weather/radar/" target="_blank" rel="noopener noreferrer"><strong>Radar</strong><small>DWD Open Data · RV-Komposit</small></a></div><h3>Geografie</h3><p><a href="https://www.destatis.de/DE/Themen/Gesellschaft-Umwelt/Bevoelkerung/Regionales/Gemeindeverzeichnis/_inhalt.html" target="_blank" rel="noopener noreferrer">Destatis</a> · <a href="https://www.bkg.bund.de" target="_blank" rel="noopener noreferrer">BKG / GeoBasis-DE</a> · <a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener noreferrer">Natural Earth</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> · <a href="https://openfreemap.org/" target="_blank" rel="noopener noreferrer">OpenFreeMap</a> · <a href="https://openmaptiles.org/" target="_blank" rel="noopener noreferrer">OpenMapTiles</a> · <a href="https://photon.komoot.io/" target="_blank" rel="noopener noreferrer">Photon</a> · <a href="https://www.ncei.noaa.gov/products/etopo-global-relief-model" target="_blank" rel="noopener noreferrer">NOAA ETOPO</a> · <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener noreferrer">Terrain Tiles</a></p><p>Konkrete Quellen- und Lizenzhinweise sind zusätzlich in den Karteninformationen verfügbar. Vor Anbindung jedes Modells werden die Nutzungsrechte geprüft.</p>'],
  about:['Über die App','<p>Wetter-App · Designprototyp</p><p>Lokales Wetter, 7-Tage-Prognose, Karten, Warnungen und meteorologische Spezialparameter in einer Oberfläche. DWD-Modellwerte und Messdaten werden soweit verfügbar übernommen; Warnungen sind aktuell simuliert.</p>']
@@ -2879,7 +2893,11 @@ function localWarnings(days,now,elevation=NaN,point=null){
    }
   if(typeof pointRadarAt==='function'&&typeof resolveLivePhase==='function'){
    const radar=pointRadarAt(point,now),phase=resolveLivePhase(point,radar,now);
-   if(phase&&[4,5,7].includes(phase.code))add(phase.code===7?'Schneefall':'Gefrierender Niederschlag',1,phase.time,now+15*60000,NaN,'',0,[phase.kind==='ground'?'DWD SYNOP':'HymecNG'],'Aktuelle Niederschlagsanalyse; Menge separat.', 'observed');
+   if(phase&&[4,5,7].includes(phase.code)&&(phase.kind==='ground'||radar?.rate>0)){
+    const source=phase.kind==='ground'?'DWD SYNOP':'DWD HymecNG',state=phase.kind==='ground'?'observed':'analysis';
+    add(phase.code===7?'Schneefall':'Gefrierender Niederschlag',phase.code===7?1:2,phase.time,now+5*60000,NaN,'',0,[source],'Aktuelle Niederschlagsanalyse; Menge separat.',state);
+    if(phase.code!==7)add('Glättegefahr',2,phase.time,now+5*60000,NaN,'',0,[source],'Gefrierender Niederschlag: lokale Straßenvereisung nicht direkt gemessen.','analysis');
+   }
   }
  }
  const single=(r,type,level,value,unit)=>add(type,level,r.start,r.end,value,unit,r.hours,[r.frame.d.model]);
@@ -2936,7 +2954,11 @@ function localWarnings(days,now,elevation=NaN,point=null){
  const merged=[];for(const e of events.sort((a,b)=>a.type.localeCompare(b.type)||a.state.localeCompare(b.state)||a.start-b.start||b.level-a.level)){
   const p=merged.at(-1);if(p&&p.type===e.type&&p.state===e.state&&(e.type!=='Luftfrost'||p.level===e.level)&&e.start<=p.end){const contiguous=p.end===e.start;p.end=Math.max(p.end,e.end);if(e.type==='Schneefall'){if(contiguous&&p.range&&e.range)p.range=[p.range[0]+e.range[0],p.range[1]+e.range[1]];else p.range=null;}if(e.level>p.level||(e.level===p.level&&Number.isFinite(e.value)&&(!Number.isFinite(p.value)||(['Luftfrost','Nebel','Glättepotenzial'].includes(e.type)?e.value<p.value:e.value>p.value)))||(e.type==='Gewitterpotenzial'&&e.models.length>p.models.length)){Object.assign(p,{level:e.level,value:e.value,unit:e.unit,period:e.period,models:e.models,note:e.note,exceptionalCandidate:e.exceptionalCandidate,peakStart:e.start,peakEnd:e.end})}}
   else merged.push({...e,peakStart:e.start,peakEnd:e.end});
- }for(const e of merged)if(e.type==='Schneefall'&&e.range)e.level=Math.max(e.level,snowReferenceLevel(e.range[0],(e.end-e.start)/HOUR_MS,elevation));return merged.filter(e=>e.start<=now+48*HOUR_MS).sort((a,b)=>b.level-a.level||Number(b.state!=='forecast')-Number(a.state!=='forecast')||a.start-b.start);
+ }for(const e of merged)if(e.type==='Schneefall'&&e.range)e.level=Math.max(e.level,snowReferenceLevel(e.range[0],(e.end-e.start)/HOUR_MS,elevation));
+ const national=point?globalThis.WeatherWarningSystem?.pointWarnings?.(point,now):null;
+ for(const e of merged)if(e.state==='forecast')e.state='risk';
+ if(national)merged.push(...national);
+ return merged.filter(e=>e.end>now&&e.start<=now+(e.state==='risk'?48:12)*HOUR_MS).sort((a,b)=>b.level-a.level||Number(b.state!=='forecast')-Number(a.state!=='forecast')||a.start-b.start);
 }
 async function fetchHourlyModel(model){
  if(hourlyModelRequests.has(model))return hourlyModelRequests.get(model);
@@ -3065,7 +3087,7 @@ async function fetchRealWeatherCodes(){
 function realMetric(icon,label,value,unit){return metric(icon,label,displayValue(value,unit),unit)}
 function warningElevation(point){if(!point)return NaN;const g=offlineTerrain();if(point[0]<g.west||point[0]>g.west+(g.width-1)*g.step||point[1]>g.north||point[1]<g.north-(g.height-1)*g.step)return NaN;return offlineHeight(...point)}
 const warningColor=level=>['','#edc844','#f18b26','#e13c49','#912b8f','#450568'][level];
-function periodWarningBadge(ws,compact=false){const w=ws[0];if(!w)return '';return '<span class="'+(compact?'day-alert':'period-risk')+'" style="color:'+warningColor(w.level)+'" title="'+w.type+' · L'+w.level+'">'+(w.level>=2?ui('alert',compact?14:13):'')+(compact?'':' L'+w.level)+'</span>'}
+function periodWarningBadge(ws,compact=false){const w=ws.find(x=>x.state!=='risk'&&x.level>=2);if(!w)return '';return '<span class="'+(compact?'day-alert':'period-risk')+'" style="color:'+warningColor(w.level)+'" title="'+w.type+' · L'+w.level+'">'+(w.level>=2?ui('alert',compact?14:13):'')+(compact?'':' L'+w.level)+'</span>'}
 const warningTime=(a,b)=>localTime(a,{weekday:'short',hour:'2-digit',minute:'2-digit'})+' – '+localTime(b,{weekday:'short',hour:'2-digit',minute:'2-digit'});
 function warningLine(w){
  const observed=w.state==='observed';
@@ -3077,13 +3099,13 @@ function warningLine(w){
  return '<div class="warning-window-row"><b style="color:'+warningColor(w.level)+'">'+(w.level>=2?ui('alert',16):'')+' '+(w.type==='Luftfrost'?['','Luftfrost','Strenger Frost','Sehr strenger Frost'][w.level]:w.type)+' · L'+w.level+' '+warningNames[w.level]+'</b><p>'+warningTime(w.start,w.end)+' · Ortszeit · '+state+'</p><p>'+value+' · '+w.models.join(' / ')+'</p>'+(w.note?'<p>'+w.note+'</p>':'')+(w.exceptionalCandidate?'<p>Außergewöhnlicher Modellwert · Level 5 erst nach zusätzlicher Bestätigung.</p>':'')+'</div>';
 }
 function homeWarnings(ws){
- if(!ws.length)return '';
+ ws=ws.filter(w=>w.state!=='risk');if(!ws.length)return '';
  const w=ws[0],active=ws.filter(x=>x.state==='observed').map(x=>x.type);
  const risks=[...new Set(ws.filter(x=>x.start<=Date.now()+6*HOUR_MS&&x.end>=Date.now()).map(x=>x.type))].slice(0,4);
  const overview=risks.length?' · '+risks.join(' · '):'';
  return '<button class="warning" id="go-local-warning" type="button">'+(w.level>=2?ui('alert',25):'')+'<div><b>'+w.type+' · L'+w.level+' '+warningNames[w.level]+'</b><div class="warning-window">'+warningTime(w.start,w.end)+'</div><p>'+(active.length?'Aktuell beobachtet: '+[...new Set(active)].join(' · ')+' · ':'')+'Ortsbezogene Warnhinweise · '+ws.length+' Zeitfenster'+overview+'</p></div>'+ui('chevron',18)+'</button>';
 }
-function renderLocalWarnings(days=null,ws=null){refreshObservations();const point=homeLocationPoint(location),now=Date.now(),elevation=warningElevation(point);days??=forecastCalendarDays(point,now);ws??=localWarnings(days,now,elevation,point);const node=el('local-warning-list');node.innerHTML='<h2>Ortsbezogene Warnhinweise</h2><p></p><p class="small muted">'+(Number.isFinite(elevation)?'Grobe Geländehöhe: '+Math.round(elevation)+' m · Höhenstufe vorläufig.':'Geländehöhe unbekannt · niedrigere Windschwellen vorläufig.')+'</p><div class="window-list">'+(ws.length?ws.map(warningLine).join(''):'<p>Keine Schwellenüberschreitung in den verfügbaren Beobachtungs- und Modellwerten. Keine Entwarnung.</p>')+'</div><p class="small muted">Basisstufen: Frost, Hitze, Wind, Nebel, Stark-/Dauerregen, Gewitter- und Glättepotenzial sowie gefrierende Niederschläge. Veraltete Modellläufe werden nicht als aktive Warnung gewertet. Neuschnee, Eisansatz, Hagelgröße, Tornado, Verwehungen, Tauwetter, Hochwasser und Impact-Modifikatoren werden ohne validierte Eingangsdaten nicht automatisch eingestuft. Fehlende Werte bedeuten nicht Gefahrfreiheit.</p>';node.querySelector('p').textContent=location.name+' · aktuell und kommende 48 Stunden · keine amtlichen Warnungen';}
+function renderLocalWarnings(days=null,ws=null){refreshObservations();const point=homeLocationPoint(location),now=Date.now(),elevation=warningElevation(point);days??=forecastCalendarDays(point,now);ws??=localWarnings(days,now,elevation,point);const node=el('local-warning-list');node.innerHTML='<h2>Ortsbezogene Warnhinweise</h2><p></p><p class="small muted">'+(Number.isFinite(elevation)?'Grobe Geländehöhe: '+Math.round(elevation)+' m · Höhenstufe vorläufig.':'Geländehöhe unbekannt · niedrigere Windschwellen vorläufig.')+'</p><div class="window-list">'+(ws.length?ws.map(warningLine).join(''):'<p>Keine Schwellenüberschreitung in den verfügbaren Beobachtungs- und Modellwerten. Keine Entwarnung.</p>')+'</div><p class="small muted">Basisstufen: Frost, Hitze, Wind, Nebel, Stark-/Dauerregen, Gewitter- und Glättepotenzial sowie gefrierende Niederschläge. Veraltete Modellläufe werden nicht als aktive Warnung gewertet. Neuschnee, Eisansatz, Hagelgröße, Tornado, Verwehungen, Tauwetter, Hochwasser und Impact-Modifikatoren werden ohne validierte Eingangsdaten nicht automatisch eingestuft. Fehlende Werte bedeuten nicht Gefahrfreiheit.</p>';node.querySelector('p').textContent=location.name+' · Warnungen maximal 12 h im Voraus · Risiken bis 48 h · keine amtlichen Warnungen';}
 // Present precipitation detection and phase separately. Reflectivity/rate
 // alone cannot identify precipitation type at the ground.
 // Fog is a near-ground visibility phenomenon: a clear cloud field does not
@@ -3281,6 +3303,7 @@ function renderRealWeather(){
  const days=forecastCalendarDays(point,now,current,15);
  // Preserve the existing warning horizon; distant forecast rows are trends.
  const warnings=localWarnings(days.slice(0,7),now,warningElevation(point),point);
+ globalThis.WeatherWarningSystem?.refreshPoint?.(point);
  const last=live.temp2.kind==='missing'?lastLocalAnalysis(point,now):null,source=last?'Letzter bekannter Wert · nicht aktuell':liveKind(live.temp2)+' · Werte mit eigener Datenzeit';fetchLiveAnalysis(point);
  const temp=frameVal(f,'temp2'),wind=frameVal(f,'wind'),dew=frameVal(f,'dew');
  const humidity=frameHumidity(f);
@@ -4386,6 +4409,7 @@ function ownRadarRaster(frame,mode='radar'){
  return c;
 }
 function refreshOwnRadarViews(){
+ globalThis.WeatherWarningSystem?.liveChanged?.();
  radarRevision++;if(activePage==='map')scheduleMap();
  if(activePage==='weather')scheduleHomeMaps();
  if(typeof navigator!=='undefined'&&!navigator.connection?.saveData&&!document.hidden&&(activePage==='map'||activePage==='weather'&&homeMapsVisible())&&!radarWarmTimer){radarWarmTimer=setTimeout(()=>{radarWarmTimer=null;if(radarRasterJob||document.hidden||!(activePage==='map'||activePage==='weather'&&homeMapsVisible()))return;const latest=mapSource==='live'&&liveLayer==='satellite'?satelliteRadarLive():ownRadarFrame(new Date(radarBaseTime()),true);if(latest&&!latest.forecast&&!(activePage==='map'&&liveLayer==='satellite'&&liveMinute!==0))ownRadarRaster(latest)},400)}
