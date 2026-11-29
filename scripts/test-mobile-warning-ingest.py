@@ -64,13 +64,19 @@ assert r.analyze(field(end,temp2=2,wind=5,rh2=97),end)['fogpotential'][0]==255
 assert base64.b64decode(r.build(0,[dict(model='ICON-D2',run=0,step=.02,fields=fog),dict(model='GFS',run=0,step=.25,fields=fog)],[end])['periods'][0]['layers']['fogpotential'])[0]==21
 assert r.analyze({**field(end,temp2=2),**field(end-3600,temp2=-1)},end)['frost'][0]==1
 regional=[dict(model='ICON-D2',run=0,step=.02,fields=field(end,temp2=-2)),dict(model='ICON-EU',run=0,step=.06,fields=field(end,temp2=-3)),dict(model='GFS',run=0,step=.25,fields=field(end,temp2=2))]
-assert base64.b64decode(r.build(0,regional,[end])['periods'][0]['layers']['frost'])[0]==31 # not two independent families
+assert base64.b64decode(r.build(0,regional,[end])['periods'][0]['layers']['frost'])[0]==1 # not two independent families: keep as risk
 snowfields=field(end,temp2=-2,ww=71,rainTotal=10,snowGspTotal=5,snowConTotal=1)
 snowfields.update(field(0,temp2=-2,rainTotal=0,snowGspTotal=0,snowConTotal=0))
 assert abs(r.fresh_snow_cm(snowfields,end)[0]-5.64)<.01
 assert r.ice_causes(f,end)[0]&1
 assert r.ice_causes(field(end,tground=-2,ww=71),end)[0]&2
 assert r.ice_causes(field(end,tground=-1,ww=66),end)[0]&4
+assert r.freezing_level(field(end,ww=56),end)[0]==2
+assert r.freezing_level({},end)[0]==255
+assert r.ice_level(field(end,ww=56),end)[0]==2
+residual={**field(end,tground=-1,ww=0),**field(end-3600,ww=56)}
+assert r.ice_causes(residual,end,3600)[0]&1
+assert not r.ice_causes({**residual,**field(end,tground=2)},end,3600)[0]
 hourfields={(i*3600,'rainTotal'):fill(v) for i,v in enumerate([0,2,21,24])}
 assert r.peak_hour_rain(hourfields,end)[0]==19
 assert np.isnan(r.peak_hour_rain(field(end,rainTotal=24),end)[0])
