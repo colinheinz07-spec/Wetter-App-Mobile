@@ -85,6 +85,11 @@ assert r.ice_level(field(end,ww=56),end)[0]==2
 residual={**field(end,tground=-1,ww=0),**field(end-3600,ww=56)}
 assert r.ice_causes(residual,end,3600)[0]&1
 assert not r.ice_causes({**residual,**field(end,tground=2)},end,3600)[0]
+# Persistent modeled icing cannot vanish just because precipitation stopped.
+frozen_history={**field(end,ww=56,tground=-1),**field(end+3600,ww=0,tground=-1),**field(end+7200,ww=0,tground=-2),**field(end+10800,ww=0,tground=2)}
+series=r.ice_series(frozen_history,[end,end+3600,end+7200,end+10800],3600)
+assert series[end+7200][0]&1
+assert not series[end+10800][0]
 hourfields={(i*3600,'rainTotal'):fill(v) for i,v in enumerate([0,2,21,24])}
 assert r.peak_hour_rain(hourfields,end)[0]==19
 assert np.isnan(r.peak_hour_rain(field(end,rainTotal=24),end)[0])
