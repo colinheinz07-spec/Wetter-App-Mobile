@@ -3755,7 +3755,8 @@ function destinationRadarFrame(raw){
 }
 function observedRadarForecast(time){
  const official=nowcastMapFrames.get(time);
- if(official?.forecast&&Date.now()-Number(official.key.split('/')[1])<=25*60000)
+ const now=Date.now(),run=Number(official?.key?.split('/')[1]),rvLead=(time-run)/60000;
+ if(official?.forecast&&official.time===time&&Number.isFinite(run)&&run<=now&&now-run<=25*60000&&rvLead>=5&&rvLead<=120&&rvLead%5===0)
   return destinationRadarFrame({...official,source:'DWD RV · Radarprognose'});
  const retry=forecastAttempts.get(time)||0;
  if(!nowcastFramePending.has(time)&&Date.now()-retry>=60000){
