@@ -90,6 +90,33 @@ def radar_download(dest, stamp):
         return None
 
 
+def update_cth(dest, now, cutoff):
+    # Read the producer's actual capture list, never manufacture timestamps.
+    # netCDF4 is not thread-safe: decode serially and bound work per job.
+    ingest = runpy.run_path(str(Path(__file__).with_name('ingest-satellite-cloud.py')))
+    root = ingest['ROOT']
+    current = datetime.fromtimestamp(now, timezone.utc)
+    names = sorted(set(re.findall(r'CTHin\d{12}n?EU\.nc\.bz2', ingest['get'](root).decode())), reverse=True)
+    pending = []
+    for name in names:
+        scan = datetime.strptime(re.search(r'\d{12}', name)[0], '%Y%m%d%H%M').replace(tzinfo=timezone.utc)
+        stamp = int(scan.timestamp())
+        if cutoff <= stamp <= now and stamp % 300 == 0 and not (dest / f'{stamp}.cth.json.gz').exists():
+            pending.append((name, stamp))
+    for name, stamp in pending[:8]:
+        target = dest / f'{stamp}.cth.json.gz'
+        try:
+            packet = ingest['decode'](ingest['get'](root + name), name, current, RETENTION_SECONDS)
+            if packet['time'] != stamp:
+                raise ValueError('CTH capture mismatch')
+            temp = target.with_suffix('.tmp')
+            with gzip.open(temp, 'wt', compresslevel=4) as out:
+                json.dump(packet, out, separators=(',', ':'))
+            os.replace(temp, target)
+        except Exception as exc:
+            print('CTH', name, str(exc)[:160], flush=True)
+
+
 def main(dest):
     now = int(datetime.now(timezone.utc).timestamp())
     cutoff = now - RETENTION_SECONDS
@@ -112,6 +139,10 @@ def main(dest):
     missing = [t for t in radar_stamps if not (dest / f'{t}.json.gz').exists()]
     with ThreadPoolExecutor(max_workers=4) as pool:
         list(pool.map(lambda t: radar_download(dest, t), missing[:24]))
+    try:
+        update_cth(dest, now, cutoff)
+    except Exception as exc:
+        print('CTH update delayed:', str(exc)[:160], flush=True)
     def retained(pattern, suffix, step):
         stamps = []
         for path in dest.glob(pattern):
@@ -126,10 +157,11 @@ def main(dest):
         return sorted(stamps)
     frames = retained('*.jpg', '.jpg', STEP)
     radar = retained('*.json.gz', '.json.gz', radar_step)
-    if not frames and not radar:
+    cth = retained('*.cth.json.gz', '.cth.json.gz', radar_step)
+    if not frames and not radar and not cth:
         raise ValueError('Neither radar nor satellite archive has valid data')
-    (dest / 'index.json').write_text(json.dumps(dict(schema=1, bounds=BOUNDS, frames=frames, radar=radar)))
-    print(len(frames), 'verified images;', len(radar), 'verified radar scans', flush=True)
+    (dest / 'index.json').write_text(json.dumps(dict(schema=1, bounds=BOUNDS, frames=frames, radar=radar, cth=cth)))
+    print(len(frames), 'verified images;', len(radar), 'verified radar scans;', len(cth), 'verified CTH captures', flush=True)
 
 
 if __name__ == '__main__':
