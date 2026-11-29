@@ -1,10 +1,21 @@
 # Wetterwarnungen als Web Push – Einrichtung und Freigabe
 
-Der separate Worker unter `cloudflare/push/` nutzt verschlüsselte Web-Push-Nachrichten (VAPID, aes128gcm), D1 für freiwillige Abonnements einen Fünf-Minuten-Cron und Cloudflare Queues für die parallele Verarbeitung aller Abonnements. Er ersetzt nicht den vorhandenen Wetterdaten-Worker.
+Der separate Worker unter `cloudflare/push/` nutzt verschlüsselte Web-Push-Nachrichten (VAPID, aes128gcm), D1 für freiwillige Abonnements, einen Fünf-Minuten-Cron und Cloudflare Queues für die parallele Verarbeitung aller Abonnements. Er ersetzt nicht den vorhandenen Wetterdaten-Worker.
 
 **Nicht live eingerichtet:** Die Vorlage enthält bewusst keine gültige Datenbank-ID, Domain oder Schlüssel. Niemals private VAPID-Schlüssel oder Cloudflare-API-Tokens in Git einchecken.
 
-## Aktivierung im eigenen Cloudflare-Konto
+## Einfacher Weg: separate HTTPS-Testversion über GitHub Actions
+
+Für den iPhone-Test muss die App nicht zuerst auf main veröffentlicht oder eine eigene Domain gekauft werden. Der manuelle Workflow `Mobile weather app quality checks` kann aus dem Entwicklungszweig eine eigenständige Testversion auf workers.dev bereitstellen. Der vorhandene Wetterdaten-Worker wird nicht verändert. Die Testversion ist über ihre HTTPS-URL grundsätzlich öffentlich erreichbar (noindex, kein Zugriffsschutz). Vor Aktivierung Tarif und mögliche Kosten prüfen; keine öffentliche Bewerbung vor vollständiger Freigabe.
+
+1. Im eigenen Cloudflare-Konto unter API Tokens einen zeitlich befristeten, auf das eigene Konto beschränkten Token erstellen. Er benötigt Account Settings Read sowie die Berechtigungen für das Anlegen und Ändern von Workers Scripts, D1-Datenbanken und Queues. Keine Global API Key, DNS- oder sonstigen unnötigen Berechtigungen vergeben. Ein workers.dev-Subdomain muss vorhanden sein.
+2. In GitHub unter Settings → Secrets and variables → Actions → New repository secret drei Secrets speichern: `CLOUDFLARE_API_TOKEN` (Token), `CLOUDFLARE_ACCOUNT_ID` (Cloudflare Account ID), `PUSH_CONTACT_EMAIL` (erreichbare Betreiberadresse). Schlüssel nicht in den Chat, Issues, Dateien oder Logs kopieren.
+3. Unter Actions → Mobile weather app quality checks → Run workflow den Zweig `fix/dynamic-warning-lifecycle-20261129` wählen und `deploy_push_preview` aktivieren. Der Deployment-Job startet ausschließlich bei manueller Auslösung auf diesem Zweig nach erfolgreichen Tests. Falls die GitHub-Oberfläche die verzweigungsspezifische Option nicht anbietet, kann derselbe Workflow über die GitHub CLI mit `gh workflow run mobile-ui.yml --ref fix/dynamic-warning-lifecycle-20261129 -f deploy_push_preview=true` ausgelöst werden.
+4. Der Job richtet getrennte Ressourcen namens `wetter-warning-preview` ein. Die VAPID-Schlüssel werden bei erstmaliger Einrichtung erzeugt und als Worker-Secrets gespeichert; bei Updates werden vorhandene Schlüssel nicht absichtlich rotiert. Bei Teilkonfiguration wird abgebrochen. Die HTTPS-Adresse steht nach erfolgreichem Konfigurationsabruf im Job-Summary. Kein realer Deployment-Test ohne Konto-Zugang möglich.
+5. Auf dem iPhone in Safari öffnen, über Teilen zum Home-Bildschirm hinzufügen, als Web-App starten, Push aktivieren und Testmitteilung senden. Nur der sichtbare Empfang auf dem Gerät bestätigt die Zustellung. Danach auch Abmeldung testen. Die Testumgebung ist keine kommerzielle Freigabe.
+6. Nach erfolgreichem Test den Bereitstellungstoken widerrufen oder bei Bedarf für spätere kontrollierte Deployments aufbewahren. Der Worker benötigt diesen Token nicht für den laufenden Push-Versand. Ein separates Produktionsdeployment muss danach ausdrücklich festgelegt werden.
+
+## Alternative: manuelle Aktivierung im eigenen Cloudflare-Konto
 1. `cd cloudflare/push && npm install`
 2. `npx wrangler d1 create wetter-warning-push` und die eigene Datenbank-ID in eine lokale Kopie `wrangler.jsonc` der Vorlage übernehmen. APP_ORIGIN auf den tatsächlichen HTTPS-Origin und APP_URL auf den tatsächlichen App-Pfad setzen. VAPID_SUBJECT enthält die erreichbare Kontaktadresse des Betreibers.
 3. `npx wrangler d1 execute wetter-warning-push --remote --file=schema.sql` (neue DB). `npx wrangler queues create wetter-warning-push-jobs` und `npx wrangler queues create wetter-warning-push-dead`. Die Rate-Limit-Namespace-ID muss im eigenen Konto eindeutig sein. Die neue Version benötigt alle drei Bindings. Falls eine DB mit dem älteren Pilot-Schema bereits erstellt wurde, einmalig `ALTER TABLE subscribers ADD COLUMN last_cycle INTEGER NOT NULL DEFAULT 0` und `ALTER TABLE subscribers ADD COLUMN last_test INTEGER NOT NULL DEFAULT 0` ausführen.
