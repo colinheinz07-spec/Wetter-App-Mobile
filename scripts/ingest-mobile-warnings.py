@@ -201,14 +201,14 @@ def prepare_hourly(model,ends):
     orogs=[terrain]*len(times)
     snow=[hourly_snow(f,t) for t in times];rain=[hourly_liquid(f,t) for t in times]
     sl,_=hourly_precip_levels(snow,orogs,True);rl,dl=hourly_precip_levels(rain,orogs)
-    result={}
+    result={};ice=ice_series(f,times,3600)
     for i,t in enumerate(times):
         temp=field_value(f,t,'temp2');gust=field_value(f,t,'gust')
         wind=levels(gust,WIND_LOW);high=levels(gust,WIND_HIGH);wind[terrain>=800]=high[terrain>=800]
-        causes=ice_causes(f,t,3600)
+        causes=ice[t]
         result[t]={'frost':(frost_level(temp),temp),'snow':(sl[i],snow[i]),'rain':(rl[i],rain[i]),'durationrain':(dl[i],rain[i]),'wind':(wind,gust),
                    'freezing':(freezing_level(f,t),delta(f,t,'rainTotal',3600)),
-                   'ice':(ice_level(f,t,3600),causes.astype(np.float32))}
+                   'ice':(ice_level(f,t,3600,causes),causes.astype(np.float32))}
     return result
 
 def hourly_block(models,hourly,end,codes,pack):
@@ -357,8 +357,8 @@ def freezing_level(fields,end):
     freeze=np.isin(ww,[56,57,66,67])|np.isin(pt,[3,12])
     return categorical(np.isfinite(ww)|np.isfinite(pt),freeze,2)
 
-def ice_level(fields,end,seconds=10800):
-    causes=ice_causes(fields,end,seconds)
+def ice_level(fields,end,seconds=10800,causes=None):
+    if causes is None:causes=ice_causes(fields,end,seconds)
     ground=field_value(fields,end,'tground');rh=field_value(fields,end,'rh2');precip=delta(fields,end,'rainTotal',seconds)
     level=categorical((causes>0)|(np.isfinite(ground)&(np.isfinite(precip)|np.isfinite(rh))),causes>0)
     level[(causes&4)>0]=2
@@ -379,6 +379,21 @@ def ice_causes(fields,end,seconds=10800):
     snow_ice=frozen&snow&((amount>=.1)|np.isin(ww,[70,71,72,73,74,75,77,85,86]))
     rime=frozen&(rh>=95)&~wet&~snow_ice&~freeze
     return wet.astype(np.uint8)|(snow_ice.astype(np.uint8)<<1)|(freeze.astype(np.uint8)<<2)|(rime.astype(np.uint8)<<3)
+
+def ice_series(fields,times,seconds):
+    """Track modeled freezing wetness while continuous modeled surface is frozen.
+    A data gap is unknown, not proof of thaw. No road observation is implied."""
+    result={};carry=np.zeros(N,dtype=bool);last=None
+    for t in times:
+        if last is not None and t-last!=seconds:carry[:]=False
+        causes=ice_causes(fields,t,seconds)
+        ground=field_value(fields,t,'tground')
+        # No invented values across missing or thawing ground temperatures.
+        carry &= np.isfinite(ground)&(ground<=0)
+        causes=np.where(carry,causes|1,causes).astype(np.uint8)
+        carry |= ((causes&4)>0)&np.isfinite(ground)&(ground<=0)
+        result[t]=causes;last=t
+    return result
 
 def peak_hour_rain(fields,end):
     # A true maximum of native hourly accumulation differences. Never divide
@@ -511,10 +526,12 @@ def build(now,models,ends,watch=False,hail=None,prepared=None,hourly=None,near_h
             terrain=np.where(np.isfinite(terrain),terrain,field_value(m['fields'],e,'orog'))
             if np.isfinite(terrain).all():break
     terrain_packed=pack(np.where(np.isfinite(terrain),np.clip(np.rint(terrain),-32767,32767),-32768).astype('<i2'))
+    coarse_ice=[ice_series(m['fields'],ends,10800) for m in models]
     for ei,end in enumerate(ends):
         rows=[analyze(m['fields'],end) for m in models]
         for mi,row in enumerate(rows):
             ev=prepared[mi][ei]
+            row['ice']=ice_level(models[mi]['fields'],end,10800,coarse_ice[mi][end])
             row['snow']=np.where((ev['snow']>0)&(ev['snow']<255),ev['snow'],row['snow'])
             row['durationrain']=ev['durationrain']
             row['rain']=np.where((ev['rain']<255)&(row['rain']<255),np.maximum(ev['rain'],row['rain']),row['rain'])
@@ -534,7 +551,7 @@ def build(now,models,ends,watch=False,hail=None,prepared=None,hourly=None,near_h
         codes['storm'][active]=confirmed[active]
         # Agreement on wet/snow/ice precipitation justifies a forecast warning;
         # humidity alone remains a risk (road surface state is not measured).
-        direct=family_arrays(models,[np.where(row['ice']==255,255,(ice_causes(m['fields'],end)&7)>0).astype(np.uint8) for m,row in zip(models,rows)])
+        direct=family_arrays(models,[np.where(row['ice']==255,255,(causes[end]&7)>0).astype(np.uint8) for causes,row in zip(coarse_ice,rows)])
         direct_ice=sum(a==1 for a in direct);valid_ice=sum(a!=255 for a in direct)
         codes['ice'][(codes['ice']>=21)&(codes['ice']<=25)&(direct_ice>=2)&(direct_ice>valid_ice/2)]-=10
         hail_size=(hail or {}).get(end)
@@ -584,7 +601,7 @@ def build(now,models,ends,watch=False,hail=None,prepared=None,hourly=None,near_h
                 if field=='snowCm':values=prepared_by_model[id(model)]['snowAmount']
                 elif field=='rainTotal':values=liquid_amount(f,end) if kind in ('rain','durationrain','stormrain') else delta(f,end,'rainTotal')
                 elif field=='hourRain':values=peak_hour_rain(f,end)
-                elif field=='iceCause':values=ice_causes(f,end).astype(np.float32)
+                elif field=='iceCause':values=coarse_ice[next(i for i,m in enumerate(models) if m is model)][end].astype(np.float32)
                 elif kind=='frost':values=minimum_temp(f,end)
                 elif field=='gust':values=maximum_gust(f,end)
                 else:values=field_value(f,end,field)
