@@ -4,7 +4,7 @@ self.addEventListener('push',event=>{
   let data;try{data=event.data.json()}catch{return}
   if(!data||typeof data.title!=='string'||typeof data.body!=='string'||!Number.isFinite(data.expires)||data.expires<=Date.now())return;
   let url;try{url=new URL(data.url);if(url.origin!==self.location.origin)throw Error()}catch{url=new URL('./',self.registration.scope)}
-  await self.registration.showNotification(data.title.slice(0,100),{body:data.body.slice(0,1000),tag:'weather-warning',renotify:true,icon:new URL('assets/app-icon.svg',self.registration.scope).href,data:{url:url.href}});
+  await self.registration.showNotification(data.title.slice(0,100),{body:data.body.slice(0,1000),tag:data.tag==='weather-push-test'?'weather-push-test':'weather-warning',renotify:true,icon:new URL('assets/app-icon.svg',self.registration.scope).href,data:{url:url.href}});
  })());
 });
 self.addEventListener('notificationclick',event=>{

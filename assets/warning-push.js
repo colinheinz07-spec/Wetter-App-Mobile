@@ -47,6 +47,9 @@ window.WeatherPush=Object.freeze({
   const work=async()=>{try{if(permission)await permission;return prefs.enabled?await enable(prefs,interactive):await disable()}catch(e){status(String(e.message||e));return false}};
   const task=queue.then(work,work);queue=task.catch(()=>{});return task;
  },
+ async test(){
+  try{const t=token();if(!t)throw Error('Bitte Push zuerst aktivieren.');const result=await request('test',{method:'POST',headers:{Authorization:'Bearer '+t}});if(!result.accepted)throw Error('Zustelltest nicht angenommen.');status('Testmitteilung vom Push-Anbieter angenommen. Prüfe die Mitteilungen auf diesem Gerät.');return true}catch(e){status(String(e.message||e));return false}
+ },
  hasRegistration(){try{return !!token()}catch{return false}}
 });
 })();
