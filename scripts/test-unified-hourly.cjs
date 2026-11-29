@@ -9,8 +9,8 @@ const data={model:'ICON-D2',run:'1970-01-01T00:00:00Z'};
 const frameAt=(d,p,time)=>({d,point:p,time,values:{temp2:temp(time)}});
 const frameVal=(f,id)=>f?.values?.[id]??NaN;
 const forecastPeriod=(p,start,n,end)=>({start,end,duration:(end-start)/hour,step:1,data,model:data.model,rows:[frameAt(data,p,start),frameAt(data,p,end)],rain:0,cloud:0,originalLo:-12,originalHi:12,originalMean:0,nativeIntervals:[],intervals:[],weather:rain});
-const context=vm.createContext({HOUR_MS:hour,frameAt,frameVal,forecastPeriod,consensusPeriod:forecastPeriod,radarForecastRows:()=>[],radarNowcastData:null,forecastIcon:()=>rain,frameWeather:()=>rain,isNightAt:()=>true,periodNewSnow:()=>0,periodNewSnowBounds:()=>[0,0],dailyWeatherFrame:()=>null,dailyBoundaries:(n,i)=>[0,6,12,18,24].map(h=>(h+i*24)*hour),localBoundary:(t,i,h)=>(Math.floor(t/(24*hour))+i)*24*hour+h*hour});
-const start=source.indexOf('function localPrecipitationHour('),end=source.indexOf('// Colin',start),display=source.slice(source.indexOf('const periodDisplay='),source.indexOf('function consensusPeriod('));
+const context=vm.createContext({HOUR_MS:hour,frameAt,frameVal,forecastPeriod,consensusPeriod:forecastPeriod,forecastCandidates:()=>[data],forecastPriority:[data.model],modelAgeLimit:()=>1000,modelProvider:m=>m,radarForecastRows:()=>[],radarNowcastData:null,forecastIcon:()=>rain,frameWeather:()=>rain,isNightAt:()=>true,periodNewSnow:()=>0,periodNewSnowBounds:()=>[0,0],dailyWeatherFrame:()=>null,dailyBoundaries:(n,i)=>[0,6,12,18,24].map(h=>(h+i*24)*hour),localBoundary:(t,i,h)=>(Math.floor(t/(24*hour))+i)*24*hour+h*hour});
+const start=source.indexOf('function temperatureForecastAt('),end=source.indexOf('// Colin',start),display=source.slice(source.indexOf('const periodDisplay='),source.indexOf('function consensusPeriod('));
 assert.ok(start>=0&&end>start);
 const api=vm.runInContext(source.slice(source.indexOf('function frameHumidity('),source.indexOf('\n',source.indexOf('function frameHumidity(')))+'\n'+display+source.slice(start,end)+'\n({applyCurrentHour,forecastCalendarDays,hourlyForecast,upcomingNight,periodDisplay,summarizeTemperatureHours,periodHourTemperature,periodTemperature})',context);
 const live={start:20*hour,temperature:{kind:'analysis',value:-1},weather:snow,rate:.4};
@@ -48,3 +48,12 @@ const shared=api.applyCurrentHour({start:live.start,temperature:2,weather:rain},
 assert.equal(shared.currentSamples,samples,'current hour uses the same parameter samples as the hero');
 assert.ok(Number.isNaN(api.summarizeTemperatureHours([{temperature:-1},{temperature:NaN}]).lo));
 console.log('PASS: shared current/hourly values; night through 06:00; daytime maximum; morning 09:00 and evening 21:00; evening cooling belongs to following night; missing data stays marked.');
+
+// A missing rain field in a regional model must not make a warmer global
+// model supply temperature. This is independent from the rain-model frame.
+{
+ const source=require('node:fs').readFileSync('assets/app.js','utf8'),a=source.indexOf('function temperatureForecastAt('),b=source.indexOf('function localPrecipitationHour(',a),now=Date.parse('2026-11-29T10:00:00Z'),run=new Date(now-hour).toISOString();
+ const regional={model:'ICON-D2',run,hours:[0,1],pointNative:true,temp:2},global={model:'GFS',run,hours:[0,3],temp:9};
+ const ctx=vm.createContext({HOUR_MS:hour,forecastCandidates:()=>[global,regional],forecastPriority:['ICON-D2','GFS'],modelAgeLimit:()=>36,modelProvider:m=>m.startsWith('ICON')?'DWD':'NOAA',frameAt:d=>({d}),frameVal:f=>f.d.temp});
+ const f=vm.runInContext(source.slice(a,b)+'\ntemperatureForecastAt',ctx);assert.equal(f([7.83694,50.56083],now+hour,now).value,2);assert.equal(f([7.83694,50.56083],now+60*hour,now).value,5.5);
+}

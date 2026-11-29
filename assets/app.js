@@ -2567,6 +2567,24 @@ function consensusPeriod(point,start,now,end){
 }
 // One hourly precipitation timeline for all home-page summaries. RV replaces
 // only its valid future minutes; the remainder retains its model amount.
+function temperatureForecastAt(point,target,now){
+ if(!point||!Number.isFinite(target)||!Number.isFinite(now))return {value:NaN,frame:null,source:'Keine Temperaturprognose'};
+ const lead=target-now,candidates=forecastCandidates(target,target,now,point),members=[],families=new Set();
+ const fresh=d=>now-Date.parse(d.run)<=(d.model==='ICON-D2'?6:d.model==='ICON-EU'?12:modelAgeLimit(d.model))*HOUR_MS;
+ candidates.sort((a,b)=>Number(fresh(b))-Number(fresh(a))||forecastPriority.indexOf(a.model)-forecastPriority.indexOf(b.model)||Number(!!b.pointNative)-Number(!!a.pointNative)||Date.parse(b.run)-Date.parse(a.run)||a.hours[1]-b.hours[1]);
+ // A regional run that is still within its accepted age limit is preferable
+ // to a coarse fallback when fresh regional input exists. Never average
+ // different runs of the same model family as independent evidence.
+ for(const d of candidates){
+  const family=modelProvider(d.model);if(families.has(family))continue;
+  const f=frameAt(d,point,target),value=frameVal(f,'temp2');if(!Number.isFinite(value))continue;
+  families.add(family);members.push({value,frame:f,source:d.model});
+  if(lead<=48*HOUR_MS)break;
+ }
+ if(!members.length)return {value:NaN,frame:null,source:'Keine Temperaturprognose'};
+ if(members.length===1)return members[0];
+ return {value:members.reduce((sum,m)=>sum+m.value,0)/members.length,frame:members[0].frame,source:members.map(m=>m.source).join(' + '),blended:true};
+}
 function localPrecipitationHour(point,start,now,block=null,current=null){
  const end=start+HOUR_MS,exact=point?forecastPeriod(point,start,now,end,null,true):null,p=Number.isFinite(exact?.rain)?exact:point?forecastPeriod(point,start,now,end):block;
  const f=p?.data?frameAt(p.data,point,end):p?.rows?.at(-1)||null,modelRain=p?.step===1&&Number.isFinite(p.rain)?p.rain:NaN;
@@ -2586,9 +2604,9 @@ function localPrecipitationHour(point,start,now,block=null,current=null){
  if(!Number.isFinite(rain)&&p?.step>1&&coarse){weather=forecastIcon([coarse],coarse.amount,coarse.hours,frameVal(f,'cloud'),isNightAt((start+end)/2,point));weather={...weather,source:'Modellintervall '+coarse.hours+' h · keine stündlich aufgelöste Niederschlagszeit'};}
  const rainSource=ledger&&start<now?'RADOLAN · Beobachtung + Restprognose':radarUsed?(segments.every(r=>r.source==='DWD RV')?'DWD RV · Radarprognose':'DWD RV + Modell'):'Modell';
  if(radarUsed&&Number.isFinite(rain))weather={...weather,source:rainSource};
- const elapsed=!!ledger&&end<=now,observation=elapsed?WeatherObservation.temperatureAt(point,observationHeight(point),end):NaN,modelTemperature=frameVal(f,'temp2');
+ const elapsed=!!ledger&&end<=now,observation=elapsed?WeatherObservation.temperatureAt(point,observationHeight(point),end):NaN,temperatureModel=temperatureForecastAt(point,end,now),modelTemperature=temperatureModel.value;
  const temperature=elapsed&&Number.isFinite(observation)?observation:modelTemperature;
- return applyCurrentHour({start,end,frame:f,point,temperature,modelTemperature,cloud:frameVal(f,'cloud'),observed:elapsed&&Number.isFinite(observation),temperatureEstimated:elapsed&&!Number.isFinite(observation)&&Number.isFinite(modelTemperature),rain,newSnow:periodNewSnow(p),newSnowBounds:periodNewSnowBounds(p),weather,model:p?.model,step:p?.step,raster:p?.raster,rainSource,radarUsed,segments},current);
+ return applyCurrentHour({start,end,frame:f,temperatureFrame:temperatureModel.frame,temperatureSource:temperatureModel.source,point,temperature,modelTemperature,cloud:frameVal(f,'cloud'),observed:elapsed&&Number.isFinite(observation),temperatureEstimated:elapsed&&!Number.isFinite(observation)&&Number.isFinite(modelTemperature),rain,newSnow:periodNewSnow(p),newSnowBounds:periodNewSnowBounds(p),weather,model:p?.model,step:p?.step,raster:p?.raster,rainSource,radarUsed,segments},current);
 }
 // Observation-anchored short-range forecast. Use the same run's model
 // value at the observation time as the reference, preserving its evolution.
@@ -2619,7 +2637,7 @@ function applyCurrentHour(h,current){
  const sample=current.temperature,valid=['observation','analysis','estimate'].includes(sample?.kind)&&Number.isFinite(sample.value);
  if(h.start===current.start)return {...h,temperature:valid?sample.value:h.temperature,cloud:Number.isFinite(current.live?.cloud?.value)?current.live.cloud.value:h.cloud,temperatureSample:valid?sample:null,currentHour:true,currentSamples:current.live||null,weather:current.weather,observedRate:current.rate};
  if(h.start<current.start||!Number.isFinite(current.now)||h.end-current.now>=4*HOUR_MS)return h;
- const baseline=(id,v)=>h.frame?.d&&Number.isFinite(v?.time)?shortRangeFrameValue(frameAt(h.frame.d,h.point,v.time),id):NaN;
+ const baseline=(id,v)=>{const frame=id==='temp2'?(h.temperatureFrame||h.frame):h.frame;return frame?.d&&Number.isFinite(v?.time)?shortRangeFrameValue(frameAt(frame.d,h.point,v.time),id):NaN};
  const forecastValues={},adjustedFields=[];
  for(const id of localNowcastFields){
   const raw=id==='temp2'?h.temperature:id==='cloud'?h.cloud:shortRangeFrameValue(h.frame,id),v=id==='temp2'?sample:current.live?.[id];
@@ -2650,8 +2668,9 @@ function hourlyField(h,id){
  if(id==='temp2')return h.temperature;if(id==='cloud')return h.cloud;
  return h.forecastValues?.[id]??shortRangeFrameValue(h.frame,id);
 }
-function periodHourTemperature(p,point,start){
+function periodHourTemperature(p,point,start,now){
  const end=start+HOUR_MS;
+ if(Number.isFinite(now))return temperatureForecastAt(point,end,now).value;
  if(p.members?.length){
   const values=p.members.map(m=>periodHourTemperature(m,point,start));
   return values.every(Number.isFinite)?values.reduce((a,b)=>a+b,0)/values.length:NaN;
@@ -2676,15 +2695,15 @@ function harmonizeLocalPeriod(p,point,now,current=null){
  const rain=localHours.reduce((sum,h)=>sum+h.rain,0),intervals=localHours.map(h=>({frame:h.frame,start:h.start,end:h.end,hours:1,amount:h.rain})),radarUsed=localHours.some(h=>h.radarUsed);
  return {...p,localHours,rain,...localFields,intervals,radarUsed,rainEstimated:false,weather:forecastIcon(intervals,rain,p.duration,cloud,isNightAt((p.start+p.end)/2,point))};
 }
-function harmonizePeriodTemperature(p,point){
- const temperatureHours=p.localHours||Array.from({length:p.duration},(_,i)=>{const start=p.start+i*HOUR_MS;return {start,end:start+HOUR_MS,temperature:periodHourTemperature(p,point,start)};});
+function harmonizePeriodTemperature(p,point,now){
+ const temperatureHours=p.localHours||Array.from({length:p.duration},(_,i)=>{const start=p.start+i*HOUR_MS;return {start,end:start+HOUR_MS,temperature:periodHourTemperature(p,point,start,now)};});
  return {...p,temperatureHours,...summarizeTemperatureHours(temperatureHours)};
 }
 function hourlyRainWindow(hours,start,end){
  let cursor=start,sum=0;for(const h of hours)for(const r of h.segments||[]){const a=Math.max(start,r.start),b=Math.min(end,r.end);if(b<=a)continue;if(a!==cursor||!Number.isFinite(r.amount))return NaN;sum+=r.amount*(b-a)/(r.end-r.start);cursor=b;}return cursor===end?sum:NaN;
 }
 function forecastDay(point,start,now,boundaries=[0,9,12,18,24].map(h=>start+h*HOUR_MS),current=null){
- const periods=Array.from({length:4},(_,i)=>harmonizePeriodTemperature(harmonizeLocalPeriod(consensusPeriod(point,boundaries[i],now,boundaries[i+1]),point,now,current),point)),end=boundaries[4],duration=(end-start)/HOUR_MS;
+ const periods=Array.from({length:4},(_,i)=>harmonizePeriodTemperature(harmonizeLocalPeriod(consensusPeriod(point,boundaries[i],now,boundaries[i+1]),point,now,current),point,now)),end=boundaries[4],duration=(end-start)/HOUR_MS;
  const all=(id,fn)=>{const a=periods.map(p=>p[id]);return a.every(Number.isFinite)?fn(a):NaN};
  const sum=a=>a.reduce((x,y)=>x+y,0),mean=a=>sum(a.map((v,i)=>v*periods[i].duration))/duration;
  const rows=periods.flatMap(p=>p.rows.slice(1));
@@ -3268,7 +3287,7 @@ function renderRealWeather(){
  const futureComplete=a.currentHour&&future.length&&Math.abs(future[0].start-now)<1000&&future.at(-1).end===a.end&&future.every((r,i)=>i===0||r.start===future[i-1].end);
  const rain=Number.isFinite(a.rain)?quantityRange(a.rain):futureComplete?quantityRange(future.reduce((sum,r)=>sum+r.amount,0))+' · Rest': '—';
  const values=details([['Temperatur',temperatureText(a.temperature)+' °C'],['Wetter',liveEscape(a.weather?.condition||'—')],['Niederschlag',rain],['Neuschnee',snowfallRangeText(a)],['Wind',localFormat(read('wind'))+' km/h'],['Böen',localFormat(read('gust'))+' km/h'],['Windrichtung',Number.isFinite(read('winddir'))?Math.round(read('winddir'))%360+'°':'—'],['Taupunkt',temperatureText(read('dew'))+' °C'],['Feuchte',localFormat(read('rh2'))+' %'],['Bewölkung',localFormat(read('cloud'))+' %'],['Luftdruck',localFormat(read('slp'))+' hPa']]);
- const sources=[['Modell',model],['Temperatur',liveEscape(a.temperatureSample?.source||'Modell')],['Wetter',liveEscape(a.weather?.source||'Modell')],...(a.nowcastAdjusted?[['Kurzfristkorrektur','Örtliche Analyse + Modelltrend (abklingend bis 4 h, Schätzung)']]:[]),['Niederschlag',liveEscape(a.rainSource||'—')],...(a.currentHour?[['Radar',Number.isFinite(a.observedRate)?localFormat(a.observedRate)+' mm/h':'—']]:[])];
+ const sources=[['Modell',model],['Temperatur',liveEscape(a.temperatureSample?.source||a.temperatureSource||'Modell')],['Wetter',liveEscape(a.weather?.source||'Modell')],...(a.nowcastAdjusted?[['Kurzfristkorrektur','Örtliche Analyse + Modelltrend (abklingend bis 4 h, Schätzung)']]:[]),['Niederschlag',liveEscape(a.rainSource||'—')],...(a.currentHour?[['Radar',Number.isFinite(a.observedRate)?localFormat(a.observedRate)+' mm/h':'—']]:[])];
  return '<div class="hour-detail-heading">'+localIntervalLabel(a.start,a.end)+' Uhr'+(a.currentHour?' · Jetzt':'')+'</div>'+values+'<details class="hourly-info hour-source-details"><summary>ⓘ Datenquellen</summary>'+sources.map(([key,value])=>'<p><b>'+key+':</b> '+value+'</p>').join('')+'</details>';};
  const hourly='<section class="panel hourly"><div class="section-head"><div><h2>Stundenverlauf</h2><p>Nächste 24 Stunden</p></div><span class="badge">1 h</span></div>'+nightHint+'<div class="hour-scroll">'+next.map((a,i)=>'<button class="hour '+(selectedHour===i?'active':'')+'" data-hour="'+i+'" aria-pressed="'+(selectedHour===i)+'"><span class="hour-time">'+localIntervalLabel(a.start,a.end).replace(/:00/g,'')+' Uhr</span>'+ (summaryWeatherIcon(a.weather)||'<span class="hour-empty">—</span>')+'<strong>'+temperatureText(a.temperature)+'°</strong><span class="rain">'+(a.currentHour?'<small class="snow-label">'+(a.temperatureSample?'Jetzt':'Prognose · keine Analyse')+'</small>'+liveEscape(a.weather.condition)+(Number.isFinite(a.observedRate)&&a.observedRate>0?'<small class="snow-label">'+localFormat(a.observedRate)+' mm/h Radar</small>':''):forecastPrecipText(a,'',true))+'</span></button>').join('')+'</div><details class="hourly-info"><summary>ⓘ Prognoseinformationen</summary><p>Die laufende Stunde übernimmt Temperatur und Wetterzustand aus der aktuellen Ortsanalyse bzw. dem Radar. Die nächsten zwei Stunden verwenden bei frischer Ortsanalyse die volle Abweichung zum Modell. Bis vier Stunden klingt die Korrektur ab; echte Modelltrends bleiben erhalten. Niederschlags-Stundensummen bleiben Prognosen (Radar-Nowcast + Modell), keine Messsummen.</p>'+(!next.every(a=>Number.isFinite(a.rain))?'<p>Stundenmengen aus DWD-Radarprognose und stündlichen Modellwerten, soweit vollständig verfügbar. Temperatur zwischen gröberen Modellzeitpunkten zeitlich interpoliert; keine erfundenen Stundenmengen.</p>':'')+'</details><div class="hour-detail" id="hour-detail">'+detail(next[selectedHour])+'</div></section>';
  el('weather-left').innerHTML=hero+balancePanel(days[0].balance)+hourly+homeWarnings(warnings);
