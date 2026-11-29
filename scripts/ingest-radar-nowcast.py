@@ -18,11 +18,20 @@ URL = 'https://opendata.dwd.de/weather/radar/composite/rv/'
 GRID = dict(west=4., south=46., step=.01, nx=1301, ny=1001, scale=.01, missing=-32768)
 
 def get(url):
-    with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent':'WetterApp/1.0'}), timeout=40) as response:
-        return response.read()
+    errors=[]
+    for address in (url, url.replace('://opendata.dwd.de/', '://opendatao.dwd.de/')):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(address, headers={'User-Agent':'WetterApp/1.0'}), timeout=25) as response:
+                return response.read()
+        except (OSError, TimeoutError) as exc:
+            errors.append(str(exc))
+    raise OSError('DWD RV download failed: '+'; '.join(errors))
+
+def string(v):
+    return v.decode('ascii').strip('\x00 ') if isinstance(v, bytes) else str(v).strip('\x00 ')
 
 def timestamp(attrs, prefix=''):
-    return dt.datetime.strptime((attrs[prefix+'date']+attrs[prefix+'time']).decode('ascii'), '%Y%m%d%H%M%S').replace(tzinfo=dt.timezone.utc)
+    return dt.datetime.strptime(string(attrs[prefix+'date'])+string(attrs[prefix+'time']), '%Y%m%d%H%M%S').replace(tzinfo=dt.timezone.utc)
 
 def decode(blob, now):
     frames = {}; base = None; cells = None; geometry = None
@@ -39,14 +48,14 @@ def decode(blob, now):
                     raise ValueError('Invalid RV interval or cycle')
                 base = run
                 where=h['where'].attrs; product=d['data1']; meta=product['what'].attrs; raw=product['data'][...]
-                if meta['quantity'] != b'ACRR': raise ValueError('RV is not accumulated precipitation')
+                if string(meta['quantity']) != 'ACRR': raise ValueError('RV is not accumulated precipitation')
                 nx,ny=int(where['xsize']),int(where['ysize'])
                 if raw.shape != (ny,nx): raise ValueError('RV shape mismatch')
                 signature=tuple(where[k] for k in ('projdef','LL_lon','LL_lat','xscale','yscale','xsize','ysize'))
                 if cells is None:
                     geometry=signature
-                    crs=CRS.from_user_input(where['projdef'].decode('ascii')); project=Transformer.from_crs('EPSG:4326',crs,always_xy=True)
-                    west,south=project.transform(where['LL_lon'],where['LL_lat']); dx,dy=where['xscale'],where['yscale']
+                    crs=CRS.from_user_input(string(where['projdef'])); project=Transformer.from_crs('EPSG:4326',crs,always_xy=True)
+                    west,south=project.transform(where['LL_lon'],where['LL_lat']); dx,dy=float(where['xscale'])/crs.axis_info[0].unit_conversion_factor,float(where['yscale'])/crs.axis_info[1].unit_conversion_factor
                     east,north=west+nx*dx,south+ny*dy
                     ex,ey=project.transform(where['UR_lon'],where['UR_lat'])
                     if abs(ex-east)>dx or abs(ey-north)>dy: raise ValueError('RV corner mismatch')
@@ -71,23 +80,27 @@ def main():
             stamp=re.search(r'composite_rv_(\d{8}_\d{4})_',t.getmembers()[0].name)[1]
         now=dt.datetime.strptime(stamp,'%Y%m%d_%H%M').replace(tzinfo=dt.timezone.utc)
     else:
-        names=sorted(set(re.findall(r'composite_rv_\d{8}_\d{4}\.tar',get(URL).decode())),reverse=True)
-        if not names: raise ValueError('No RV cycles listed')
-        # A newly listed TAR may be incomplete while the previous cycle is valid.
-        # Keep trying recent complete runs; do not publish corrupt or synthetic data.
+        # First try the documented latest archive. If it is incomplete or
+        # outdated, discover recent timestamped archives instead.
         errors=[]
-        for name in names[:4]:
-            try:
-                stamp=re.search(r'composite_rv_(\d{8}_\d{4})',name)[1]
-                run=dt.datetime.strptime(stamp,'%Y%m%d_%H%M').replace(tzinfo=dt.timezone.utc)
-                if not now-dt.timedelta(minutes=25) <= run <= now:
-                    continue
-                payload=decode(get(URL+name),now)
-                break
-            except (ValueError, OSError, tarfile.TarError, KeyError) as exc:
-                errors.append(f'{name}: {exc}')
-        else:
-            raise ValueError('No complete fresh RV cycle: '+'; '.join(errors))
+        try:
+            payload=decode(get(URL+'composite_rv_LATEST.tar'),dt.datetime.now(dt.timezone.utc))
+        except (ValueError, OSError, tarfile.TarError, KeyError) as exc:
+            errors.append('LATEST: '+str(exc))
+            names=sorted(set(re.findall(r'composite_rv_\d{8}_\d{4}\.tar',get(URL).decode())),reverse=True)
+            for name in names[:4]:
+                try:
+                    stamp=re.search(r'composite_rv_(\d{8}_\d{4})',name)[1]
+                    run=dt.datetime.strptime(stamp,'%Y%m%d_%H%M').replace(tzinfo=dt.timezone.utc)
+                    now=dt.datetime.now(dt.timezone.utc)
+                    if not now-dt.timedelta(minutes=25) <= run <= now:
+                        continue
+                    payload=decode(get(URL+name),dt.datetime.now(dt.timezone.utc))
+                    break
+                except (ValueError, OSError, tarfile.TarError, KeyError) as exc:
+                    errors.append(f'{name}: {exc}')
+            else:
+                raise ValueError('No complete fresh RV cycle: '+'; '.join(errors))
     if len(sys.argv)==2:
         payload=decode(blob,now)
     path=Path('data/radar-nowcast.json.gz'); temp=path.with_suffix('.tmp')
