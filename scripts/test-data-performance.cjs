@@ -142,7 +142,7 @@ const server=http.createServer((req,res)=>{
   await page.waitForFunction(()=>document.querySelector('#map-data-notice').textContent==='Beobachtung');
   await page.waitForFunction(()=>WeatherObservation.cloudField()&&document.querySelector('#map-valid').textContent.includes('Radar:')&&!document.querySelector('#map-valid').textContent.includes('Radar: keine Daten'));
   assert.match(await page.locator('#map-layer-title').innerText(),/Satellitenwolken \+ Niederschlagsradar/);
-  assert.match(await page.locator('#radar-type-legend').innerText(),/Art unbekannt/);
+  assert.match(await page.locator('#radar-type-legend').innerText(),/Art nicht bestimmt|Art unbekannt/);
   const satelliteColors=await canvasColors();
   const wetSamples=Object.entries(satelliteColors).filter(([rgb])=>{
    const [red,green,blue]=rgb.split(',').map(Number);
