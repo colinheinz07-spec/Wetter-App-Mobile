@@ -2,8 +2,52 @@
   "name": "wetter-warning-push",
   "main": "worker.mjs",
   "compatibility_date": "2026-11-23",
-  "compatibility_flags": ["nodejs_compat"],
-  "triggers": {"crons": ["*/5 * * * *"]},
-  "vars": {"APP_ORIGIN": "https://REPLACE_WITH_APP_HOST", "APP_URL": "https://REPLACE_WITH_APP_HOST/", "VAPID_SUBJECT": "mailto:REPLACE_WITH_CONTACT"},
-  "d1_databases": [{"binding":"PUSH_DB","database_name":"wetter-warning-push","database_id":"REPLACE_WITH_D1_ID"}]
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "triggers": {
+    "crons": [
+      "*/5 * * * *"
+    ]
+  },
+  "vars": {
+    "APP_ORIGIN": "https://REPLACE_WITH_APP_HOST",
+    "APP_URL": "https://REPLACE_WITH_APP_HOST/",
+    "VAPID_SUBJECT": "mailto:REPLACE_WITH_CONTACT"
+  },
+  "d1_databases": [
+    {
+      "binding": "PUSH_DB",
+      "database_name": "wetter-warning-push",
+      "database_id": "REPLACE_WITH_D1_ID"
+    }
+  ],
+  "queues": {
+    "producers": [
+      {
+        "binding": "PUSH_QUEUE",
+        "queue": "wetter-warning-push-jobs"
+      }
+    ],
+    "consumers": [
+      {
+        "queue": "wetter-warning-push-jobs",
+        "max_batch_size": 1,
+        "max_batch_timeout": 1,
+        "max_retries": 3,
+        "retry_delay": 60,
+        "dead_letter_queue": "wetter-warning-push-dead"
+      }
+    ]
+  },
+  "ratelimits": [
+    {
+      "name": "PUSH_RATE_LIMITER",
+      "namespace_id": "17291129",
+      "simple": {
+        "limit": 30,
+        "period": 60
+      }
+    }
+  ]
 }

@@ -1,9 +1,9 @@
 import webpush from 'web-push';
 import {createSources,normalizePlaces,planNotifications,eventTitle} from './decisions.mjs';
 
-const prefix='/api/weather-push',batchSize=10;
+const prefix='/api/weather-push',pageSize=400,batchSize=5;
 const encoder=new TextEncoder();
-const configured=e=>!!(e.PUSH_DB&&e.VAPID_PUBLIC_KEY&&e.VAPID_PRIVATE_KEY&&e.VAPID_SUBJECT&&e.APP_ORIGIN&&e.APP_URL);
+const configured=e=>!!(e.PUSH_DB&&e.PUSH_QUEUE&&e.PUSH_RATE_LIMITER&&e.VAPID_PUBLIC_KEY&&e.VAPID_PRIVATE_KEY&&e.VAPID_SUBJECT&&e.APP_ORIGIN&&e.APP_URL);
 const json=(body,status=200,origin=null)=>Response.json(body,{status,headers:{'Cache-Control':'no-store',...(origin?{'Access-Control-Allow-Origin':origin,'Vary':'Origin'}:{})}});
 export function validSubscription(s){
  try{
@@ -28,57 +28,102 @@ export async function deliver(subscription,events,env,t,send=fetch){
  if(!validSubscription(subscription))return 'expired';
  const data=payload(events,env.APP_URL,t);
  const ttl=Math.max(1,Math.min(3600,Math.min(...events.map(e=>e.end))-t));
+ return sendPayload(subscription,data,env,ttl,send);
+}
+async function sendPayload(subscription,data,env,ttl,send=fetch){
+ if(!validSubscription(subscription))return 'expired';
  const req=webpush.generateRequestDetails(subscription,JSON.stringify(data),{TTL:ttl,urgency:'high',vapidDetails:{subject:env.VAPID_SUBJECT,publicKey:env.VAPID_PUBLIC_KEY,privateKey:env.VAPID_PRIVATE_KEY}});
  const r=await send(req.endpoint,{method:req.method,headers:req.headers,body:req.body,redirect:'error',signal:AbortSignal.timeout(10000)});
  if(r.status===404||r.status===410)return 'expired';
  if(!r.ok)throw Error('Push provider HTTP '+r.status);
  return 'accepted';
 }
-async function processRow(row,env,source,t){
- const db=env.PUSH_DB,lease=t+180;
- const claim=await db.prepare('UPDATE subscribers SET lease=? WHERE id=? AND lease<=? AND updated=?').bind(lease,row.id,t,row.updated).run();
- if(!claim.meta.changes)return;
+// Queue messages contain hashed IDs, never subscription details or locations.
+async function processRow(row,env,source,t,cycle,send){
+ const db=env.PUSH_DB,lease=t+240;
+ if(row.last_cycle>=cycle)return true;
+ const claim=await db.prepare('UPDATE subscribers SET lease=? WHERE id=? AND lease<=? AND updated=? AND last_cycle<?').bind(lease,row.id,t,row.updated,cycle).run();
+ if(!claim.meta.changes){
+  const latest=await db.prepare('SELECT last_cycle,updated FROM subscribers WHERE id=?').bind(row.id).first();
+  return !latest||latest.last_cycle>=cycle||latest.updated!==row.updated;
+ }
  try{
-  const subscription=JSON.parse(row.subscription),places=JSON.parse(row.places);
-  const events=(await Promise.all(places.map(p=>source(p,t)))).flat();
-  const {send,next}=planNotifications(JSON.parse(row.state),events,t,row.min_level);
-  if(send.length){
-   const result=await deliver(subscription,send,env,t);
-   if(result==='expired'){await db.prepare('DELETE FROM subscribers WHERE id=? AND lease=? AND updated=?').bind(row.id,lease,row.updated).run();return;}
+  const subscription=JSON.parse(row.subscription),places=JSON.parse(row.places),events=[];
+  for(let i=0;i<places.length;i+=4)events.push(...(await Promise.all(places.slice(i,i+4).map(p=>source(p,t)))).flat());
+  const {send:notifications,next}=planNotifications(JSON.parse(row.state),events,t,row.min_level);
+  const current=await db.prepare('SELECT updated,lease FROM subscribers WHERE id=?').bind(row.id).first();
+  if(!current||current.updated!==row.updated||current.lease!==lease)return true;
+  if(notifications.length){
+   const result=await deliver(subscription,notifications,env,t,send);
+   if(result==='expired'){await db.prepare('DELETE FROM subscribers WHERE id=? AND lease=? AND updated=?').bind(row.id,lease,row.updated).run();return true;}
   }
-  await db.prepare('UPDATE subscribers SET state=?,lease=0 WHERE id=? AND lease=? AND updated=?').bind(JSON.stringify(next),row.id,lease,row.updated).run();
- }catch(e){
-  // No endpoint, subscription keys or place names in logs. Failed deliveries retry.
-  console.warn('warning-push processing failed',String(e?.message||'error').slice(0,100).replace(/https?:\S+/g,'[url]'));
+  await db.prepare('UPDATE subscribers SET state=?,lease=0,last_cycle=? WHERE id=? AND lease=? AND updated=?').bind(JSON.stringify(next),cycle,row.id,lease,row.updated).run();
+  return true;
+ }catch{
+  console.warn('warning-push processing failed; retry queued');
   await db.prepare('UPDATE subscribers SET lease=0 WHERE id=? AND lease=? AND updated=?').bind(row.id,lease,row.updated).run();
+  return false;
  }
 }
+const validId=id=>typeof id==='string'&&/^[a-f0-9]{64}$/.test(id);
 export async function tick(env,t=Math.floor(Date.now()/1000)){
  if(!configured(env))throw Error('Push configuration missing');
- const db=env.PUSH_DB,source=createSources();
- const c=await db.prepare('SELECT cursor FROM push_cursor WHERE id=1').first();
- const {results}=await db.prepare('SELECT * FROM subscribers WHERE id>? ORDER BY id LIMIT ?').bind(c?.cursor||'',batchSize).all();
- for(const row of results)await processRow(row,env,source,t);
- await db.prepare('UPDATE push_cursor SET cursor=? WHERE id=1').bind(results.length===batchSize?results.at(-1).id:'').run();
- return {processed:results.length};
+ const cycle=Math.floor(t/300)*300;
+ await env.PUSH_QUEUE.send({type:'scan',cycle,after:''});
+ return {cycle,queued:true};
+}
+export async function consumeMessage(env,body,t=Math.floor(Date.now()/1000),source=createSources(),send=fetch){
+ if(!configured(env))throw Error('Push configuration missing');
+ if(!body||!Number.isInteger(body.cycle)||body.cycle%300!==0||body.cycle>t||t-body.cycle>=600)return true;
+ if(body.type==='scan'){
+  if(body.after!==''&&!validId(body.after))return true;
+  const {results}=await env.PUSH_DB.prepare('SELECT id FROM subscribers WHERE id>? ORDER BY id LIMIT ?').bind(body.after,pageSize).all();
+  const messages=[];
+  for(let i=0;i<results.length;i+=batchSize)messages.push({body:{type:'subscribers',cycle:body.cycle,ids:results.slice(i,i+batchSize).map(r=>r.id)}});
+  if(results.length===pageSize)messages.push({body:{type:'scan',cycle:body.cycle,after:results.at(-1).id}});
+  if(messages.length)await env.PUSH_QUEUE.sendBatch(messages);
+  return true;
+ }
+ if(body.type!=='subscribers'||!Array.isArray(body.ids)||body.ids.length>batchSize||!body.ids.every(validId))return true;
+ let done=true;
+ for(const id of new Set(body.ids)){
+  const row=await env.PUSH_DB.prepare('SELECT * FROM subscribers WHERE id=?').bind(id).first();
+  if(row&&!await processRow(row,env,source,t,body.cycle,send))done=false;
+ }
+ return done;
 }
 export default {
  async fetch(request,env){
   const url=new URL(request.url),origin=request.headers.get('Origin'),allowed=origin===env.APP_ORIGIN?origin:null;
   if(origin&&!allowed)return json({error:'Origin not allowed'},403);
-  if(request.method==='OPTIONS'&&allowed)return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':allowed,'Access-Control-Allow-Methods':'GET, PUT, DELETE, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type','Access-Control-Max-Age':'600','Vary':'Origin'}});
+  if(request.method==='OPTIONS'&&allowed)return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':allowed,'Access-Control-Allow-Methods':'GET, PUT, DELETE, POST, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type','Access-Control-Max-Age':'600','Vary':'Origin'}});
   if(!configured(env))return json({enabled:false,error:'Push service not configured'},503,allowed);
   if(url.pathname===prefix+'/config'&&request.method==='GET')return json({enabled:true,publicKey:env.VAPID_PUBLIC_KEY},200,allowed);
-  if(url.pathname!==prefix+'/subscription')return json({error:'Not found'},404,allowed);
+  if(url.pathname!==prefix+'/subscription'&&url.pathname!==prefix+'/test')return json({error:'Not found'},404,allowed);
   if(!allowed)return json({error:'Origin required'},403);
   const id=await identifier(request);if(!id)return json({error:'Missing subscription token'},401,allowed);
+  if(!['PUT','DELETE','POST'].includes(request.method))return json({error:'Method not allowed'},405,allowed);
+  if(url.pathname===prefix+'/test'){
+   if(request.method!=='POST')return json({error:'Method not allowed'},405,allowed);
+   const t=Date.now(),db=env.PUSH_DB,row=await db.prepare('SELECT subscription,updated FROM subscribers WHERE id=?').bind(id).first();
+   if(!row)return json({error:'No registered subscription'},404,allowed);
+   const claim=await db.prepare('UPDATE subscribers SET last_test=? WHERE id=? AND updated=? AND last_test<=?').bind(t,id,row.updated,t-60000).run();
+   if(!claim.meta.changes)return json({error:'Test already requested; retry after one minute'},429,allowed);
+   try{
+    const result=await sendPayload(JSON.parse(row.subscription),{title:'Wetter-App · Testmitteilung',body:'Dies ist nur ein Zustelltest. Keine Wetterwarnung.',url:env.APP_URL,tag:'weather-push-test',expires:t+300000},env,300);
+    if(result==='expired'){await db.prepare('DELETE FROM subscribers WHERE id=? AND updated=?').bind(id,row.updated).run();return json({error:'Subscription expired'},410,allowed);}
+    return json({accepted:true,delivered:false},200,allowed);
+   }catch{return json({error:'Push provider rejected test'},502,allowed);}
+  }
   if(request.method==='DELETE'){await env.PUSH_DB.prepare('DELETE FROM subscribers WHERE id=?').bind(id).run();return json({enabled:false},200,allowed)}
   if(request.method!=='PUT')return json({error:'Method not allowed'},405,allowed);
+  const {success}=await env.PUSH_RATE_LIMITER.limit({key:'registration:'+ (request.headers.get('CF-Connecting-IP')||id)});if(!success)return json({error:'Too many registrations'},429,allowed);
   if(!request.headers.get('Content-Type')?.startsWith('application/json'))return json({error:'JSON required'},415,allowed);
   let data,places;try{const raw=await request.text();if(raw.length>16000)throw Error();data=JSON.parse(raw);places=normalizePlaces(data.places);if(!validSubscription(data.subscription)||!Number.isInteger(data.minLevel)||data.minLevel<2||data.minLevel>5)throw Error()}catch{return json({error:'Invalid subscription or warning preferences'},400,allowed)}
   const t=Date.now(),sub=JSON.stringify({endpoint:data.subscription.endpoint,keys:data.subscription.keys});
-  await env.PUSH_DB.prepare('INSERT INTO subscribers(id,subscription,places,min_level,updated) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET subscription=excluded.subscription,places=excluded.places,min_level=excluded.min_level,updated=excluded.updated,lease=0').bind(id,sub,JSON.stringify(places),data.minLevel,t).run();
+  await env.PUSH_DB.prepare('INSERT INTO subscribers(id,subscription,places,min_level,updated) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET subscription=excluded.subscription,places=excluded.places,min_level=excluded.min_level,updated=excluded.updated,lease=0,last_cycle=0').bind(id,sub,JSON.stringify(places),data.minLevel,t).run();
   return json({enabled:true},200,allowed);
  },
- async scheduled(_controller,env){await tick(env)}
+ async scheduled(_controller,env){await tick(env)},
+ async queue(batch,env){for(const message of batch.messages){try{if(await consumeMessage(env,message.body))message.ack();else message.retry({delaySeconds:60})}catch{console.warn('warning-push queue retry');message.retry({delaySeconds:60})}}}
 };

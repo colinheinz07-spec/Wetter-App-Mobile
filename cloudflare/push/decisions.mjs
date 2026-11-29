@@ -85,7 +85,14 @@ async function packet(path){
  try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>24*1024*1024)throw Error('Wetterpaket zu groß');s+=decoder.decode(value,{stream:true})}return JSON.parse(s+decoder.decode())}finally{await reader.cancel().catch(()=>{})}
 }
 export function createSources(){
- const cache=new Map(),get=path=>{if(!cache.has(path))cache.set(path,packet(path).catch(()=>null));return cache.get(path)};
+ const shared=new Map(),tiles=new Map();
+ const get=path=>{
+  const cache=path.includes('/details/')?tiles:shared;
+  if(cache.has(path)){const value=cache.get(path);cache.delete(path);cache.set(path,value);return value}
+  const value=packet(path).catch(()=>null);cache.set(path,value);
+  if(cache===tiles)while(tiles.size>4)tiles.delete(tiles.keys().next().value);
+  return value;
+ };
  return async(place,t)=>{
   const p=[place.lon,place.lat],key=tileKey(p);
   if(!key)return [];
