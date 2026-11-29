@@ -68,9 +68,18 @@ def decode(blob, now, max_age_minutes=25):
         return dict(schema=1, product='HymecNG', source='DWD Open Data · HymecNG (2 m AGL)', time=time.isoformat(), grid=GRID, classes=base64.b64encode(values.tobytes()).decode('ascii'))
 
 def main():
-    request = urllib.request.Request(URL, headers={'User-Agent':'WetterApp/1.0'})
-    with urllib.request.urlopen(request, timeout=25) as response:
-        payload = decode(response.read(), dt.datetime.now(dt.timezone.utc))
+    errors=[]
+    for address in (URL, URL.replace('://opendata.dwd.de/', '://opendatao.dwd.de/')):
+        try:
+            request=urllib.request.Request(address, headers={'User-Agent':'WetterApp/1.0'})
+            with urllib.request.urlopen(request, timeout=20) as response:
+                blob=response.read()
+            payload=decode(blob, dt.datetime.now(dt.timezone.utc), max_age_minutes=20)
+            break
+        except (OSError, ValueError, KeyError) as exc:
+            errors.append(str(exc))
+    else:
+        raise RuntimeError('No fresh DWD HymecNG scan: '+'; '.join(errors))
     path = Path('data/radar-phase.json.gz'); path.parent.mkdir(exist_ok=True); tmp = path.with_suffix('.tmp')
     with tmp.open('wb') as file:
         with gzip.GzipFile(filename='', fileobj=file, mode='wb', mtime=0) as z:
