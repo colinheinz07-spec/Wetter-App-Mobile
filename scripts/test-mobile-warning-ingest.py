@@ -149,3 +149,16 @@ import struct
 p=r.compact_pack(np.array([0]*100+[12]*100+[255]*100,dtype=np.uint8));assert p.startswith('r1:1:')
 assert list(struct.iter_unpack('<IB',base64.b64decode(p[5:])))==[(100,0),(200,12),(300,255)]
 p=r.compact_pack(np.array([-32768]*100+[-75]*100,dtype='<i2'));assert list(struct.iter_unpack('<Ih',base64.b64decode(p[5:])))==[(100,-32768),(200,-75)]
+
+# Verify splitting preserves exact detail values and keeps the map metric-free.
+import tempfile,gzip,json
+with tempfile.TemporaryDirectory() as td:
+    g=dict(west=5.5,south=47,step=.02,nx=4,ny=3)
+    code=np.arange(12,dtype=np.uint8);metric=np.arange(12,dtype='<i2')*-10
+    p=dict(start=0,end=10800,layers={'frost':r.compact_pack(code)},metrics={'frost':r.compact_pack(metric)},timing={},hourly={})
+    d=dict(schema=1,generated=0,grid=g,models=[],periods=[p])
+    path=Path(td)/'national-risks.json.gz';r.write_split_snapshot(d,path,'risk',tile_size=2)
+    with gzip.open(path,'rt') as f:o=json.load(f)
+    assert o['overview'] and 'metrics' not in o['periods'][0]
+    with gzip.open(Path(td)/'details/risk-1-1.json.gz','rt') as f:tile=json.load(f)
+    assert r.unpack_packet(tile['periods'][0]['metrics']['frost'],2,tile['grid']).tolist()==[[-100,-110]]

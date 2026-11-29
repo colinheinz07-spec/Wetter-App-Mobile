@@ -593,6 +593,52 @@ def build(now,models,ends,watch=False,hail=None,prepared=None,hourly=None,near_h
     grid=dict(GRID,step=.04,nx=241,ny=206) if watch else GRID
     return dict(schema=1,generated=now,grid=grid,terrain=terrain_packed,models=[{k:m[k] for k in ('model','run','step')} for m in models],periods=periods)
 
+def unpack_packet(packet,width,grid):
+    dtype=np.dtype('u1' if width==1 else '<i2')
+    if packet.startswith('r1:'):
+        records=np.frombuffer(base64.b64decode(packet[5:]),dtype=[('end','<u4'),('value',dtype)])
+        a=np.repeat(records['value'],np.diff(np.r_[0,records['end']]).astype(np.intp))
+    else:a=np.frombuffer(base64.b64decode(packet),dtype=dtype)
+    return a.reshape(grid['ny'],grid['nx'])
+
+def write_split_snapshot(data,path,mode,tile_size=64):
+    # The map receives only the codes that it actually displays; all numeric
+    # values and 48-hour local timing stay in small independently fetched tiles.
+    g=data['grid'];tiles={};base={k:v for k,v in data.items() if k not in ('periods','terrain')}
+    for y in range(0,g['ny'],tile_size):
+        for x in range(0,g['nx'],tile_size):
+            tg=dict(g,west=g['west']+x*g['step'],south=g['south']+y*g['step'],nx=min(tile_size,g['nx']-x),ny=min(tile_size,g['ny']-y))
+            tiles[(x,y)]=dict(base,grid=tg,periods=[],tile=[x//tile_size,y//tile_size],mode=mode)
+    def cut(packet,width):
+        a=unpack_packet(packet,width,g)
+        return {key:compact_pack(a[y:y+tile_size,x:x+tile_size]) for key in tiles for x,y in [key]}
+    overview=[]
+    for p in data['periods']:
+        meta={k:v for k,v in p.items() if k not in ('layers','metrics','timing','hourly')}
+        tp={key:dict(meta,layers={},metrics={},timing={},hourly={}) for key in tiles}
+        for name,width in [('layers',1),('metrics',2),('timing',1)]:
+            for k,packet in p.get(name,{}).items():
+                for key,v in cut(packet,width).items():tp[key][name][k]=v
+        for k,rows in p.get('hourly',{}).items():
+            for key in tp:tp[key]['hourly'][k]=[{} for _ in rows]
+            for i,row in enumerate(rows):
+                for name,packet in row.items():
+                    for key,v in cut(packet,1 if name=='code' else 2).items():tp[key]['hourly'][k][i][name]=v
+        for key,tile in tiles.items():tile['periods'].append(tp[key])
+        if mode=='watch' or p['start']<data['generated']+86400:
+            overview.append(dict(meta,layers=p['layers'],hourly={k:[{'code':r['code']} for r in rows] for k,rows in p.get('hourly',{}).items()}))
+    out=dict(base,periods=overview,terrain=data.get('terrain'),overview=True,tileSize=tile_size,detailEnd=data['periods'][-1]['end'] if data['periods'] else data['generated'])
+    def write(p,d,limit):
+        payload=json.dumps(d,separators=(',',':')).encode()
+        if len(payload)>limit:raise ValueError('Mobile warning packet exceeds safe size: '+str(p)+' '+str(len(payload)))
+        with gzip.open(p,'wb',compresslevel=3) as f:f.write(payload)
+        return len(payload)
+    path.parent.mkdir(parents=True,exist_ok=True);detail=path.parent/'details';detail.mkdir(exist_ok=True)
+    size=write(path,out,20*1024*1024);maximum=0
+    for (x,y),tile in tiles.items():
+        maximum=max(maximum,write(detail/f'{mode}-{x//tile_size}-{y//tile_size}.json.gz',tile,8*1024*1024))
+    print('Mobile warning transport',mode,'overview bytes',size,'largest detail bytes',maximum,'tiles',len(tiles),flush=True)
+
 def main():
     now=int(dt.datetime.now(dt.timezone.utc).timestamp());first=(now//10800+1)*10800;ends=list(range(first,now+96*3600+10800,10800))
     def get_model(spec):
@@ -605,8 +651,9 @@ def main():
     except Exception as e:print('Hail product unavailable',str(e),flush=True);hail={}
     prepared=[prepare_events(m,ends) for m in models]
     data=build(now,models,ends,hail=hail,prepared=prepared,near_hours=48,compact=True);path=Path(sys.argv[1] if len(sys.argv)>1 else 'data/national-risks.json.gz');path.parent.mkdir(parents=True,exist_ok=True)
-    with gzip.open(path,'wt',encoding='utf8') as f:json.dump(data,f,separators=(',',':'))
-    with gzip.open(path.with_name('national-watches.json.gz'),'wt',encoding='utf8') as f:json.dump(build(now,models,ends,watch=True,hail=hail,prepared=prepared,compact=True),f,separators=(',',':'))
+    write_split_snapshot(data,path,'risk')
+    del data
+    write_split_snapshot(build(now,models,ends,watch=True,hail=hail,prepared=prepared,compact=True),path.with_name('national-watches.json.gz'),'watch')
     print('Regional forecast',[(m['model'],len(m['fields'])) for m in models],len(ends),'windows',path.stat().st_size,flush=True)
 
 if __name__=='__main__':main()

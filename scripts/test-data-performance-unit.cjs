@@ -72,15 +72,15 @@ vm.runInContext(chunk('const realModelFiles=','async function fetchRealModel')+`
  assert.equal(ev('reads'),1);ev('finish.shift()()');await ev('Promise.all([a,b])');
  assert.equal(ev('global.decoded.get("7/mlcape")[0]'),100);
  ev('const jobs=Array.from({length:16},(_,i)=>fetchNativeMapFields(global,p,8+i));');
- assert.ok(ev('peak')<=6);
+ assert.ok(ev('peak')<=2);
  for(let i=0;i<20;i++){ev('finish.splice(0).forEach(r=>r())');await new Promise(r=>setImmediate(r));if(!ev('nativeFieldLoading.size'))break}
  await ev('Promise.all(jobs)');
- assert.equal(ev('nativeFieldLoading.size'),0);assert.equal(ev('peak'),6);
+ assert.equal(ev('nativeFieldLoading.size'),0);assert.equal(ev('peak'),2);
  assert.equal(ev('global.decoded.size'),17);
  const previous=ev('reads');ev('fetchNativeMapFields(global,p,7)');assert.equal(ev('reads'),previous);
  ev('prefetchNextMapField(global,p,23)');assert.equal(ev('requests.get("24-mlcape.json.gz")'),1);ev('finish.shift()()');await new Promise(r=>setImmediate(r));
  assert.equal(ev('nativeFieldsReady(global,p,24)'),true);
- console.log('Native field selection, single download, bounded six-request queue, cache reuse and next-frame preload: OK');
+ console.log('Native field selection, single download, bounded two-request queue, cache reuse and next-frame preload: OK');
 
 // Own raw-data radar: strict time matching, north/south orientation,
 // unknown phase never becomes rain, and canvas reuse across redraws.
