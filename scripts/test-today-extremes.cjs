@@ -38,6 +38,8 @@ const withLive=ext(Date.parse('2026-11-23T14:30:00Z'),{temperature:{kind:'analys
 assert.equal(withLive.hi,1.5,'a verified ongoing daytime +0h analysis can update maximum');
 // An observed maximum from the earlier part of the calendar day still counts,
 // even if the daytime period from 09 to 18 was colder.
+assert.equal(ext(evening).hi,1.5,'the earlier actual analysis remains in the same-day ledger');
+vm.runInContext('dailyTemperatureLedger.clear()',ctx);
 observed.push({time:Date.parse('2026-11-23T00:45:00Z'),temperature:-.5});
 assert.equal(ext(evening).hi,-.5,"real midnight-to-09 observation participates in the calendar-day high");
 observed.splice(0);

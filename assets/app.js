@@ -3795,14 +3795,15 @@ function radarSourceCell(source,point){
 }
 function pointRadarAt(point,now=Date.now()){
  if(!point)return null;
- return selectRadarSample(radarObservationSources(now).map(s=>radarSourceCell(s,point)),radarPacketPhase(typeof radarPhaseData==='undefined'?null:radarPhaseData,point,now));
+ const sources=radarObservationSources(now),latest=Math.max(...sources.map(s=>s.time));
+ return selectRadarSample(sources.filter(s=>latest-s.time<=RADAR_SOURCE_TOLERANCE_MS).map(s=>radarSourceCell(s,point)),radarPacketPhase(typeof radarPhaseData==='undefined'?null:radarPhaseData,point,now));
 }
 function ownRadarObservation(){
  const sources=radarObservationSources(),latest=Math.max(...sources.map(s=>s.time));
  const ph=typeof radarPhaseData!=='undefined'&&ownRadarFresh(radarPhaseData)?radarPhaseData:null;
  const base=sources.filter(s=>latest-s.time<=RADAR_SOURCE_TOLERANCE_MS).sort((a,b)=>a.priority-b.priority||b.time-a.time)[0],pt=Date.parse(ph?.time);
  if(!base)return null; // A phase classification alone is not a measured intensity raster.
- const rateSources=sources.filter(s=>Math.abs(s.time-base.time)<=RADAR_SOURCE_TOLERANCE_MS&&ownRadarMatch(base.grid,s.grid));
+ const rateSources=sources.filter(s=>latest-s.time<=RADAR_SOURCE_TOLERANCE_MS&&ownRadarMatch(base.grid,s.grid));
  const phase=ph&&rateSources.some(s=>Math.abs(s.time-pt)<=5*60000)&&ownRadarMatch(base.grid,ph.grid)?ph:null;
  return {time:base.time,grid:base.grid,amount:base.amount,rateFactor:base.rateFactor,rateSources,classes:phase?.classes,phaseTime:phase?pt:null,source:[...rateSources].sort((a,b)=>a.priority-b.priority).map(s=>s.source).join(' + ')+(phase?' · Phase: DWD HymecNG':''),key:'multi-priority/'+rateSources.map(s=>s.source+'/'+s.time).join('|')+'/'+(phase?pt:'model')};
 }
