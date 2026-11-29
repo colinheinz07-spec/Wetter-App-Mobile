@@ -29,8 +29,56 @@ function pointPacket(d,p){
  const frames={},len=4*Math.ceil(g.nx*g.ny*2/3);for(let h=5;h<=120;h+=5)if(typeof d.frames?.[h]==='string'&&d.frames[h].length===len)frames[h]=sample(d.frames[h],y*g.nx+x);
  return {schema:1,product:'RV',intervalMinutes:5,time:d.time,grid:{...g,west:g.west+x*g.step,south:g.south+y*g.step,nx:1,ny:1},frames,pointOnly:true};
 }
+
+// Independent frames avoid allocating the nationwide 24-frame JSON on a
+// mobile map request. The legacy packet remains a compatibility fallback.
+let splitIndex=null,splitIndexPending=null,splitChecked=0;
+const splitFrames=new Map(),splitPending=new Map();
+async function readJson(url,timeout=15000){
+ const r=await fetch(url,{signal:AbortSignal.timeout(timeout),cache:'default',credentials:'omit'});
+ if(!r.ok)throw Error('RV HTTP '+r.status);
+ const raw=await r.arrayBuffer(),b=new Uint8Array(raw);
+ return b[0]===31&&b[1]===139?new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).json():JSON.parse(new TextDecoder().decode(raw));
+}
+function validSplitIndex(d,now){
+ const g=d?.grid;
+ return d?.schema===1&&d.product==='RV-split'&&d.intervalMinutes===5&&fresh(d,now)&&g&&Number.isInteger(g.nx)&&Number.isInteger(g.ny)&&g.nx>=2&&g.ny>=2&&g.nx*g.ny<=3000000&&g.scale===.01&&g.missing===-32768&&Number.isFinite(g.west)&&Number.isFinite(g.south)&&g.step>0&&Array.isArray(d.leads)&&d.leads.length===24&&d.leads.every((n,i)=>n===(i+1)*5);
+}
+async function loadSplitIndex(root,now){
+ if(splitIndexPending)return splitIndexPending;
+ if(now-splitChecked<30000)return validSplitIndex(splitIndex,now)?splitIndex:null;
+ splitChecked=now;
+ splitIndexPending=(async()=>{
+  try{const d=await readJson(root+'index.json?t='+Math.floor(now/30000),8000);if(validSplitIndex(d,now)){splitIndex=d;return d;}}
+  catch{}
+  return validSplitIndex(splitIndex,now)?splitIndex:null;
+ })().finally(()=>{splitIndexPending=null});
+ return splitIndexPending;
+}
+async function splitFrame(root,now,time){
+ const idx=await loadSplitIndex(root,now);if(!idx)return null;
+ const run=Date.parse(idx.time),lead=(time-run)/60000,g=idx.grid;
+ if(!idx.leads.includes(lead))return null;
+ const key=run+'/'+lead;
+ if(splitFrames.has(key))return splitFrames.get(key);
+ if(splitPending.has(key))return splitPending.get(key);
+ if(splitPending.size>=3)return null;
+ const task=(async()=>{
+  try{
+   const d=await readJson(root+Math.floor(run/1000)+'-'+lead+'.json.gz');
+   if(d?.schema!==1||d.product!=='RV-frame'||d.intervalMinutes!==5||d.time!==idx.time||d.lead!==lead||!['west','south','step','nx','ny','scale','missing'].every(k=>d.grid?.[k]===g[k])||typeof d.amount!=='string'||d.amount.length!==4*Math.ceil(g.nx*g.ny*2/3))return null;
+   const f={time,grid:g,amount:d.amount,source:'RV · Prognose',forecast:true,key:'fc/'+run+'/'+lead};
+   splitFrames.set(key,f);while(splitFrames.size>3)splitFrames.delete(splitFrames.keys().next().value);return f;
+  }catch{return null;}
+ })().finally(()=>splitPending.delete(key));
+ splitPending.set(key,task);return task;
+}
+
 self.onmessage=async({data:m})=>{
  try{
+  if(m.type==='frame'&&typeof m.frameRoot==='string'){
+   const frame=await splitFrame(m.frameRoot,m.now,m.time);if(frame){self.postMessage({id:m.id,result:frame});return;}
+  }
   const d=await load(m.urls,m.now);let result=null;
   if(d&&m.type==='point'&&Array.isArray(m.point))result=pointPacket(d,m.point);
   if(d&&m.type==='frame'){
