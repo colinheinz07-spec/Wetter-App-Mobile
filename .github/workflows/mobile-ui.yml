@@ -16,6 +16,9 @@ on:
       - 'scripts/test-today-extremes.cjs'
       - 'scripts/test-cloudflare-updater.mjs'
       - 'cloudflare/**'
+      - 'warning-sw.js'
+      - 'manifest.webmanifest'
+      - 'scripts/test-warning-push.mjs'
       - 'scripts/test-observations.cjs'
       - 'scripts/test-observations-browser.cjs'
       - 'scripts/test-radar-phase.cjs'
@@ -79,6 +82,20 @@ jobs:
         if: success() || failure()
       - run: node scripts/test-unified-hourly.cjs
         if: success() || failure()
+  warning-push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --prefix cloudflare/push --ignore-scripts --no-audit --no-fund
+      - run: node scripts/test-warning-push.mjs
+      - run: node --check assets/warning-push.js && node --check warning-sw.js
+      - name: Validate Cloudflare worker bundle without deployment
+        working-directory: cloudflare/push
+        run: npx wrangler deploy --dry-run --config wrangler.example.jsonc --outdir /tmp/wetter-push-build
   warning-ingest:
     runs-on: ubuntu-latest
     timeout-minutes: 10
