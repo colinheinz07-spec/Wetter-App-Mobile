@@ -2954,7 +2954,6 @@ function localWarnings(days,now,elevation=NaN,point=null){
   const p=merged.at(-1);if(p&&p.type===e.type&&p.state===e.state&&(e.type!=='Luftfrost'||p.level===e.level)&&e.start<=p.end){const contiguous=p.end===e.start;p.end=Math.max(p.end,e.end);if(e.type==='Schneefall'){if(contiguous&&p.range&&e.range)p.range=[p.range[0]+e.range[0],p.range[1]+e.range[1]];else p.range=null;}if(e.level>p.level||(e.level===p.level&&Number.isFinite(e.value)&&(!Number.isFinite(p.value)||(['Luftfrost','Nebel','Glättepotenzial'].includes(e.type)?e.value<p.value:e.value>p.value)))||(e.type==='Gewitterpotenzial'&&e.models.length>p.models.length)){Object.assign(p,{level:e.level,value:e.value,unit:e.unit,period:e.period,models:e.models,note:e.note,exceptionalCandidate:e.exceptionalCandidate,peakStart:e.start,peakEnd:e.end})}}
   else merged.push({...e,peakStart:e.start,peakEnd:e.end});
  }for(const e of merged)if(e.type==='Schneefall'&&e.range)e.level=Math.max(e.level,snowReferenceLevel(e.range[0],(e.end-e.start)/HOUR_MS,elevation));
- // Local single-model signals are context only; concrete model warnings come from the national warning calculation.
  const national=point?globalThis.WeatherWarningSystem?.pointWarnings?.(point,now):null;
  for(const e of merged)if(e.state==='forecast')e.state='risk';
  if(national)merged.push(...national);
@@ -3768,16 +3767,33 @@ function radarMotionForBasis(base){
  }catch{radarMotionWorker?.terminate();radarMotionWorker=null;}finally{if(url)URL.revokeObjectURL(url);}
  return null;
 }
+const forecastAttempts=new Map();
+function destinationRadarFrame(raw){
+ if(!raw)return null;
+ const models=radarPhaseModels(raw.time,true);
+ return {...raw,observationOnly:false,transport:null,models,classes:null,phaseTime:null,
+  key:raw.key+'/destination/'+models.map(m=>m.key).join('|'),
+  source:raw.source+(models.length?' · Phase: Modell am Zielort':' · Phase nicht verfügbar')};
+}
 function observedRadarForecast(time){
+ const official=nowcastMapFrames.get(time);
+ const now=Date.now(),run=Number(official?.key?.split('/')[1]),rvLead=(time-run)/60000;
+ if(official?.forecast&&official.time===time&&Number.isFinite(run)&&run<=now&&now-run<=25*60000&&rvLead>=5&&rvLead<=120&&rvLead%5===0)
+  return destinationRadarFrame({...official,source:'DWD RV · Radarprognose'});
+ const retry=forecastAttempts.get(time)||0;
+ if(!nowcastFramePending.has(time)&&Date.now()-retry>=60000){
+  forecastAttempts.set(time,Date.now());while(forecastAttempts.size>32)forecastAttempts.delete(forecastAttempts.keys().next().value);
+  fetchNowcastMapFrame(new Date(time));
+ }
  const anchor=satelliteTimelineAnchor,base=Number.isFinite(anchor)?satelliteRadarBasis(anchor):null;
  if(!base)return null;
  const lead=(time-base.time)/60000;if(!(lead>0&&lead<=120))return null;
  const motion=radarMotionForBasis(base);
- if(!motion)return base; // explicitly labelled actual measurement, not forecast
- return {...base,forecast:true,transport:null,models:[],time,advection:{motion,lead,baseTime:base.time},key:base.key+'/advect/'+radarMotionState.key+'/'+lead,source:'Radar-Nowcast · Messfeldfortschreibung'};
+ if(!motion)return base; // actual measurement; never label as forecast
+ return destinationRadarFrame({...base,forecast:true,time,advection:{motion,lead,baseTime:base.time},
+  key:base.key+'/advect/'+radarMotionState.key+'/'+lead,source:'Radar-Nowcast · Ersatz: Messfeldfortschreibung'});
 }
 
-const forecastAttempts=new Map();
 function timelineRadar(time){
  if(liveMinute<0){
   satelliteFrames.atOrBefore('phase',time,5*60000);
@@ -3828,7 +3844,7 @@ function satelliteCloudOverlay(image){
 function drawSatelliteOverlay(ctx,b,image,bounds){const overlay=satelliteCloudOverlay(image);if(overlay)drawTimelineRaster(ctx,b,overlay,bounds);}
 let lastSatelliteRadar=null,lastSatelliteObservation=null;
 function displayedSatelliteRadar(info){
- const live=!info.timeline,requested=live?satelliteRadarLive():observationOnlyRadar(info.frame);
+ const live=!info.timeline,requested=live?satelliteRadarLive():info.frame?.forecast?info.frame:observationOnlyRadar(info.frame);
  if(requested){const canvas=ownRadarRaster(requested);if(canvas){const ready={frame:requested,canvas};lastSatelliteRadar=ready;if(!requested.forecast)lastSatelliteObservation=ready;return ready;}}
  if(live){const archived=observationOnlyRadar(satelliteFrames.latestRadar(Date.now()-20*60000));if(archived){const canvas=ownRadarRaster(archived);if(canvas){lastSatelliteObservation={frame:archived,canvas};return lastSatelliteObservation}}return lastSatelliteObservation?.frame.observationOnly&&lastSatelliteObservation.canvas.width>1&&lastSatelliteObservation.canvas.height>1&&Date.now()-lastSatelliteObservation.frame.time<=20*60000?lastSatelliteObservation:null;}
  const prior=liveMinute<0&&lastSatelliteRadar?.frame.forecast?lastSatelliteObservation:lastSatelliteRadar;
@@ -3858,7 +3874,7 @@ function timelineLabels(info){
  el('map-data-notice').textContent=kind;
  el('map-time-label').textContent=localTime(info.date.getTime(),{hour:'2-digit',minute:'2-digit'})+' · '+(liveMinute>0?'+':'')+liveMinute+' min';
  el('map-view-description').textContent=info.source;
- el('map-interval').textContent=liveMinute<0?'GeoColour: letzte verfügbare Aufnahme vor dem gewählten Zeitpunkt (max. 45 Minuten alt). Radar: Fünf-Minuten-Aufnahmen, ältere Ersatzbilder mit tatsächlicher Messzeit.':(info.prediction?'Wolkenbewegung aus drei Satellitenaufnahmen · Basis '+timeText(new Date(info.prediction.imageTime))+' · Niederschlag aus derselben Messradarbasis fortgeschrieben. Wolkenhelligkeit ist kein gemessener Bedeckungsgrad.':info.hold?'Letzte tatsächliche Satellitenaufnahme: '+timeText(new Date(info.hold.time))+' · keine Wolkenprognose verfügbar.':'Keine belastbare Satellitenfortschreibung verfügbar.');
+ el('map-interval').textContent=liveMinute<0?'GeoColour: letzte verfügbare Aufnahme vor dem gewählten Zeitpunkt (max. 45 Minuten alt). Radar: Fünf-Minuten-Aufnahmen, ältere Ersatzbilder mit tatsächlicher Messzeit.':(info.prediction?'Wolkenbewegung aus drei Satellitenaufnahmen · Basis '+timeText(new Date(info.prediction.imageTime))+' · Niederschlag: DWD RV bevorzugt, sonst Messfeldfortschreibung; Niederschlagsart am Zielort modellgestützt. Wolkenhelligkeit ist kein gemessener Bedeckungsgrad.':info.hold?'Letzte tatsächliche Satellitenaufnahme: '+timeText(new Date(info.hold.time))+' · keine Wolkenprognose verfügbar.':'Keine belastbare Satellitenfortschreibung verfügbar.');
 }
 function timelineWaiting(){
  const info=selectedSatelliteInfo(),key=info.date.getTime();
@@ -4038,14 +4054,15 @@ const radarModelCellCache=new Map();
 function radarPhaseModels(at,forecast=false){
  if(typeof mapModelRuns!=='function'||typeof prepareLiveArea!=='function')return [];
  prepareLiveArea(true);
- const models=['ICON-D2','ICON-EU','IFS','GFS'],out=[],ids=['temp2','dew','rh2','ww','ptype'];
+ const models=['ICON-D2','ICON-EU','IFS','GFS'],out=[],basic=['temp2','dew','rh2','ww','ptype'],profile=['orog','t975','z975','t950','z950','t925','z925','t900','z900','t850','z850'];
  for(const model of models){
   const candidates=[...new Set([...mapModelRuns(model,true),...mapModelRuns(model,false),...modelRuns(model)])];
-  const maxAge=(forecast?4*60:90)*60000;
+  const maxAge=(forecast&&['IFS','GFS'].includes(model)?4*60:90)*60000;
   for(const d of candidates.filter(d=>!d.pointLocation&&Date.parse(d.run)<=Date.now()&&Date.now()-Date.parse(d.run)<=modelAgeLimit(model)*3600000&&d.hours.some(h=>mapLeadTime(d,h)<=at&&at-mapLeadTime(d,h)<=maxAge&&d.frames[h]?.temp2))){
   const hour=d.hours.filter(h=>mapLeadTime(d,h)<=at&&d.frames[h]?.temp2).at(-1),time=mapLeadTime(d,hour);
   if(!Number.isFinite(time)||at-time>maxAge)continue;
-  if(d.nativeMap&&out.length<2)for(const id of ids)if(d.frames[hour]?.[id]&&!d.decoded.has(hour+'/'+id))fetchNativeMapFields(d,{id,interval:0},hour);
+  const ids=forecast&&out.length===0?[...basic,...profile]:basic;
+  if(d.nativeMap&&out.length<2)for(const id of ids)if(d.frames[hour]?.[id]&&!d.decoded.has(hour+'/'+id))fetchNativeMapFields(d,{id,interval:0},hour,basic.includes(id));
   const ready=ids.filter(id=>d.nativeMap?d.decoded.has(hour+'/'+id):typeof d.frames[hour]?.[id]==='string');
   if(!ready.includes('temp2')&&!ready.includes('ww')&&!ready.includes('ptype'))continue;
   const key=[d.model,d.file||'',d.run,d.generated,hour,ready.join(',')].join('/');let cells=radarModelCellCache.get(key);if(!cells){cells=new Uint8Array(d.grid.nx*d.grid.ny);radarModelCellCache.set(key,cells);while(radarModelCellCache.size>8)radarModelCellCache.delete(radarModelCellCache.keys().next().value)}
@@ -4055,6 +4072,25 @@ function radarPhaseModels(at,forecast=false){
  if(!out.length){fetchNativeMapModel('IFS',false,true);fetchNativeMapModel('GFS',false,false);}
  return out;
 }
+// Conservative warm-nose estimate. Pressure-level heights are stored in
+// decametres; exclude every level below the model terrain. This is an
+// estimate of precipitation phase, never an observation or icing guarantee.
+function radarProfilePhase(get,base){
+ const surface=get('temp2'),ground=get('orog');
+ if(!(surface<=-.3)||!Number.isFinite(ground)||[4,5,6,7,8,9,10,11].includes(base))return base;
+ const levels=[975,950,925,900,850].map(p=>({z:10*get('z'+p)-ground,t:get('t'+p)}))
+  .filter(v=>Number.isFinite(v.z)&&Number.isFinite(v.t)&&v.z>2&&v.z<=2200).sort((a,b)=>a.z-b.z);
+ if(levels.length<2)return base;
+ let previous={z:2,t:surface},cross=NaN,peak=-Infinity,warmDepth=0;
+ for(const v of levels){
+  if(v.z-previous.z>900)break;
+  if(!Number.isFinite(cross)&&previous.t<=0&&v.t>0)cross=previous.z+(v.z-previous.z)*(-previous.t)/(v.t-previous.t);
+  if(Number.isFinite(cross)&&v.t>0){peak=Math.max(peak,v.t);warmDepth=v.z-cross;}
+  if(Number.isFinite(cross)&&v.t<=0)break;
+  previous=v;
+ }
+ return Number.isFinite(cross)&&cross<=400&&peak>=1.5&&warmDepth>=300?5:base;
+}
 function radarModelPhase(models,lon,lat){
  for(const m of models||[]){const g=m.d.grid,x=Math.round((lon-g.west)/g.step),y=Math.round((lat-g.south)/g.step);
   if(x<0||y<0||x>=g.nx||y>=g.ny)continue;
@@ -4063,7 +4099,18 @@ function radarModelPhase(models,lon,lat){
    // These are five scalar fields at the same cell. Avoid recalculating
    // coordinates and running general derived-parameter logic five times.
    const get=id=>{const d=m.d;if(!d.nativeMap)return realModelValue(d,{id},lon,lat,m.hour);const v=m.fieldValues?.[id]?.[n],scale=id==='ww'?1:d.scales?.[id]??g.scale;return v===undefined||v===g.missing||!(scale>0)?NaN:v*scale};
-   m.cells[n]=phaseCodeFromModel(get('ww'),get('ptype'),get('temp2'),get('dew'),get('rh2'),true)||1
+   const ww=get('ww'),type=get('ptype'),temp=get('temp2');
+   let base=phaseCodeFromModel(ww,type,temp,get('dew'),get('rh2'),true);
+   // Liquid-coded precipitation near/below freezing is not automatically snow.
+   // Prefer explicit freezing/snow codes, otherwise require a plausible profile.
+   const liquid=[50,51,52,53,54,55,58,59,60,61,62,63,64,65,80,81,82].includes(ww)||type===1||type===2;
+   const explicitFrozen=[56,57,66,67,68,69,70,71,72,73,74,75,77,83,84,85,86,87,88,89,90,96,99].includes(ww)||[3,5,6,7,8,12].includes(type);
+   if(!explicitFrozen){
+    const diagnosed=radarProfilePhase(get,1);
+    if(diagnosed===5)base=5;
+    else if(liquid&&temp<=0)base=1;
+   }
+   m.cells[n]=base||1
   }
   if(m.cells[n]>1)return m.cells[n];
  }return 1;
@@ -4255,7 +4302,7 @@ function ownRadarPixel(frame,point){
  const observedTime=sample?.time??frame.advection?.baseTime??frame.time,time=frame.advection?frame.time:observedTime,source=frame.advection?frame.source:sample?.source??frame.source,code=Math.abs(observedTime-frame.phaseTime)<=5*60000?phaseCode:255;
  if(!Number.isFinite(rate))return null;
  if(rate===0)return {code:0,rate,estimated:false,source,time};
- if(rate>0&&code>=2&&code<=11)return {code,rate,estimated:!!frame.advection,source,time};
+ if(rate>0&&code>=2&&code<=11)return {code,rate,estimated:!!frame.advection||!!frame.forecast,source,time};
  if(rate>0){const modelCode=transportedRadarPhase(frame,x,y,radarModelPhase(frame.models,...point));return {code:modelCode,rate,estimated:modelCode>1,source,time};}
  if(code===1)return {code:1,rate,estimated:false,source,time};return null;
 }
@@ -4305,7 +4352,7 @@ function rememberRadarRaster(key,frame,mode,canvas){ownRadarCache.set(key,{canva
 function startRadarWorker(frame,mode,key){
  if(radarWorkerFailed||typeof Worker==='undefined'||frame.models?.some(m=>!m.d.nativeMap))return false;
  try{
-  if(!radarRasterWorker){const src=[phaseCodeFromModel,radarModelPhase,transportedRadarPhase,radarAdvectedIndex,ownRadarTier,useMatchedPhase,radarPackedSelection,radarWorkerPaint].map(f=>f.toString()).join('\n')+'\nonmessage=e=>{try{const p=e.data,b=radarWorkerPaint(p.frame,p.mode,p.colors,p.tolerance);postMessage({key:p.key,b},[b])}catch{postMessage({key:e.data.key,error:true})}}';const url=URL.createObjectURL(new Blob([src],{type:'text/javascript'}));try{radarRasterWorker=new Worker(url)}finally{URL.revokeObjectURL(url)}}
+  if(!radarRasterWorker){const src=[phaseCodeFromModel,radarProfilePhase,radarModelPhase,transportedRadarPhase,radarAdvectedIndex,ownRadarTier,useMatchedPhase,radarPackedSelection,radarWorkerPaint].map(f=>f.toString()).join('\n')+'\nonmessage=e=>{try{const p=e.data,b=radarWorkerPaint(p.frame,p.mode,p.colors,p.tolerance);postMessage({key:p.key,b},[b])}catch{postMessage({key:e.data.key,error:true})}}';const url=URL.createObjectURL(new Blob([src],{type:'text/javascript'}));try{radarRasterWorker=new Worker(url)}finally{URL.revokeObjectURL(url)}}
   const job={key,worker:true};radarRasterJob=job;
   const fail=()=>{if(radarRasterJob!==job)return;clearTimeout(job.timeout);radarRasterWorker?.terminate();radarRasterWorker=null;radarWorkerFailed=true;radarRasterJob=null;refreshOwnRadarViews()};
   job.timeout=setTimeout(fail,15000);radarRasterWorker.onerror=fail;
@@ -4372,7 +4419,7 @@ function readyRadarFrame(frame,mode='radar',allowOlder=false){
  const now=Date.now();return [...ownRadarCache.values()].filter(e=>e.mode===mode&&!e.frame.forecast&&e.frame.time<=now&&now-e.frame.time<=20*60000&&(!frame||e.frame.time<=frame.time)).sort((a,b)=>b.frame.time-a.frame.time)[0]?.frame||null;
 }
 function ownRadarSource(frame){return frame?'Eigenes Radar · '+frame.source:'Radarquelle wird geladen'}
-function ownRadarDescription(frame){if(frame?.advection)return 'Beobachtungsbasierter Radar-Nowcast · Intensität und bekannte Niederschlagsarten gemeinsam verlagert · Ausgangsmessung '+localTime(frame.advection.baseTime,{hour:'2-digit',minute:'2-digit'})+' · keine Wettermodelle · Neubildung/Auflösung nicht zuverlässig vorhersagbar';const scans=frame?.rateSources?.map(s=>s.source+' '+localTime(s.time,{hour:'2-digit',minute:'2-digit'})).join(' / ');return (scans?'Radar-Verbund · '+scans+' · DWD bevorzugt, Europa/Schweiz ergänzend (max. 5 Min. Versatz) · ':frame?.rateFactor===1?'Momentanrate · ':frame?.forecast?'Radar-Nowcast · ':'')+(frame?.classes?'Beobachtete Niederschlagsart: HymecNG · max. 5 Min. Versatz':'Radarintensität')+(frame?.models?.length?' · fehlende Phase aus '+[...new Set(frame.models.map(m=>m.d.model))].join(' / ')+' geschätzt':frame?.classes?'':' · Art unbekannt')+(frame?.transport?' · HymecNG-Klassen nur bei übereinstimmender Radarstruktur fortgeschrieben; prognostizierte Phase':'')+(scans?' · Transparente Lücken: keine Radarmessung':'')}
+function ownRadarDescription(frame){if(frame?.advection)return 'Radar-Nowcast (Ersatz) · Ausgangsmessung '+localTime(frame.advection.baseTime,{hour:'2-digit',minute:'2-digit'})+' · Niederschlagsart am Zielort modellgestützt geschätzt · Neubildung/Auflösung unsicher';if(frame?.forecast&&String(frame.key).includes('/destination/'))return 'DWD RV: Niederschlagsintensität · '+(frame.models?.length?'Niederschlagsart am Zielort aus Wettermodell geschätzt':'Niederschlagsart nicht verfügbar');const scans=frame?.rateSources?.map(s=>s.source+' '+localTime(s.time,{hour:'2-digit',minute:'2-digit'})).join(' / ');return (scans?'Radar-Verbund · '+scans+' · DWD bevorzugt, Europa/Schweiz ergänzend (max. 5 Min. Versatz) · ':frame?.rateFactor===1?'Momentanrate · ':frame?.forecast?'Radar-Nowcast · ':'')+(frame?.classes?'Beobachtete Niederschlagsart: HymecNG · max. 5 Min. Versatz':'Radarintensität')+(frame?.models?.length?' · fehlende Phase aus '+[...new Set(frame.models.map(m=>m.d.model))].join(' / ')+' geschätzt':frame?.classes?'':' · Art unbekannt')+(frame?.transport?' · HymecNG-Klassen nur bei übereinstimmender Radarstruktur fortgeschrieben; prognostizierte Phase':'')+(scans?' · Transparente Lücken: keine Radarmessung':'')}
 
 function drawRealRadar(ctx,b,date,onChange=scheduleMap,allowOlder=false,mode='radar',cloud=true){
  const requested=ownRadarFrame(date,allowOlder);

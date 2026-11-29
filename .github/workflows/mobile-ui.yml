@@ -22,6 +22,7 @@ on:
       - 'scripts/test-observations.cjs'
       - 'scripts/test-observations-browser.cjs'
       - 'scripts/test-radar-phase.cjs'
+      - 'scripts/test-radar-destination.cjs'
       - 'scripts/test-forecast-period-details.cjs'
       - 'scripts/test-unified-hourly.cjs'
       - 'scripts/test-weather-audit.cjs'
@@ -75,6 +76,8 @@ jobs:
       - run: node scripts/test-observations.cjs
         if: success() || failure()
       - run: node scripts/test-radar-phase.cjs
+        if: success() || failure()
+      - run: node scripts/test-radar-destination.cjs
         if: success() || failure()
       - run: node scripts/test-forecast-period-details.cjs
         if: success() || failure()
