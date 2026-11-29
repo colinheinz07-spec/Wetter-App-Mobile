@@ -30,6 +30,7 @@ on:
       - 'scripts/test-observed-surface.py'
       - 'scripts/ingest-observed-surface.py'
       - 'scripts/test-nowcast-worker.cjs'
+      - 'scripts/test-rv-split.cjs'
       - 'scripts/test-ui-responsiveness.cjs'
       - 'scripts/test-storm-tracking.cjs'
       - 'scripts/test-storm-browser.cjs'
@@ -60,6 +61,8 @@ jobs:
       - run: python3 scripts/test-observed-surface.py
         if: success() || failure()
       - run: node scripts/test-nowcast-worker.cjs
+        if: success() || failure()
+      - run: node scripts/test-rv-split.cjs
         if: success() || failure()
       - run: node scripts/test-ui-responsiveness.cjs
         if: success() || failure()

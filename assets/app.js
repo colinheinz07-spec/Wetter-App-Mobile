@@ -2082,7 +2082,7 @@ function acceptRadarPhase(d){const t=Date.parse(d.time),now=Date.now();if(t>now|
 const mobileRadarRoot='https://raw.githubusercontent.com/colinheinz07-spec/Wetter-App-Mobile/mobile-radar-';
 async function fetchRadarSnapshots(kind,legacyBranch,file,decode,accept,cacheKey){
  const suffix=file+'?t='+Math.floor(Date.now()/60000),urls=[mobileRadarRoot+kind+'/'+suffix,dataRoot.replace('/main/data/','/'+legacyBranch+'/')+suffix];
- for(const [i,url] of urls.entries())try{const r=await fetch(url,{signal:AbortSignal.timeout(i?9000:3500),cache:'default',credentials:'omit',priority:'high'});if(!r.ok)continue;
+ for(const [i,url] of urls.entries())try{const r=await fetch(url,{signal:AbortSignal.timeout(i?12000:10000),cache:'default',credentials:'omit',priority:'high'});if(!r.ok)continue;
   const a=await r.arrayBuffer(),b=new Uint8Array(a),d=decode(b[0]===31&&b[1]===139?await new Response(new Blob([a]).stream().pipeThrough(new DecompressionStream('gzip'))).json():JSON.parse(new TextDecoder().decode(a)));
   if(!ownRadarFresh(d,20))continue;if(accept(d))writeRadarCache(cacheKey,a);return;
  }catch{}
@@ -2123,12 +2123,12 @@ function workerNowcast(type,details){
  if(typeof Worker!=='function')return Promise.resolve(null);
  try{
   if(!nowcastWorker){
-   nowcastWorker=new Worker('assets/nowcast-worker.js?v=28f2b65fe978');
+   nowcastWorker=new Worker('assets/nowcast-worker.js?v=20261129-rv-split');
    nowcastWorker.onmessage=({data})=>{const entry=nowcastMessages.get(data.id);if(entry){nowcastMessages.delete(data.id);clearTimeout(entry.timer);entry.resolve(data.result)}};
    nowcastWorker.onerror=()=>{nowcastWorker?.terminate();nowcastWorker=null;for(const e of nowcastMessages.values()){clearTimeout(e.timer);e.resolve(null)}nowcastMessages.clear()};
   }
   const id=++nowcastMessageId,now=Date.now(),urls=[mobileRadarRoot+'rv/radar-nowcast.json.gz?t='+Math.floor(now/300000),dataRoot.replace('/main/data/','/radar-nowcast-data/')+'radar-nowcast.json.gz?t='+Math.floor(now/300000),new URL('data/radar-nowcast.json.gz',document.baseURI).href];
-  return new Promise(resolve=>{const timer=setTimeout(()=>{nowcastMessages.delete(id);resolve(null)},65000);nowcastMessages.set(id,{resolve,timer});try{nowcastWorker.postMessage({id,type,now,urls,...details})}catch{clearTimeout(timer);nowcastMessages.delete(id);resolve(null)}});
+  return new Promise(resolve=>{const timer=setTimeout(()=>{nowcastMessages.delete(id);resolve(null)},65000);nowcastMessages.set(id,{resolve,timer});try{nowcastWorker.postMessage({id,type,now,urls,frameRoot:mobileRadarRoot+'rv-frames/',...details})}catch{clearTimeout(timer);nowcastMessages.delete(id);resolve(null)}});
  }catch{return Promise.resolve(null)}
 }
 function decodeRadarNowcast(d){
