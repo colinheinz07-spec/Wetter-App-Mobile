@@ -125,7 +125,7 @@ function setPage(page){if(page!=='map')stopPlay();if(activePage==='map'&&page!==
 window.WEATHER_APP_CONTEXT={getLocation:()=>{
  const point=homeLocationPoint(location);
  return point?{...location,lon:point[0],lat:point[1]}:null;
-}};
+},radarSources:()=>radarObservationSources(),radarPhase:()=>ownRadarFresh(radarPhaseData,20)?radarPhaseData:null,refreshRadar:()=>refreshRadarClock(),refreshHomeWarnings:()=>{if(activePage==='weather')refreshPointUI()},localLivePhase:(point,at=Date.now())=>{const radar=pointRadarAt(point,at);return {radar,phase:resolveLivePhase(point,radar,at)}}};
 const nav=[['weather','Wetter','weather'],['map','Karte','map'],['warnings','Warnungen','alert'],['hazards','Gefahren','road'],['expert','Experten','chart']];
 el('navigation').innerHTML=nav.map(([id,label,icon])=>'<button data-page="'+id+'" class="'+(id==='weather'?'active':'')+'" '+(id==='weather'?'aria-current="page"':'')+'>'+ui(icon,24)+label+'</button>').join('');
 document.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>setPage(b.dataset.page)));
@@ -2879,7 +2879,11 @@ function localWarnings(days,now,elevation=NaN,point=null){
    }
   if(typeof pointRadarAt==='function'&&typeof resolveLivePhase==='function'){
    const radar=pointRadarAt(point,now),phase=resolveLivePhase(point,radar,now);
-   if(phase&&[4,5,7].includes(phase.code))add(phase.code===7?'Schneefall':'Gefrierender Niederschlag',1,phase.time,now+15*60000,NaN,'',0,[phase.kind==='ground'?'DWD SYNOP':'HymecNG'],'Aktuelle Niederschlagsanalyse; Menge separat.', 'observed');
+   if(phase&&[4,5,7].includes(phase.code)&&(phase.kind==='ground'||radar?.rate>0)){
+    const source=phase.kind==='ground'?'DWD SYNOP':'DWD HymecNG',state=phase.kind==='ground'?'observed':'analysis';
+    add(phase.code===7?'Schneefall':'Gefrierender Niederschlag',phase.code===7?1:2,phase.time,now+5*60000,NaN,'',0,[source],'Aktuelle Niederschlagsanalyse; Menge separat.',state);
+    if(phase.code!==7)add('Glättegefahr',2,phase.time,now+5*60000,NaN,'',0,[source],'Gefrierender Niederschlag: lokale Straßenvereisung nicht direkt gemessen.','analysis');
+   }
   }
  }
  const single=(r,type,level,value,unit)=>add(type,level,r.start,r.end,value,unit,r.hours,[r.frame.d.model]);
@@ -2936,7 +2940,12 @@ function localWarnings(days,now,elevation=NaN,point=null){
  const merged=[];for(const e of events.sort((a,b)=>a.type.localeCompare(b.type)||a.state.localeCompare(b.state)||a.start-b.start||b.level-a.level)){
   const p=merged.at(-1);if(p&&p.type===e.type&&p.state===e.state&&(e.type!=='Luftfrost'||p.level===e.level)&&e.start<=p.end){const contiguous=p.end===e.start;p.end=Math.max(p.end,e.end);if(e.type==='Schneefall'){if(contiguous&&p.range&&e.range)p.range=[p.range[0]+e.range[0],p.range[1]+e.range[1]];else p.range=null;}if(e.level>p.level||(e.level===p.level&&Number.isFinite(e.value)&&(!Number.isFinite(p.value)||(['Luftfrost','Nebel','Glättepotenzial'].includes(e.type)?e.value<p.value:e.value>p.value)))||(e.type==='Gewitterpotenzial'&&e.models.length>p.models.length)){Object.assign(p,{level:e.level,value:e.value,unit:e.unit,period:e.period,models:e.models,note:e.note,exceptionalCandidate:e.exceptionalCandidate,peakStart:e.start,peakEnd:e.end})}}
   else merged.push({...e,peakStart:e.start,peakEnd:e.end});
- }for(const e of merged)if(e.type==='Schneefall'&&e.range)e.level=Math.max(e.level,snowReferenceLevel(e.range[0],(e.end-e.start)/HOUR_MS,elevation));return merged.filter(e=>e.start<=now+48*HOUR_MS).sort((a,b)=>b.level-a.level||Number(b.state!=='forecast')-Number(a.state!=='forecast')||a.start-b.start);
+ }for(const e of merged)if(e.type==='Schneefall'&&e.range)e.level=Math.max(e.level,snowReferenceLevel(e.range[0],(e.end-e.start)/HOUR_MS,elevation));
+ // Local single-model signals are context only; concrete model warnings come from the national warning calculation.
+ const national=point?globalThis.WeatherWarningSystem?.pointWarnings?.(point,now):null;
+ for(const e of merged)if(e.state==='forecast')e.state='risk';
+ if(national)merged.push(...national);
+ return merged.filter(e=>e.end>now&&e.start<=now+(e.state==='risk'?48:12)*HOUR_MS).sort((a,b)=>b.level-a.level||Number(b.state!=='forecast')-Number(a.state!=='forecast')||a.start-b.start);
 }
 async function fetchHourlyModel(model){
  if(hourlyModelRequests.has(model))return hourlyModelRequests.get(model);
@@ -3065,7 +3074,7 @@ async function fetchRealWeatherCodes(){
 function realMetric(icon,label,value,unit){return metric(icon,label,displayValue(value,unit),unit)}
 function warningElevation(point){if(!point)return NaN;const g=offlineTerrain();if(point[0]<g.west||point[0]>g.west+(g.width-1)*g.step||point[1]>g.north||point[1]<g.north-(g.height-1)*g.step)return NaN;return offlineHeight(...point)}
 const warningColor=level=>['','#edc844','#f18b26','#e13c49','#912b8f','#450568'][level];
-function periodWarningBadge(ws,compact=false){const w=ws[0];if(!w)return '';return '<span class="'+(compact?'day-alert':'period-risk')+'" style="color:'+warningColor(w.level)+'" title="'+w.type+' · L'+w.level+'">'+(w.level>=2?ui('alert',compact?14:13):'')+(compact?'':' L'+w.level)+'</span>'}
+function periodWarningBadge(ws,compact=false){const w=ws.find(x=>x.state!=='risk'&&x.level>=2);if(!w)return '';return '<span class="'+(compact?'day-alert':'period-risk')+'" style="color:'+warningColor(w.level)+'" title="'+w.type+' · L'+w.level+'">'+(w.level>=2?ui('alert',compact?14:13):'')+(compact?'':' L'+w.level)+'</span>'}
 const warningTime=(a,b)=>localTime(a,{weekday:'short',hour:'2-digit',minute:'2-digit'})+' – '+localTime(b,{weekday:'short',hour:'2-digit',minute:'2-digit'});
 function warningLine(w){
  const observed=w.state==='observed';
@@ -3077,13 +3086,13 @@ function warningLine(w){
  return '<div class="warning-window-row"><b style="color:'+warningColor(w.level)+'">'+(w.level>=2?ui('alert',16):'')+' '+(w.type==='Luftfrost'?['','Luftfrost','Strenger Frost','Sehr strenger Frost'][w.level]:w.type)+' · L'+w.level+' '+warningNames[w.level]+'</b><p>'+warningTime(w.start,w.end)+' · Ortszeit · '+state+'</p><p>'+value+' · '+w.models.join(' / ')+'</p>'+(w.note?'<p>'+w.note+'</p>':'')+(w.exceptionalCandidate?'<p>Außergewöhnlicher Modellwert · Level 5 erst nach zusätzlicher Bestätigung.</p>':'')+'</div>';
 }
 function homeWarnings(ws){
- if(!ws.length)return '';
+ ws=ws.filter(w=>w.state!=='risk');if(!ws.length)return '';
  const w=ws[0],active=ws.filter(x=>x.state==='observed').map(x=>x.type);
  const risks=[...new Set(ws.filter(x=>x.start<=Date.now()+6*HOUR_MS&&x.end>=Date.now()).map(x=>x.type))].slice(0,4);
  const overview=risks.length?' · '+risks.join(' · '):'';
  return '<button class="warning" id="go-local-warning" type="button">'+(w.level>=2?ui('alert',25):'')+'<div><b>'+w.type+' · L'+w.level+' '+warningNames[w.level]+'</b><div class="warning-window">'+warningTime(w.start,w.end)+'</div><p>'+(active.length?'Aktuell beobachtet: '+[...new Set(active)].join(' · ')+' · ':'')+'Ortsbezogene Warnhinweise · '+ws.length+' Zeitfenster'+overview+'</p></div>'+ui('chevron',18)+'</button>';
 }
-function renderLocalWarnings(days=null,ws=null){refreshObservations();const point=homeLocationPoint(location),now=Date.now(),elevation=warningElevation(point);days??=forecastCalendarDays(point,now);ws??=localWarnings(days,now,elevation,point);const node=el('local-warning-list');node.innerHTML='<h2>Ortsbezogene Warnhinweise</h2><p></p><p class="small muted">'+(Number.isFinite(elevation)?'Grobe Geländehöhe: '+Math.round(elevation)+' m · Höhenstufe vorläufig.':'Geländehöhe unbekannt · niedrigere Windschwellen vorläufig.')+'</p><div class="window-list">'+(ws.length?ws.map(warningLine).join(''):'<p>Keine Schwellenüberschreitung in den verfügbaren Beobachtungs- und Modellwerten. Keine Entwarnung.</p>')+'</div><p class="small muted">Basisstufen: Frost, Hitze, Wind, Nebel, Stark-/Dauerregen, Gewitter- und Glättepotenzial sowie gefrierende Niederschläge. Veraltete Modellläufe werden nicht als aktive Warnung gewertet. Neuschnee, Eisansatz, Hagelgröße, Tornado, Verwehungen, Tauwetter, Hochwasser und Impact-Modifikatoren werden ohne validierte Eingangsdaten nicht automatisch eingestuft. Fehlende Werte bedeuten nicht Gefahrfreiheit.</p>';node.querySelector('p').textContent=location.name+' · aktuell und kommende 48 Stunden · keine amtlichen Warnungen';}
+function renderLocalWarnings(days=null,ws=null){refreshObservations();const point=homeLocationPoint(location),now=Date.now(),elevation=warningElevation(point);days??=forecastCalendarDays(point,now);ws??=localWarnings(days,now,elevation,point);const node=el('local-warning-list');node.innerHTML='<h2>Ortsbezogene Warnhinweise</h2><p></p><p class="small muted">'+(Number.isFinite(elevation)?'Grobe Geländehöhe: '+Math.round(elevation)+' m · Höhenstufe vorläufig.':'Geländehöhe unbekannt · niedrigere Windschwellen vorläufig.')+'</p><div class="window-list">'+(ws.length?ws.map(warningLine).join(''):'<p>Keine Schwellenüberschreitung in den verfügbaren Beobachtungs- und Modellwerten. Keine Entwarnung.</p>')+'</div><p class="small muted">Basisstufen: Frost, Hitze, Wind, Nebel, Stark-/Dauerregen, Gewitter- und Glättepotenzial sowie gefrierende Niederschläge. Veraltete Modellläufe werden nicht als aktive Warnung gewertet. Neuschnee, Eisansatz, Hagelgröße, Tornado, Verwehungen, Tauwetter, Hochwasser und Impact-Modifikatoren werden ohne validierte Eingangsdaten nicht automatisch eingestuft. Fehlende Werte bedeuten nicht Gefahrfreiheit.</p>';node.querySelector('p').textContent=location.name+' · Warnungen maximal 12 h im Voraus · Risiken bis 48 h · keine amtlichen Warnungen';}
 // Present precipitation detection and phase separately. Reflectivity/rate
 // alone cannot identify precipitation type at the ground.
 // Fog is a near-ground visibility phenomenon: a clear cloud field does not
@@ -3281,6 +3290,7 @@ function renderRealWeather(){
  const days=forecastCalendarDays(point,now,current,15);
  // Preserve the existing warning horizon; distant forecast rows are trends.
  const warnings=localWarnings(days.slice(0,7),now,warningElevation(point),point);
+ globalThis.WeatherWarningSystem?.refreshPoint?.(point);
  const last=live.temp2.kind==='missing'?lastLocalAnalysis(point,now):null,source=last?'Letzter bekannter Wert · nicht aktuell':liveKind(live.temp2)+' · Werte mit eigener Datenzeit';fetchLiveAnalysis(point);
  const temp=frameVal(f,'temp2'),wind=frameVal(f,'wind'),dew=frameVal(f,'dew');
  const humidity=frameHumidity(f);
@@ -4338,6 +4348,7 @@ function ownRadarRaster(frame,mode='radar'){
  return c;
 }
 function refreshOwnRadarViews(){
+ globalThis.WeatherWarningSystem?.liveChanged?.();
  radarRevision++;if(activePage==='map')scheduleMap();
  if(activePage==='weather')scheduleHomeMaps();
  if(typeof navigator!=='undefined'&&!navigator.connection?.saveData&&!document.hidden&&(activePage==='map'||activePage==='weather'&&homeMapsVisible())&&!radarWarmTimer){radarWarmTimer=setTimeout(()=>{radarWarmTimer=null;if(radarRasterJob||document.hidden||!(activePage==='map'||activePage==='weather'&&homeMapsVisible()))return;const latest=mapSource==='live'&&liveLayer==='satellite'?satelliteRadarLive():ownRadarFrame(new Date(radarBaseTime()),true);if(latest&&!latest.forecast&&!(activePage==='map'&&liveLayer==='satellite'&&liveMinute!==0))ownRadarRaster(latest)},400)}
