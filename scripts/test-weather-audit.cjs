@@ -5,13 +5,13 @@ const chunk=(a,b)=>{const start=source.indexOf(a),end=source.indexOf(b,start);as
 const hour=3600000,now=Date.parse('2026-11-24T20:40:00Z');
 class Clock extends Date {constructor(...args){super(...(args.length?args:[now]));}static now(){return now;}}
 
-// The home wind preview and the full-size current map must read the available
-// mean-wind analysis. A gust forecast is a separate parameter and data source.
+// The home wind preview displays maximum gusts; the full-size mean-wind
+// map retains its own analysis and never substitutes mean wind for gusts.
 {
- const field={time:now-30*60000,kind:'analysis',source:'RUC +0 h',stale:false};
+ const field={time:now-30*60000,kind:'analysis',source:'RUC +0 h',stale:false},gustField={...field,parameter:'gust'};
  const requested=[],labels={};
  const context=vm.createContext({Date:Clock,Math,Number,Map,Set,HOUR_MS:hour,
-  WeatherObservation:{mapField:id=>['wind','temp2'].includes(id)?field:null,mapValue:()=>12},
+  WeatherObservation:{mapField:id=>['wind','temp2'].includes(id)?field:null,mapValue:()=>12,sampleField:f=>f.parameter==='gust'?58:12},gustField,
   currentLiveImage:()=>null,realLiveTime:()=>new Clock(),radarBaseTime:()=>now-5*60000,
   nowcastLayers:new Set(['radar','types','snowfall']),imageLayers:new Set(),solarLayers:new Set(),
   liveHourlyMode:()=>true,realStationOverlay:()=>false,validStationRows:()=>[],
@@ -36,10 +36,12 @@ class Clock extends Date {constructor(...args){super(...(args.length?args:[now])
  get("liveLayer='gust';nativeAreaFrame=()=>({d:{model:'ICON-D2',frames:{0:{gust:true}}},hour:0,time:Date.now()});");
  assert.equal(get('realLiveInfo().kind'),'Modellprognose');
  assert.equal(get('realLiveInfo().observedGrid'),undefined);
+ get("WeatherObservation.mapField=id=>id==='gust'?gustField:['wind','temp2'].includes(id)?"+"({time:Date.now(),kind:'analysis',source:'RUC +0 h'}):null");
+ assert.equal(get('realLiveInfo().observedGrid.parameter'),'gust');
  get('renderRealHomeMaps([8,50])');
- assert.deepEqual(requested,['temp2','wind']);
- assert.match(labels['home-value-wind'].textContent,/12 km\/h/);
- console.log('PASS: wind preview and current map use mean wind; gusts retain their separate forecast.');
+ assert.deepEqual(requested,['temp2','gust']);
+ assert.match(labels['home-value-wind'].textContent,/58 km\/h/);
+ console.log('PASS: home preview uses actual gusts, full-size wind map uses mean wind, and gust forecasts remain separate.');
 }
 
 // A failed radar request must not erase a valid cloud analysis. Its symbol

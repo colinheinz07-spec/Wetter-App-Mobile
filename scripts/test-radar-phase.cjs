@@ -12,7 +12,7 @@ for(const path of (process.argv.length>2?process.argv.slice(2):['assets/app.js']
   rate:Buffer.from([100,0,200,0,100,0,0,0]).toString('base64'),phase:Buffer.from([7,3,6,0]).toString('base64')});
  const ev=s=>vm.runInContext(s,ctx);
  ev(part);
- assert.equal(ev('radarPhaseModels(time).length'),0,'observed radar must not request model phase');
+ assert.equal(ev('radarPhaseModels(time).length'),1,'a fresh model can supply an explicitly estimated phase for measured echoes');
  assert.equal(ev('radarPhaseModels(time,true).length'),1);
  ev('const models=radarPhaseModels(time,true)');
  assert.equal(ev('radarModelPhase(models,8,50)'),7);
@@ -26,8 +26,10 @@ for(const path of (process.argv.length>2?process.argv.slice(2):['assets/app.js']
  assert.equal(ev('ownRadarPixel(frame,[9,50]).code'),3);
  assert.equal(ev('ownRadarPixel(frame,[8,51]).code'),6);
  assert.equal(ev('ownRadarPixel(frame,[9,51]).code'),0);
- assert.equal(ev('ownRadarPixel({...frame,classes:null},[8,50]).code'),1);
- assert.equal(ev('ownRadarPixel({...frame,classes:null},[8,50]).estimated'),false);
+ assert.equal(ev('ownRadarPixel({...frame,classes:null,models:[]},[8,50]).code'),1);
+ assert.equal(ev('ownRadarPixel({...frame,classes:null,models:[]},[8,50]).estimated'),false);
+ assert.equal(ev('ownRadarPixel({...frame,classes:null},[8,50]).code'),7);
+ assert.equal(ev('ownRadarPixel({...frame,classes:null},[8,50]).estimated'),true);
  assert.equal(ev('ownRadarPixel({...frame,classes:null,forecast:true},[8,50]).estimated'),true);
  ctx.wet=Buffer.from([120,0,250,0,244,1,0,128]).toString('base64');
  ctx.dry=Buffer.from([0,0,0,128,200,0,0,128]).toString('base64');
@@ -41,11 +43,11 @@ for(const path of (process.argv.length>2?process.argv.slice(2):['assets/app.js']
  assert.ok(ev('ownRadarRaster(ownRadarObservation())'));
  ev('swissRadarData.time=new Date(time-6*60000).toISOString()');
  assert.equal(ev('pointRadarAt([8,50]).rate'),0);
- assert.equal(ev('pointRadarAt([9,50]).rate'),2.5);
+ assert.equal(ev('pointRadarAt([9,50])'),null,'a gap cannot be filled by a scan outside the allowed time tolerance');
  ev('swissRadarData.time=new Date(time-21*60000).toISOString()');
  assert.equal(ev('pointRadarAt([9,50])'),null);
  assert.equal(ev('pointRadarAt([8,50]).rate'),0);
  assert.ok(ev('ownRadarRaster(frame)'));
  assert.ok(!src.includes('function ensureRadarImage'));
- console.log(path+': measured phase, multi-source radar, forecast-only model fallback, raster, freshness: PASS');
+ console.log(path+': measured phase, multi-source radar, explicitly estimated model fallback, raster, freshness: PASS');
 }
