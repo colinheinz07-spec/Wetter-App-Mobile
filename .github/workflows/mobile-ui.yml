@@ -28,6 +28,8 @@ on:
       - 'scripts/test-nowcast-worker.cjs'
       - 'scripts/test-ui-responsiveness.cjs'
       - 'scripts/test-storm-tracking.cjs'
+      - 'scripts/test-storm-browser.cjs'
+      - 'scripts/test-warning-cross-browser.cjs'
       - '.github/workflows/mobile-ui.yml'
   pull_request:
 permissions:
@@ -74,6 +76,8 @@ jobs:
       - run: node scripts/test-forecast-period-details.cjs
         if: success() || failure()
       - run: node scripts/test-storm-tracking.cjs
+        if: success() || failure()
+      - run: node scripts/test-unified-hourly.cjs
         if: success() || failure()
   browser:
     runs-on: ubuntu-latest

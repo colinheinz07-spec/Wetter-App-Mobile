@@ -2571,7 +2571,7 @@ function temperatureForecastAt(point,target,now){
  if(!point||!Number.isFinite(target)||!Number.isFinite(now))return {value:NaN,frame:null,source:'Keine Temperaturprognose'};
  const lead=target-now,candidates=forecastCandidates(target,target,now,point),members=[],families=new Set();
  const fresh=d=>now-Date.parse(d.run)<=(d.model==='ICON-D2'?6:d.model==='ICON-EU'?12:modelAgeLimit(d.model))*HOUR_MS;
- candidates.sort((a,b)=>Number(fresh(b))-Number(fresh(a))||forecastPriority.indexOf(a.model)-forecastPriority.indexOf(b.model)||Number(!!b.pointNative)-Number(!!a.pointNative)||Date.parse(b.run)-Date.parse(a.run)||a.hours[1]-b.hours[1]);
+ candidates.sort((a,b)=>Number(fresh(b))-Number(fresh(a))||forecastPriority.indexOf(a.model)-forecastPriority.indexOf(b.model)||Date.parse(b.run)-Date.parse(a.run)||Number(!!b.pointNative)-Number(!!a.pointNative)||a.hours[1]-b.hours[1]);
  // A regional run that is still within its accepted age limit is preferable
  // to a coarse fallback when fresh regional input exists. Never average
  // different runs of the same model family as independent evidence.

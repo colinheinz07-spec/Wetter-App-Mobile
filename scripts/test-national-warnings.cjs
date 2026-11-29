@@ -168,3 +168,5 @@ assert.deepEqual([-7.3,7.3,-.3,-7.5,7.5].map(w.wholeTemperature),['-7','7','0','
 {const p={start:t,end:t+10800,warningVersion:3,metricVersion:2,decoded:{frost:[12,12,12]},metricPackets:{frost:Buffer.from([156,255,136,255,56,255]).toString('base64')}};const e=w.groupWarnings([p],{nx:3,ny:1},'frost',1,'active')[0];assert.match(e.summary,/-12 °C/);}
 
 {const b=Buffer.alloc(15);for(const [i,end,v] of [[0,100,0],[1,200,12],[2,300,255]]){b.writeUInt32LE(end,i*5);b[i*5+4]=v}const s='r1:1:'+b.toString('base64'),a=w.unpackRisk(s,300);assert.equal(a[99],0);assert.equal(a[100],12);assert.equal(a[299],255);assert.equal(w.packedValue(s,200,1),255);const m=Buffer.alloc(12);m.writeUInt32LE(100,0);m.writeInt16LE(-32768,4);m.writeUInt32LE(200,6);m.writeInt16LE(-75,10);const q='r1:2:'+m.toString('base64');assert.equal(w.packedValue(q,100,2),-75);assert.equal(w.unpackRisk(q,200,2)[0],-32768);}
+
+{const a=Uint8Array.from({length:40000},(_,i)=>(i+Math.floor(i/200))%2?3:0);assert.equal(w.complexMask(a,200,200,3),true);assert.equal(w.complexMask(new Uint8Array(40000).fill(3),200,200,3),false);}

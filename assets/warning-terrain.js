@@ -38,11 +38,11 @@ function sample(cache,z,lon,lat){
 function heightBand(h){return h<1000?Math.floor(h/200)*200:1000+Math.floor((h-1000)/500)*500}
 const api={tilePlan,decode,sample,heightBand};if(typeof module!=='undefined'&&module.exports){module.exports=api;return}
 const cache=new Map(),pending=new Map(),failed=new Map();
-let timer=null,serial=0,current=null,desired=null,active=0,queue=[];
+let timer=null,serial=0,current=null,desired=null,active=0,queue=[],epoch=0;
 function pump(){
  while(active<4&&queue.length){
   const q=queue.shift();if(cache.has(q.tile.key)){q.resolve(cache.get(q.tile.key));continue}
-  active++;
+  active++;const generation=epoch;
   (async()=>{
    const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),12000);
    try{
@@ -51,8 +51,8 @@ function pump(){
     if(typeof createImageBitmap==='function')im=await createImageBitmap(b,{colorSpaceConversion:'none',premultiplyAlpha:'none'});
     else im=await new Promise((resolve,reject)=>{const u=URL.createObjectURL(b),img=new Image();img.onload=()=>{URL.revokeObjectURL(u);resolve(img)};img.onerror=()=>{URL.revokeObjectURL(u);reject(Error('Elevation image'))};img.src=u});
     const c=document.createElement('canvas');c.width=im.width;c.height=im.height;const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(im,0,0);im.close?.();
-    const d=decode(ctx.getImageData(0,0,c.width,c.height).data,c.width,c.height);
-    cache.set(q.tile.key,d);failed.delete(q.tile.key);while(cache.size>64)cache.delete(cache.keys().next().value);q.resolve(d);
+    const d=decode(ctx.getImageData(0,0,c.width,c.height).data,c.width,c.height);c.width=1;c.height=1;
+    if(generation!==epoch){q.resolve(null);return}cache.set(q.tile.key,d);failed.delete(q.tile.key);while(cache.size>32)cache.delete(cache.keys().next().value);q.resolve(d);
    }catch{failed.set(q.tile.key,Date.now()+60000);q.resolve(null)}finally{clearTimeout(timeout);pending.delete(q.tile.key);active--;pump()}
   })();
  }
@@ -83,13 +83,13 @@ function paint(bounds,z,width,height,dark){
   if(heightBand(a)!==heightBand(e)||heightBand(a)!==heightBand(s)){c.data.set(dark?[222,235,244,70]:[39,56,67,72],j)}
  }
  rc.putImageData(r,0,0);cc.putImageData(c,0,0);
- return {relief:relief.toDataURL('image/png'),contours:contours.toDataURL('image/png')};
+ const result={relief:relief.toDataURL('image/png'),contours:contours.toDataURL('image/png'),zoom:z};relief.width=relief.height=contours.width=contours.height=1;return result;
 }
 function request(bounds,rect,width,height,dark,apply){
  if(!width||!height)return;
  const plan=tilePlan(bounds,width),key=[...Object.values(bounds).map(v=>v.toFixed(4)),Math.round(width),Math.round(height),dark,plan.z].join('/');
  if(current?.key===key){if(desired&&desired.key!==key){serial++;clearTimeout(timer);desired=null;}apply(current.image,rect);return}
- if(desired?.key===key){desired.apply=apply;return}
+ if(desired?.key===key){desired.apply=apply;apply(null,rect);return}
  const token=++serial;clearTimeout(timer);desired={key,apply};apply(null,rect);
  // Debounce gestures. Already in-flight tiles are reused; drop stale queued requests.
  for(const q of queue){pending.delete(q.tile.key);q.resolve(null)}queue=[];
@@ -104,5 +104,6 @@ function elevation(lon,lat){
  const plans=[...new Set([...cache.keys()].map(k=>Number(k.split('/')[0])))].sort((a,b)=>b-a);
  for(const z of plans){const h=sample(cache,z,lon,lat);if(Number.isFinite(h))return h}return NaN;
 }
-root.WeatherWarningTerrain={...api,request,elevation};
+function release(){epoch++;serial++;clearTimeout(timer);desired=null;current=null;for(const q of queue){pending.delete(q.tile.key);q.resolve(null)}queue=[];cache.clear();failed.clear()}
+root.WeatherWarningTerrain={...api,request,elevation,release};
 })(typeof globalThis==='undefined'?this:globalThis);

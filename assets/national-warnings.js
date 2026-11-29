@@ -270,9 +270,26 @@ function gridContour(values,nx,ny,threshold,exact=false){
  }
  return path;
 }
+function complexMask(values,nx,ny,threshold,exact=false,limit=12000){
+ const hit=v=>exact?v===threshold:v>=threshold&&v<=5;let edges=0;
+ for(let y=0;y<ny;y++)for(let x=0;x<nx;x++){const i=y*nx+x,a=hit(values[i]);
+  if(a!== (x>0&&hit(values[i-1])))edges++;
+  if(a!== (y>0&&hit(values[i-nx])))edges++;
+  if(edges>limit)return true;
+ }return false
+}
+function rasterMask(values,g,color,threshold,exact){
+ if(typeof document==='undefined')return '';
+ const c=document.createElement('canvas');c.width=g.nx;c.height=g.ny;
+ try{const ctx=c.getContext('2d');if(!ctx)return '';const im=ctx.createImageData(g.nx,g.ny),rgb=[1,3,5].map(i=>parseInt(color.slice(i,i+2),16));
+  for(let y=0;y<g.ny;y++)for(let x=0;x<g.nx;x++){const v=values[y*g.nx+x];if(exact?v!==threshold:v<threshold||v>5)continue;const i=((g.ny-1-y)*g.nx+x)*4;im.data[i]=rgb[0];im.data[i+1]=rgb[1];im.data[i+2]=rgb[2];im.data[i+3]=255}
+  ctx.putImageData(im,0,0);const [x,y]=project(g.west-g.step/2,g.south+(g.ny-.5)*g.step);
+  return `<image x="${x}" y="${y}" width="${g.nx*g.step*MAP_DX}" height="${g.ny*g.step*MAP_DY}" preserveAspectRatio="none" style="image-rendering:pixelated" href="${c.toDataURL('image/png')}"/>`;
+ }finally{c.width=1;c.height=1}
+}
 function contourMarkup(values,g,missing=false){
  const [x,y]=project(g.west-g.step/2,g.south-g.step/2),transform=`translate(${x} ${y}) scale(${g.step*MAP_DX} ${-g.step*MAP_DY})`;
- const make=(color,level,exact=false)=>{const d=gridContour(values,g.nx,g.ny,level,exact);return d?`<path transform="${transform}" fill-rule="evenodd" fill="${color}" d="${d}"/>`:''};
+ const make=(color,level,exact=false)=>{if(typeof document!=='undefined'&&complexMask(values,g.nx,g.ny,level,exact)){return rasterMask(values,g,color,level,exact)}const d=gridContour(values,g.nx,g.ny,level,exact);return d?`<path transform="${transform}" fill-rule="evenodd" fill="${color}" d="${d}"/>`:''};
  // One opaque colour per severity, regardless of the data source.
  return [missing?make('#85929b',255,true):'',...OWN.map((color,i)=>make(color,i+1))];
 }
@@ -287,7 +304,7 @@ const reliefCache=new WeakMap();
 function terrainMarkup(d){
  if(!d?.terrainRaw)return '';if(reliefCache.has(d))return reliefCache.get(d);
  const g=d.grid,raw=d.terrainRaw,n=g.nx*g.ny,values=Float32Array.from({length:n},(_,i)=>terrainValue(raw,i)),mask=new Uint8Array(n),[x,y]=project(g.west-g.step/2,g.south-g.step/2),transform=`translate(${x} ${y}) scale(${g.step*MAP_DX} ${-g.step*MAP_DY})`;
- const paths=heightSteps().map(h=>{for(let i=0;i<n;i++)mask[i]=values[i]>=h?1:0;const p=gridContour(mask,g.nx,g.ny,1);return p?`<path d="${p}" fill="none" stroke-width="${h%1000===0?0.8:0.4}" stroke-opacity="${h%1000===0?.45:.26}" vector-effect="non-scaling-stroke"/>`:''}).join('');
+ const paths=heightSteps().map(h=>{for(let i=0;i<n;i++)mask[i]=values[i]>=h?1:0;const p=complexMask(mask,g.nx,g.ny,1)?'':gridContour(mask,g.nx,g.ny,1);return p?`<path d="${p}" fill="none" stroke-width="${h%1000===0?0.8:0.4}" stroke-opacity="${h%1000===0?.45:.26}" vector-effect="non-scaling-stroke"/>`:''}).join('');
  const out=`<g class="nw-terrain" clip-path="url(#nw-de-clip)" pointer-events="none"><g stroke="#526775" transform="${transform}">${paths}</g></g>`;reliefCache.set(d,out);return out;
 }
 function heightQualifier(d,event,n,stage){
@@ -311,7 +328,7 @@ function heightQualifier(d,event,n,stage){
 }
 function validRisk(d){const g=d?.grid;return d?.schema===1&&(!d.overview||d.tileSize===64&&Number.isFinite(d.detailEnd))&&g&&(g.nx===481&&g.ny===411&&g.step===.02||g.nx===193&&g.ny===165&&g.step===.05||g.nx===241&&g.ny===206&&g.step===.04)&&g.west===5.5&&g.south===47&&Array.isArray(d.models)&&Array.isArray(d.periods)&&d.periods.length<=(g.step===.04?25:17)&&d.periods.every(p=>Number.isFinite(p.start)&&p.end-p.start===10800&&Object.keys(TYPES).every(k=>OPTIONAL.includes(k)&&p.layers?.[k]===undefined||packedShape(p.layers?.[k],1,g.nx*g.ny)))}
 // Export side-effect-free rules for unit tests.
-if(typeof module!=='undefined'&&module.exports){module.exports={radarKind,radarPhaseCode,eventsInWindow,alertStage,modelStage,stageMatches,groupWarnings,areaStats,modelLevel,frostLevel,legacyFrostCode,pointInRing,inPolygons,pickPeriods,cellsForPoint,validRisk,fresh,project,unproject,mapGeometry,districtAt,gridContour,contourMarkup,composeWarningAreas,heightSteps,heightQualifier,hazardTitle,wholeTemperature,packedValue,unpackRisk,pointPeriods,arraysInWindow,cityMarkup,officialKind,warningGlyph,markerCandidates,collectOfficialMarkers,selectMarkers,markerMarkup,mapView,screenMap,mapPoint,zoomMap,panMap,MAX_ZOOM,MAP_W,MAP_H,stormFresh,stormKinds,stormTitle,stormLevel,direction,stormCorridor,stormHit,normalizeOfficial};return}
+if(typeof module!=='undefined'&&module.exports){module.exports={radarKind,radarPhaseCode,eventsInWindow,alertStage,modelStage,stageMatches,groupWarnings,areaStats,modelLevel,frostLevel,legacyFrostCode,pointInRing,inPolygons,pickPeriods,cellsForPoint,validRisk,fresh,project,unproject,mapGeometry,districtAt,gridContour,contourMarkup,composeWarningAreas,complexMask,heightSteps,heightQualifier,hazardTitle,wholeTemperature,packedValue,unpackRisk,pointPeriods,arraysInWindow,cityMarkup,officialKind,warningGlyph,markerCandidates,collectOfficialMarkers,selectMarkers,markerMarkup,mapView,screenMap,mapPoint,zoomMap,panMap,MAX_ZOOM,MAP_W,MAP_H,stormFresh,stormKinds,stormTitle,stormLevel,direction,stormCorridor,stormHit,normalizeOfficial};return}
 const host=document.getElementById('national-warning');if(!host)return;
 let stage='active',filter='all',windowId='all',point=null,risk=null,watchRisk=null,errorWatch=false,stormData=null,selectedStorm=null,request=null,last=0,lastRiskCheck=0,errorR=false,errorStorm=false,showRadar=true;
 host.innerHTML=`<div class="nw-head"><div><h2>Warnlage Deutschland</h2></div><button type="button" id="nw-refresh" aria-label="Warnlage aktualisieren">↻</button></div>
@@ -336,7 +353,7 @@ function applyViewport(){
     const node=canvas.querySelector('#'+id);if(!node)continue;
     if(!href){node.removeAttribute('href');continue}node.setAttribute('x',rect.x);node.setAttribute('y',rect.y);node.setAttribute('width',rect.w);node.setAttribute('height',rect.h);node.setAttribute('href',href);
    }
-   canvas.classList.toggle('nw-terrain-ready',!!image);
+   canvas.classList.toggle('nw-terrain-ready',!!image);if(image)canvas.dataset.terrainZoom=String(image.zoom);else delete canvas.dataset.terrainZoom;
   });
  }
 }
@@ -378,7 +395,7 @@ function modelArea(periods,g,ks,collector){
  const t=now(),bounds=stage==='upcoming'?[t+86400,t+96*3600]:windowBounds(t,windowId),cacheKey=[displayRisk(t)?.generated,g.step,stage,filter,windowId,Math.floor(t/3600),...periods.map(p=>p.start)].join('/'),cached=areaCache.get(cacheKey);if(cached){for(const m of cached.markers)collector.add(m.kind,m.level,m.p);return cached.markup}
  const n=g.nx*g.ny,level=new Uint8Array(n),known=new Uint8Array(n);for(const k of ks){const hazard=new Uint8Array(n);for(const p of periods)for(const a of arraysInWindow(p,k,...bounds)){for(let i=0;i<n;i++){if(a[i]!==255)known[i]=1;if(stageMatches(a[i],stage)){const l=modelLevel(a[i]);level[i]=Math.max(level[i],l);hazard[i]=Math.max(hazard[i],l)}}}const stride=Math.max(1,Math.round(.1/g.step));for(let y=0;y<g.ny;y++)for(let x=0;x<g.nx;x++){const i=y*g.nx+x;if(hazard[i]&&((x%stride===0&&y%stride===0)||(x===0||!hazard[i-1])&&(y===0||!hazard[i-g.nx]))&&germanCell(g,i))collector.add(k,hazard[i],[g.west+x*g.step,g.south+y*g.step])}}
  for(let i=0;i<n;i++)if(!known[i])level[i]=255;
- const markup=contourMarkup(level,g,true);areaCache.set(cacheKey,{markup,markers:[...collector.byKind.values()].flatMap(m=>[...m.values()])});while(areaCache.size>2)areaCache.delete(areaCache.keys().next().value);return markup;
+ const markup=contourMarkup(level,g,true);areaCache.set(cacheKey,{markup,markers:[...collector.byKind.values()].flatMap(m=>[...m.values()])});while(areaCache.size>1)areaCache.delete(areaCache.keys().next().value);return markup;
 }
 function radarWarningArea(rows,collector,kindFilter='all'){
  const phase=radarPhaseContext(),key=radarCache.key+'|'+(phase?.time??'unknown');if(activeRadarGeometry.key!==key){const markers=[],step=.01,nx=961,ny=821,all=new Uint8Array(nx*ny),byKind=new Map();for(let y=0;y<ny;y++)for(let x=0;x<nx;x++){const p=[5.5+x*step,47+y*step],{rate,time}=radarSampleAt(rows,p),l=rate>=60?3:rate>=30?2:rate>=15?1:0,i=y*nx+x;if(!l)continue;const kind=radarKind(radarPhaseCode(phase,p,time));if(!byKind.has(kind))byKind.set(kind,new Uint8Array(nx*ny));const levels=byKind.get(kind);levels[i]=all[i]=l;if(((x%8===0&&y%8===0)||(!x||!levels[i-1])&&(!y||!levels[i-nx]))&&inGermany(p))markers.push({kind,level:l,p})}activeRadarGeometry={key,grid:{west:5.5,south:47,step,nx,ny},all,byKind,paths:new Map(),markers}}
@@ -457,6 +474,7 @@ function stormDetail(c,t,hit){const rain=c.rainMm!=null?`${stormNumber(c.rainMm,
 function clearSelection(){point=null;selectedStorm=null;$('#nw-popup').hidden=true;$('#nw-detail').innerHTML=''}
 function showDetails(){render();$('#nw-detail').scrollTop=0}
 function render(){
+ if(!document.getElementById('page-warnings')?.classList.contains('active')&&typeof MutationObserver==='function')return;
  const t=now(),r=displayRisk(t),sf=stormFresh(stormData,t);
  $('#nw-time-label').hidden=stage==='upcoming';$('#nw-radar-label').hidden=!currentRadarWindow();$('#nw-level-legend').hidden=false;host.querySelectorAll('[data-nw-stage]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.nwStage===stage)));
  $('#nw-explain').textContent=stage==='active'?'Aktive Warnprognosen · 24 h':stage==='upcoming'?'Vorläufige Warnlage · 24–96 h':'Mögliche Gefahren · 24 h';
@@ -478,7 +496,7 @@ function render(){
   const cellText=(selected?stormDetail(selected,t,hits.find(h=>h.c.id===selected.id)?.hit):'')+hits.filter(h=>h.c!==selected).map(h=>stormDetail(h.c,t,h.hit)).join('');
   const sample=currentRadarWindow()&&point&&showRadar?radarSampleAt(radarRows(),point):{rate:NaN,time:NaN},rate=sample.rate,kind=radarKind(radarPhaseCode(radarPhaseContext(),point,sample.time));
   const radarText=Number.isFinite(rate)&&rate>=15&&(filter==='all'||filter===kind)?`<p><b>Radar-Gefahrenhinweis · ${esc(({...TYPES,...RADAR_ONLY})[kind])}</b><br>${stormNumber(rate,'mm/h')} Wasseräquivalent · momentane Radarrate, keine gemessene Niederschlagsmenge oder Schneehöhe.</p>`:'';
-  const frostValue=currentRadarWindow()&&point&&(filter==='all'||filter==='frost')?globalThis.WeatherObservation?.gridValue('temp2',point):NaN;const frostText=frostValue<0?'<p><b>Aktueller Luftfrost · L'+frostLevel(frostValue)+' · DWD SYNOP</b><br>'+stormNumber(frostValue,'°C')+' · räumliche Beobachtungsanalyse, keine Prognose.</p>':'';const fog=fogWindow()&&point?globalThis.WeatherObservation?.fogAt?.(point,NaN):null, fogText=fog&&(stage==='active'&&fog.state==='observed'&&(filter==='all'||filter==='fog')||(stage==='active'||stage==='risk')&&fog.state==='risk'&&(filter==='all'||filter==='fogpotential'))?'<p><b>'+(fog.state==='observed'?'Aktuelle Nebelbeobachtung':'Aktuelles Nebelpotenzial')+'</b><br>'+esc(fog.source)+(Number.isFinite(fog.visibility)?' · '+stormNumber(fog.visibility,'m'):'')+'</p>':'';const detailPending=point&&r?.overview&&!localDetail;detail.innerHTML=heading+frostText+fogText+modelText+cellText+radarText+(detailPending?'<p>'+(localDetailError?'Örtliche Warnungsdetails derzeit nicht verfügbar. Keine Entwarnung.':'Örtliche Warnungsdetails werden geladen …')+'</p>':!modelText&&!cellText&&!radarText&&!frostText&&!fogText?'<p>Keine Gefahr angezeigt. Keine Entwarnung.</p>':'');
+  const frostValue=currentRadarWindow()&&point&&(filter==='all'||filter==='frost')?globalThis.WeatherObservation?.gridValue('temp2',point):NaN;const frostText=frostValue<0?'<p><b>Aktueller Luftfrost · L'+frostLevel(frostValue)+' · DWD SYNOP</b><br>'+stormNumber(frostValue,'°C')+' · räumliche Beobachtungsanalyse, keine Prognose.</p>':'';const fog=fogWindow()&&point?globalThis.WeatherObservation?.fogAt?.(point,NaN):null, fogText=fog&&(stage==='active'&&fog.state==='observed'&&(filter==='all'||filter==='fog')||(stage==='active'||stage==='risk')&&fog.state==='risk'&&(filter==='all'||filter==='fogpotential'))?'<p><b>'+(fog.state==='observed'?'Aktuelle Nebelbeobachtung':'Aktuelles Nebelpotenzial')+'</b><br>'+esc(fog.source)+(Number.isFinite(fog.visibility)?' · '+stormNumber(fog.visibility,'m'):'')+'</p>':'';const detailPending=point&&r?.overview&&inGermany(point)&&cellsForPoint(r.grid,point)>=0&&(!localDetail||localDetailKey!==detailKey(r,cellsForPoint(r.grid,point)));detail.innerHTML=heading+frostText+fogText+modelText+cellText+radarText+(detailPending?'<p>'+(localDetailError?'Örtliche Warnungsdetails derzeit nicht verfügbar. Keine Entwarnung.':'Örtliche Warnungsdetails werden geladen …')+'</p>':!modelText&&!cellText&&!radarText&&!frostText&&!fogText?'<p>Keine Gefahr angezeigt. Keine Entwarnung.</p>':'');
  }else{popup.hidden=true;detail.innerHTML=''}
  try{draw()}catch(e){canvas.innerHTML='';console.warn('Warnkarte: lokale Grundkarte bleibt sichtbar',e);$('#nw-sources').textContent+=' · Kartenebene konnte nicht dargestellt werden.'}
 }
@@ -527,6 +545,6 @@ async function refresh(force=false){render();if(request)return request;if(!force
 host.querySelectorAll('[data-nw-stage]').forEach(b=>b.addEventListener('click',()=>{clearSelection();stage=b.dataset.nwStage;filter='all';windowId='all';$('#nw-time').value='all';render();if(stage==='upcoming')return refreshWatch()}));$('#nw-type-tiles').addEventListener('click',e=>{const b=e.target.closest?.('[data-nw-kind]');if(b){clearSelection();filter=b.dataset.nwKind;render()}});$('#nw-time').addEventListener('change',e=>{clearSelection();windowId=e.target.value;render()});$('#nw-refresh').addEventListener('click',()=>{localDetailError=false;return stage==='upcoming'?Promise.all([refresh(true),refreshWatch(true)]):refresh(true)});$('#nw-close').addEventListener('click',()=>{clearSelection();render()});
 $('#nw-my-location').addEventListener('click',()=>{try{const p=homeLocationPoint(location);if(p){selectedStorm=null;point=p;showDetails()}}catch{}});
 $('#nw-radar').addEventListener('change',e=>{showRadar=e.target.checked;if(showRadar&&typeof refreshRadarClock==='function')Promise.resolve(refreshRadarClock()).then(render);render()});
-const page=document.getElementById('page-warnings');render();if(typeof MutationObserver==='function')new MutationObserver(()=>{if(page.classList.contains('active'))refresh();else{clearSelection();areaCache.clear();clearPackets();localDetail=null;localDetailKey='';localDetailTask=null;localDetailError=false;canvas.innerHTML='';risk=null;watchRisk=null;lastRiskCheck=0;lastWatchCheck=0;last=0;}}).observe(page,{attributes:true,attributeFilter:['class']});setInterval(()=>{if(!document.hidden&&page.classList.contains('active')){refresh();if(stage==='upcoming')refreshWatch()}},60000);if(page.classList.contains('active'))refresh();
+const page=document.getElementById('page-warnings');render();if(typeof MutationObserver==='function')new MutationObserver(()=>{if(page.classList.contains('active'))refresh();else{clearSelection();areaCache.clear();clearPackets();localDetail=null;localDetailKey='';localDetailTask=null;localDetailError=false;canvas.innerHTML='';risk=null;watchRisk=null;radarCache={key:'',rows:[]};phaseCache=null;activeRadarGeometry={key:'',path:'',markers:[]};frostCache=null;fogCache=null;globalThis.WeatherWarningTerrain?.release?.();lastRiskCheck=0;lastWatchCheck=0;last=0;}}).observe(page,{attributes:true,attributeFilter:['class']});setInterval(()=>{if(!document.hidden&&page.classList.contains('active')){refresh();if(stage==='upcoming')refreshWatch()}},60000);if(page.classList.contains('active'))refresh();
 })();
 
