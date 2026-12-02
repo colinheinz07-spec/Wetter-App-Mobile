@@ -12,14 +12,14 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy-preview:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Deploy unified hazard-specific WetterNah warning names (2026-12-02)'))
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Deploy refined WetterNah storm snow wind and freezing precipitation names (2026-12-02)'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - name: Checkout verified preview revision
         uses: actions/checkout@v4
         with:
-          ref: c40fcdffd1cf65429a44cea6a08e9ee370c3dd85
+          ref: b5412e17960edf51c76f3c78d0ca7524e5280907
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
