@@ -1,21 +1,40 @@
 'use strict';
 // GeoColour and RADOLAN have independent availability. Files are addressed by
-// verified UTC capture time; never substitute a neighbouring archive frame.
+// verified UTC capture time. Fallback captures keep their own timestamps.
 function createSatelliteArchive(scheduleMap,decodeRadarPoints){
 const satelliteArchive = 'https://raw.githubusercontent.com/colinheinz07-spec/Wetter-App-Mobile/mobile-satellite-archive/';
 const archiveCache = new Map();
 let archiveIndex, archiveIndexChecked = -Infinity, archiveIndexPending = false;
+const retentionMs = 26*3600000;
+const validStamps = (list,step,max)=>Array.isArray(list)&&list.length<=max&&list.every(t=>Number.isInteger(t)&&t%step===0);
+function validatedArchiveIndex(d){
+ if(d?.schema!==1||String(d.bounds)!=='1,44,19,58'||!validStamps(d.frames,600,160)||!validStamps(d.radar,300,310)||
+    (d.cth!==undefined&&!validStamps(d.cth,300,289))||(d.phase!==undefined&&!validStamps(d.phase,300,289)))return null;
+ const h=d.history;
+ if(!h||!validStamps(h.frames,600,157)||!validStamps(h.radar,300,313)||!validStamps(h.cth,300,313)||!validStamps(h.phase,300,313))return d;
+ // Make each source independent and preserve captures from a valid legacy list.
+ const extended={...d};
+ for(const kind of ['frames','radar','cth','phase']){
+  const stamps=[...new Set([...(d[kind]||[]),...h[kind]])].sort((a,b)=>a-b);
+  if(stamps.length<=(kind==='frames'?157:313))extended[kind]=stamps;
+ }
+ return extended;
+}
 
 function loadSatelliteIndex(){
  if(archiveIndexPending || Date.now()-archiveIndexChecked<60000)return;
  archiveIndexPending=true;
  archiveIndexChecked=Date.now();
- fetch(satelliteArchive+'index.json?v='+Math.floor(Date.now()/60000),{signal:AbortSignal.timeout(12000)})
-  .then(async res=>{
-   if(!res.ok)return;
-   const d=await res.json();
-   if(d.schema===1 && Array.isArray(d.frames)&&d.frames.length<=160&&d.frames.every(t=>Number.isInteger(t)&&t%600===0)&&Array.isArray(d.radar)&&d.radar.length<=310&&d.radar.every(t=>Number.isInteger(t)&&t%300===0) && String(d.bounds)==='1,44,19,58'&&(d.cth===undefined||Array.isArray(d.cth)&&d.cth.length<=289&&d.cth.every(t=>Number.isInteger(t)&&t%300===0))&&(d.phase===undefined||Array.isArray(d.phase)&&d.phase.length<=289&&d.phase.every(t=>Number.isInteger(t)&&t%300===0)))archiveIndex=d;
-  }).catch(()=>{}).finally(()=>{archiveIndexPending=false;scheduleMap()});
+ (async()=>{
+  for(let attempt=0;attempt<2;attempt++){
+   try{
+    const stamp=attempt?Date.now():Math.floor(Date.now()/60000);
+    const res=await fetch(satelliteArchive+'index.json?v='+stamp,{signal:AbortSignal.timeout(12000)});
+    if(res.ok){const d=validatedArchiveIndex(await res.json());if(d){archiveIndex=d;return;}}
+   }catch{}
+   if(attempt===0)await new Promise(resolve=>setTimeout(resolve,750));
+  }
+ })().finally(()=>{archiveIndexPending=false;archiveIndexChecked=Date.now();scheduleMap()});
 }
 async function readArchiveFile(kind,stamp){
  if(kind==='frames'){
@@ -40,7 +59,7 @@ function archiveFile(kind,time){
  if(!Number.isInteger(stamp)||stamp%(kind==='frames'?600:300)!==0||!['frames','radar','cth','phase'].includes(kind))return null;
  // The index is published separately from the objects. For a recent scan,
  // try the timestamped file even while the index is loading or lagging.
- if(Date.now()-time>24*3600000||time>Date.now())return null;
+ if(Date.now()-time>retentionMs||time>Date.now())return null;
  if(!archiveIndex?.[kind]?.includes(stamp)&&(kind==='cth'||kind==='phase'||Date.now()-time>45*60000))return null;
  const key=kind+'/'+stamp, existing=archiveCache.get(key);
  if(existing && (existing.value || existing.pending || Date.now()-existing.started<15000))return existing.value;
@@ -74,5 +93,14 @@ function latestRadar(minimumTime){
  const stamp=archiveIndex?.radar.filter(t=>t*1000<=Date.now()&&t*1000>=minimumTime).at(-1);
  return stamp?archiveFile('radar',stamp*1000):null;
 }
-return {file:archiveFile,atOrBefore,latest,latestRadar,pending(kind,time){return archiveIndexPending||Boolean(archiveCache.get(kind+'/'+time/1000)?.pending)},get bounds(){return archiveIndex?.bounds||[1,44,19,58]}};
+function pendingNear(kind,time,maxAge){
+ if(archiveIndexPending)return true;
+ for(const [key,entry] of archiveCache){
+  if(!entry.pending||!key.startsWith(kind+'/'))continue;
+  const age=time-Number(key.slice(kind.length+1))*1000;
+  if(age>=0&&age<=maxAge)return true;
+ }
+ return false;
+}
+return {file:archiveFile,atOrBefore,latest,latestRadar,pendingNear,pending(kind,time){return archiveIndexPending||Boolean(archiveCache.get(kind+'/'+time/1000)?.pending)},get bounds(){return archiveIndex?.bounds||[1,44,19,58]}};
 }

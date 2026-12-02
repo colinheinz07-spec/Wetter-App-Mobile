@@ -11,6 +11,15 @@ assert.equal(w.alertStage({start:t-100,end:t+100,possible:true},t),'risk');
 assert.equal(w.modelStage(11),'active');assert.equal(w.modelStage(14),'active');
 assert.equal(w.modelStage(22),'risk');assert.equal(w.modelStage(1),'risk');
 assert.equal(w.modelStage(255),null);assert.equal(w.modelStage(0),null);
+assert.equal(w.timedStage(12,t+43200,t+50000,t),'upcoming');
+assert.equal(w.timedStage(12,t+43201,t+50000,t),'risk');
+assert.equal(w.timedStage(2,t+3600,t+7200,t),'risk');
+assert.equal(w.timedStage(12,t-1,t+1,t),'active');
+assert.equal(w.timedStage(12,t-100,t,t),null);
+assert.deepEqual(w.radarHazards(.1,4),[{kind:'ice',level:2}]);
+assert.deepEqual(w.radarHazards(.1,255),[]);
+assert.deepEqual(w.radarHazards(0,4),[]);
+{const p=(start,c)=>({start,end:start+3600,decoded:{freezing:Uint8Array.from(c)},warningVersion:3});const ps=[p(t-1800,[12,0,0]),p(t+1800,[12,12,1]),p(t+5400,[0,12,1]),p(t+46800,[12,0,12])];assert.deepEqual([...w.timedGrid(ps,'freezing',3,t,'active',t,t+1).hazard],[2,0,0]);assert.deepEqual([...w.timedGrid(ps,'freezing',3,t,'upcoming',t,t+43201).hazard],[0,2,0]);assert.deepEqual([...w.timedGrid(ps,'freezing',3,t,'risk',t,t+86400).hazard],[2,0,2]);}
 const smallGrid={west:7,south:50,step:.02,nx:3,ny:2};
 const smallPeriod=(start,code,temp)=>{const b=Buffer.alloc(12);for(let i=0;i<6;i++)b.writeInt16LE(temp*10,i*2);return {start,end:start+10800,decoded:{frost:Uint8Array.from([code,code,0,code,0,0])},metricValues:{frost:b.toString('latin1')}}};
 const merged=w.groupWarnings([smallPeriod(t,11,-1),smallPeriod(t+10800,12,-6),smallPeriod(t+21600,0,2),smallPeriod(t+32400,11,-3)],smallGrid,'frost',0,'active');
@@ -46,7 +55,7 @@ assert.equal(w.inPolygons([6.5,51],[[outer,hole]]),false);
 assert.equal(w.officialKind({event:'LEICHTER SCHNEEFALL'}),'snow');
 assert.equal(w.officialKind({event:'WINDBÖEN'}),'wind');
 assert.equal(w.officialKind({event:'STARKREGEN'}),'rain');
-assert.equal(w.officialKind({event:'GEFRIERENDER REGEN'}),'freezing');
+assert.equal(w.officialKind({event:'GEFRIERENDER REGEN'}),'ice');
 assert.equal(w.officialKind({event:'GLÄTTE'}),'ice');
 assert.equal(w.officialKind({event:'FROST'}),'frost');
 assert.equal(w.officialKind({event:'SCHWERES GEWITTER'}),'storm');
@@ -111,7 +120,7 @@ assert.doesNotMatch(el('national-warning').innerHTML,/id="nw-list"/);
  const now=Math.floor(Date.now()/1000),grid={west:5.5,south:47,step:.02,nx:481,ny:411};
  const frost=Buffer.alloc(grid.nx*grid.ny),empty=Buffer.alloc(frost.length),metric=Buffer.alloc(frost.length*2);for(let i=0;i<frost.length;i++)metric.writeInt16LE(-32768,i*2);for(let y=130;y<=170;y++)for(let x=105;x<=145;x++){const i=y*grid.nx+x;frost[i]=12;metric.writeInt16LE(x<125?-40:-20,i*2)}
  const layers=Object.fromEntries(['frost','wind','heat','fog','snow','freezing','ice','rain','storm'].map(k=>[k,(k==='frost'?frost:empty).toString('base64')]));
- const metrics={frost:metric.toString('base64')},model={schema:1,generated:now,grid,models:[],periods:[{start:now-300,end:now+10500,layers,metrics},{start:now+10500,end:now+21300,layers,metrics}]};assert.equal(w.validRisk(model),true);
+ const metrics={frost:metric.toString('base64')},model={schema:1,generated:now,grid,models:[],periods:[{start:now-300,end:now+10500,layers,metrics},{start:now+10500,end:now+21300,layers,metrics},{start:now+32100,end:now+42900,layers,metrics}]};assert.equal(w.validRisk(model),true);
  let cells=[{id:'test',point:[8,50],polygons:[[[7.98,49.98],[8.02,49.98],[8.02,50.02],[7.98,50.02]]],path:[],lightning:5,speedKmh:42,rainFlag:2,rainMm:22,rainMinutes:30}];
  const wg={west:5.5,south:47,step:.04,nx:241,ny:206},wf=Buffer.alloc(wg.nx*wg.ny),we=Buffer.from(wf);for(let y=65;y<=85;y++)for(let x=52;x<=72;x++)wf[y*wg.nx+x]=11;
  const wl=Object.fromEntries(Object.keys(layers).map(k=>[k,(k==='frost'?wf:we).toString('base64')]));
@@ -127,14 +136,16 @@ assert.doesNotMatch(el('national-warning').innerHTML,/id="nw-list"/);
  handlers.get('#nw-close:click')();assert.equal(el('#nw-popup').hidden,true);assert.equal(el('#nw-detail').innerHTML,'');
  assert.match(el('#nw-type-tiles').innerHTML,/data-nw-kind="frost"/);
  handlers.get('#nw-type-tiles:click')({target:{closest:()=>({dataset:{nwKind:'frost'}})}});
- tap('[data-warning-kind]',{warningLon:'8',warningLat:'50'});assert.match(el('#nw-detail').innerHTML,/Luftfrost · L1/);
+ tap('[data-warning-kind]',{warningLon:'8',warningLat:'50'});assert.match(el('#nw-detail').innerHTML,/Leichter Frost · L1/);
  assert.match(el('#nw-detail').innerHTML,/Am ausgewählten Ort wird Luftfrost erwartet/);assert.match(el('#nw-detail').innerHTML,/-2 °C/);assert.doesNotMatch(el('#nw-detail').innerHTML,/-4 bis/);assert.match(canvas.innerHTML,/class="nw-districts"/);
- assert.equal((el('#nw-detail').innerHTML.match(/Luftfrost · L1/g)||[]).length,1);
+ assert.equal((el('#nw-detail').innerHTML.match(/Leichter Frost · L1/g)||[]).length,1);
  assert.doesNotMatch(canvas.innerHTML,/data-storm-id="test"/);
  await handlers.get('tab-upcoming:click')();
  assert.match(el('#nw-type-tiles').innerHTML,/data-nw-kind="frost"/);
- tap('[data-warning-kind]',{warningLon:'8',warningLat:'50'});assert.match(el('#nw-detail').innerHTML,/Luftfrost · L1/);
- assert.match(el('#nw-detail').innerHTML,/Möglichkeit/);
+ tap('[data-warning-kind]',{warningLon:'8',warningLat:'50'});assert.match(el('#nw-detail').innerHTML,/Leichter Frost · L1/);
+ assert.match(el('#nw-detail').innerHTML,/erwartet/);
+ await handlers.get('tab-risk:click')();await handlers.get('#nw-time:change')({target:{value:'24-96'}});
+ tap('[data-warning-kind]',{warningLon:'8',warningLat:'50'});assert.match(el('#nw-detail').innerHTML,/Möglichkeit/);
  handlers.get('tab-active:click')();assert.equal(el('#nw-popup').hidden,true);
  tap('[data-storm-id]',{stormId:'test'});cells=[];await handlers.get('#nw-refresh:click')();assert.doesNotMatch(canvas.innerHTML,/data-storm-id="test"/);assert.doesNotMatch(el('#nw-detail').innerHTML,/42 km\/h/);
  assert.equal(urls.length,5);assert.ok(urls.every(url=>!url.includes('official')&&!url.includes('Warnungen_Gemeinden')));
@@ -170,3 +181,55 @@ assert.deepEqual([-7.3,7.3,-.3,-7.5,7.5].map(w.wholeTemperature),['-7','7','0','
 {const b=Buffer.alloc(15);for(const [i,end,v] of [[0,100,0],[1,200,12],[2,300,255]]){b.writeUInt32LE(end,i*5);b[i*5+4]=v}const s='r1:1:'+b.toString('base64'),a=w.unpackRisk(s,300);assert.equal(a[99],0);assert.equal(a[100],12);assert.equal(a[299],255);assert.equal(w.packedValue(s,200,1),255);const m=Buffer.alloc(12);m.writeUInt32LE(100,0);m.writeInt16LE(-32768,4);m.writeUInt32LE(200,6);m.writeInt16LE(-75,10);const q='r1:2:'+m.toString('base64');assert.equal(w.packedValue(q,100,2),-75);assert.equal(w.unpackRisk(q,200,2)[0],-32768);}
 
 {const a=Uint8Array.from({length:40000},(_,i)=>(i+Math.floor(i/200))%2?3:0);assert.equal(w.complexMask(a,200,200,3),true);assert.equal(w.complexMask(new Uint8Array(40000).fill(3),200,200,3),false);}
+
+{const {hazardTitle,localHazardTitle,frostLevel}=require('../assets/national-warnings.js');const assert=require('node:assert/strict');assert.deepEqual([1,2,3,4,5].map(i=>hazardTitle('storm',i)),['Leichtes Gewitter','Kräftiges Gewitter','Schweres Gewitter','Schweres Unwetter','Extremes Unwetter']);assert.equal(hazardTitle('frost',frostLevel(-5)),'Leichter Frost');assert.equal(hazardTitle('frost',frostLevel(-10)),'Strenger Frost');assert.equal(hazardTitle('frost',frostLevel(-21)),'Sehr strenger Frost');assert.equal(localHazardTitle('Gewitterpotenzial',1),'Gewitterpotenzial');assert.equal(localHazardTitle('Sturm / Orkan',4),'Orkanböen');assert.deepEqual([1,2,3,4,5].map(i=>localHazardTitle('Schneefall',i)),['Leichter Schneefall','Kräftiger Schneefall','Heftiger Schneefall','Unwetterartiger Schneefall','Extremer Schneefall']);assert.equal(hazardTitle('wind',2),'Sturmböen');assert.equal(hazardTitle('freezing',2),'Eisregen / gefrierender Sprühregen');assert.equal(hazardTitle('ice',2),'Erhebliche Glättegefahr');assert.equal(hazardTitle('ice',4),'Unwetterartige Glättegefahr');assert.equal(hazardTitle('ice',5),'Extreme Glättegefahr');assert.deepEqual(require('../assets/national-warnings.js').iceCauseLabels(31),['überfrierende Nässe','Schneeglätte','Eisregen / gefrierender Sprühregen','Reifglätte','Schneematsch']);console.log('PASS: shared severity names and preserved unconfirmed hazard labels');}
+{
+ const rows=[
+  {kind:'ice',code:14,start:t+1,end:t+7200},
+  {kind:'ice',code:24,start:t-60,end:t+3600},
+  {kind:'ice',code:12,start:t-3600,end:t},
+  {kind:'snow',code:12,start:t-3600,end:t+3600},
+  {kind:'ice',code:13,start:t-3600,end:t+3600},
+ ];
+ assert.equal(w.radarIceForecastIndex(rows,t),4);
+ assert.equal(w.radarIceForecastIndex(rows.slice(0,4),t),-1);
+ assert.equal(w.radarIceForecastIndex([{kind:'ice',code:12,start:t,end:t+1}],t),0);
+ assert.equal(w.radarIceForecastIndex([],t),-1);
+ console.log('PASS: radar freezing signal is combined with active local Glätte only');
+}
+{
+ for(const [kind,p] of [['snow',modelSnow(t,2,5)],['wind',amountPeriod(t,'wind',105)],['durationrain',amountPeriod(t,'durationrain',50)]]){
+  p.warningVersion=3;
+  const forecast=w.groupWarnings([p],smallGrid,kind,0,'active')[0];
+  assert.match(forecast.summary,/werden erwartet/);
+  const risk=w.groupWarnings([p],smallGrid,kind,0,'risk',t-43201)[0];
+  assert.match(risk.summary,/möglich/);
+  assert.doesNotMatch(risk.summary,/werden erwartet|Warnzeitraum/);
+ }
+ console.log('PASS: model risks are not worded like concrete warnings beyond 12 hours');
+}
+{
+ const metric=n=>Buffer.from(Int16Array.from({length:6},()=>10*n).buffer).toString('latin1');
+ const ice=amountPeriod(t,'ice',0);
+ ice.decoded.ice[0]=14;
+ Object.assign(ice.metricValues,{iceAmount:metric(50),iceHours:metric(9)});
+ const native=(code,fields={})=>({code:Uint8Array.of(code,0,0,0,0,0),value:metric(4),...fields});
+ ice.hourlyDecoded={ice:[native(14,{iceAmount:metric(8),iceHours:metric(4)}),native(0),native(14)]};
+ const out=w.groupWarnings([ice],smallGrid,'ice',0,'active');
+ assert.equal(out.length,2);
+ assert.match(out[0].summary,/8 l\/m² in 4 h/);
+ assert.doesNotMatch(out[1].summary,/50 l\/m²|9 h|Eisansatz/);
+ assert.match(out[1].summary,/Eisregen/);
+ console.log('PASS: exactly timed ice details preserve native quantities and never inherit coarse ones');
+}
+{
+ const run=t-3600;
+ const known=w.modelCoverage({generated:t,models:[{model:'ICON-D2',run},{model:'ICON-EU',run:run-3600}]});
+ assert.equal(known.families,1);
+ assert.equal(known.runs.length,2);
+ assert.match(known.notice,/Nur eine unabhängige Modellfamilie/);
+ assert.equal(w.modelCoverage({generated:t,models:[...known.runs,{model:'IFS',run}]}).notice,'');
+ assert.match(w.modelCoverage({generated:t,models:[{model:'IFS'}]}).notice,/Modellherkunft nicht belegt/);
+ assert.equal(w.modelCoverage({generated:t,models:[{model:'IFS',run},{model:'IFS',run:run-3600}]}).families,1);
+ console.log('PASS: packet freshness does not mask missing independent model coverage');
+}

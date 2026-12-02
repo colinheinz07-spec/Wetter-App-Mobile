@@ -19,9 +19,13 @@ function radarPacket(d,now){
  return d;
 }
 const distance=(r,p)=>111.195*Math.hypot(r.lat-p[1],(r.lon-p[0])*Math.cos(p[1]*Math.PI/180));
+// At the measured site, a coarse terrain cell must not suppress a direct
+// observation. For all nearby-but-distinct points, retain the height guard.
+const sameSite=x=>x.d<=.025;
+const heightMatches=(x,height,limit=120)=>sameSite(x)||!finite(height)||x.dh<=limit;
 function nearby(rows,point,height,max=45){
  if(!point||!point.every(finite))return [];
- return rows.map(r=>({r,d:distance(r,point),dh:finite(height)?Math.abs(r.height-height):0})).filter(x=>x.d<=max&&(!finite(height)||x.dh<=250)).sort((a,b)=>a.d-b.d);
+ return rows.map(r=>({r,d:distance(r,point),dh:finite(height)?Math.abs(r.height-height):0})).filter(x=>x.d<=max&&heightMatches(x,height,250)).sort((a,b)=>a.d-b.d);
 }
 function interpolate(rows,point,height,id){
  const a=nearby(rows,point,height,id==='cloud'?65:45).filter(x=>finite(x.r.values[id])&&x.r.values[id]!==null).slice(0,8);
@@ -38,7 +42,7 @@ function latestRows(rows,at,maxAge=75*MIN,field=null){
 function current(point,height,now=Date.now()){
  if(!surface||now-surface.generated*1000>3*H)return null;
  const key=['current',revision,point?.join(','),height,Math.floor(now/MIN)].join('/');if(memo.has(key))return memo.get(key);
- const result={},localRows=nearby(surface.rows,point,height,65).map(x=>x.r);for(const id of fields){const rows=latestRows(localRows,now,75*MIN,id),near=nearby(rows,point,height,65),direct=near.find(x=>x.d<=1.5&&(!finite(height)||x.dh<=120)&&finite(x.r.values[id]));
+ const result={},localRows=nearby(surface.rows,point,height,65).map(x=>x.r);for(const id of fields){const rows=latestRows(localRows,now,75*MIN,id),near=nearby(rows,point,height,65),direct=near.find(x=>x.d<=1.5&&heightMatches(x,height)&&finite(x.r.values[id]));
   if(direct){const r=direct.r;result[id]={value:r.values[id],kind:'observation',time:r.time*1000,cell:point,analysisId:'synop/'+r.id+'/'+r.time,source:'DWD SYNOP · Messstation '+r.name+' ('+Math.round(direct.d*1000)+' m Entfernung)'};continue;}
   const value=interpolate(near.map(x=>x.r),point,height,id);if(!finite(value))continue;
   // Observation timestamps are not model valid times. Use the oldest of the
@@ -50,14 +54,14 @@ function current(point,height,now=Date.now()){
 }
 function phaseAt(point,height,now=Date.now()){
  if(!surface)return null;
- const a=nearby(latestRows(surface.rows,now,60*MIN),point,height,2).filter(x=>Number.isInteger(x.r.values.phase)&&x.r.values.phase>=2&&x.r.values.phase<=11&&(!finite(height)?x.d<=1.5:x.dh<=150));
+ const a=nearby(latestRows(surface.rows,now,60*MIN),point,height,2).filter(x=>Number.isInteger(x.r.values.phase)&&x.r.values.phase>=2&&x.r.values.phase<=11&&(!finite(height)?x.d<=1.5:heightMatches(x,height,150)));
  const r=a[0]?.r;if(!r)return null;return {code:r.values.phase,time:r.time*1000,kind:'ground',intensity:r.values.strong?'strong':undefined,source:'DWD SYNOP · '+r.name+' · beobachtete Niederschlagsart',distance:a[0].d*1000};
 }
 function series(point,height,start,end){
  if(!surface||!point)return [];
  const key=['series',revision,point.join(','),height,start,Math.floor(end/MIN)].join('/');if(memo.has(key))return memo.get(key);
  const bins=new Map();for(const {r} of nearby(surface.rows,point,height)){const time=r.time*1000;if(time<start||time>end||!finite(r.values.temp2))continue;if(!bins.has(time))bins.set(time,[]);bins.get(time).push(r);}
- const out=[...bins].sort((a,b)=>a[0]-b[0]).map(([time,rows])=>{const direct=nearby(rows,point,height,1.5).find(x=>!finite(height)||x.dh<=120);return {time,temperature:direct?.r.values.temp2??interpolate(rows,point,height,'temp2'),gust:direct?.r.values.gust??interpolate(rows,point,height,'gust')};}).filter(r=>finite(r.temperature));
+ const out=[...bins].sort((a,b)=>a[0]-b[0]).map(([time,rows])=>{const direct=nearby(rows,point,height,1.5).find(x=>heightMatches(x,height));return {time,temperature:direct?.r.values.temp2??interpolate(rows,point,height,'temp2'),gust:direct?.r.values.gust??interpolate(rows,point,height,'gust')};}).filter(r=>finite(r.temperature));
  memo.set(key,out);if(memo.size>24)memo.delete(memo.keys().next().value);return out;
 }
 // Daily extrema require genuinely local evidence. A spatial analysis from
@@ -73,9 +77,9 @@ function localTemperatureSeries(point,height,start,end){
   bins.get(time).push({r,d,dh});
  }
  return [...bins].sort((a,b)=>a[0]-b[0]).flatMap(([time,rows])=>{
-  const direct=rows.find(q=>q.d<=1.5&&(!finite(height)||q.dh<=120));
+  const direct=rows.find(q=>q.d<=1.5&&heightMatches(q,height));
   if(direct)return [{time,temperature:direct.r.values.temp2,kind:'direct',source:'DWD SYNOP · örtliche Station '+direct.r.name}];
-  const close=rows.filter(q=>q.d<=10&&(!finite(height)||q.dh<=120)).sort((a,b)=>a.d-b.d);
+  const close=rows.filter(q=>q.d<=10&&heightMatches(q,height)).sort((a,b)=>a.d-b.d);
   if(close.length<2||close[0].d>5||Math.max(...close.slice(0,4).map(q=>q.r.values.temp2))-Math.min(...close.slice(0,4).map(q=>q.r.values.temp2))>2.5)return [];
   const temperature=interpolate(close.map(q=>q.r),point,height,'temp2');
   return finite(temperature)?[{time,temperature,kind:'estimate',source:'DWD SYNOP · eng begrenzte lokale Schätzung'}]:[];
@@ -115,11 +119,11 @@ function fogPotential(t,dew,rh,wind){return [t,dew,wind].every(finite)&&t-dew>=-
 function stationFog(r){const v=r.values;return v.fog===1&&(!finite(v.visibility)||v.visibility<=1000)||finite(v.visibility)&&v.visibility<=1000&&!(v.phase>=2)&&finite(v.temp2)&&finite(v.dew)&&v.temp2-v.dew<=1&&v.temp2-v.dew>=-.5;}
 function fogStations(now=Date.now()){return surface?latestRows(surface.rows,now,60*MIN).filter(stationFog):[];}
 function fogAt(point,height,now=Date.now()){
- const direct=nearby(fogStations(now),point,height,1.5).find(x=>!finite(height)||x.dh<=120);
- if(direct){const r=direct.r;return {state:'observed',time:r.time*1000,visibility:r.values.visibility,source:'DWD SYNOP · '+r.name+' · '+(r.values.fog===1?'lokale Nebelmeldung':'geringe Sicht gemessen, Nebel wahrscheinlich')};}
- const reported=surface&&nearby(latestRows(surface.rows,now,60*MIN),point,height,1.5).find(x=>(!finite(height)||x.dh<=120)&&x.r.values.fog===1&&x.r.values.visibility>1000);
+ const direct=nearby(fogStations(now),point,height,1.5).find(x=>heightMatches(x,height));
+ if(direct){const r=direct.r,rime=r.values.fog===1&&r.values.fogRime===1;return {state:'observed',time:r.time*1000,visibility:r.values.visibility,rime,source:'DWD SYNOP · '+r.name+' · '+(rime?'Nebel mit Reifbildung gemeldet':r.values.fog===1?'lokale Nebelmeldung':'geringe Sicht gemessen, Nebel wahrscheinlich')};}
+ const reported=surface&&nearby(latestRows(surface.rows,now,60*MIN),point,height,1.5).find(x=>heightMatches(x,height)&&x.r.values.fog===1&&x.r.values.visibility>1000);
  if(reported)return {state:'risk',time:reported.r.time*1000,source:'DWD SYNOP · '+reported.r.name+' · Nebel gemeldet, Messsicht über 1000 m; örtliche Nebelbänke möglich'};
- const near=surface&&nearby(latestRows(surface.rows,now,60*MIN),point,height,1.5).find(x=>(!finite(height)||x.dh<=120)&&fogPotential(x.r.values.temp2,x.r.values.dew,x.r.values.rh2,x.r.values.wind));
+ const near=surface&&nearby(latestRows(surface.rows,now,60*MIN),point,height,1.5).find(x=>heightMatches(x,height)&&fogPotential(x.r.values.temp2,x.r.values.dew,x.r.values.rh2,x.r.values.wind));
  if(near)return {state:'risk',time:near.r.time*1000,source:'DWD SYNOP · '+near.r.name+' · nahezu gesättigte Luft und schwacher Wind; Nebel möglich, nicht bestätigt'};
  const a=['temp2','dew','rh2','wind'].map(k=>mapField(k,now));
  const [tf,df,rhf,wf]=a;

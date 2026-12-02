@@ -21,7 +21,7 @@ assert.ok(Number.isNaN(obs.interpolate(rows.slice(0,2),point,1800,'temp2')));
 const oldFetch=global.fetch;global.fetch=async url=>new Response(JSON.stringify(url.includes('analysis-map')?analysis:url.includes('satellite-cloud')?satellite:url.includes('surface')?surface:radar));
 (async()=>{try{
  await obs.refresh(null,true);
- assert.equal(obs.phaseAt(point,810,now).code,7);assert.equal(obs.phaseAt(point,1600,now),null);
+ assert.equal(obs.phaseAt(point,810,now).code,7);assert.equal(obs.phaseAt(point,1600,now).code,7,'at the station coordinate a coarse terrain mismatch cannot suppress phase');assert.equal(obs.phaseAt([10.281,47.3984],1600,now),null,'reject a mismatched nearby but distinct site');
  assert.equal(obs.localTemperatureSeries(point,810,(t-900)*1000,t*1000).at(-1).temperature,-.3,'direct nearby temperature supports daily high');
  assert.equal(obs.localTemperatureSeries([10.65,47.3984],810,(t-900)*1000,t*1000).length,0,'regional stations cannot establish exact remote daily extrema');
  assert.equal(obs.current(point,810,now).temp2.value,-.3);assert.match(obs.current(point,810,now).temp2.source,/Messstation Oberstdorf/);
@@ -33,6 +33,17 @@ const oldFetch=global.fetch;global.fetch=async url=>new Response(JSON.stringify(
  assert.ok(Number.isNaN(obs.dewpointFromHumidity(2,110)),'invalid relative humidity is not accepted');
  assert.equal(obs.fogPotential(2,1.5,96,10),true);assert.equal(obs.fogPotential(2,0,96,10),false);assert.equal(obs.fogPotential(2,1.8,99,25),false);assert.equal(obs.fogPotential(2,NaN,99,5),false);
  assert.equal(obs.fogAt([10.27,47.4],806,now).state,'risk');assert.equal(obs.stationFog({values:{temp2:1,dew:.9,visibility:200,phase:7}}),false);assert.equal(obs.stationFog({values:{fog:1,visibility:200}}),true);assert.equal(obs.stationFog({values:{fog:1,visibility:4500}}),false);
+ Object.assign(rows[0].values,{fog:1,visibility:180});
+ surface.generated=t+1;
+ await obs.refresh(null,true);
+ assert.equal(obs.fogAt(point,806,now).rime,false,'subzero fog alone does not confirm rime');
+ rows[0].values.fogRime=1;
+ surface.generated=t+2;
+ await obs.refresh(null,true);
+ assert.equal(obs.fogAt(point,806,now).rime,true,'explicit fresh present-weather evidence');
+ assert.equal(obs.current(point,1600,now).temp2.value,-.3,'same station keeps measured temperature despite mismatched DEM');
+ assert.equal(obs.fogAt(point,1600,now).rime,true,'same station keeps explicit fog report despite mismatched DEM');
+ assert.notEqual(obs.fogAt([10.281,47.3984],1600,now)?.state,'observed','valley evidence does not confirm mountain fog');
  const a=obs.accumulation([10,47],(t-600)*1000,t*1000);assert.equal(a.sum,5.5);assert.equal(a.complete,true);
  const b=obs.accumulation([10.5,47],(t-600)*1000,t*1000);assert.equal(b.sum,0);assert.equal(b.complete,false);
  const c=obs.accumulation([10,47],(t-900)*1000,t*1000);assert.equal(c.sum,5.5);assert.equal(c.complete,false);

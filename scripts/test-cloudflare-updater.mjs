@@ -67,3 +67,28 @@ try {
   console.error = originalError;
 }
 console.log("Cloudflare weather updater tests passed");
+
+const { modelFreshness, MODEL_WORKFLOWS, recoverySlot, recoverModels }=await import("../cloudflare/model-freshness.mjs");
+const when=Date.parse("2026-12-02T21:05:00Z");
+const nativePoints=MODEL_WORKFLOWS.find(x=>x.name==="native-points.yml");
+assert.equal(recoverySlot(nativePoints,when),Date.parse("2026-12-02T20:35:00Z"));
+assert.equal(recoverySlot(nativePoints,when+300000),null);
+let submitted=[];
+const published=(run,generated="2026-12-02T00:13:35Z")=>async()=>Response.json({run,generated});
+const stagnant=published("2026-12-01T21:00:00Z");
+const fresh=published("2026-12-02T18:00:00Z","2026-12-02T19:00:00Z");
+const invalid=async()=>Response.json({run:"invalid"});
+const health=await modelFreshness(when,stagnant);
+assert.ok(health.every(x=>x.products.every(p=>p.state==="stale")));
+const attempt=(fetcher,runs,scheduledMs=when)=>recoverModels({now:when,scheduledMs,
+  fetcher,status:async()=>runs,dispatch:async n=>submitted.push(n)});
+const check=result=>result.find(x=>x.value?.name==="native-points.yml")?.value.result;
+assert.equal(check(await attempt(stagnant,[])),"recovery_dispatched");
+assert.deepEqual(submitted,["native-points.yml"]);submitted=[];
+assert.equal(check(await attempt(stagnant,[{status:"in_progress",created_at:"2026-12-02T20:00:00Z"}])),"already_running");
+assert.equal(check(await attempt(stagnant,[{status:"completed",created_at:"2026-12-02T20:38:00Z"}])),"slot_already_started");
+assert.equal(check(await attempt(fresh,[])),"already_fresh");
+assert.equal(check(await attempt(invalid,[])),"unknown_freshness");
+assert.equal(check(await attempt(stagnant,[],when+300000)),"not_due");
+assert.deepEqual(submitted,[]);
+console.log("PASS model backstop: UTC slot, active/recent/fresh/missing guards; public run provenance audited");

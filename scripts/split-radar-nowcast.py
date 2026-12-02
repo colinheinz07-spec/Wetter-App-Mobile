@@ -4,6 +4,8 @@ import json
 import base64
 import datetime as dt
 import numpy as np
+import re
+import sys
 from pathlib import Path
 
 def split(packet, target):
@@ -35,6 +37,24 @@ def split(packet, target):
             (target / f'{run}-point-{x}-{y}.json.gz').write_bytes(gzip.compress(json.dumps(tile,separators=(',',':')).encode(), compresslevel=5, mtime=0))
     (target / 'index.json').write_text(json.dumps(manifest, separators=(',', ':')), encoding='utf-8')
 
+def retain_tree(lines, current_time, retention_minutes=30):
+    current = int(dt.datetime.fromisoformat(current_time).timestamp())
+    if not retention_minutes >= 25:
+        raise ValueError('Retain every run the client can still accept')
+    for line in lines:
+        match = re.fullmatch(r'100644 blob [0-9a-f]{40,64}\t(\d+)-(?:point-\d+-\d+|\d+)\.json\.gz', line.rstrip('\n'))
+        if not match:
+            continue
+        run = int(match.group(1))
+        if run % 300 == 0 and current - retention_minutes * 60 <= run < current:
+            yield line
+
+
 if __name__ == '__main__':
-    with gzip.open('data/radar-nowcast.json.gz', 'rt') as f:
-        split(json.load(f), Path('data/rv-split'))
+    if len(sys.argv) == 3 and sys.argv[1] == '--retain-tree':
+        manifest = json.loads(Path(sys.argv[2]).read_text())
+        for line in retain_tree(sys.stdin, manifest['time']):
+            sys.stdout.write(line)
+    else:
+        with gzip.open('data/radar-nowcast.json.gz', 'rt') as f:
+            split(json.load(f), Path('data/rv-split'))

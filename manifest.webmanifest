@@ -1,0 +1,19 @@
+{
+  "name": "Wetter-App",
+  "short_name": "Wetter",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#101d30",
+  "theme_color": "#101d30",
+  "lang": "de",
+  "icons": [
+    {
+      "src": "assets/app-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

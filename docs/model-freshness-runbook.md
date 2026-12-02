@@ -1,0 +1,9 @@
+# Modellfrische und ausgefallene Starts
+
+GET /health/models prüft öffentliche veröffentlichte ICON-Ortspakete, ICON-Stundenpakete und native Deutschlandkarten. Die Antwort nennt Gültigkeitslauf, Erzeugungszeit und Alter getrennt. HTTP 503 bedeutet mindestens ein veraltetes oder unlesbares Produkt, nicht automatisch ein defektes Quellmodell. Aus einem grünen Actions-Lauf folgt kein neuer Datenstand.
+
+MODEL_RECOVERY_ENABLED bleibt im Repository standardmäßig false. Kein bestehender Cloudflare-Worker muss für diese Diagnose geändert werden. Vor Aktivierung zuerst die aktuell installierte Dispatcher-Version und den bestehenden Fünf-Minuten-Cron bestätigen. Die GitHub-Berechtigung muss beschränkt auf Actions-Lesen und Dispatch für Wetter-App und vorhandene Berechtigungen für Wetter-App-Mobile sein. Token als Secret hinterlegen, nie in Git oder Chat.
+
+Der Backstop prüft drei erwartete GitHub-Zeitfenster 30 Minuten nach dem Sollstart. Nur ein nachweislich veraltetes Produkt plus kein aktiver Lauf und kein GitHub-Start seit diesem Slot erlauben einen Nachholstart. Fehlende/unklare Manifeste allein lösen nichts aus. Fehlgeschlagene Läufe werden nicht automatisch neu gestartet und müssen in Actions betrachtet werden. Die Altersgrenzen sind betriebliche Diagnoseschwellen und keine meteorologischen Validitätsgrenzen. Änderungen an den GitHub-Crons müssen mit dem UTC-Zeitplan im Backstop abgeglichen werden.
+
+Abnahme nach Freigabe: (1) unabhängige Datengrundlage prüfen; (2) neue Revision und /health/models auf einer getrennten, dispatch-deaktivierten Vorschau prüfen; (3) erst nach Zustimmung an einem ausgelassenen Slot einen abgegrenzten Nachholstart mit Actions-Protokoll beobachten; (4) reale neue Manifest-Zeit und Stichprobe in der mobilen Ortsprognose bestätigen. Ein erfolgreicher Dry-run oder Simulationsdispatch ist keine Betriebsfreigabe. Bei unerwarteten Starts die Aktivierung zurücknehmen, nicht blind weitere Läufe auslösen.

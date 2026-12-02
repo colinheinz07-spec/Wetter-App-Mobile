@@ -198,3 +198,26 @@ assert r.combine([fill(4).astype('uint8'),fill(4).astype('uint8'),fill(1).astype
 assert r.combine([fill(4).astype('uint8'),fill(4).astype('uint8'),fill(1).astype('uint8')],'ice')[0]==24
 assert r.combine([fill(5).astype('uint8'),fill(1).astype('uint8')],'ice')[0]==21
 print('PASS: ice severity requires continuous native hourly evidence and independent agreement')
+
+# A contradictory phase remains unknown and cannot manufacture a forecast
+# freezing-rain warning, nor turn into an alternative cause. A distinct earlier
+# verified freezing episode may still support pre-existing frozen wetness.
+for ww,ptype in [(66,1),(61,3),(66,5),(70,12),(69,3)]:
+    contradictory={**field(end,tground=-2,ww=ww,ptype=ptype,rh2=98,rainTotal=1),
+                   **field(0,rainTotal=0)}
+    assert r.freezing_level(contradictory,end)[0]==255
+    assert r.ice_causes(contradictory,end)[0]==0
+    assert r.ice_level(contradictory,end)[0]==255
+    assert r.ice_level(contradictory,end,causes=fill(1).astype(np.uint8))[0]==1
+assert r.freezing_level(field(end,ww=66,ptype=3),end)[0]==2
+assert r.ice_causes(field(end,ww=66,ptype=3),end)[0]==4
+print('PASS: conflicting phase is unavailable rather than a (double) freezing-rain signal')
+
+ice_data=icing_fields(4,2)
+ice_data.update({(h*3600,'temp2'):fill(-2) for h in range(5)})
+ice_models=[dict(model=m,run=0,step=.02,fields=ice_data) for m in ('ICON-D2','IFS')]
+ice_hour=r.build(0,ice_models,[10800])['periods'][0]['hourly']['ice'][0]
+assert base64.b64decode(ice_hour['code'])[0]==14
+assert np.frombuffer(base64.b64decode(ice_hour['iceAmount']),dtype='<i2')[0]==80
+assert np.frombuffer(base64.b64decode(ice_hour['iceHours']),dtype='<i2')[0]==40
+print('PASS: confirmed Level 4 hourly ice warnings carry the native 8 l/m² / 4h episode')

@@ -14,6 +14,11 @@ ctx.WeatherObservation.fogAt=()=>({state:'observed',time:now-5*60000,visibility:
 let weather=api.livePhaseWeather(null,{rate:0,time:now,source:'Radar'},null,point,now,live);
 assert.equal(weather.condition,'Dichter Nebel');
 assert.match(weather.source,/Sicht 40 m/);
+ctx.WeatherObservation.fogAt=()=>({state:'observed',time:now-5*60000,visibility:180,rime:true,source:'DWD SYNOP · Nebel mit Reifbildung gemeldet'});
+weather=api.currentCloudWeather(null,point,now,live);
+assert.equal(weather.condition,'Gefrierender Nebel');
+assert.equal(weather.icon,'66_gefrierender_nebel');
+assert.match(weather.source,/Sicht 180 m/);
 ctx.WeatherObservation.fogAt=()=>({state:'risk',time:now-5*60000,source:'ICON-D2-RUC · Taupunkt nahe Temperatur'});
 weather=api.livePhaseWeather(null,{rate:0,time:now,source:'Radar'},null,point,now,live);
 assert.equal(weather.condition,'Nebel möglich · nicht bestätigt');

@@ -1,4 +1,4 @@
-"""Build a rolling 24-hour GeoColour archive. Keep actual capture times only."""
+"""Build the 24-hour timeline archive, including a capture-lag buffer."""
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from io import BytesIO
@@ -18,7 +18,10 @@ from PIL import Image
 ROOT = 'https://view.eumetsat.int/geoserver/mtg_fd/wms'
 BOUNDS = [1, 44, 19, 58]
 STEP = 600
-RETENTION_SECONDS = 24 * 3600
+DISPLAY_SECONDS = 24 * 3600
+# The time slider is anchored to the last radar observation, not wall time.
+# Retain a buffer for delayed captures and the older fallback image at its edge.
+RETENTION_SECONDS = 26 * 3600
 
 
 def epoch(value):
@@ -144,6 +147,13 @@ def update_phase(dest, now, cutoff):
             print('HymecNG', name, str(exc)[:160], flush=True)
 
 
+def archive_index(now, history):
+    cutoff = now - DISPLAY_SECONDS
+    return dict(schema=1, bounds=BOUNDS, history=history,
+                **{kind: [stamp for stamp in stamps if stamp >= cutoff]
+                   for kind, stamps in history.items()})
+
+
 def main(dest):
     now = int(datetime.now(timezone.utc).timestamp())
     cutoff = now - RETENTION_SECONDS
@@ -192,7 +202,9 @@ def main(dest):
     phase = retained('*.phase.json.gz', '.phase.json.gz', radar_step)
     if not frames and not radar and not cth and not phase:
         raise ValueError('Neither radar nor satellite archive has valid data')
-    (dest / 'index.json').write_text(json.dumps(dict(schema=1, bounds=BOUNDS, frames=frames, radar=radar, cth=cth, phase=phase)))
+    # Preserve the schema-1 array sizes for app versions already in use.
+    history = dict(frames=frames, radar=radar, cth=cth, phase=phase)
+    (dest / 'index.json').write_text(json.dumps(archive_index(now, history)))
     print(len(frames), 'verified images;', len(radar), 'verified radar scans;', len(cth), 'verified CTH captures;', len(phase), 'verified HymecNG captures', flush=True)
 
 
