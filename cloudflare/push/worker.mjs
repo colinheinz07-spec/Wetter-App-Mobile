@@ -1,4 +1,5 @@
 import webpush from 'web-push';
+import {createECDH,randomBytes} from 'node:crypto';
 import {createSources,normalizePlaces,planNotifications,eventTitle} from './decisions.mjs';
 
 const prefix='/api/weather-push',pageSize=400,batchSize=5;
@@ -41,13 +42,11 @@ async function verifyEncryption(env){
  if(cryptoProbe?.key===env.VAPID_PUBLIC_KEY)return cryptoProbe.result;
  const result=(async()=>{
   try{
-   const keys=await crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-256'},true,['deriveBits']);
-   const pub=new Uint8Array(await crypto.subtle.exportKey('raw',keys.publicKey));
-   const b64=a=>btoa(String.fromCharCode(...a)).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'');
-   const sub={endpoint:'https://web.push.apple.com/runtime-validation-only',keys:{p256dh:b64(pub),auth:b64(crypto.getRandomValues(new Uint8Array(16)))}};
+   const keys=createECDH('prime256v1');keys.generateKeys();
+   const sub={endpoint:'https://web.push.apple.com/runtime-validation-only',keys:{p256dh:keys.getPublicKey().toString('base64url'),auth:randomBytes(16).toString('base64url')}};
    const req=encryptedRequest(sub,{test:true},env,60);
    return req.body?.length>80&&req.headers['Content-Encoding']==='aes128gcm';
-  }catch{console.warn('push runtime encryption validation failed');return false}
+  }catch(e){console.warn('push runtime encryption validation failed',e?.name||'Error',typeof e?.code==='string'&&/^[A-Z_0-9]+$/.test(e.code)?e.code:'');return false}
  })();
  cryptoProbe={key:env.VAPID_PUBLIC_KEY,result};
  return result;
