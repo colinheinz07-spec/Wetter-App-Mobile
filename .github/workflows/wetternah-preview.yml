@@ -12,14 +12,14 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy-preview:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Deploy WetterNah push registration and runtime diagnostics fix (2026-12-02)'))
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Retry WetterNah preview after encryption self-test correction (2026-12-02)'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - name: Checkout verified preview revision
         uses: actions/checkout@v4
         with:
-          ref: 4b6c667a605960bedc8d84da525150ccc36785e1
+          ref: bd3a59f0b2a1f9294e3de39b65f9a2ab4804a7af
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
