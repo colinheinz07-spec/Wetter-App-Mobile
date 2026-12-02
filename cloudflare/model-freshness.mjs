@@ -13,7 +13,9 @@ export const MODEL_WORKFLOWS=[
  {name:'native-points.yml',hours:ICON_HOURS,minute:35,sources:[point('icon-d2',7),point('icon-eu',10)]},
  {name:'ifs-data.yml',hours:[0,6,12,18],minute:45,sources:[compact('ifs',19)]},
  {name:'gfs-data.yml',hours:[4,10,16,22],minute:5,sources:[compact('gfs',16)]},
- {name:'native-maps.yml',hours:[1,7,13,19],minute:25,sources:[
+ // Production triggers currently use separate workflow-concurrency groups.
+ // Observe this wide matrix but do not add a competing recovery event.
+ {name:'native-maps.yml',hours:[1,7,13,19],minute:25,monitorOnly:true,sources:[
   native('icon-d2',10,48),native('icon-eu',12,120),native('ifs',19,360),native('gfs',16,384),
   native('ifs',19,240,''),native('gfs',16,240,''),
   native('ifs',19,240,'','point-index.json'),native('gfs',16,240,'','point-index.json')
@@ -51,6 +53,7 @@ export function recoverySlot(workflow,scheduledMs){
 export async function recoverModels({now,scheduledMs,status,dispatch,fetcher=fetch}){
  return Promise.allSettled(MODEL_WORKFLOWS.map(async w=>{
   const slot=recoverySlot(w,scheduledMs);if(slot===null)return {name:w.name,result:'not_due'};
+  if(w.monitorOnly)return {name:w.name,result:'monitor_only'};
   const rows=await Promise.all(w.sources.map(s=>inspectModelProduct(s,now,fetcher)));
   if(rows.some(x=>x.state==='unavailable'))return {name:w.name,result:'unknown_freshness'};
   if(!rows.some(x=>x.state==='stale'))return {name:w.name,result:'already_fresh'};

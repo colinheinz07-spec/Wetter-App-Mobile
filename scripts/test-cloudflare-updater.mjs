@@ -122,4 +122,10 @@ assert.deepEqual(submitted,[]);
 assert.equal(check(await attempt(stagnant,[],Date.parse("2026-12-02T19:15:00Z")),"ifs-data.yml"),"recovery_dispatched");
 assert.equal(check(await attempt(stagnant,[],Date.parse("2026-12-02T22:35:00Z")),"gfs-data.yml"),"recovery_dispatched");
 assert.deepEqual(submitted,["ifs-data.yml","gfs-data.yml"]);
+const mapsSlot = Date.parse("2026-12-02T19:55:00Z");
+const unattended=await recoverModels({now:mapsSlot,scheduledMs:mapsSlot,
+  fetcher:async()=>{throw Error("passive window must not fetch")},status:async()=>{throw Error("passive window must not query runs")},
+  dispatch:async n=>submitted.push(n)});
+assert.equal(check(unattended,"native-maps.yml"),"monitor_only");
+assert.deepEqual(submitted,["ifs-data.yml","gfs-data.yml"]);
 console.log("PASS model backstop: independent compact IFS/GFS, global/native manifests, exact UTC schedules, unavailable/malformed/active/recent protections");
