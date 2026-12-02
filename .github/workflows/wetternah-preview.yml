@@ -12,18 +12,22 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy-preview:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Deploy refined WetterNah storm snow wind and freezing precipitation names (2026-12-02)'))
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Test and deploy unified WetterNah ice warning categories (2026-12-02)'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - name: Checkout verified preview revision
         uses: actions/checkout@v4
         with:
-          ref: b5412e17960edf51c76f3c78d0ca7524e5280907
+          ref: 0a0238c323d1031b55261e323239fa1ac5afcb07
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Test meteorological icing calculation
+        run: |
+          python -m pip install numpy
+          python scripts/test-mobile-warning-ingest.py
       - run: npm install --prefix cloudflare/push --ignore-scripts --no-audit --no-fund
       - name: Test warning policy, queues and preview configuration
         run: |
