@@ -30,12 +30,38 @@ export async function deliver(subscription,events,env,t,send=fetch){
  const ttl=Math.max(1,Math.min(3600,Math.min(...events.map(e=>e.end))-t));
  return sendPayload(subscription,data,env,ttl,send);
 }
+function encryptedRequest(subscription,data,env,ttl){
+ return webpush.generateRequestDetails(subscription,JSON.stringify(data),{TTL:ttl,urgency:'high',vapidDetails:{subject:env.VAPID_SUBJECT,publicKey:env.VAPID_PUBLIC_KEY,privateKey:env.VAPID_PRIVATE_KEY}});
+}
+class PushDeliveryError extends Error{
+ constructor(code,status){super(code);this.code=code;this.providerStatus=status;}
+}
+let cryptoProbe;
+async function verifyEncryption(env){
+ if(cryptoProbe?.key===env.VAPID_PUBLIC_KEY)return cryptoProbe.result;
+ const result=(async()=>{
+  try{
+   const keys=await crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-256'},true,['deriveBits']);
+   const pub=new Uint8Array(await crypto.subtle.exportKey('raw',keys.publicKey));
+   const b64=a=>btoa(String.fromCharCode(...a)).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'');
+   const sub={endpoint:'https://web.push.apple.com/runtime-validation-only',keys:{p256dh:b64(pub),auth:b64(crypto.getRandomValues(new Uint8Array(16)))}};
+   const req=encryptedRequest(sub,{test:true},env,60);
+   return req.body?.length>80&&req.headers['Content-Encoding']==='aes128gcm';
+  }catch{console.warn('push runtime encryption validation failed');return false}
+ })();
+ cryptoProbe={key:env.VAPID_PUBLIC_KEY,result};
+ return result;
+}
 async function sendPayload(subscription,data,env,ttl,send=fetch){
  if(!validSubscription(subscription))return 'expired';
- const req=webpush.generateRequestDetails(subscription,JSON.stringify(data),{TTL:ttl,urgency:'high',vapidDetails:{subject:env.VAPID_SUBJECT,publicKey:env.VAPID_PUBLIC_KEY,privateKey:env.VAPID_PRIVATE_KEY}});
- const r=await send(req.endpoint,{method:req.method,headers:req.headers,body:req.body,redirect:'error',signal:AbortSignal.timeout(10000)});
+ let req;
+ try{req=encryptedRequest(subscription,data,env,ttl)}catch{throw new PushDeliveryError('encryption_failed')}
+ const headers={...req.headers};
+ for(const name of Object.keys(headers))if(name.toLowerCase()==='content-length')delete headers[name]; // Fetch calculates the length.
+ let r;
+ try{r=await send(req.endpoint,{method:req.method,headers,body:req.body,redirect:'error',signal:AbortSignal.timeout(10000)})}catch{throw new PushDeliveryError('provider_unreachable')}
  if(r.status===404||r.status===410)return 'expired';
- if(!r.ok)throw Error('Push provider HTTP '+r.status);
+ if(!r.ok)throw new PushDeliveryError('provider_rejected',r.status);
  return 'accepted';
 }
 // Queue messages contain hashed IDs, never subscription details or locations.
@@ -98,7 +124,10 @@ export default {
   if(origin&&!allowed)return json({error:'Origin not allowed'},403);
   if(request.method==='OPTIONS'&&allowed)return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':allowed,'Access-Control-Allow-Methods':'GET, PUT, DELETE, POST, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type','Access-Control-Max-Age':'600','Vary':'Origin'}});
   if(!configured(env))return json({enabled:false,error:'Push service not configured'},503,allowed);
-  if(url.pathname===prefix+'/config'&&request.method==='GET')return json({enabled:true,publicKey:env.VAPID_PUBLIC_KEY},200,allowed);
+  if(url.pathname===prefix+'/config'&&request.method==='GET'){
+   if(!await verifyEncryption(env))return json({enabled:false,error:'encryption_failed'},503,allowed);
+   return json({enabled:true,publicKey:env.VAPID_PUBLIC_KEY},200,allowed);
+  }
   if(url.pathname!==prefix+'/subscription'&&url.pathname!==prefix+'/test')return json({error:'Not found'},404,allowed);
   if(!allowed)return json({error:'Origin required'},403);
   const id=await identifier(request);if(!id)return json({error:'Missing subscription token'},401,allowed);
@@ -113,13 +142,13 @@ export default {
     const result=await sendPayload(JSON.parse(row.subscription),{title:'Wetter-App · Testmitteilung',body:'Dies ist nur ein Zustelltest. Keine Wetterwarnung.',url:env.APP_URL,tag:'weather-push-test',expires:t+300000},env,300);
     if(result==='expired'){await db.prepare('DELETE FROM subscribers WHERE id=? AND updated=?').bind(id,row.updated).run();return json({error:'Subscription expired'},410,allowed);}
     return json({accepted:true,delivered:false},200,allowed);
-   }catch{return json({error:'Push provider rejected test'},502,allowed);}
+   }catch(e){return json({error:e instanceof PushDeliveryError?e.code:'test_failed',...(Number.isInteger(e?.providerStatus)?{providerStatus:e.providerStatus}:{})},502,allowed);}
   }
   if(request.method==='DELETE'){await env.PUSH_DB.prepare('DELETE FROM subscribers WHERE id=?').bind(id).run();return json({enabled:false},200,allowed)}
   if(request.method!=='PUT')return json({error:'Method not allowed'},405,allowed);
   const {success}=await env.PUSH_RATE_LIMITER.limit({key:'registration:'+ (request.headers.get('CF-Connecting-IP')||id)});if(!success)return json({error:'Too many registrations'},429,allowed);
   if(!request.headers.get('Content-Type')?.startsWith('application/json'))return json({error:'JSON required'},415,allowed);
-  let data,places;try{const raw=await request.text();if(raw.length>16000)throw Error();data=JSON.parse(raw);places=normalizePlaces(data.places);if(!validSubscription(data.subscription)||!Number.isInteger(data.minLevel)||data.minLevel<2||data.minLevel>5)throw Error()}catch{return json({error:'Invalid subscription or warning preferences'},400,allowed)}
+  let data,places;try{if(Number(request.headers.get('Content-Length')||0)>16000)throw Error();const reader=request.body?.getReader(),decoder=new TextDecoder();let raw='',size=0;try{while(reader){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>16000)throw Error();raw+=decoder.decode(value,{stream:true})}raw+=decoder.decode()}finally{await reader?.cancel().catch(()=>{})}data=JSON.parse(raw);places=normalizePlaces(data.places);if(!validSubscription(data.subscription))return json({error:'invalid_push_subscription'},400,allowed);if(!Number.isInteger(data.minLevel)||data.minLevel<2||data.minLevel>5)throw Error()}catch{return json({error:'Invalid subscription or warning preferences'},400,allowed)}
   const t=Date.now(),sub=JSON.stringify({endpoint:data.subscription.endpoint,keys:data.subscription.keys});
   await env.PUSH_DB.prepare('INSERT INTO subscribers(id,subscription,places,min_level,updated) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET subscription=excluded.subscription,places=excluded.places,min_level=excluded.min_level,updated=excluded.updated,lease=0,last_cycle=0').bind(id,sub,JSON.stringify(places),data.minLevel,t).run();
   return json({enabled:true},200,allowed);

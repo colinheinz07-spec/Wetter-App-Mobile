@@ -63,9 +63,21 @@ async function main(){
    args.push('--secrets-file',file);
   }
   wrangler(args);
-  const url=cfg.vars.APP_URL,health=await fetch(url+'api/weather-push/config',{signal:AbortSignal.timeout(20000)});
-  const body=await health.json();
-  if(!health.ok||!body.enabled||typeof body.publicKey!=='string')throw Error('Deployment returned no valid push configuration.');
+  const url=cfg.vars.APP_URL;
+  let ready=false;
+  for(let i=0;i<8;i++){
+   try{
+    const health=await fetch(url+'api/weather-push/config',{headers:{Accept:'application/json',Origin:cfg.vars.APP_ORIGIN},signal:AbortSignal.timeout(15000)});
+    const type=health.headers.get('content-type')||'';
+    console.log('Live push health attempt '+(i+1)+': HTTP '+health.status+' / '+type);
+    if(health.ok&&type.includes('application/json')){
+     const body=await health.json();
+     if(body.enabled&&typeof body.publicKey==='string'&&Buffer.from(body.publicKey,'base64url').length===65){ready=true;break}
+    }
+   }catch{console.log('Live push health request failed')}
+   if(i<7)await new Promise(r=>setTimeout(r,5000));
+  }
+  if(!ready)throw Error('Deployment completed but live push configuration or encryption is not ready.');
   console.log('Preview HTTPS address: '+url);
   if(process.env.GITHUB_STEP_SUMMARY)appendFileSync(process.env.GITHUB_STEP_SUMMARY,'## Wetter-App Testversion\n\n'+url+'\n\nPush-Konfiguration erreichbar; tatsächlichen Empfang auf dem iPhone testen.\n');
  }finally{rmSync(temp,{recursive:true,force:true});rmSync(pub,{recursive:true,force:true});rmSync(configFile,{force:true})}

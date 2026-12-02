@@ -6,12 +6,18 @@ const api=()=>new URL(document.querySelector('meta[name="weather-push-api"]')?.c
 const supported=()=>location.protocol==='https:'&&'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
 const b64url=b=>btoa(String.fromCharCode(...b)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const bytes=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
-let queue=Promise.resolve(),lastSync='';
+let queue=Promise.resolve(),lastSync='',latestPrefs=null;
 function token(create=false){let t=localStorage.getItem(tokenKey);if(!t&&create){t=b64url(crypto.getRandomValues(new Uint8Array(32)));localStorage.setItem(tokenKey,t)}return t}
 async function request(path,options={}){
  const base=api(),url=new URL(path,base);if(url.protocol!=='https:'||url.origin!==base.origin)throw Error('Ungültiger Push-Dienst');
  const r=await fetch(url,{...options,credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(12000)});
- if(!r.ok)throw Error('Push-Dienst nicht erreichbar oder nicht eingerichtet');return r.json();
+ const phase=({config:'Konfiguration',subscription:options.method==='DELETE'?'Abmeldung':'Registrierung',test:'Testzustellung'})[path]||path;
+ let body;try{body=await r.json()}catch{throw Error(phase+' – Server liefert keine gültigen Daten (HTTP '+r.status+').')}
+ if(!r.ok){
+  const messages={encryption_failed:'Verschlüsselung im Zustelldienst fehlgeschlagen',provider_unreachable:'Push-Anbieter nicht erreichbar',provider_rejected:'Push-Anbieter hat die Nachricht abgelehnt',invalid_push_subscription:'Browser-Abonnement ungültig oder nicht unterstützt','No registered subscription':'Dieses Gerät ist noch nicht serverseitig registriert','Subscription expired':'Browser-Abonnement abgelaufen','Test already requested; retry after one minute':'Test bereits angefordert; frühestens nach einer Minute erneut','Invalid subscription or warning preferences':'Warnorte oder Einstellungen ungültig','Push service not configured':'Server-Konfiguration unvollständig','Origin required':'Anfrage ohne erlaubten Origin','Origin not allowed':'App-Adresse nicht zugelassen'};
+  throw Error(phase+' – '+(messages[body.error]||'Serveranfrage fehlgeschlagen')+' (HTTP '+r.status+(Number.isInteger(body.providerStatus)?', Anbieter '+body.providerStatus:'')+').');
+ }
+ return body;
 }
 async function registration(){return navigator.serviceWorker.register(new URL('warning-sw.js',document.baseURI),{scope:'./'}).then(()=>navigator.serviceWorker.ready)}
 async function enable(prefs,interactive=false){
@@ -21,7 +27,7 @@ async function enable(prefs,interactive=false){
  if(permission!=='granted')throw Error('Mitteilungsfreigabe fehlt.');
  if(!interactive&&!token())throw Error('Bitte Push einmal ausdrücklich aktivieren.');
  const places=prefs.places.map(p=>({name:p.name,lon:Math.round(p.lon*50)/50,lat:Math.round(p.lat*50)/50}));
- if(!places.length||places.length>20)throw Error('Bitte 1 bis 20 Orte in Deutschland auswählen.');
+ if(!places.length||places.length>20){if(token())await disable();throw Error('Bitte 1 bis 20 Orte in Deutschland auswählen.');}
  const config=await request('config');if(!config.enabled||!config.publicKey)throw Error('Push-Dienst noch nicht eingerichtet.');
  const reg=await registration(),key=bytes(config.publicKey);
  let sub=await reg.pushManager.getSubscription();
@@ -42,13 +48,14 @@ async function disable(){
 }
 window.WeatherPush=Object.freeze({
  set(prefs,interactive=false){
+  latestPrefs=prefs;
   // Request browser permission while the user gesture is still active.
   const permission=interactive&&prefs.enabled&&supported()&&Notification.permission==='default'?Notification.requestPermission():null;
   const work=async()=>{try{if(permission)await permission;return prefs.enabled?await enable(prefs,interactive):await disable()}catch(e){status(String(e.message||e));return false}};
   const task=queue.then(work,work);queue=task.catch(()=>{});return task;
  },
  async test(){
-  try{const t=token();if(!t)throw Error('Bitte Push zuerst aktivieren.');const result=await request('test',{method:'POST',headers:{Authorization:'Bearer '+t}});if(!result.accepted)throw Error('Zustelltest nicht angenommen.');status('Testmitteilung vom Push-Anbieter angenommen. Prüfe die Mitteilungen auf diesem Gerät.');return true}catch(e){status(String(e.message||e));return false}
+  try{await queue;if(!latestPrefs?.enabled)throw Error('Bitte Push zuerst aktivieren.');lastSync='';await enable(latestPrefs,true);const t=token();if(!t)throw Error('Bitte Push zuerst aktivieren.');const result=await request('test',{method:'POST',headers:{Authorization:'Bearer '+t}});if(!result.accepted)throw Error('Zustelltest nicht angenommen.');status('Testmitteilung vom Push-Anbieter angenommen. Prüfe die Mitteilungen auf diesem Gerät.');return true}catch(e){status(String(e.message||e));return false}
  },
  hasRegistration(){try{return !!token()}catch{return false}}
 });
