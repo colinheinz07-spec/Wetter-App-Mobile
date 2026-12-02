@@ -1,7 +1,7 @@
 name: WetterNah - Cloudflare Testversion
 on:
   workflow_dispatch:
-  # One-shot verification only; normal pushes never deploy.
+  # Explicit one-shot preview repair; normal pushes never deploy.
   push:
     branches: [main]
     paths: ['.github/workflows/wetternah-preview.yml']
@@ -12,14 +12,14 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy-preview:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Deploy WetterNah push registration and runtime diagnostics fix (2026-12-02)'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - name: Checkout verified preview revision
         uses: actions/checkout@v4
         with:
-          ref: ff42ff0d65d7feff6759464d72e9ec20b97facfc
+          ref: 4b6c667a605960bedc8d84da525150ccc36785e1
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -42,9 +42,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PUSH_CONTACT_EMAIL: ${{ secrets.PUSH_CONTACT_EMAIL }}
   verify-preview:
-    if: always() && github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && needs.deploy-preview.result == 'success') || (github.event_name == 'push' && github.event.head_commit.message == 'Verify deployed WetterNah preview without redeployment (2026-12-02)'))
+    if: github.ref == 'refs/heads/main' && needs.deploy-preview.result == 'success'
     needs: [deploy-preview]
-    # The push-only check deliberately does not require the deployment job.
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
@@ -76,6 +75,19 @@ jobs:
               if(options.r.status!==204||options.r.headers.get('access-control-allow-origin')!==origin)throw Error('Push preflight failed');
               const rejected=await get('/api/weather-push/subscription',{method:'PUT',headers:{Origin:origin,'Content-Type':'application/json'},body:'{}'});
               if(rejected.r.status!==401)throw Error('Missing token was not rejected');
+              // A temporary synthetic subscription tests real D1 registration and removal.
+              // No test notification is sent to its non-existent endpoint.
+              const token=Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
+              const k=await crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-256'},true,['deriveBits']);
+              const publicKey=Buffer.from(await crypto.subtle.exportKey('raw',k.publicKey)).toString('base64url');
+              const headers={Origin:origin,Authorization:'Bearer '+token,'Content-Type':'application/json'};
+              try{
+                const registered=await get('/api/weather-push/subscription',{method:'PUT',headers,body:JSON.stringify({subscription:{endpoint:'https://web.push.apple.com/runtime-validation-only',keys:{p256dh:publicKey,auth:Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString('base64url')}},places:[{name:'Integrationstest',lon:5.5,lat:47}],minLevel:5})});
+                if(registered.r.status!==200||JSON.parse(registered.body).enabled!==true)throw Error('Live registration failed: HTTP '+registered.r.status);
+              }finally{
+                const removed=await get('/api/weather-push/subscription',{method:'DELETE',headers});
+                if(removed.r.status!==200||JSON.parse(removed.body).enabled!==false)throw Error('Live test registration cleanup failed');
+              }
               const sw=await get('/warning-sw.js');
               if(!sw.r.ok||!sw.body.includes('showNotification'))throw Error('Service worker missing');
               console.log('PASS: deployed application and push API are reachable; real iPhone delivery still needs a device test.');
