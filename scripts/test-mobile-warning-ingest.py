@@ -181,3 +181,18 @@ with tempfile.TemporaryDirectory() as td:
     assert o['overview'] and 'metrics' not in o['periods'][0]
     with gzip.open(Path(td)/'details/risk-1-1.json.gz','rt') as f:tile=json.load(f)
     assert r.unpack_packet(tile['periods'][0]['metrics']['frost'],2,tile['grid']).tolist()==[[-100,-110]]
+
+# Multi-hour freezing-rain thresholds: hourly phase and cold surfaces, no fabricated thickness.
+def icing_fields(hours,rate):
+    return {(i*3600,k):fill(v) for i in range(hours+1) for k,v in [('ww',66),('tground',-2),('rainTotal',i*rate)]}
+for hours,rate,expected in [(3,1,3),(4,2,4),(6,2.5,5)]:
+    data=icing_fields(hours,rate)
+    lev,amount,duration=r.ice_episode(data,3600,3600)
+    assert lev[0]==expected and abs(amount[0]-hours*rate)<.01 and duration[0]==hours
+    assert r.ice_level(data,3600,3600)[0]==expected
+    broken=dict(data);broken[(7200,'tground')]=fill(2)
+    assert r.ice_episode(broken,3600,3600)[0][0]<expected
+assert r.ice_episode(icing_fields(2,20),3600,3600)[0][0]==0
+assert r.ice_causes({**field(end,tground=.5,ww=68,rainTotal=1),**field(0,rainTotal=0)},end)[0]&16
+assert r.combine([fill(4).astype('uint8'),fill(4).astype('uint8'),fill(1).astype('uint8'),fill(1).astype('uint8')],'ice')[0]==11 or r.combine([fill(4).astype('uint8'),fill(4).astype('uint8'),fill(1).astype('uint8'),fill(1).astype('uint8')],'ice')[0]==12
+print('PASS: ice severity requires continuous native hourly evidence and independent agreement')

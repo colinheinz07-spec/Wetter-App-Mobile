@@ -1,6 +1,6 @@
 import rules from '../../assets/national-warnings.js';
 
-const {TYPES,decodeRisk,groupWarnings,cellsForPoint,modelLevel,radarHazards,radarPhaseCode,stormFresh,stormHit,stormKinds,stormLevel,hazardTitle}=rules;
+const {TYPES,decodeRisk,groupWarnings,cellsForPoint,modelLevel,radarHazards,radarPhaseCode,stormFresh,stormHit,stormKinds,stormLevel,hazardTitle,iceCauseLabels}=rules;
 const ROOT='https://raw.githubusercontent.com/colinheinz07-spec/Wetter-App-Mobile/';
 export const MIN_LEVEL=2;
 export function tileKey(p){const x=Math.round((p[0]-5.5)/.02),y=Math.round((p[1]-47)/.02);return x>=0&&x<481&&y>=0&&y<411?[Math.floor(x/64),Math.floor(y/64)].join('-'):null}
@@ -39,7 +39,7 @@ export function modelDetails(kind,s={}){
   case 'frost':case 'heat':if(Number.isFinite(s.lo)&&Number.isFinite(s.hi))parts.push(range(s.lo,s.hi)+' °C');break;
   case 'fog':if(Number.isFinite(s.lo)&&s.lo>=0)parts.push('Sichtweite bis auf '+num(s.lo*1000)+' m');break;
   case 'freezing':if(total)add(s.sum,'Niederschlag','l/m² im Zeitraum');parts.push('Gefahr von Glatteis durch gefrierenden Regen oder Sprühregen');break;
-  case 'ice':{const causes=[[1,'überfrierende Nässe'],[2,'Schneeglätte'],[4,'gefrierender Regen'],[8,'Reifglätte']].filter(([b])=>s.iceCause&b).map(([,label])=>label);if(causes.length)parts.push('Ursache: '+causes.join(', '));break}
+  case 'ice':{const causes=iceCauseLabels(s.iceCause);if(causes.length)parts.push('Ursache: '+causes.join(', '));else parts.push('Ursache nicht sicher bestimmbar');if(positive(s.iceAmount)&&positive(s.iceHours))parts.push('Modelliertes Eisregenereignis: '+num(s.iceAmount)+' l/m² in '+num(s.iceHours)+' h; Eisansatz möglich, keine gemessene Eisdicke');break}
   case 'rotation':parts.push('Rotationspotenzial, keine Tornadovorhersage');break;
   case 'fogpotential':parts.push('Nebel möglich, Sichtweite nicht bestätigt');break;
  }
@@ -70,7 +70,7 @@ export function radarEvents(rate,phase,p,t){
  if(phase?.schema===1&&phase.product==='HymecNG'&&freshRadar(phase,t)&&typeof phase.classes==='string'&&Math.abs(Date.parse(phase.time)-stamp)<=300000){
   const m=cellsForPoint(phase.grid,p);if(m>=0)code=atob(phase.classes.slice(Math.floor(m/3)*4,Math.floor(m/3)*4+4)).charCodeAt(m%3);
  }
- return radarHazards(v*.12,code).map(h=>({...h,start:Math.floor(stamp/1000),end:Math.floor(stamp/1000)+1200,source:'DWD Radar / HymecNG',summary:h.kind==='ice'?'Gefrierender Niederschlag; örtliche Straßenvereisung nicht direkt gemessen.':'Aktuelle Radar-Gefahrenanalyse.',details:'Radarintensität '+num(v*.12)+' l/m²/h (aus 5 min, keine Stundensumme)'+(['freezing','ice'].includes(h.kind)?' · Glatteisgefahr; Straßenvereisung nicht gemessen':''),detailType:'Radaranalyse'}));
+ return radarHazards(v*.12,code).map(h=>({...h,start:Math.floor(stamp/1000),end:Math.floor(stamp/1000)+1200,source:'DWD Radar / HymecNG',summary:h.kind==='ice'?'Gefrierender Niederschlag; örtliche Straßenvereisung nicht direkt gemessen.':'Aktuelle Radar-Gefahrenanalyse.',details:'Radarintensität '+num(v*.12)+' l/m²/h (aus 5 min, keine Stundensumme)'+(['freezing','ice'].includes(h.kind)?' · Ursache: Eisregen / gefrierender Sprühregen; Straßenvereisung nicht gemessen':''),detailType:'Radaranalyse'}));
 }
 export function stormEvents(d,p,t){
  if(!stormFresh(d,t))return [];

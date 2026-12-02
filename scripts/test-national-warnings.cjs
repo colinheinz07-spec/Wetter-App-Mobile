@@ -16,7 +16,7 @@ assert.equal(w.timedStage(12,t+43201,t+50000,t),'risk');
 assert.equal(w.timedStage(2,t+3600,t+7200,t),'risk');
 assert.equal(w.timedStage(12,t-1,t+1,t),'active');
 assert.equal(w.timedStage(12,t-100,t,t),null);
-assert.deepEqual(w.radarHazards(.1,4),[{kind:'freezing',level:2},{kind:'ice',level:2}]);
+assert.deepEqual(w.radarHazards(.1,4),[{kind:'ice',level:2}]);
 assert.deepEqual(w.radarHazards(.1,255),[]);
 assert.deepEqual(w.radarHazards(0,4),[]);
 {const p=(start,c)=>({start,end:start+3600,decoded:{freezing:Uint8Array.from(c)},warningVersion:3});const ps=[p(t-1800,[12,0,0]),p(t+1800,[12,12,1]),p(t+5400,[0,12,1]),p(t+46800,[12,0,12])];assert.deepEqual([...w.timedGrid(ps,'freezing',3,t,'active',t,t+1).hazard],[2,0,0]);assert.deepEqual([...w.timedGrid(ps,'freezing',3,t,'upcoming',t,t+43201).hazard],[0,2,0]);assert.deepEqual([...w.timedGrid(ps,'freezing',3,t,'risk',t,t+86400).hazard],[2,0,2]);}
@@ -55,7 +55,7 @@ assert.equal(w.inPolygons([6.5,51],[[outer,hole]]),false);
 assert.equal(w.officialKind({event:'LEICHTER SCHNEEFALL'}),'snow');
 assert.equal(w.officialKind({event:'WINDBÖEN'}),'wind');
 assert.equal(w.officialKind({event:'STARKREGEN'}),'rain');
-assert.equal(w.officialKind({event:'GEFRIERENDER REGEN'}),'freezing');
+assert.equal(w.officialKind({event:'GEFRIERENDER REGEN'}),'ice');
 assert.equal(w.officialKind({event:'GLÄTTE'}),'ice');
 assert.equal(w.officialKind({event:'FROST'}),'frost');
 assert.equal(w.officialKind({event:'SCHWERES GEWITTER'}),'storm');
@@ -182,4 +182,4 @@ assert.deepEqual([-7.3,7.3,-.3,-7.5,7.5].map(w.wholeTemperature),['-7','7','0','
 
 {const a=Uint8Array.from({length:40000},(_,i)=>(i+Math.floor(i/200))%2?3:0);assert.equal(w.complexMask(a,200,200,3),true);assert.equal(w.complexMask(new Uint8Array(40000).fill(3),200,200,3),false);}
 
-{const {hazardTitle,localHazardTitle,frostLevel}=require('../assets/national-warnings.js');const assert=require('node:assert/strict');assert.deepEqual([1,2,3,4,5].map(i=>hazardTitle('storm',i)),['Leichtes Gewitter','Kräftiges Gewitter','Schweres Gewitter','Schweres Unwetter','Extremes Unwetter']);assert.equal(hazardTitle('frost',frostLevel(-5)),'Leichter Frost');assert.equal(hazardTitle('frost',frostLevel(-10)),'Strenger Frost');assert.equal(hazardTitle('frost',frostLevel(-21)),'Sehr strenger Frost');assert.equal(localHazardTitle('Gewitterpotenzial',1),'Gewitterpotenzial');assert.equal(localHazardTitle('Sturm / Orkan',4),'Orkanböen');assert.deepEqual([1,2,3,4,5].map(i=>localHazardTitle('Schneefall',i)),['Leichter Schneefall','Kräftiger Schneefall','Heftiger Schneefall','Unwetterartiger Schneefall','Extremer Schneefall']);assert.equal(hazardTitle('wind',2),'Sturmböen');assert.equal(hazardTitle('freezing',2),'Eisregen / gefrierender Sprühregen');assert.equal(hazardTitle('ice',2),'Erhebliche Glättegefahr');console.log('PASS: shared severity names and preserved unconfirmed hazard labels');}
+{const {hazardTitle,localHazardTitle,frostLevel}=require('../assets/national-warnings.js');const assert=require('node:assert/strict');assert.deepEqual([1,2,3,4,5].map(i=>hazardTitle('storm',i)),['Leichtes Gewitter','Kräftiges Gewitter','Schweres Gewitter','Schweres Unwetter','Extremes Unwetter']);assert.equal(hazardTitle('frost',frostLevel(-5)),'Leichter Frost');assert.equal(hazardTitle('frost',frostLevel(-10)),'Strenger Frost');assert.equal(hazardTitle('frost',frostLevel(-21)),'Sehr strenger Frost');assert.equal(localHazardTitle('Gewitterpotenzial',1),'Gewitterpotenzial');assert.equal(localHazardTitle('Sturm / Orkan',4),'Orkanböen');assert.deepEqual([1,2,3,4,5].map(i=>localHazardTitle('Schneefall',i)),['Leichter Schneefall','Kräftiger Schneefall','Heftiger Schneefall','Unwetterartiger Schneefall','Extremer Schneefall']);assert.equal(hazardTitle('wind',2),'Sturmböen');assert.equal(hazardTitle('freezing',2),'Eisregen / gefrierender Sprühregen');assert.equal(hazardTitle('ice',2),'Erhebliche Glättegefahr');assert.equal(hazardTitle('ice',4),'Unwetterartige Glättegefahr');assert.equal(hazardTitle('ice',5),'Extreme Glättegefahr');assert.deepEqual(require('../assets/national-warnings.js').iceCauseLabels(31),['überfrierende Nässe','Schneeglätte','Eisregen / gefrierender Sprühregen','Reifglätte','Schneematsch']);console.log('PASS: shared severity names and preserved unconfirmed hazard labels');}

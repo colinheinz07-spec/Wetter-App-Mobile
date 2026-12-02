@@ -10,7 +10,7 @@ const webpush=require('web-push');
 const t=Date.parse('2026-11-29T16:45:00Z')/1000,p=[7.84,50.56];
 const grid={west:p[0],south:p[1],step:.02,nx:1,ny:1};
 const pack=v=>Buffer.from([v]).toString('base64');
-const period=(start,code)=>({start,end:start+10800,layers:{freezing:pack(code)},frostThresholdVersion:2,warningVersion:3});
+const period=(start,code)=>({start,end:start+10800,layers:{ice:pack(code)},frostThresholdVersion:2,warningVersion:3});
 const tile={schema:1,warningPolicyVersion:2,mode:'risk',generated:t,grid,periods:[period(t+3600,12),period(t+14400,12),period(t+43201,13)]};
 let events=modelEvents(tile,p,t);
 assert.equal(events.length,1);assert.equal(events[0].level,2);assert.equal(events[0].start,t+3600);
@@ -20,7 +20,7 @@ assert.deepEqual(modelEvents({...tile,periods:[period(t+3600,2)]},p,t),[]);
 assert.equal(modelEvents({...tile,periods:[period(t+43200,12)]},p,t).length,1);
 assert.equal(modelEvents({...tile,periods:[period(t+43201,12)]},p,t).length,0);
 const rate={schema:1,product:'RY',intervalMinutes:5,time:new Date(t*1000).toISOString(),grid:{...grid,scale:.01},amount:Buffer.from([1,0]).toString('base64')},phase={schema:1,product:'HymecNG',grid,time:rate.time,classes:pack(4)};
-assert.deepEqual(radarEvents(rate,phase,p,t).map(e=>e.kind),['freezing','ice']);
+assert.deepEqual(radarEvents(rate,phase,p,t).map(e=>e.kind),['ice']);
 assert.deepEqual(radarEvents(rate,{...phase,time:new Date((t-360)*1000).toISOString()},p,t),[]);
 assert.deepEqual(radarEvents({...rate,amount:Buffer.from([0,0]).toString('base64')},phase,p,t),[]);
 const place={id:'a',name:'Freilingen',lon:p[0],lat:p[1]};
@@ -55,7 +55,7 @@ assert.equal(warningWindow(Date.parse('2026-12-02T22:30Z')/1000,Date.parse('2026
 assert.match(modelDetails('storm',{windRisk:true,gust:105,rainRisk:true,hour:42,hail:true,hailCm:3}),/105 km\/h.*42 l\/m² in 1 h.*3 cm/);
 assert.match(modelDetails('snow',{count:2,snowKnown:2,snowLo:5,snowHi:10}),/5–10 cm/);
 assert.match(modelDetails('snow',{count:2,snowKnown:1,snowLo:5,snowHi:10}),/nicht belastbar/);
-assert.match(modelDetails('ice',{iceCause:4}),/gefrierender Regen/);
+assert.match(modelDetails('ice',{iceCause:4}),/Eisregen/);
 assert.match(radarEvents(rate,phase,p,t)[0].details,/keine Stundensumme/);
 const detailed=payload([{...one,details:'Böen bis 110 km/h',detailType:'Prognose'}],env.APP_URL,t);
 assert.match(detailed.body,/Böen bis 110 km\/h/);
@@ -131,3 +131,6 @@ assert.equal(beforeTest.get(authId).state,originalState,'test does not change re
   assert.equal(denied.status,429);
  }finally{globalThis.fetch=oldFetch;sqlite.close()}
  console.log('PASS: 421-subscription pagination, queue replay, next-cycle deduplication, provider retry, expiry, registration, test notification, cooldown and opt-out.');
+
+assert.match(modelDetails('ice',{iceCause:4,iceAmount:8,iceHours:4}),/Eisregen.*8 l\/m² in 4 h.*keine gemessene Eisdicke/);
+assert.match(modelDetails('ice',{iceCause:16}),/Schneematsch/);

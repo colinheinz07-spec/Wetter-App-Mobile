@@ -2895,8 +2895,8 @@ function localWarnings(days,now,elevation=NaN,point=null){
    const radar=pointRadarAt(point,now),phase=resolveLivePhase(point,radar,now);
    if(phase&&[4,5,7].includes(phase.code)&&(phase.kind==='ground'||radar?.rate>0)){
     const source=phase.kind==='ground'?'DWD SYNOP':'DWD HymecNG',state=phase.kind==='ground'?'observed':'analysis';
-    add(phase.code===7?'Schneefall':'Gefrierender Niederschlag',phase.code===7?1:2,phase.time,now+5*60000,NaN,'',0,[source],'Aktuelle Niederschlagsanalyse; Menge separat.',state);
-    if(phase.code!==7)add('Glättegefahr',2,phase.time,now+5*60000,NaN,'',0,[source],'Gefrierender Niederschlag: lokale Straßenvereisung nicht direkt gemessen.','analysis');
+    if(phase.code===7)add('Schneefall',1,phase.time,now+5*60000,NaN,'',0,[source],'Aktuelle Niederschlagsanalyse; Menge separat.',state);
+    else add('Glättegefahr',2,phase.time,now+5*60000,NaN,'',0,[source],'Ursache: Eisregen / gefrierender Sprühregen. Lokale Straßenvereisung nicht direkt gemessen.','analysis');
    }
   }
  }
@@ -2909,13 +2909,13 @@ function localWarnings(days,now,elevation=NaN,point=null){
   if(Number.isFinite(v)&&v>=0&&v<=.5)add('Nebel',v<.05?3:v<.15?2:1,r.start,r.end,v*1000,'m',r.hours,[f.d.model],'Modellierte Sichtweite, keine bestätigte Messung. Besonders in Muldenlagen lokale Abweichungen möglich.');
   if(!(v>=0&&v<=.25)&&typeof WeatherObservation!=='undefined'&&WeatherObservation.fogPotential(t,frameVal(f,'dew'),frameHumidity(f),frameVal(f,'wind')))add('Nebelpotenzial',1,r.start,r.end,NaN,'',r.hours,[f.d.model],'Taupunkt nahe der 2-m-Temperatur und schwacher Wind; besonders in Muldenlagen. Keine bestätigte Sichtweite.','risk');
   if([95,96,99].includes(ww))single(r,'Gewitterhinweis',1,NaN,'');
-  if([56,57,66,67].includes(ww)||[3,12].includes(frameVal(f,'ptype')))single(r,'Hinweis auf gefrierenden Niederschlag',1,NaN,'');
+  if([56,57,66,67].includes(ww)||[3,12].includes(frameVal(f,'ptype')))add('Glättegefahr',1,r.start,r.end,NaN,'',r.hours,[f.d.model],'Ursache: Eisregen / gefrierender Sprühregen möglich.','risk');
   const ground=frameVal(f,'tground'),recent=intervals.filter(q=>q.end<=r.end&&q.end>=r.start-3*HOUR_MS&&q.amount>=.1);
   const liquid=recent.some(q=>[51,53,55,61,63,65,80,81,82].includes(frameVal(q.frame,'ww'))||frameVal(q.frame,'ptype')===1);
   const snowWet=recent.some(q=>[70,71,72,73,74,75,77,85,86].includes(frameVal(q.frame,'ww'))||[5,6].includes(frameVal(q.frame,'ptype')));
   const rh=frameHumidity(f);
   if(Number.isFinite(ground)&&ground<=0&&(recent.length||rh>=95)){
-   const cause=liquid?'Überfrierende Nässe möglich':snowWet?'Schneeglätte möglich':rh>=95?'Reifglätte möglich':'Glätte möglich';
+   const mixed=[68,69,83,84].includes(ww)||[7,8].includes(frameVal(f,'ptype'));const cause=mixed?'Schneematsch möglich':liquid?'Überfrierende Nässe möglich':snowWet?'Schneeglätte möglich':rh>=95?'Reifglätte möglich':'Glätte möglich';
    add('Glättepotenzial',1,r.start,r.end,ground,'°C',r.hours,[f.d.model],cause+' · modellierte Bodentemperatur '+temperatureText(ground)+' °C; Straßentemperatur und tatsächliche Nässe nicht gemessen.','risk');
   }
  }
