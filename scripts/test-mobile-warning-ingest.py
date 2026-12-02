@@ -221,3 +221,21 @@ assert base64.b64decode(ice_hour['code'])[0]==14
 assert np.frombuffer(base64.b64decode(ice_hour['iceAmount']),dtype='<i2')[0]==80
 assert np.frombuffer(base64.b64decode(ice_hour['iceHours']),dtype='<i2')[0]==40
 print('PASS: confirmed Level 4 hourly ice warnings carry the native 8 l/m² / 4h episode')
+
+# Private numerical regression, not sampled weather. When a 3-hour snapshot
+# rolls forward, true prior native hours remain accessible to diagnose ice.
+first_end=9*3600
+rolled_slot=7*3600
+expected_context=set(range(1*3600,7*3600,3600))
+assert r.native_ice_lookback([first_end])==expected_context
+assert r.native_ice_lookback([])==set()
+source={(t+4*3600,k):v for (t,k),v in icing_fields(4,2).items()}
+old_published_times={3*3600,6*3600,7*3600,8*3600,9*3600}
+old={pair:value for pair,value in source.items() if pair[0] in old_published_times}
+new={pair:value for pair,value in source.items() if pair[0] in old_published_times or pair[0] in expected_context and pair[1] in r.ICE_CONTEXT_FIELDS}
+assert r.ice_episode(old,rolled_slot,3600)[0][0]==0
+lev,amt,length=r.ice_episode(new,rolled_slot,3600)
+assert lev[0]==4 and amt[0]==8 and length[0]==4
+new.pop((5*3600,'tground'))
+assert r.ice_episode(new,rolled_slot,3600)[0][0]<4
+print('PASS: ongoing multi-hour severe icing survives snapshot rollover only with complete native evidence')
