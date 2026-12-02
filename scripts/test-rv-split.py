@@ -26,3 +26,13 @@ with tempfile.TemporaryDirectory() as d:
             got=np.frombuffer(base64.b64decode(tile['frames'][str(h)]),dtype='<i2')
             assert np.array_equal(got,a[y:y+128,x:x+128].ravel())
 print('PASS: 24 exact RV frames, 96 tile/lead combinations, edge geometry and missing values')
+
+# Publishing keeps a cached, still-valid index usable, but never repeats its index
+# or leaks unexpected old tree entries into the new snapshot.
+line=lambda name: '100644 blob '+'a'*40+'\t'+name+'\n'
+prev=line(f'{run-1800}-120.json.gz')
+near=line(f'{run-300}-point-128-0.json.gz')
+rows=[line('index.json'),prev,near,line(f'{run-2100}-5.json.gz'),line(f'{run}-5.json.gz'),
+      line(f'{run+300}-120.json.gz'),line(f'{run-600}-other.json.gz'),line(f'{run-602}-5.json.gz')]
+assert list(m.retain_tree(rows,time))==[prev,near]
+print('PASS: cached RV manifests retain their frame and point objects for 30 minutes')
