@@ -56,7 +56,7 @@ window.WeatherPush=Object.freeze({
   const task=queue.then(work,work);queue=task.catch(()=>{});return task;
  },
  async test(){
-  try{await queue;if(!latestPrefs?.enabled)throw Error('Bitte Push zuerst aktivieren.');lastSync='';await enable(latestPrefs,true);const t=token();if(!t)throw Error('Bitte Push zuerst aktivieren.');const result=await request('test',{method:'POST',headers:{Authorization:'Bearer '+t}});if(!result.accepted)throw Error('Zustelltest nicht angenommen.');status('Level-5-Gewittertest vom Push-Anbieter angenommen. Keine echte Warnung. Prüfe die Mitteilungen auf diesem Gerät.');return true}catch(e){status(String(e.message||e));return false}
+  try{await queue;if(!latestPrefs?.enabled)throw Error('Bitte Push zuerst aktivieren.');lastSync='';await enable(latestPrefs,true);const t=token();if(!t)throw Error('Bitte Push zuerst aktivieren.');const result=await request('test',{method:'POST',headers:{Authorization:'Bearer '+t}});if(!result.accepted)throw Error('Zustelltest nicht angenommen.');status('Level-5-Gewittertest mit Beispielzeit und Begleitgefahren vom Push-Anbieter angenommen. Keine echte Warnung. Prüfe die Mitteilungen auf diesem Gerät.');return true}catch(e){status(String(e.message||e));return false}
  },
  hasRegistration(){try{return !!token()}catch{return false}}
 });

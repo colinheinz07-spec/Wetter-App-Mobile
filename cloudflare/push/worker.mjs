@@ -22,10 +22,25 @@ async function identifier(request){
  const token=request.headers.get('Authorization')?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];if(!token)return null;
  const hash=await crypto.subtle.digest('SHA-256',encoder.encode(token));return Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('');
 }
+const germanTime=new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+const germanDate=new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',day:'2-digit',month:'2-digit'});
+export function warningWindow(start,end){
+ const a=new Date(start*1000),b=new Date(end*1000),da=germanDate.format(a),db=germanDate.format(b);
+ return da+(da.endsWith('.')?'':'.')+' '+germanTime.format(a)+'–'+(da===db?'':db+(db.endsWith('.')?'':'.')+' ')+germanTime.format(b)+' Uhr';
+}
 export function payload(events,appUrl,t){
- const fmt=v=>new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',weekday:'short',hour:'2-digit',minute:'2-digit'}).format(new Date(v*1000));
  const ordered=[...events].sort((a,b)=>b.level-a.level||a.start-b.start),first=ordered[0];
- return {title:'Wetterwarnung · Level '+first.level,body:ordered.slice(0,3).map(e=>e.placeName+': '+eventTitle(e.kind)+' L'+e.level+' · '+(e.start<=t?'aktuell':fmt(e.start))+' bis '+fmt(e.end)).join('\n')+(ordered.length>3?'\nWeitere Warnungen in der App.':'')+'\nEigene Gefahreneinschätzung, keine amtliche Warnung.',url:appUrl,tag:'weather-warning',expires:Math.max(...ordered.map(e=>e.end))*1000};
+ const lines=ordered.slice(0,3).map(e=>{
+  const window=warningWindow(e.start,e.end),details=e.details||'Konkrete Menge bzw. Intensität nicht belastbar verfügbar';
+  const detailWindow=Number.isFinite(e.detailStart)&&Number.isFinite(e.detailEnd)&&(e.detailStart!==e.start||e.detailEnd!==e.end)?' ('+warningWindow(e.detailStart,e.detailEnd)+')':'';
+  return e.placeName+': '+eventTitle(e.kind)+' · L'+e.level+'\n'+(e.start<=t?'Aktiv · ':'Erwartet · ')+(e.estimatedWindow?'ca. ':'')+window+'\n'+(e.detailType||'Gefahreneinschätzung')+detailWindow+': '+details;
+ });
+ const footer='\nEigene Gefahreneinschätzung, keine amtliche Warnung.';
+ let body=lines[0];
+ for(let i=1;i<lines.length;i++){if((body+'\n\n'+lines[i]+footer).length>930)break;body+='\n\n'+lines[i]}
+ const shown=body.split('\n\n').length;
+ if(ordered.length>shown)body+='\nWeitere '+(ordered.length-shown)+' Warnung(en) in der App.';
+ return {title:'WetterNah · Level '+first.level+' · '+eventTitle(first.kind),body:body+footer,url:appUrl,tag:'weather-warning',expires:Math.min(...ordered.map(e=>e.end))*1000};
 }
 export async function deliver(subscription,events,env,t,send=networkFetch){
  if(!validSubscription(subscription))return 'expired';
@@ -63,8 +78,9 @@ export function transportFailure(error){
  if(message.includes('certificate')||message.includes('tls')||message.includes('ssl'))return 'tls';
  return 'network';
 }
-export function testWarningPayload(appUrl,now=Date.now()){
- return {title:'TEST · WetterNah · Gewitter · Level 5',body:'SIMULATION – Außergewöhnlich starkes Gewitter (Level 5/5). Beispiel einer Unwetterwarnung. Keine reale Gefahr, keine amtliche Warnung und kein Handlungsbedarf.',url:appUrl,tag:'weather-push-test',expires:now+300000};
+export function testWarningPayload(appUrl,now=Date.now(),place='Testort'){
+ const start=Math.floor(now/900000)*900+900,end=start+3600;
+ return {title:'TEST · WetterNah · Gewitter · Level 5',body:'SIMULATION · '+place+'\n'+warningWindow(start,end)+' (Beispielzeit)\nBeispiel: Starkregen 60–80 l/m² in 1 h, Orkanböen 120–140 km/h, Hagel 5–7 cm, starke Blitzaktivität.\nKeine reale Gefahr, kein Handlungsbedarf.',url:appUrl,tag:'weather-push-test',expires:now+300000};
 }
 async function sendPayload(subscription,data,env,ttl,send=networkFetch){
  if(!validSubscription(subscription))return 'expired';
@@ -148,12 +164,12 @@ export default {
   if(!['PUT','DELETE','POST'].includes(request.method))return json({error:'Method not allowed'},405,allowed);
   if(url.pathname===prefix+'/test'){
    if(request.method!=='POST')return json({error:'Method not allowed'},405,allowed);
-   const t=Date.now(),db=env.PUSH_DB,row=await db.prepare('SELECT subscription,updated FROM subscribers WHERE id=?').bind(id).first();
+   const t=Date.now(),db=env.PUSH_DB,row=await db.prepare('SELECT subscription,places,updated FROM subscribers WHERE id=?').bind(id).first();
    if(!row)return json({error:'No registered subscription'},404,allowed);
    const claim=await db.prepare('UPDATE subscribers SET last_test=? WHERE id=? AND updated=? AND last_test<=?').bind(t,id,row.updated,t-60000).run();
    if(!claim.meta.changes)return json({error:'Test already requested; retry after one minute'},429,allowed);
    try{
-    const result=await sendPayload(JSON.parse(row.subscription),testWarningPayload(env.APP_URL,t),env,300);
+    const result=await sendPayload(JSON.parse(row.subscription),testWarningPayload(env.APP_URL,t,JSON.parse(row.places)?.[0]?.name||'Testort'),env,300);
     if(result==='expired'){await db.prepare('DELETE FROM subscribers WHERE id=? AND updated=?').bind(id,row.updated).run();return json({error:'Subscription expired'},410,allowed);}
     return json({accepted:true,delivered:false},200,allowed);
    }catch(e){return json({error:e instanceof PushDeliveryError?e.code:'test_failed',...(Number.isInteger(e?.providerStatus)?{providerStatus:e.providerStatus}:{}),...(e instanceof PushDeliveryError&&e.transport?{transport:e.transport}:{})},502,allowed);}
