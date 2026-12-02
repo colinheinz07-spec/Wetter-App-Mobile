@@ -206,9 +206,11 @@ def prepare_hourly(model,ends):
         temp=field_value(f,t,'temp2');gust=field_value(f,t,'gust')
         wind=levels(gust,WIND_LOW);high=levels(gust,WIND_HIGH);wind[terrain>=800]=high[terrain>=800]
         causes=ice[t]
+        ice_evidence=ice_episode(f,t,3600) if ((causes&4)>0).any() else None
         result[t]={'frost':(frost_level(temp),temp),'snow':(sl[i],snow[i]),'rain':(rl[i],rain[i]),'durationrain':(dl[i],rain[i]),'wind':(wind,gust),
                    'freezing':(freezing_level(f,t),delta(f,t,'rainTotal',3600)),
-                   'ice':(ice_level(f,t,3600,causes),causes.astype(np.float32))}
+                   'ice':(ice_level(f,t,3600,causes,episode=ice_evidence),causes.astype(np.float32)),
+                   'iceEpisode':ice_evidence if ice_evidence is not None and (ice_evidence[0]>=3).any() else None}
     return result
 
 def hourly_block(models,hourly,end,codes,pack):
@@ -216,6 +218,7 @@ def hourly_block(models,hourly,end,codes,pack):
     # at least one independent model. Coarse-only cells retain the old window.
     result={}
     times=[end-7200,end-3600,end]
+    hourly_by_model={id(m):h for m,h in zip(models,hourly)}
     for k in HOURLY_KINDS:
         usable=[]
         for m,h in zip(models,hourly):
@@ -247,10 +250,17 @@ def hourly_block(models,hourly,end,codes,pack):
             # Don't erase a coarser warning when all hourly models disagree
             # with it completely. Preserve coarse interval, not invented timing.
             values=np.full(N,np.nan,np.float32);lo=np.full(N,np.inf,np.float32);hi=np.full(N,-np.inf,np.float32)
-            for (m,rows,ok),member in sorted(zip(usable,members),key=lambda q:q[0][0]['step']):
+            for m,rows,ok in sorted(usable,key=lambda u:u[0]['step']):
                 a,v=rows[j];match=ok&(a>0)&(a<255)&np.isfinite(v)&(a>=chosen%10)
                 values=np.where(match&~np.isfinite(values),v,values)
-                lo=np.where(match,np.minimum(lo,v),lo);hi=np.where(match,np.maximum(hi,v),hi)
+                if k=='snow':
+                    lo=np.where(match,np.minimum(lo,v),lo);hi=np.where(match,np.maximum(hi,v),hi)
+                elif k=='ice':
+                    episode=hourly_by_model[id(m)][times[j]].get('iceEpisode')
+                    if episode is not None:
+                        lev,amount,hours=episode
+                        valid=match&((v.astype(np.uint8)&4)>0)&(chosen%10>=3)&(lev>=chosen%10)&np.isfinite(amount)&np.isfinite(hours)&~np.isfinite(lo)
+                        lo=np.where(valid,amount,lo);hi=np.where(valid,hours,hi)
             blocks.append((chosen,values,lo,hi))
         any_hit=np.logical_or.reduce([(a>0)&(a<255) for a,v,l,h in blocks])
         parent_hit=(codes[k]>0)&(codes[k]<255)
@@ -261,7 +271,8 @@ def hourly_block(models,hourly,end,codes,pack):
             refined &= ~((parent_hit&~any_hit)&(coverage<2))
         if not refined.any():continue
         def num(a):return pack(np.where(np.isfinite(a)&(np.abs(a)<3276),np.rint(a*10),-32768).astype('<i2'))
-        result[k]=[dict(code=pack(np.where(refined,a,254).astype(np.uint8)),value=num(np.where(refined,v,np.nan)),**({'lo':num(np.where(refined,l,np.nan)),'hi':num(np.where(refined,h,np.nan))} if k=='snow' else {})) for a,v,l,h in blocks]
+        metrics={'snow':('lo','hi'),'ice':('iceAmount','iceHours')}.get(k)
+        result[k]=[dict(code=pack(np.where(refined,a,254).astype(np.uint8)),value=num(np.where(refined,v,np.nan)),**({metrics[0]:num(np.where(refined,l,np.nan)),metrics[1]:num(np.where(refined,h,np.nan))} if metrics else {})) for a,v,l,h in blocks]
     return result
 
 def load_hail(now,ends):
@@ -352,10 +363,17 @@ def fresh_snow_cm(fields,end):
     # Temperature-dependent fresh-snow ratio; same approximation as mobile forecast.
     return np.where(water==0,0,water*np.clip(7-t*1.2,4,16)/10)
 
+def freezing_phase(fields,t):
+    """Return mutually consistent freezing phase and conflicting phase evidence."""
+    ww=field_value(fields,t,'ww');pt=field_value(fields,t,'ptype')
+    explicit=np.isin(ww,[56,57,66,67])|np.isin(pt,[3,12])
+    other=np.isin(ww,[51,53,55,61,63,65,68,69,70,71,72,73,74,75,77,80,81,82,83,84,85,86,95,96,99])|np.isin(pt,[1,5,6,7,8])
+    return explicit&~other,explicit&other
+
 def freezing_level(fields,end):
+    freeze,conflict=freezing_phase(fields,end)
     ww=field_value(fields,end,'ww');pt=field_value(fields,end,'ptype')
-    freeze=np.isin(ww,[56,57,66,67])|np.isin(pt,[3,12])
-    return categorical(np.isfinite(ww)|np.isfinite(pt),freeze,2)
+    return categorical((np.isfinite(ww)|np.isfinite(pt))&~conflict,freeze,2)
 
 # Provisional own severity criteria: liquid-equivalent freezing precipitation,
 # not ice thickness, and not an official DWD warning threshold.
@@ -364,10 +382,7 @@ def ice_episode(fields,end,seconds=10800):
     level=np.zeros(N,np.uint8);amount=np.full(N,np.nan,np.float32);duration=np.full(N,np.nan,np.float32)
     if seconds not in (3600,10800):return level,amount,duration
     def freezing(t):
-        ww=field_value(fields,t,'ww');pt=field_value(fields,t,'ptype')
-        explicit=np.isin(ww,[56,57,66,67])|np.isin(pt,[3,12])
-        conflict=np.isin(ww,[51,53,55,61,63,65,68,69,70,71,72,73,74,75,77,80,81,82,83,84,85,86,95,96,99])|np.isin(pt,[1,5,6,7,8])
-        return explicit&~conflict
+        return freezing_phase(fields,t)[0]
     # Native hourly amounts only; a 3h total must never be split or assigned to freezing rain.
     if not freezing(end).any():return level,amount,duration
     start=end-seconds
@@ -387,14 +402,16 @@ def ice_episode(fields,end,seconds=10800):
             level[hit]=severity;amount[hit]=total[hit];duration[hit]=hours
     return level,amount,duration
 
-def ice_level(fields,end,seconds=10800,causes=None):
+def ice_level(fields,end,seconds=10800,causes=None,episode=None):
     if causes is None:causes=ice_causes(fields,end,seconds)
     ground=field_value(fields,end,'tground');rh=field_value(fields,end,'rh2');precip=delta(fields,end,'rainTotal',seconds)
-    level=categorical((causes>0)|(np.isfinite(ground)&(np.isfinite(precip)|np.isfinite(rh))),causes>0)
+    _,conflict=freezing_phase(fields,end)
+    level=categorical((causes>0)|(~conflict&np.isfinite(ground)&(np.isfinite(precip)|np.isfinite(rh))),causes>0)
     level[(causes&4)>0]=2
-    severe,_,_=ice_episode(fields,end,seconds)
     hit=(causes&4)>0
-    level[hit]=np.maximum(level[hit],severe[hit])
+    if hit.any():
+        severe,_,_=episode if episode is not None else ice_episode(fields,end,seconds)
+        level[hit]=np.maximum(level[hit],severe[hit])
     return level
 
 def ice_causes(fields,end,seconds=10800):
@@ -403,17 +420,19 @@ def ice_causes(fields,end,seconds=10800):
     amount=delta(fields,end,'rainTotal',seconds);previous=delta(fields,end-seconds,'rainTotal',seconds)
     before_ww=field_value(fields,end-seconds,'ww');before_pt=field_value(fields,end-seconds,'ptype')
     frozen=ground<=0
-    freeze=np.isin(ww,[56,57,66,67])|np.isin(pt,[3,12])
+    freeze,conflict=freezing_phase(fields,end)
     snow=np.isin(ww,[68,69,70,71,72,73,74,75,77,83,84,85,86])|np.isin(pt,[5,6,7,8])
     liquid=np.isin(ww,[51,53,55,61,63,65,80,81,82,95,96,99])|np.isin(pt,[1])
     previous_liquid=np.isin(before_ww,[51,53,55,61,63,65,80,81,82,95,96,99])|np.isin(before_pt,[1])
-    previous_freeze=np.isin(before_ww,[56,57,66,67])|np.isin(before_pt,[3,12])
+    previous_freeze,previous_conflict=freezing_phase(fields,end-seconds)
+    previous_liquid &= ~previous_conflict
     wet=frozen&~freeze&~snow&((liquid&(amount>=.1))|(previous_liquid&(previous>=.1))|previous_freeze)
     mixed=np.isin(ww,[68,69,83,84])|np.isin(pt,[7,8])
     slush=mixed&~freeze&(amount>=.1)&np.isfinite(ground)&(ground<=1)
     snow_ice=frozen&snow&~mixed&~freeze&((amount>=.1)|np.isin(ww,[70,71,72,73,74,75,77,85,86]))
     rime=frozen&(rh>=95)&~wet&~snow_ice&~freeze&~slush
-    return wet.astype(np.uint8)|(snow_ice.astype(np.uint8)<<1)|(freeze.astype(np.uint8)<<2)|(rime.astype(np.uint8)<<3)|(slush.astype(np.uint8)<<4)
+    # Do not silently reinterpret conflicting phase as snow, rain or rime.
+    return np.where(conflict,0,wet.astype(np.uint8)|(snow_ice.astype(np.uint8)<<1)|(freeze.astype(np.uint8)<<2)|(rime.astype(np.uint8)<<3)|(slush.astype(np.uint8)<<4)).astype(np.uint8)
 
 def ice_series(fields,times,seconds):
     """Track modeled freezing wetness while continuous modeled surface is frozen.

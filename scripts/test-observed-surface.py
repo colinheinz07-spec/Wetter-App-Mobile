@@ -33,6 +33,18 @@ feature['properties']['presentWeather']['value']='RAIN_NOT_FREEZING'
 assert api['decode'](doc,now)[0]['values']['phase']==3
 feature['properties']['presentWeather']['value']='SNOW_NOT_AT_TIME_OF_OBSERVATION'
 assert 'phase' not in api['decode'](doc,now)[0]['values']
+for raw,expect_fog,expect_rime in [
+    ('FOG, DEPOSITING RIME',True,True),
+    ('FOG_OR_ICE_FOG_DEPOSITING_RIME',True,True),
+    ('FOG, NOT DEPOSITING RIME',True,False),
+    ('FOG',True,False),
+    ('FOG, DEPOSITING RIME IN THE PAST HOUR',False,False),
+    ('FREEZING FOG IN THE VICINITY',False,False),
+]:
+    feature['properties']['presentWeather']['value']=raw
+    observed=api['decode'](doc,now)[0]['values']
+    assert bool(observed.get('fog'))==expect_fog,(raw,observed)
+    assert bool(observed.get('fogRime'))==expect_rime,(raw,observed)
 feature['properties']['airTemperature']['value']=True
 assert 'temp2' not in api['decode'](doc,now)[0]['values']
 feature['properties']['hour']['value']=23

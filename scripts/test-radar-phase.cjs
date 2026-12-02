@@ -2,7 +2,7 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
 for(const path of (process.argv.length>2?process.argv.slice(2):['assets/app.js'])){
  const src=fs.readFileSync(path,'utf8');
  const cut=(a,b)=>src.slice(src.indexOf(a),src.indexOf(b,src.indexOf(a)));
- const part=cut('function phaseCodeFromModel','function localRadarPhaseDetail')+cut('const radarModelCellCache=','function refreshOwnRadarViews');
+ const part=cut('function radarAdvectedIndex(','let radarMotionState=')+cut('function phaseCodeFromModel','function localRadarPhaseDetail')+cut('const radarModelCellCache=','function refreshOwnRadarViews');
  const now=Date.now(),time=now-300000,run=new Date(now-3600000).toISOString(),g={nx:2,ny:2,west:8,south:50,step:1,scale:.01,missing:-32768};
  const canvas=()=>({getContext(){return {createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),putImageData(im){this.im=im}}}});
  const ctx=vm.createContext({console,Date,Math,Number,Map,Set,Uint8Array,Uint32Array,Uint8ClampedArray,atob,document:{createElement:canvas},now,time,run,g,

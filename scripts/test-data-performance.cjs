@@ -142,13 +142,11 @@ const server=http.createServer((req,res)=>{
   await page.waitForFunction(()=>document.querySelector('#map-data-notice').textContent==='Beobachtung');
   await page.waitForFunction(()=>WeatherObservation.cloudField()&&document.querySelector('#map-valid').textContent.includes('Radar:')&&!document.querySelector('#map-valid').textContent.includes('Radar: keine Daten'));
   assert.match(await page.locator('#map-layer-title').innerText(),/Satellitenwolken \+ Niederschlagsradar/);
-  assert.match(await page.locator('#radar-type-legend').innerText(),/Art unbekannt/);
-  const satelliteColors=await canvasColors();
-  const wetSamples=Object.entries(satelliteColors).filter(([rgb])=>{
-   const [red,green,blue]=rgb.split(',').map(Number);
-   return (red>green+40&&blue>green+30)||(blue>green+25&&green>red+30); // snow or wet radar without a matching phase cell
-  }).reduce((total,[,count])=>total+count,0);
-  assert.ok(wetSamples>100,'satellite must show measured precipitation over the cloud image');
+  assert.match(await page.locator('#radar-type-legend').innerText(),/Art nicht bestimmt|Art unbekannt/);
+  // Wait for the actual asynchronous radar raster, not just the scan timestamp.
+  // Recognise the wet-pixel palette (snow/pink, rain/blue, unclassified/cyan,
+  // freezing/orange), not the neutral underlying satellite cloud field.
+  await page.waitForFunction(()=>{const c=document.querySelector('#model-canvas'),a=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let wet=0;for(let y=5;y<25;y++)for(let x=5;x<25;x++){const i=(Math.floor(y*c.height/30)*c.width+Math.floor(x*c.width/30))*4,[r,g,b]=[a[i],a[i+1],a[i+2]];if((r>g+40&&b>g+30)||(b>g+25&&g>r+30)||(g>r+70&&b>g+15)||(r>b+80&&g>b+30))wet++}return wet>100},{},{timeout:15000});
 
   await page.locator('[data-full-layer="doppler"]').click();
   await page.waitForFunction(()=>document.querySelector('#map-layer-title').textContent.includes('Doppler')&&document.querySelector('#map-data-notice').textContent==='Beobachtung');

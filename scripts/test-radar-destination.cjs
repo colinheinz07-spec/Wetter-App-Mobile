@@ -28,7 +28,7 @@ function testRadarDestination(source, decode){
  `const Date=class extends RealDate {static now(){return clock;}};
  const nowcastMapFrames=mock.frames,nowcastFramePending=mock.pending;
  const fetchNowcastMapFrame=d=>mock.requested.push(d.getTime());
- const radarPhaseModels=()=>[mock.model];
+ const radarTransportFor=()=>mock.transport??null;
  const satelliteTimelineAnchor=mock.anchor,satelliteRadarBasis=()=>mock.baseFrame;
  const radarMotionForBasis=()=>mock.motion,radarMotionState={key:'motion'};
  const packedCell=(s,n)=>{const b=atob(s);return (b.charCodeAt(2*n)|b.charCodeAt(2*n+1)<<8)<<16>>16};
@@ -46,11 +46,12 @@ function testRadarDestination(source, decode){
  const originalClasses=mock.baseFrame.classes;mock.baseFrame.classes=null;
  const fc=api.observedRadarForecast(valid);mock.baseFrame.classes=originalClasses;
  eq(fc.source.startsWith('DWD RV'),true,'fresh RV preferred');
- eq(fc.classes,null,'observed phase not transported');
+ eq(fc.classes,null,'RV does not carry phase');
+ eq(fc.models.length,0,'numerical weather models are excluded from satellite nowcast');
  eq(fc.time,valid,'exact valid time');
- points.forEach((p,i)=>{const v=api.ownRadarPixel(fc,p);eq(v.code,[3,5,7,1][i],'point phase '+i);eq(Math.round(v.rate*100),1200,'RV rate unchanged '+i);});
+ points.forEach((p,i)=>{const v=api.ownRadarPixel(fc,p);eq(v.code,1,'no observed phase means unknown '+i);eq(Math.round(v.rate*100),1200,'RV rate unchanged '+i);});
  const rgba=new Uint8Array(api.radarWorkerPaint(fc,'radar',api.ownRadarColors,300000));
- points.forEach((p,i)=>{const ix=((1-Math.floor(i/2))*2+i%2)*4,hex=api.ownRadarColors[[3,5,7,1][i]][3],rgb=parseInt(hex.slice(1),16);eq(rgba[ix],rgb>>16,'worker red '+i);eq(rgba[ix+1],rgb>>8&255,'worker green '+i);eq(rgba[ix+2],rgb&255,'worker blue '+i);});
+ points.forEach((p,i)=>{const ix=((1-Math.floor(i/2))*2+i%2)*4,hex=api.ownRadarColors[1][3],rgb=parseInt(hex.slice(1),16);eq(rgba[ix],rgb>>16,'worker red '+i);eq(rgba[ix+1],rgb>>8&255,'worker green '+i);eq(rgba[ix+2],rgb&255,'worker blue '+i);});
  const missing={...fc,amount:'AAAAAGQAAIA='};
  eq(api.ownRadarPixel(missing,points[0]).rate,0,'dry stays dry');
  eq(api.ownRadarPixel(missing,points[0]).code,0,'dry phase');
@@ -63,22 +64,22 @@ function testRadarDestination(source, decode){
  mock.frames.set(valid,{...rv,time:valid+300000});
  eq(api.observedRadarForecast(valid).forecast,undefined,'wrong valid time rejected');
  eq(mock.requested.length,1,'failed requests throttled');
- // A directly observed freezing-rain area must not suddenly become snow
- // when RV takes over five minutes later, despite a colder model.
- mock.baseFrame.classes='BQUFBQ==';
+ // The observed phase is forecast only where matched radar motion supports it.
+ mock.transport={key:'observed-shift',nx:1,ny:1,flow:[0,0],valid:[1],w:2,h:2,classes:'BQUFBQ==',phaseGrid:g};
  const anchored=api.destinationRadarFrame({...rv,time:base+300000});
- points.forEach((p,i)=>eq(api.ownRadarPixel(anchored,p).code,5,'five-minute observation continuity '+i));
+ points.forEach((p,i)=>{const v=api.ownRadarPixel(anchored,p);eq(v.code,5,'freezing rain follows matched observation '+i);eq(v.estimated,true,'transport marked estimated '+i);});
  const a=new Uint8Array(api.radarWorkerPaint(anchored,'radar',api.ownRadarColors,300000));
  const orange=parseInt(api.ownRadarColors[5][3].slice(1),16);
  eq(a[0],orange>>16,'anchored worker color');
  eq(a[1],orange>>8&255,'anchored worker color green');
  eq(api.ownRadarPixel({...anchored,amount:'AAAAAGQAAIA='},points[0]).code,0,'anchor never creates precipitation');
  eq(api.ownRadarPixel({...anchored,amount:'AAAAAGQAAIA='},points[3]),null,'anchor never fills nodata');
- eq(api.ownRadarPixel(api.destinationRadarFrame({...rv,time:base+25*60000}),points[2]).code,5,'same hourly model is not evidence of change');
- eq(api.ownRadarPixel(api.destinationRadarFrame({...rv,time:base+40*60000}),points[2]).code,1,'unresolved disagreement becomes uncertain');
- mock.model.time=base+20*60000;
- eq(api.ownRadarPixel(api.destinationRadarFrame({...rv,time:base+25*60000}),points[2]).code,7,'later model phase can change');
- eq(api.ownRadarPixel(api.destinationRadarFrame({...rv,time:base+50*60000}),points[2]).code,7,'anchor expires');
+ mock.transport=null;
+ eq(api.ownRadarPixel(api.destinationRadarFrame({...rv,time:base+25*60000}),points[2]).code,1,'unmatched RV remains unknown regardless of model');
+ const fallback=api.destinationRadarFrame({...mock.baseFrame,time:valid,forecast:true,advection:{baseTime:base,lead:10,motion:{nx:1,ny:1,w:2,h:2,flow:[0,0],valid:[1]}}});
+ eq(api.ownRadarPixel(fallback,points[2]).code,3,'fallback advects measured phase along with rate field');
+ eq(api.ownRadarPixel(fallback,points[2]).estimated,true,'local extrapolation is not an observation');
+ eq(api.ownRadarPixel(fallback,points[2]).time,valid,'local extrapolation has exact selected time');
 
  return count;
 }
@@ -86,3 +87,71 @@ if(typeof module!=='undefined'&&require.main===module){
  const fs=require('node:fs');console.log('PASS: '+testRadarDestination(fs.readFileSync('assets/app.js','utf8'),atob)+' radar destination regression assertions');
 }
 if(typeof module!=='undefined')module.exports=testRadarDestination;
+
+async function testArchiveEdge() {
+ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+ const archiveSrc=fs.readFileSync('assets/satellite-timeline.js','utf8');
+ const now=Date.parse('2026-12-02T20:20:00Z'), anchor=now-10*60000, edge=anchor-24*3600000;
+ const legacy=[(now-24*3600000)/1000,anchor/1000], oldFrames=[(edge-600000)/1000], calls=[];
+ let indexFailures=1;
+ let redraw;
+ const rendered=()=>new Promise(resolve=>{redraw=resolve});
+ const onRender=()=>{const done=redraw;redraw=null;done?.()};
+ const index={schema:1,bounds:[1,44,19,58],frames:[],radar:legacy,cth:[],phase:[],
+  history:{frames:oldFrames,radar:[edge/1000],cth:[],phase:[]}};
+ const ctx={Date:class extends Date {static now(){return now;}},AbortSignal,Uint8Array,Blob,Response,JSON,setTimeout:resolve=>resolve(),Image:class {
+   set src(v){calls.push(v);} async decode(){} naturalWidth=900; naturalHeight=700;
+  },fetch:async url=>{
+   calls.push(url);if(url.includes('index.json'))return indexFailures-->0?{ok:false}:{ok:true,json:async()=>index};
+   return new Response(JSON.stringify({time:new Date(+url.match(/(\d+)\.json\.gz/)[1]*1000).toISOString(),grid:{},amount:'capture fixture'}));
+  }};
+ vm.createContext(ctx);
+ const factory=vm.runInContext(archiveSrc+'\ncreateSatelliteArchive',ctx), archive=factory(onRender,x=>x);
+ let pending=rendered();
+ assert.equal(archive.file('radar',edge),null,'edge is loaded asynchronously');
+ assert.equal(archive.pendingNear('radar',edge,10*60000),true,'still loading while index request is pending');
+ await pending;
+ assert.equal(calls.filter(u=>u.includes('index.json')).length,2,'transient index failure gets exactly one retry');
+ pending=rendered();archive.file('radar',edge);await pending;
+ assert.equal(archive.file('radar',edge)?.time,edge,'selected wall-clock older frame is not dropped or retimed');
+ pending=rendered();archive.atOrBefore('frames',edge,45*60000);await pending;
+ assert.equal(archive.atOrBefore('frames',edge,45*60000)?.time,edge-600000,'fallback retains actual image timestamp');
+ assert.equal(archive.file('radar',now-26*3600000-300000),null,'requests further than retained buffer are refused');
+ assert.equal(calls.filter(u=>u.includes('.json.gz')).length,1,'no requests outside available archive');
+ // A malformed optional extension must not take legacy data offline.
+ delete index.history.frames;
+ const legacyArchive=factory(onRender,x=>x);
+ pending=rendered();legacyArchive.latestRadar(now-20*60000);await pending;
+ pending=rendered();legacyArchive.latestRadar(now-20*60000);await pending;
+ assert.equal(legacyArchive.latestRadar(now-20*60000)?.time,anchor,'legacy client-visible arrays survive invalid extension');
+ indexFailures=10;const unavailable=factory(onRender,x=>x);
+ pending=rendered();unavailable.file('radar',edge);await pending;
+ assert.equal(unavailable.pendingNear('radar',edge,10*60000),false,'terminal missing archive is not still loading');
+ const attempted=calls.length;unavailable.file('radar',edge);
+ assert.equal(calls.length,attempted,'short redraws must not restart exhausted retries');
+}
+if(require.main===module){
+ const timeout=setTimeout(()=>{console.error('Archive regression timed out');process.exitCode=1;},5000);
+ testArchiveEdge().then(()=>console.log('PASS: archive clock lag, timestamp integrity and legacy compatibility')).catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>clearTimeout(timeout));
+}
+
+function testCloudInputs(){
+ const fs=require('node:fs'),assert=require('node:assert/strict');
+ const src=fs.readFileSync('assets/app.js','utf8');
+ const start=src.indexOf('function* cloudNowcastBases('),end=src.indexOf('function cloudPrediction(',start);
+ assert.ok(start>=0&&end>start,'actual cloud input selection');
+ const stamp=Date.parse('2026-12-02T20:10:00Z'),footprint=[1,44,19,58],archive={img:{id:'observed image'},time:stamp-20*60000};
+ const mask={grid:{west:-20,south:35.02,nx:1601,ny:933,step:.03}};
+ const test=new Function('stamp','mask','archive','footprint', `
+  const Date=class extends globalThis.Date {static now(){return stamp+20*60000;}};
+  const satelliteLayerInfo=()=>({mask,date:new Date(stamp)});
+  const currentLiveImage=()=>null, satelliteFrames={bounds:footprint,latest:()=>archive};
+  const cthBounds=g=>[g.west-g.step/2,g.south-g.step/2,g.west+(g.nx-.5)*g.step,g.south+(g.ny-.5)*g.step];
+  `+src.slice(start,end)+'return cloudNowcastBases;')(stamp,mask,archive,footprint);
+ const layers=[...test(stamp+120*60000)];
+ assert.deepEqual(layers[0],{img:null,mask,bounds:footprint,time:stamp},'continental CTH motion restricted to the supported Europe footprint');
+ assert.deepEqual(layers[1],{img:archive.img,mask:null,bounds:footprint,time:archive.time},'separate GeoColour source kept at its actual measurement date');
+ assert.deepEqual([...test(stamp+166*60000)],[],'stale source supplies no forecast');
+ console.log('PASS: CTH motion resolution, independent GeoColour fallback and age');
+}
+if(require.main===module)testCloudInputs();

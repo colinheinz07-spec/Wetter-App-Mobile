@@ -1,3 +1,4 @@
+import { modelFreshness, recoverModels } from "./model-freshness.mjs";
 // Cloudflare Worker: dispatch the existing mobile weather data pipelines every 5 minutes.
 // The Python importers continue to run on GitHub Actions; the Worker does not claim to
 // compute a new analysis merely by dispatching a job.
@@ -10,7 +11,7 @@ const WORKFLOWS = Object.freeze([
   "storm-tracking.yml",
   "doppler-radar.yml"
 ]);
-const BASE = `https://api.github.com/repos/${REPOSITORY}/actions/workflows/`;
+const MODEL_REPOSITORY = "colinheinz07-spec/Wetter-App";
 const ACTIVE = new Set(["queued", "in_progress", "waiting", "pending", "requested"]);
 const MIN_DISPATCH_GAP_MS = 4 * 60 * 1000;
 
@@ -23,8 +24,8 @@ function headers(token) {
   };
 }
 
-async function github(token, path, options = {}) {
-  const response = await fetch(BASE + path, {
+async function github(token, path, options = {}, repository = REPOSITORY) {
+  const response = await fetch(`https://api.github.com/repos/${repository}/actions/workflows/` + path, {
     ...options,
     headers: { ...headers(token), ...options.headers },
     signal: AbortSignal.timeout(12000)
@@ -37,8 +38,8 @@ async function github(token, path, options = {}) {
   return response.json();
 }
 
-async function workflowStatus(name, token) {
-  const response = await github(token, `${encodeURIComponent(name)}/runs?per_page=15`);
+async function workflowStatus(name, token, repository = REPOSITORY, mainOnly = false) {
+  const response = await github(token, `${encodeURIComponent(name)}/runs?per_page=15${mainOnly ? "&branch=main" : ""}`, {}, repository);
   const runs = Array.isArray(response?.workflow_runs) ? response.workflow_runs : [];
   return { name, runs };
 }
@@ -61,7 +62,7 @@ async function dispatchOne(name, token, now) {
   return { name, result: "dispatched" };
 }
 
-async function executeTick(env, now = Date.now()) {
+async function executeTick(env, now = Date.now(), scheduledMs = now) {
   if (!env?.GITHUB_TOKEN) throw new Error("GITHUB_TOKEN secret is missing");
   const results = await Promise.allSettled(
     WORKFLOWS.map(name => dispatchOne(name, env.GITHUB_TOKEN, now))
@@ -71,6 +72,19 @@ async function executeTick(env, now = Date.now()) {
     if (r.status === "fulfilled") successes.push(r.value);
     else errors.push({ workflow: WORKFLOWS[i], error: String(r.reason?.message || r.reason) });
   });
+  if (env.MODEL_RECOVERY_ENABLED === "true") {
+    const model = await recoverModels({
+      now, scheduledMs,
+      status: async name => (await workflowStatus(name, env.GITHUB_TOKEN, MODEL_REPOSITORY, true)).runs,
+      dispatch: name => github(env.GITHUB_TOKEN, `${encodeURIComponent(name)}/dispatches`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ref: "main" })
+      }, MODEL_REPOSITORY)
+    });
+    for (const result of model) {
+      if (result.status === "fulfilled") successes.push(result.value);
+      else errors.push({workflow:"model-recovery",error:String(result.reason?.message || result.reason)});
+    }
+  }
   const summary = { at: new Date(now).toISOString(), successes, errors };
   console.log("weather-pipeline-tick", JSON.stringify(summary));
   // A Cloudflare "success" event must not conceal failed GitHub API calls.
@@ -114,9 +128,17 @@ export default {
     const path = new URL(request.url).pathname;
     if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
     if (path === "/" || path === "/health") return health(env);
+    if (path === "/health/models") {
+      const products = await modelFreshness();
+      const available = products.every(x=>x.products.every(p=>p.state==="fresh"));
+      return Response.json({status:available?"fresh":"degraded",checkedAt:new Date().toISOString(),
+        recoveryEnabled:env?.MODEL_RECOVERY_ENABLED==="true",products},
+        {status:available?200:503,headers:{"Cache-Control":"no-store"}});
+    }
     return new Response("Not found", { status: 404 });
   },
-  async scheduled(_controller, env) {
-    await executeTick(env);
+  async scheduled(controller, env) {
+    const now=Date.now();
+    await executeTick(env, now, controller?.scheduledTime ?? now);
   }
 };
