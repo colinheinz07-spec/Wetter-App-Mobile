@@ -12,14 +12,14 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy-preview:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Deploy WetterNah detailed warning times and quantities (2026-12-02)'))
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Deploy unified hazard-specific WetterNah warning names (2026-12-02)'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - name: Checkout verified preview revision
         uses: actions/checkout@v4
         with:
-          ref: 5f78c2232254d655128db1c9a15b72a3c66fecbe
+          ref: c40fcdffd1cf65429a44cea6a08e9ee370c3dd85
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -27,6 +27,7 @@ jobs:
       - run: npm install --prefix cloudflare/push --ignore-scripts --no-audit --no-fund
       - name: Test warning policy, queues and preview configuration
         run: |
+          node scripts/test-national-warnings.cjs
           node scripts/test-warning-push.mjs
           node scripts/test-push-preview-config.mjs
           node --check cloudflare/push/deploy-preview.mjs
