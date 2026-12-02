@@ -12,14 +12,14 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy-preview:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Repair WetterNah outbound push transport and verify Apple endpoint (2026-12-02)'))
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Deploy explicit WetterNah Level 5 thunderstorm simulation (2026-12-02)'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - name: Checkout verified preview revision
         uses: actions/checkout@v4
         with:
-          ref: ec68a85eab483729afa6e5493a548e302082810a
+          ref: e2132f599d4c1e1b3b6f1fbdfc3bd7400c4312eb
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
