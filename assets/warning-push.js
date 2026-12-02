@@ -10,12 +10,13 @@ let queue=Promise.resolve(),lastSync='',latestPrefs=null;
 function token(create=false){let t=localStorage.getItem(tokenKey);if(!t&&create){t=b64url(crypto.getRandomValues(new Uint8Array(32)));localStorage.setItem(tokenKey,t)}return t}
 async function request(path,options={}){
  const base=api(),url=new URL(path,base);if(url.protocol!=='https:'||url.origin!==base.origin)throw Error('Ungültiger Push-Dienst');
- const r=await fetch(url,{...options,credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(12000)});
+ const r=await fetch(url,{...options,credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(path==='test'?25000:12000)});
  const phase=({config:'Konfiguration',subscription:options.method==='DELETE'?'Abmeldung':'Registrierung',test:'Testzustellung'})[path]||path;
  let body;try{body=await r.json()}catch{throw Error(phase+' – Server liefert keine gültigen Daten (HTTP '+r.status+').')}
  if(!r.ok){
   const messages={encryption_failed:'Verschlüsselung im Zustelldienst fehlgeschlagen',provider_unreachable:'Push-Anbieter nicht erreichbar',provider_rejected:'Push-Anbieter hat die Nachricht abgelehnt',invalid_push_subscription:'Browser-Abonnement ungültig oder nicht unterstützt','No registered subscription':'Dieses Gerät ist noch nicht serverseitig registriert','Subscription expired':'Browser-Abonnement abgelaufen','Test already requested; retry after one minute':'Test bereits angefordert; frühestens nach einer Minute erneut','Invalid subscription or warning preferences':'Warnorte oder Einstellungen ungültig','Push service not configured':'Server-Konfiguration unvollständig','Origin required':'Anfrage ohne erlaubten Origin','Origin not allowed':'App-Adresse nicht zugelassen'};
-  throw Error(phase+' – '+(messages[body.error]||'Serveranfrage fehlgeschlagen')+' (HTTP '+r.status+(Number.isInteger(body.providerStatus)?', Anbieter '+body.providerStatus:'')+').');
+  const detail={invalid_receiver:'Laufzeitbindung',timeout:'Zeitüberschreitung',redirect:'Weiterleitung',request_format:'Anfrageformat',dns:'DNS',tls:'TLS',network:'Netzwerk'}[body.transport];
+  throw Error(phase+' – '+(messages[body.error]||'Serveranfrage fehlgeschlagen')+' (HTTP '+r.status+(Number.isInteger(body.providerStatus)?', Anbieter '+body.providerStatus:'')+(detail?', '+detail:'')+').');
  }
  return body;
 }

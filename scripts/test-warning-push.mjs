@@ -4,7 +4,7 @@ import {createECDH,randomBytes} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {modelEvents,radarEvents,stormEvents,planNotifications,normalizePlaces,selectEvents} from '../cloudflare/push/decisions.mjs';
-import worker,{validSubscription,deliver,payload,tick,consumeMessage} from '../cloudflare/push/worker.mjs';
+import worker,{validSubscription,deliver,payload,tick,consumeMessage,transportFailure} from '../cloudflare/push/worker.mjs';
 const require=createRequire(new URL('../cloudflare/push/package.json',import.meta.url));
 const webpush=require('web-push');
 const t=Date.parse('2026-11-29T16:45:00Z')/1000,p=[7.84,50.56];
@@ -40,7 +40,7 @@ const keys=webpush.generateVAPIDKeys(),client=createECDH('prime256v1');client.ge
 const subscription={endpoint:'https://fcm.googleapis.com/fcm/send/unit-test',keys:{p256dh:client.getPublicKey().toString('base64url'),auth:randomBytes(16).toString('base64url')}};
 assert.ok(validSubscription(subscription));assert.equal(validSubscription({...subscription,endpoint:'https://127.0.0.1/push'}),false);
 const env={VAPID_PUBLIC_KEY:keys.publicKey,VAPID_PRIVATE_KEY:keys.privateKey,VAPID_SUBJECT:'mailto:test@example.com',APP_URL:'https://example.test/'};
-assert.equal(await deliver(subscription,[one],env,t,async(url,opts)=>{assert.equal(url,subscription.endpoint);assert.equal(opts.redirect,'error');assert.equal(opts.headers['Content-Encoding'],'aes128gcm');assert.ok(opts.body.length>100);assert.ok(!opts.body.includes(Buffer.from('Freilingen')));return new Response(null,{status:201})}),'accepted');
+assert.equal(await deliver(subscription,[one],env,t,async(url,opts)=>{assert.equal(url,subscription.endpoint);assert.equal(opts.redirect,'manual');assert.equal(opts.method,'POST');assert.ok(opts.body instanceof Uint8Array);assert.equal(opts.headers['Content-Encoding'],'aes128gcm');assert.ok(opts.body.length>100);assert.ok(!Buffer.from(opts.body).includes(Buffer.from('Freilingen')));return new Response(null,{status:201})}),'accepted');
 assert.equal(await deliver(subscription,[one],env,t,async()=>new Response(null,{status:410})),'expired');
 await assert.rejects(()=>deliver(subscription,[one],env,t,async()=>new Response(null,{status:429})));
 const body=payload([one],env.APP_URL,t);assert.match(body.body,/Freilingen/);assert.match(body.body,/keine amtliche Warnung/);
@@ -85,7 +85,7 @@ console.log('PASS: shared warning tiles, exact 12h gate, freezing drizzle, place
  assert.equal((await runtimeConfig.json()).publicKey,env.VAPID_PUBLIC_KEY);
  const oldFetch=globalThis.fetch;
  try{
-  globalThis.fetch=async(url,opts)=>{assert.equal(url,subscription.endpoint);assert.equal(opts.headers['Content-Encoding'],'aes128gcm');return new Response(null,{status:201})};
+  globalThis.fetch=async function(url,opts){assert.equal(this,globalThis,'native Worker fetch receiver must not be lost');assert.equal(url,subscription.endpoint);assert.equal(opts.headers['Content-Encoding'],'aes128gcm');assert.equal(opts.method,'POST');assert.ok(opts.body instanceof Uint8Array);return new Response(null,{status:201})};
   const reg=await worker.fetch(request('subscription','PUT',{subscription,places:[place],minLevel:2}),env2);
   assert.equal(reg.status,200);assert.equal((await reg.json()).enabled,true);
   const test=await worker.fetch(request('test','POST'),env2);assert.equal(test.status,200);
@@ -95,6 +95,12 @@ console.log('PASS: shared warning tiles, exact 12h gate, freezing drizzle, place
   globalThis.fetch=async()=>new Response(null,{status:403});
   const rejected=await worker.fetch(request('test','POST'),env2);
   assert.equal(rejected.status,502);assert.deepEqual(await rejected.json(),{error:'provider_rejected',providerStatus:403});
+  sqlite.exec('UPDATE subscribers SET last_test=0');
+  globalThis.fetch=async()=>{throw new TypeError('Illegal invocation: function called with incorrect this reference')};
+  const failed=await worker.fetch(request('test','POST'),env2);
+  assert.equal(failed.status,502);assert.deepEqual(await failed.json(),{error:'provider_unreachable',transport:'invalid_receiver'});
+  assert.equal(transportFailure(new DOMException('Timed out','TimeoutError')),'timeout');
+  assert.equal(transportFailure(new Error('secret endpoint omitted')),'network');
   assert.equal((await worker.fetch(request('subscription','DELETE'),env2)).status,200);
   assert.equal((await worker.fetch(request('test','POST'),env2)).status,404);
   const denied=await worker.fetch(request('subscription','PUT',{subscription,places:[place],minLevel:2}),{...env2,PUSH_RATE_LIMITER:{async limit(){return {success:false}}}});

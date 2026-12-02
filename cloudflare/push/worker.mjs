@@ -4,6 +4,8 @@ import {createSources,normalizePlaces,planNotifications,eventTitle} from './deci
 
 const prefix='/api/weather-push',pageSize=400,batchSize=5;
 const encoder=new TextEncoder();
+// Workers' native fetch needs its global receiver; never pass it as a detached callback.
+const networkFetch=(url,options)=>globalThis.fetch(url,options);
 const configured=e=>!!(e.PUSH_DB&&e.PUSH_QUEUE&&e.PUSH_RATE_LIMITER&&e.VAPID_PUBLIC_KEY&&e.VAPID_PRIVATE_KEY&&e.VAPID_SUBJECT&&e.APP_ORIGIN&&e.APP_URL);
 const json=(body,status=200,origin=null)=>Response.json(body,{status,headers:{'Cache-Control':'no-store',...(origin?{'Access-Control-Allow-Origin':origin,'Vary':'Origin'}:{})}});
 export function validSubscription(s){
@@ -25,7 +27,7 @@ export function payload(events,appUrl,t){
  const ordered=[...events].sort((a,b)=>b.level-a.level||a.start-b.start),first=ordered[0];
  return {title:'Wetterwarnung · Level '+first.level,body:ordered.slice(0,3).map(e=>e.placeName+': '+eventTitle(e.kind)+' L'+e.level+' · '+(e.start<=t?'aktuell':fmt(e.start))+' bis '+fmt(e.end)).join('\n')+(ordered.length>3?'\nWeitere Warnungen in der App.':'')+'\nEigene Gefahreneinschätzung, keine amtliche Warnung.',url:appUrl,tag:'weather-warning',expires:Math.max(...ordered.map(e=>e.end))*1000};
 }
-export async function deliver(subscription,events,env,t,send=fetch){
+export async function deliver(subscription,events,env,t,send=networkFetch){
  if(!validSubscription(subscription))return 'expired';
  const data=payload(events,env.APP_URL,t);
  const ttl=Math.max(1,Math.min(3600,Math.min(...events.map(e=>e.end))-t));
@@ -35,7 +37,7 @@ function encryptedRequest(subscription,data,env,ttl){
  return webpush.generateRequestDetails(subscription,JSON.stringify(data),{TTL:ttl,urgency:'high',vapidDetails:{subject:env.VAPID_SUBJECT,publicKey:env.VAPID_PUBLIC_KEY,privateKey:env.VAPID_PRIVATE_KEY}});
 }
 class PushDeliveryError extends Error{
- constructor(code,status){super(code);this.code=code;this.providerStatus=status;}
+ constructor(code,status,transport){super(code);this.code=code;this.providerStatus=status;this.transport=transport;}
 }
 let cryptoProbe;
 async function verifyEncryption(env){
@@ -51,14 +53,24 @@ async function verifyEncryption(env){
  cryptoProbe={key:env.VAPID_PUBLIC_KEY,result};
  return result;
 }
-async function sendPayload(subscription,data,env,ttl,send=fetch){
+export function transportFailure(error){
+ const message=String(error?.message||'').toLowerCase();
+ if(message.includes('illegal invocation')||message.includes('incorrect this'))return 'invalid_receiver';
+ if(error?.name==='TimeoutError'||error?.name==='AbortError'||message.includes('timeout')||message.includes('timed out'))return 'timeout';
+ if(message.includes('redirect'))return 'redirect';
+ if(message.includes('header')||message.includes('body')||message.includes('requestinit'))return 'request_format';
+ if(message.includes('dns')||message.includes('resolve host'))return 'dns';
+ if(message.includes('certificate')||message.includes('tls')||message.includes('ssl'))return 'tls';
+ return 'network';
+}
+async function sendPayload(subscription,data,env,ttl,send=networkFetch){
  if(!validSubscription(subscription))return 'expired';
  let req;
  try{req=encryptedRequest(subscription,data,env,ttl)}catch{throw new PushDeliveryError('encryption_failed')}
  const headers={...req.headers};
  for(const name of Object.keys(headers))if(name.toLowerCase()==='content-length')delete headers[name]; // Fetch calculates the length.
  let r;
- try{r=await send(req.endpoint,{method:req.method,headers,body:req.body,redirect:'error',signal:AbortSignal.timeout(10000)})}catch{throw new PushDeliveryError('provider_unreachable')}
+ try{r=await send(req.endpoint,{method:'POST',headers,body:new Uint8Array(req.body),redirect:'manual',signal:AbortSignal.timeout(15000)})}catch(e){const transport=transportFailure(e);console.warn('push outbound transport failed',transport);throw new PushDeliveryError('provider_unreachable',undefined,transport)}
  if(r.status===404||r.status===410)return 'expired';
  if(!r.ok)throw new PushDeliveryError('provider_rejected',r.status);
  return 'accepted';
@@ -97,7 +109,7 @@ export async function tick(env,t=Math.floor(Date.now()/1000)){
  await env.PUSH_QUEUE.send({type:'scan',cycle,after:''});
  return {cycle,queued:true};
 }
-export async function consumeMessage(env,body,t=Math.floor(Date.now()/1000),source=createSources(),send=fetch){
+export async function consumeMessage(env,body,t=Math.floor(Date.now()/1000),source=createSources(),send=networkFetch){
  if(!configured(env))throw Error('Push configuration missing');
  if(!body||!Number.isInteger(body.cycle)||body.cycle%300!==0||body.cycle>t||t-body.cycle>=600)return true;
  if(body.type==='scan'){
@@ -141,7 +153,7 @@ export default {
     const result=await sendPayload(JSON.parse(row.subscription),{title:'Wetter-App · Testmitteilung',body:'Dies ist nur ein Zustelltest. Keine Wetterwarnung.',url:env.APP_URL,tag:'weather-push-test',expires:t+300000},env,300);
     if(result==='expired'){await db.prepare('DELETE FROM subscribers WHERE id=? AND updated=?').bind(id,row.updated).run();return json({error:'Subscription expired'},410,allowed);}
     return json({accepted:true,delivered:false},200,allowed);
-   }catch(e){return json({error:e instanceof PushDeliveryError?e.code:'test_failed',...(Number.isInteger(e?.providerStatus)?{providerStatus:e.providerStatus}:{})},502,allowed);}
+   }catch(e){return json({error:e instanceof PushDeliveryError?e.code:'test_failed',...(Number.isInteger(e?.providerStatus)?{providerStatus:e.providerStatus}:{}),...(e instanceof PushDeliveryError&&e.transport?{transport:e.transport}:{})},502,allowed);}
   }
   if(request.method==='DELETE'){await env.PUSH_DB.prepare('DELETE FROM subscribers WHERE id=?').bind(id).run();return json({enabled:false},200,allowed)}
   if(request.method!=='PUT')return json({error:'Method not allowed'},405,allowed);
