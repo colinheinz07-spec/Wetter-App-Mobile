@@ -308,23 +308,13 @@ def grid_indices(g):
     valid=(ix>=0)&(ix<g['nx'])&(iy>=0)&(iy<g['ny'])
     return np.clip(iy,0,g['ny']-1)*g['nx']+np.clip(ix,0,g['nx']-1),valid
 
-ICE_CONTEXT_FIELDS=('ww','ptype','tground','rainTotal')
-
-def native_ice_lookback(ends):
-    # The first refined slot ends at first_end-2h. A qualifying 6h
-    # episode can end in that slot, so a native accumulation endpoint
-    # and phase/surface evidence are needed back to first_end-8h.
-    return set(range(ends[0]-8*3600,ends[0]-2*3600,3600)) if ends else set()
-
 def load_model(name,branch,max_age,now,ends):
     root=ROOT+branch+'/'
     m=read(root+'index.json');run=timestamp(m['run']);g=m['grid']
     if m['schema']!=2 or m['model']!=name or not 0<=now-run<=max_age*3600:raise ValueError('stale or invalid run')
     idx,valid=grid_indices(g); targets=set(ends)|{e-shift for e in ends for shift in (10800,21600,32400,43200)}
     hourly_rain={e-shift for e in ends if e<=now+48*3600 for shift in (3600,7200)}
-    ice_context=native_ice_lookback(ends)
-    valid_times=targets|hourly_rain|ice_context
-    hours={h for h in m['hours'] if run+h*3600 in valid_times}
+    hours={h for h in m['hours'] if run+h*3600 in targets|hourly_rain}
     def load(pair):
         h,k=pair
         try:
@@ -336,7 +326,7 @@ def load_model(name,branch,max_age,now,ends):
             return (run+h*3600,k),arr
         except Exception as e:
             print(name,h,k,str(e)[:100],flush=True);return (run+h*3600,k),None
-    jobs=[(h,k) for h in hours for k in FIELDS if k in m['frames'][str(h)] and (run+h*3600 in ends or run+h*3600 in targets and k in ('rainTotal','convTotal','temp2','ww','ptype','tground','rh2','snowWaterTotal','snowGspTotal','snowConTotal') or run+h*3600 in hourly_rain and k in ('rainTotal','temp2','gust','ww','ptype','tground','rh2','snowWaterTotal','snowGspTotal','snowConTotal') or run+h*3600 in ice_context and k in ICE_CONTEXT_FIELDS)]
+    jobs=[(h,k) for h in hours for k in FIELDS if k in m['frames'][str(h)] and (run+h*3600 in ends or run+h*3600 in targets and k in ('rainTotal','convTotal','temp2','ww','ptype','tground','rh2','snowWaterTotal','snowGspTotal','snowConTotal') or run+h*3600 in hourly_rain and k in ('rainTotal','temp2','gust','ww','ptype','tground','rh2','snowWaterTotal','snowGspTotal','snowConTotal'))]
     with ThreadPoolExecutor(max_workers=10) as pool:fields={k:v for k,v in pool.map(load,jobs) if v is not None}
     if not fields:raise ValueError('no valid fields')
     return dict(model=name,run=run,fields=fields,step=g['step'])
