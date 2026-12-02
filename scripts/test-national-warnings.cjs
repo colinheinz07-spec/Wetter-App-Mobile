@@ -233,3 +233,13 @@ assert.deepEqual([-7.3,7.3,-.3,-7.5,7.5].map(w.wholeTemperature),['-7','7','0','
  assert.equal(w.modelCoverage({generated:t,models:[{model:'IFS',run},{model:'IFS',run:run-3600}]}).families,1);
  console.log('PASS: packet freshness does not mask missing independent model coverage');
 }
+{
+ const utc=iso=>Date.parse(iso)/1000;
+ const a=utc('2026-10-25T00:45:00Z'),b=utc('2026-10-25T01:15:00Z');
+ assert.match(w.displayWarningWindow(a,b),/02:45 (?:MESZ|GMT\+2) – .*02:15 (?:MEZ|GMT\+1)/);
+ assert.match(w.displayWarningWindow(a,b,'mindestens '),/ – mindestens /);
+ assert.doesNotMatch(w.displayWarningWindow(utc('2026-12-02T18:00:00Z'),utc('2026-12-02T19:00:00Z')),/MEZ|GMT/);
+ assert.equal(w.timedStage(12,a+43200,a+50000,a),'upcoming','the 12 hours remain elapsed, not clock hours at the DST boundary');
+ assert.equal(w.timedStage(12,a+43201,a+50000,a),'risk');
+ console.log('PASS: repeated German hour is unambiguous and 12-hour lead is elapsed time');
+}

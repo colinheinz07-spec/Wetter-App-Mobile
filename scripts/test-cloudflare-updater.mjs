@@ -68,27 +68,64 @@ try {
 }
 console.log("Cloudflare weather updater tests passed");
 
-const { modelFreshness, MODEL_WORKFLOWS, recoverySlot, recoverModels }=await import("../cloudflare/model-freshness.mjs");
+const { inspectModelProduct, modelFreshness, MODEL_WORKFLOWS, recoverySlot, recoverModels }=
+  await import("../cloudflare/model-freshness.mjs");
 const when=Date.parse("2026-12-02T21:05:00Z");
 const nativePoints=MODEL_WORKFLOWS.find(x=>x.name==="native-points.yml");
+const ifs=MODEL_WORKFLOWS.find(x=>x.name==="ifs-data.yml");
+const gfs=MODEL_WORKFLOWS.find(x=>x.name==="gfs-data.yml");
+const maps=MODEL_WORKFLOWS.find(x=>x.name==="native-maps.yml");
+assert.equal(config.vars.MODEL_RECOVERY_ENABLED,"false");
+assert.equal(ifs.sources[0].path,"main/data/ifs.meta.json");
+assert.equal(gfs.sources[0].path,"main/data/gfs.meta.json");
+for(const name of ["ifs","gfs"]){
+  assert.ok(maps.sources.some(x=>x.path===`generated-native-${name}/index.json`));
+  assert.ok(maps.sources.some(x=>x.path===`generated-native-${name}/point-index.json`));
+}
+assert.deepEqual(ifs.hours,[0,6,12,18]);
+assert.deepEqual(gfs.hours,[4,10,16,22]);
+assert.equal(recoverySlot(ifs,Date.parse("2026-12-02T19:15:00Z")),Date.parse("2026-12-02T18:45:00Z"));
+assert.equal(recoverySlot(gfs,Date.parse("2026-12-02T22:35:00Z")),Date.parse("2026-12-02T22:05:00Z"));
 assert.equal(recoverySlot(nativePoints,when),Date.parse("2026-12-02T20:35:00Z"));
 assert.equal(recoverySlot(nativePoints,when+300000),null);
 let submitted=[];
-const published=(run,generated="2026-12-02T00:13:35Z")=>async()=>Response.json({run,generated});
+const published=(run,generated="2026-12-02T00:13:35Z",overrides=()=>null)=>async url=>{
+  const path=new URL(url).pathname.replace(/^\/colinheinz07-spec\/Wetter-App\//,"");
+  const source=MODEL_WORKFLOWS.flatMap(w=>w.sources).find(s=>s.path===path);
+  assert.ok(source,`Unexpected model manifest ${path}`);
+  const original={model:source.model.toUpperCase(),run,generated,maxHour:source.minLeadHours,hours:[0,source.minLeadHours]};
+  return overrides(path,original)??Response.json(original);
+};
 const stagnant=published("2026-12-01T21:00:00Z");
 const fresh=published("2026-12-02T18:00:00Z","2026-12-02T19:00:00Z");
 const invalid=async()=>Response.json({run:"invalid"});
 const health=await modelFreshness(when,stagnant);
-assert.ok(health.every(x=>x.products.every(p=>p.state==="stale")));
-const attempt=(fetcher,runs,scheduledMs=when)=>recoverModels({now:when,scheduledMs,
+assert.ok(health.every(x=>x.products.every(p=>p.state==="stale"&&p.maxLeadHours>=p.minLeadHours)));
+const attempt=(fetcher,runs,scheduledMs=when)=>recoverModels({now:scheduledMs,scheduledMs,
   fetcher,status:async()=>runs,dispatch:async n=>submitted.push(n)});
-const check=result=>result.find(x=>x.value?.name==="native-points.yml")?.value.result;
+const check=(result,name="native-points.yml")=>result.find(x=>x.value?.name===name)?.value.result;
 assert.equal(check(await attempt(stagnant,[])),"recovery_dispatched");
 assert.deepEqual(submitted,["native-points.yml"]);submitted=[];
 assert.equal(check(await attempt(stagnant,[{status:"in_progress",created_at:"2026-12-02T20:00:00Z"}])),"already_running");
 assert.equal(check(await attempt(stagnant,[{status:"completed",created_at:"2026-12-02T20:38:00Z"}])),"slot_already_started");
+assert.equal(check(await attempt(stagnant,null)),"unknown_run_history");
+assert.equal(check(await attempt(stagnant,[{status:"completed"}])),"unknown_run_history");
 assert.equal(check(await attempt(fresh,[])),"already_fresh");
 assert.equal(check(await attempt(invalid,[])),"unknown_freshness");
+const partial=published("2026-12-01T21:00:00Z",undefined,(path,d)=>path.includes("icon-eu/point-index")
+  ?Response.json({...d,hours:[0,6]}):null);
+assert.equal(check(await attempt(partial,[])),"unknown_freshness");
+const wrongModel=published("2026-12-01T21:00:00Z",undefined,(_,d)=>Response.json({...d,model:"ICON-EU"}));
+assert.match((await inspectModelProduct(ifs.sources[0],when,wrongModel)).reason,/identity/);
 assert.equal(check(await attempt(stagnant,[],when+300000)),"not_due");
 assert.deepEqual(submitted,[]);
-console.log("PASS model backstop: UTC slot, active/recent/fresh/missing guards; public run provenance audited");
+assert.equal(check(await attempt(stagnant,[],Date.parse("2026-12-02T19:15:00Z")),"ifs-data.yml"),"recovery_dispatched");
+assert.equal(check(await attempt(stagnant,[],Date.parse("2026-12-02T22:35:00Z")),"gfs-data.yml"),"recovery_dispatched");
+assert.deepEqual(submitted,["ifs-data.yml","gfs-data.yml"]);
+const mapsSlot = Date.parse("2026-12-02T19:55:00Z");
+const unattended=await recoverModels({now:mapsSlot,scheduledMs:mapsSlot,
+  fetcher:async()=>{throw Error("passive window must not fetch")},status:async()=>{throw Error("passive window must not query runs")},
+  dispatch:async n=>submitted.push(n)});
+assert.equal(check(unattended,"native-maps.yml"),"monitor_only");
+assert.deepEqual(submitted,["ifs-data.yml","gfs-data.yml"]);
+console.log("PASS model backstop: independent compact IFS/GFS, global/native manifests, exact UTC schedules, unavailable/malformed/active/recent protections");

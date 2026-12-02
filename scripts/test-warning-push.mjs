@@ -65,6 +65,8 @@ assert.match(simulated.body,/150–170 km\/h/);
 assert.match(simulated.body,/9–12 cm/);
 assert.match(simulated.body,/Uhr/);
 assert.equal(warningWindow(Date.parse('2026-12-02T22:30Z')/1000,Date.parse('2026-12-03T00:15Z')/1000),'02.12. 23:30–03.12. 01:15 Uhr');
+assert.equal(warningWindow(Date.parse('2026-10-25T00:45Z')/1000,Date.parse('2026-10-25T01:15Z')/1000),'25.10. 02:45 Uhr MESZ–02:15 Uhr MEZ');
+assert.equal(warningWindow(Date.parse('2026-03-29T00:45Z')/1000,Date.parse('2026-03-29T01:15Z')/1000),'29.03. 01:45 Uhr MEZ–03:15 Uhr MESZ');
 assert.match(modelDetails('storm',{windRisk:true,gust:105,rainRisk:true,hour:42,hail:true,hailCm:3}),/105 km\/h.*42 l\/m² in 1 h.*3 cm/);
 assert.match(modelDetails('snow',{count:2,snowKnown:2,snowLo:5,snowHi:10}),/5–10 cm/);
 assert.match(modelDetails('snow',{count:2,snowKnown:1,snowLo:5,snowHi:10}),/nicht belastbar/);
@@ -107,6 +109,18 @@ console.log('PASS: shared warning tiles, exact 12h gate, freezing drizzle, place
  const db={prepare(sql){const st=sqlite.prepare(sql);return {bind(...args){return {async first(){return st.get(...args)??null},async all(){return {results:st.all(...args)}},async run(){return {meta:{changes:Number(st.run(...args).changes)}}}}}}}};
  const messages=[];
  const env2={...env,APP_ORIGIN:'https://example.test',PUSH_DB:db,PUSH_QUEUE:{async send(body){messages.push(body)},async sendBatch(batch){assert.ok(batch.length<=100);messages.push(...batch.map(x=>x.body))}},PUSH_RATE_LIMITER:{async limit(){return {success:true}}}};
+ const closed={...env2,PUSH_DEPLOYMENT_MODE:'isolated-read-only',PUSH_DB:new Proxy({},{get(){assert.fail('isolated worker touched a database')}})};
+ const cfg=await worker.fetch(new Request(env2.APP_URL+'api/weather-push/config'),closed);
+ assert.equal(cfg.status,200);assert.deepEqual(await cfg.json(),{enabled:false,mode:'isolated-read-only'});
+ for(const [path,method] of [['subscription','PUT'],['subscription','DELETE'],['test','POST']]){
+  assert.equal((await worker.fetch(new Request(env2.APP_URL+'api/weather-push/'+path,{method,headers:{Origin:env2.APP_ORIGIN}}),closed)).status,503);
+ }
+ await worker.scheduled({},closed);assert.deepEqual(messages,[],'isolated worker schedules no outbound job');
+ await assert.rejects(()=>worker.queue({messages:[]},closed),/must not be bound/);
+ await assert.rejects(()=>deliver(subscription,[one],closed,t,async()=>assert.fail('isolated worker tried delivery')),e=>e.code==='delivery_disabled');
+ const qa=JSON.parse(readFileSync(new URL('../cloudflare/push/wrangler.qa-readonly.jsonc',import.meta.url),'utf8'));
+ assert.equal(qa.name,'wetter-warning-qa-readonly');assert.equal(qa.vars.PUSH_DEPLOYMENT_MODE,'isolated-read-only');
+ for(const k of ['routes','triggers','d1_databases','queues','ratelimits','assets','kv_namespaces','services'])assert.equal(qa[k],undefined,'no '+k+' in the isolated account config');
  const insert=sqlite.prepare('INSERT INTO subscribers(id,subscription,places,min_level,updated) VALUES(?,?,?,?,?)');
  for(let i=1;i<=421;i++)insert.run(i.toString(16).padStart(64,'0'),JSON.stringify(subscription),JSON.stringify([place]),2,i);
  const {cycle}=await tick(env2,t);
