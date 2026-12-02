@@ -529,8 +529,8 @@ def combine(arrays,kind):
         # not merely agreement that there is some slippery surface.
         for severity in (5,4,3):
             high=(valid&(stack>=severity)).sum(axis=0)
-            insufficient=(out>=10+severity)&(out<=15)&((high<2)|(high<=valid.sum(axis=0)/2))
-            out[insufficient]=10+severity-1
+            insufficient=(out>=20+severity)&(out<=25)&((high<2)|(high<=valid.sum(axis=0)/2))
+            out[insufficient]=20+severity-1
     return out
 
 def family_arrays(models,arrays):
@@ -651,6 +651,7 @@ def build(now,models,ends,watch=False,hail=None,prepared=None,hourly=None,near_h
                 if kind=='frost':
                     target=codes['frost']%10
                     valid&=row[hazard]==target
+                if kind=='iceCause':valid&=row[hazard]>=codes['ice']%10
                 chosen[valid]=values[valid]
             packed=np.where(np.isfinite(chosen)&(np.abs(chosen)<3276),np.rint(chosen*10),-32768).astype('<i2')
             metrics[kind]=pack(packed)
@@ -659,7 +660,7 @@ def build(now,models,ends,watch=False,hail=None,prepared=None,hourly=None,near_h
         for model,row in priority:
             if not ((row['ice']>=3)&(row['ice']<=5)).any():continue
             lev,amount,hours=ice_episode(model['fields'],end)
-            match=(lev>=3)&(lev>=codes['ice']%10)&np.isfinite(amount)&~np.isfinite(ice_amount)
+            match=(lev>=3)&(lev>=codes['ice']%10)&(row['ice']>=codes['ice']%10)&(codes['ice']%10>=3)&(codes['ice']<255)&np.isfinite(amount)&~np.isfinite(ice_amount)
             ice_amount[match]=amount[match];ice_hours[match]=hours[match]
         for key,values in [('iceAmount',ice_amount),('iceHours',ice_hours)]:
             metrics[key]=pack(np.where(np.isfinite(values),np.rint(values*10),-32768).astype('<i2'))

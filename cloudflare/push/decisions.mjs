@@ -98,7 +98,7 @@ export function selectEvents(events,t,min=2){
  return merged;
 }
 export function planNotifications(previous,events,t,minLevel){
- const state=Array.isArray(previous)?previous.filter(x=>x.end>t-1800):[],next=[],send=[];
+ const state=Array.isArray(previous)?previous.filter(x=>x.end>t-1800).map(x=>x.kind==='freezing'?{...x,kind:'ice'}:x):[],next=[],send=[];
  for(const e of selectEvents(events,t,minLevel)){
   const old=state.find(x=>x.placeId===e.placeId&&x.kind===e.kind&&x.start<=e.end+1800&&e.start<=x.end+1800);
   // No second notification solely because a previously warned event has started.

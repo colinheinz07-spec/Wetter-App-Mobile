@@ -194,5 +194,7 @@ for hours,rate,expected in [(3,1,3),(4,2,4),(6,2.5,5)]:
     assert r.ice_episode(broken,3600,3600)[0][0]<expected
 assert r.ice_episode(icing_fields(2,20),3600,3600)[0][0]==0
 assert r.ice_causes({**field(end,tground=.5,ww=68,rainTotal=1),**field(0,rainTotal=0)},end)[0]&16
-assert r.combine([fill(4).astype('uint8'),fill(4).astype('uint8'),fill(1).astype('uint8'),fill(1).astype('uint8')],'ice')[0]==11 or r.combine([fill(4).astype('uint8'),fill(4).astype('uint8'),fill(1).astype('uint8'),fill(1).astype('uint8')],'ice')[0]==12
+assert r.combine([fill(4).astype('uint8'),fill(4).astype('uint8'),fill(1).astype('uint8'),fill(1).astype('uint8')],'ice')[0]==22
+assert r.combine([fill(4).astype('uint8'),fill(4).astype('uint8'),fill(1).astype('uint8')],'ice')[0]==24
+assert r.combine([fill(5).astype('uint8'),fill(1).astype('uint8')],'ice')[0]==21
 print('PASS: ice severity requires continuous native hourly evidence and independent agreement')
