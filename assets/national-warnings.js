@@ -54,7 +54,7 @@ const HAZARD_NAMES=Object.freeze({
   "Leichtes Gewitter",
   "Kräftiges Gewitter",
   "Schweres Gewitter",
-  "Gewitterunwetter",
+  "Schweres Unwetter",
   "Extremes Unwetter"
  ],
  "rain": [
@@ -73,14 +73,14 @@ const HAZARD_NAMES=Object.freeze({
  ],
  "snow": [
   "Leichter Schneefall",
-  "Mäßiger Schneefall",
-  "Starker Schneefall",
-  "Sehr starker Schneefall",
+  "Kräftiger Schneefall",
+  "Heftiger Schneefall",
+  "Unwetterartiger Schneefall",
   "Extremer Schneefall"
  ],
  "wind": [
   "Starke Böen",
-  "Sturmgefahr",
+  "Sturmböen",
   "Schwere Sturmböen",
   "Orkanböen",
   "Extreme Orkanböen"
@@ -107,7 +107,7 @@ const HAZARD_NAMES=Object.freeze({
  ],
  "freezing": [
   "Gefrierender Niederschlag möglich",
-  "Gefrierender Niederschlag · Glatteisgefahr"
+  "Eisregen / gefrierender Sprühregen"
  ],
  "ice": [
   "Glättegefahr",

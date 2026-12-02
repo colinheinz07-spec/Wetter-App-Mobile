@@ -136,13 +136,13 @@ assert.doesNotMatch(el('national-warning').innerHTML,/id="nw-list"/);
  handlers.get('#nw-close:click')();assert.equal(el('#nw-popup').hidden,true);assert.equal(el('#nw-detail').innerHTML,'');
  assert.match(el('#nw-type-tiles').innerHTML,/data-nw-kind="frost"/);
  handlers.get('#nw-type-tiles:click')({target:{closest:()=>({dataset:{nwKind:'frost'}})}});
- tap('[data-warning-kind]',{warningLon:'8',warningLat:'50'});assert.match(el('#nw-detail').innerHTML,/Luftfrost · L1/);
+ tap('[data-warning-kind]',{warningLon:'8',warningLat:'50'});assert.match(el('#nw-detail').innerHTML,/Leichter Frost · L1/);
  assert.match(el('#nw-detail').innerHTML,/Am ausgewählten Ort wird Luftfrost erwartet/);assert.match(el('#nw-detail').innerHTML,/-2 °C/);assert.doesNotMatch(el('#nw-detail').innerHTML,/-4 bis/);assert.match(canvas.innerHTML,/class="nw-districts"/);
- assert.equal((el('#nw-detail').innerHTML.match(/Luftfrost · L1/g)||[]).length,1);
+ assert.equal((el('#nw-detail').innerHTML.match(/Leichter Frost · L1/g)||[]).length,1);
  assert.doesNotMatch(canvas.innerHTML,/data-storm-id="test"/);
  await handlers.get('tab-upcoming:click')();
  assert.match(el('#nw-type-tiles').innerHTML,/data-nw-kind="frost"/);
- tap('[data-warning-kind]',{warningLon:'8',warningLat:'50'});assert.match(el('#nw-detail').innerHTML,/Luftfrost · L1/);
+ tap('[data-warning-kind]',{warningLon:'8',warningLat:'50'});assert.match(el('#nw-detail').innerHTML,/Leichter Frost · L1/);
  assert.match(el('#nw-detail').innerHTML,/erwartet/);
  await handlers.get('tab-risk:click')();await handlers.get('#nw-time:change')({target:{value:'24-96'}});
  tap('[data-warning-kind]',{warningLon:'8',warningLat:'50'});assert.match(el('#nw-detail').innerHTML,/Möglichkeit/);
@@ -182,4 +182,4 @@ assert.deepEqual([-7.3,7.3,-.3,-7.5,7.5].map(w.wholeTemperature),['-7','7','0','
 
 {const a=Uint8Array.from({length:40000},(_,i)=>(i+Math.floor(i/200))%2?3:0);assert.equal(w.complexMask(a,200,200,3),true);assert.equal(w.complexMask(new Uint8Array(40000).fill(3),200,200,3),false);}
 
-{const {hazardTitle,localHazardTitle,frostLevel}=require('../assets/national-warnings.js');const assert=require('node:assert/strict');assert.deepEqual([1,2,3,4,5].map(i=>hazardTitle('storm',i)),['Leichtes Gewitter','Kräftiges Gewitter','Schweres Gewitter','Gewitterunwetter','Extremes Unwetter']);assert.equal(hazardTitle('frost',frostLevel(-5)),'Leichter Frost');assert.equal(hazardTitle('frost',frostLevel(-10)),'Strenger Frost');assert.equal(hazardTitle('frost',frostLevel(-21)),'Sehr strenger Frost');assert.equal(localHazardTitle('Gewitterpotenzial',1),'Gewitterpotenzial');assert.equal(localHazardTitle('Sturm / Orkan',4),'Orkanböen');assert.equal(localHazardTitle('Schneefall',5),'Extremer Schneefall');console.log('PASS: shared severity names and preserved unconfirmed hazard labels');}
+{const {hazardTitle,localHazardTitle,frostLevel}=require('../assets/national-warnings.js');const assert=require('node:assert/strict');assert.deepEqual([1,2,3,4,5].map(i=>hazardTitle('storm',i)),['Leichtes Gewitter','Kräftiges Gewitter','Schweres Gewitter','Schweres Unwetter','Extremes Unwetter']);assert.equal(hazardTitle('frost',frostLevel(-5)),'Leichter Frost');assert.equal(hazardTitle('frost',frostLevel(-10)),'Strenger Frost');assert.equal(hazardTitle('frost',frostLevel(-21)),'Sehr strenger Frost');assert.equal(localHazardTitle('Gewitterpotenzial',1),'Gewitterpotenzial');assert.equal(localHazardTitle('Sturm / Orkan',4),'Orkanböen');assert.deepEqual([1,2,3,4,5].map(i=>localHazardTitle('Schneefall',i)),['Leichter Schneefall','Kräftiger Schneefall','Heftiger Schneefall','Unwetterartiger Schneefall','Extremer Schneefall']);assert.equal(hazardTitle('wind',2),'Sturmböen');assert.equal(hazardTitle('freezing',2),'Eisregen / gefrierender Sprühregen');assert.equal(hazardTitle('ice',2),'Erhebliche Glättegefahr');console.log('PASS: shared severity names and preserved unconfirmed hazard labels');}
