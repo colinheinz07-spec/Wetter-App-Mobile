@@ -21,6 +21,14 @@ assert r.combine([x['storm'],x['storm']],'storm')[0]==13
 assert x['stormwind'][0]==3 and x['stormrain'][0]==1 and x['hail'][0]==255
 assert r.combine([x['stormwind'],x['stormwind']],'stormwind')[0]==23
 assert r.combine([fill(255).astype('uint8')],'wind')[0]==255
+assert r.combine([fill(2).astype('uint8'),fill(2).astype('uint8'),fill(0).astype('uint8')],'freezing')[0]==12
+assert r.combine([fill(2).astype('uint8'),fill(2).astype('uint8'),fill(0).astype('uint8'),fill(0).astype('uint8')],'freezing')[0]==2
+# Screenshot-inspired regression (not a historical replay): explicit freezing drizzle at the valid model hour, no intensity minimum.
+trace_fields={**field(end,ww=56,tground=-.5,rainTotal=.025),**field(0,rainTotal=0)}
+trace_models=[dict(model=m,run=0,step=.02,fields=trace_fields) for m in ('ICON-D2','IFS')]
+trace=r.build(0,trace_models,[end])['periods'][0]
+assert base64.b64decode(trace['layers']['freezing'])[0]==12
+assert base64.b64decode(trace['layers']['ice'])[0]==12
 assert r.analyze(field(end,temp2=39),end)['heat'][0]==4
 assert r.analyze(field(end,temp2=37),end)['heat'][0]==3
 assert r.analyze(field(end,ww=71,rainTotal=31,temp2=-1),end)['rain'][0]==255
@@ -64,13 +72,24 @@ assert r.analyze(field(end,temp2=2,wind=5,rh2=97),end)['fogpotential'][0]==255
 assert base64.b64decode(r.build(0,[dict(model='ICON-D2',run=0,step=.02,fields=fog),dict(model='GFS',run=0,step=.25,fields=fog)],[end])['periods'][0]['layers']['fogpotential'])[0]==21
 assert r.analyze({**field(end,temp2=2),**field(end-3600,temp2=-1)},end)['frost'][0]==1
 regional=[dict(model='ICON-D2',run=0,step=.02,fields=field(end,temp2=-2)),dict(model='ICON-EU',run=0,step=.06,fields=field(end,temp2=-3)),dict(model='GFS',run=0,step=.25,fields=field(end,temp2=2))]
-assert base64.b64decode(r.build(0,regional,[end])['periods'][0]['layers']['frost'])[0]==31 # not two independent families
+assert base64.b64decode(r.build(0,regional,[end])['periods'][0]['layers']['frost'])[0]==1 # not two independent families: keep as risk
 snowfields=field(end,temp2=-2,ww=71,rainTotal=10,snowGspTotal=5,snowConTotal=1)
 snowfields.update(field(0,temp2=-2,rainTotal=0,snowGspTotal=0,snowConTotal=0))
 assert abs(r.fresh_snow_cm(snowfields,end)[0]-5.64)<.01
 assert r.ice_causes(f,end)[0]&1
 assert r.ice_causes(field(end,tground=-2,ww=71),end)[0]&2
 assert r.ice_causes(field(end,tground=-1,ww=66),end)[0]&4
+assert r.freezing_level(field(end,ww=56),end)[0]==2
+assert r.freezing_level({},end)[0]==255
+assert r.ice_level(field(end,ww=56),end)[0]==2
+residual={**field(end,tground=-1,ww=0),**field(end-3600,ww=56)}
+assert r.ice_causes(residual,end,3600)[0]&1
+assert not r.ice_causes({**residual,**field(end,tground=2)},end,3600)[0]
+# Persistent modeled icing cannot vanish just because precipitation stopped.
+frozen_history={**field(end,ww=56,tground=-1),**field(end+3600,ww=0,tground=-1),**field(end+7200,ww=0,tground=-2),**field(end+10800,ww=0,tground=2)}
+series=r.ice_series(frozen_history,[end,end+3600,end+7200,end+10800],3600)
+assert series[end+7200][0]&1
+assert not series[end+10800][0]
 hourfields={(i*3600,'rainTotal'):fill(v) for i,v in enumerate([0,2,21,24])}
 assert r.peak_hour_rain(hourfields,end)[0]==19
 assert np.isnan(r.peak_hour_rain(field(end,rainTotal=24),end)[0])
@@ -162,3 +181,20 @@ with tempfile.TemporaryDirectory() as td:
     assert o['overview'] and 'metrics' not in o['periods'][0]
     with gzip.open(Path(td)/'details/risk-1-1.json.gz','rt') as f:tile=json.load(f)
     assert r.unpack_packet(tile['periods'][0]['metrics']['frost'],2,tile['grid']).tolist()==[[-100,-110]]
+
+# Multi-hour freezing-rain thresholds: hourly phase and cold surfaces, no fabricated thickness.
+def icing_fields(hours,rate):
+    return {(i*3600,k):fill(v) for i in range(hours+1) for k,v in [('ww',66),('tground',-2),('rainTotal',i*rate)]}
+for hours,rate,expected in [(3,1,3),(4,2,4),(6,2.5,5)]:
+    data=icing_fields(hours,rate)
+    lev,amount,duration=r.ice_episode(data,3600,3600)
+    assert lev[0]==expected and abs(amount[0]-hours*rate)<.01 and duration[0]==hours
+    assert r.ice_level(data,3600,3600)[0]==expected
+    broken=dict(data);broken[(7200,'tground')]=fill(2)
+    assert r.ice_episode(broken,3600,3600)[0][0]<expected
+assert r.ice_episode(icing_fields(2,20),3600,3600)[0][0]==0
+assert r.ice_causes({**field(end,tground=.5,ww=68,rainTotal=1),**field(0,rainTotal=0)},end)[0]&16
+assert r.combine([fill(4).astype('uint8'),fill(4).astype('uint8'),fill(1).astype('uint8'),fill(1).astype('uint8')],'ice')[0]==22
+assert r.combine([fill(4).astype('uint8'),fill(4).astype('uint8'),fill(1).astype('uint8')],'ice')[0]==24
+assert r.combine([fill(5).astype('uint8'),fill(1).astype('uint8')],'ice')[0]==21
+print('PASS: ice severity requires continuous native hourly evidence and independent agreement')
