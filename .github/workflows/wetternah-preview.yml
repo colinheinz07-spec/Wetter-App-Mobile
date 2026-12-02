@@ -1,0 +1,39 @@
+name: WetterNah - Cloudflare Testversion
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: weather-push-preview
+  cancel-in-progress: false
+jobs:
+  deploy-preview:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout verified preview revision
+        uses: actions/checkout@v4
+        with:
+          ref: ff42ff0d65d7feff6759464d72e9ec20b97facfc
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --prefix cloudflare/push --ignore-scripts --no-audit --no-fund
+      - name: Test warning policy, queues and preview configuration
+        run: |
+          node scripts/test-warning-push.mjs
+          node scripts/test-push-preview-config.mjs
+          node --check cloudflare/push/deploy-preview.mjs
+          node --check assets/warning-push.js
+          node --check warning-sw.js
+      - name: Validate Cloudflare bundle
+        working-directory: cloudflare/push
+        run: npx wrangler deploy --dry-run --config wrangler.example.jsonc --outdir /tmp/wetter-push-build
+      - name: Deploy isolated HTTPS preview
+        run: node cloudflare/push/deploy-preview.mjs
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PUSH_CONTACT_EMAIL: ${{ secrets.PUSH_CONTACT_EMAIL }}
