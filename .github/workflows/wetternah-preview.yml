@@ -1,7 +1,7 @@
 name: WetterNah - Cloudflare Testversion
 on:
   workflow_dispatch:
-  # One-shot fallback for the explicitly requested preview. Normal pushes never deploy.
+  # One-shot verification only; normal pushes never deploy.
   push:
     branches: [main]
     paths: ['.github/workflows/wetternah-preview.yml']
@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy-preview:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Start authorized WetterNah preview once (2026-12-02)'))
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -41,3 +41,46 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PUSH_CONTACT_EMAIL: ${{ secrets.PUSH_CONTACT_EMAIL }}
+  verify-preview:
+    if: always() && github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && needs.deploy-preview.result == 'success') || (github.event_name == 'push' && github.event.head_commit.message == 'Verify deployed WetterNah preview without redeployment (2026-12-02)'))
+    needs: [deploy-preview]
+    # The push-only check deliberately does not require the deployment job.
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify live HTTPS, push configuration and browser access
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          const origin='https://wetter-warning-preview.colinheinz07-f9f.workers.dev';
+          async function get(path,init={}){
+            const r=await fetch(origin+path,{...init,redirect:'manual',signal:AbortSignal.timeout(15000)});
+            const type=r.headers.get('content-type')||'',body=await r.text();
+            const title=type.includes('html')?body.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1]?.slice(0,100):undefined;
+            console.log(JSON.stringify({path,status:r.status,type,title,mitigation:r.headers.get('cf-mitigated'),redirected:r.status>=300&&r.status<400}));
+            return {r,type,body};
+          }
+          let last;
+          for(let i=0;i<6;i++){
+            try{
+              const root=await get('/');
+              const conf=await get('/api/weather-push/config',{headers:{Accept:'application/json',Origin:origin}});
+              if(!root.r.ok||!root.type.includes('html')||!conf.r.ok||!conf.type.includes('json'))throw Error('HTTPS or push config not ready');
+              const data=JSON.parse(conf.body);
+              if(data.enabled!==true||typeof data.publicKey!=='string'||Buffer.from(data.publicKey,'base64url').length!==65)throw Error('Invalid public push configuration');
+              if(conf.r.headers.get('access-control-allow-origin')!==origin)throw Error('Unexpected config CORS');
+              const options=await get('/api/weather-push/subscription',{method:'OPTIONS',headers:{Origin:origin,'Access-Control-Request-Method':'PUT','Access-Control-Request-Headers':'authorization,content-type'}});
+              if(options.r.status!==204||options.r.headers.get('access-control-allow-origin')!==origin)throw Error('Push preflight failed');
+              const rejected=await get('/api/weather-push/subscription',{method:'PUT',headers:{Origin:origin,'Content-Type':'application/json'},body:'{}'});
+              if(rejected.r.status!==401)throw Error('Missing token was not rejected');
+              const sw=await get('/warning-sw.js');
+              if(!sw.r.ok||!sw.body.includes('showNotification'))throw Error('Service worker missing');
+              console.log('PASS: deployed application and push API are reachable; real iPhone delivery still needs a device test.');
+              process.exit(0);
+            }catch(e){last=e;console.log('Verification attempt '+(i+1)+': '+e.message);if(i<5)await new Promise(r=>setTimeout(r,5000))}
+          }
+          throw last;
+          JS
