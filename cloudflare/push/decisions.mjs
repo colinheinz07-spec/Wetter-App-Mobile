@@ -1,6 +1,6 @@
 import rules from '../../assets/national-warnings.js';
 
-const {TYPES,decodeRisk,groupWarnings,cellsForPoint,modelLevel,radarHazards,radarPhaseCode,stormFresh,stormHit,stormKinds,stormLevel}=rules;
+const {TYPES,decodeRisk,groupWarnings,cellsForPoint,modelLevel,radarHazards,radarPhaseCode,stormFresh,stormHit,stormKinds,stormLevel,hazardTitle}=rules;
 const ROOT='https://raw.githubusercontent.com/colinheinz07-spec/Wetter-App-Mobile/';
 export const MIN_LEVEL=2;
 export function tileKey(p){const x=Math.round((p[0]-5.5)/.02),y=Math.round((p[1]-47)/.02);return x>=0&&x<481&&y>=0&&y<411?[Math.floor(x/64),Math.floor(y/64)].join('-'):null}
@@ -109,7 +109,7 @@ export function planNotifications(previous,events,t,minLevel){
  for(const old of state)if(!next.some(e=>e.placeId===old.placeId&&e.kind===old.kind&&e.start<=old.end+1800&&old.start<=e.end+1800)&&old.end>t)next.push(old);
  return {send,next};
 }
-export function eventTitle(kind){return TYPES[kind]||({rain:'Starkregen',hail:'Hagel',wind:'Sturm',snow:'Schneefall',mixed:'Intensiver Mischniederschlag',precip:'Intensiver Niederschlag'})[kind]||'Wettergefahr'}
+export function eventTitle(kind,level){return hazardTitle(kind,level)}
 async function packet(path){
  const r=await fetch(ROOT+path+'?v='+Math.floor(Date.now()/300000),{redirect:'error',signal:AbortSignal.timeout(12000)});
  if(!r.ok)throw Error('Wetterpaket nicht verfügbar');

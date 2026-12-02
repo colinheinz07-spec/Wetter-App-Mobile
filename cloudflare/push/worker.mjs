@@ -33,14 +33,14 @@ export function payload(events,appUrl,t){
  const lines=ordered.slice(0,3).map(e=>{
   const window=warningWindow(e.start,e.end),details=e.details||'Konkrete Menge bzw. Intensität nicht belastbar verfügbar';
   const detailWindow=Number.isFinite(e.detailStart)&&Number.isFinite(e.detailEnd)&&(e.detailStart!==e.start||e.detailEnd!==e.end)?' ('+warningWindow(e.detailStart,e.detailEnd)+')':'';
-  return e.placeName+': '+eventTitle(e.kind)+' · L'+e.level+'\n'+(e.start<=t?'Aktiv · ':'Erwartet · ')+(e.estimatedWindow?'ca. ':'')+window+'\n'+(e.detailType||'Gefahreneinschätzung')+detailWindow+': '+details;
+  return e.placeName+' · '+eventTitle(e.kind,e.level)+' · L'+e.level+'\n'+(e.start<=t?'Aktiv · ':'Erwartet · ')+(e.estimatedWindow?'ca. ':'')+window+'\n'+(e.detailType||'Gefahreneinschätzung')+detailWindow+': '+details;
  });
  const footer='\nEigene Gefahreneinschätzung, keine amtliche Warnung.';
  let body=lines[0];
  for(let i=1;i<lines.length;i++){if((body+'\n\n'+lines[i]+footer).length>930)break;body+='\n\n'+lines[i]}
  const shown=body.split('\n\n').length;
  if(ordered.length>shown)body+='\nWeitere '+(ordered.length-shown)+' Warnung(en) in der App.';
- return {title:'WetterNah · Level '+first.level+' · '+eventTitle(first.kind),body:body+footer,url:appUrl,tag:'weather-warning',expires:Math.min(...ordered.map(e=>e.end))*1000};
+ return {title:'L'+first.level+' · '+eventTitle(first.kind,first.level),body:body+footer,url:appUrl,tag:'weather-warning',expires:Math.min(...ordered.map(e=>e.end))*1000};
 }
 export async function deliver(subscription,events,env,t,send=networkFetch){
  if(!validSubscription(subscription))return 'expired';
@@ -80,7 +80,7 @@ export function transportFailure(error){
 }
 export function testWarningPayload(appUrl,now=Date.now(),place='Testort'){
  const start=Math.floor(now/900000)*900+900,end=start+3600;
- return {title:'TEST · WetterNah · Gewitter · Level 5',body:'SIMULATION · '+place+'\n'+warningWindow(start,end)+' (Beispielzeit)\nBeispiel: Starkregen 60–80 l/m² in 1 h, Orkanböen 120–140 km/h, Hagel 5–7 cm, starke Blitzaktivität.\nKeine reale Gefahr, kein Handlungsbedarf.',url:appUrl,tag:'weather-push-test',expires:now+300000};
+ return {title:'TEST · L5 · '+eventTitle('storm',5),body:'SIMULATION · '+place+'\n'+warningWindow(start,end)+' (Beispielzeit)\nGewitter · Beispiel: Starkregen 90–110 l/m² in 1 h, Orkanböen 150–170 km/h, Hagel 9–12 cm, starke Blitzaktivität.\nKeine reale Gefahr, kein Handlungsbedarf.',url:appUrl,tag:'weather-push-test',expires:now+300000};
 }
 async function sendPayload(subscription,data,env,ttl,send=networkFetch){
  if(!validSubscription(subscription))return 'expired';

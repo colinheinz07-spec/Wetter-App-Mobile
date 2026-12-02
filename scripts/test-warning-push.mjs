@@ -44,12 +44,12 @@ assert.equal(await deliver(subscription,[one],env,t,async(url,opts)=>{assert.equ
 assert.equal(await deliver(subscription,[one],env,t,async()=>new Response(null,{status:410})),'expired');
 await assert.rejects(()=>deliver(subscription,[one],env,t,async()=>new Response(null,{status:429})));
 const simulated=testWarningPayload(env.APP_URL,t*1000);
-assert.match(simulated.title,/^TEST.*Gewitter.*Level 5/);
+assert.match(simulated.title,/^TEST · L5 · Extremes Unwetter$/);
 assert.match(simulated.body,/SIMULATION/);
 assert.match(simulated.body,/Keine reale Gefahr/);
-assert.match(simulated.body,/60–80 l\/m² in 1 h/);
-assert.match(simulated.body,/120–140 km\/h/);
-assert.match(simulated.body,/5–7 cm/);
+assert.match(simulated.body,/90–110 l\/m² in 1 h/);
+assert.match(simulated.body,/150–170 km\/h/);
+assert.match(simulated.body,/9–12 cm/);
 assert.match(simulated.body,/Uhr/);
 assert.equal(warningWindow(Date.parse('2026-12-02T22:30Z')/1000,Date.parse('2026-12-03T00:15Z')/1000),'02.12. 23:30–03.12. 01:15 Uhr');
 assert.match(modelDetails('storm',{windRisk:true,gust:105,rainRisk:true,hour:42,hail:true,hailCm:3}),/105 km\/h.*42 l\/m² in 1 h.*3 cm/);

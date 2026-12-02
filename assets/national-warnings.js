@@ -48,7 +48,113 @@ const timedGridCache=new WeakMap();
 // Confidence and validity are separate: only agreed warnings can enter the 12h window.
 function timedStage(code,start,end,t){const state=modelStage(code);if(!state||end<=t)return null;if(state==='risk'||start>t+MAX_WARNING_LEAD)return 'risk';return start<=t?'active':'upcoming'}
 function modelLevel(code){return code%10}
-function hazardTitle(kind,level){const names={frost:['','Luftfrost','Strenger Frost','Sehr strenger Frost'],snow:['','Schneefall','Starker Schneefall','Sehr starker Schneefall','Extremer Schneefall','Außergewöhnlicher Schneefall'],storm:['','Gewitter','Starke Gewitter','Schwere Gewitter','Extreme Gewitter','Außergewöhnliche Gewitter'],durationrain:['','Dauerregen','Ergiebiger Dauerregen','Sehr ergiebiger Dauerregen','Extremer Dauerregen','Außergewöhnlicher Dauerregen']};return names[kind]?.[level]||TYPES[kind]||kind}
+// One naming scheme for map, local warnings and push. Labels do not change thresholds.
+const HAZARD_NAMES=Object.freeze({
+ "storm": [
+  "Leichtes Gewitter",
+  "Kräftiges Gewitter",
+  "Schweres Gewitter",
+  "Gewitterunwetter",
+  "Extremes Unwetter"
+ ],
+ "rain": [
+  "Starkregen",
+  "Kräftiger Starkregen",
+  "Heftiger Starkregen",
+  "Unwetterartiger Starkregen",
+  "Extremer Starkregen"
+ ],
+ "durationrain": [
+  "Dauerregen",
+  "Ergiebiger Dauerregen",
+  "Sehr ergiebiger Dauerregen",
+  "Unwetterartiger Dauerregen",
+  "Extremer Dauerregen"
+ ],
+ "snow": [
+  "Leichter Schneefall",
+  "Mäßiger Schneefall",
+  "Starker Schneefall",
+  "Sehr starker Schneefall",
+  "Extremer Schneefall"
+ ],
+ "wind": [
+  "Starke Böen",
+  "Sturmgefahr",
+  "Schwere Sturmböen",
+  "Orkanböen",
+  "Extreme Orkanböen"
+ ],
+ "frost": [
+  "Leichter Frost",
+  "Strenger Frost",
+  "Sehr strenger Frost"
+ ],
+ "heat": [
+  "Wärmebelastung",
+  "Erhöhte Wärmebelastung",
+  "Starke Hitze",
+  "Sehr starke Hitze",
+  "Extreme Hitze"
+ ],
+ "fog": [
+  "Nebel",
+  "Dichter Nebel",
+  "Sehr dichter Nebel"
+ ],
+ "fogpotential": [
+  "Nebelpotenzial"
+ ],
+ "freezing": [
+  "Gefrierender Niederschlag möglich",
+  "Gefrierender Niederschlag · Glatteisgefahr"
+ ],
+ "ice": [
+  "Glättegefahr",
+  "Erhebliche Glättegefahr"
+ ],
+ "hail": [
+  "Hagelpotenzial",
+  "Potenzial für größeren Hagel",
+  "Potenzial für großen Hagel",
+  "Potenzial für sehr großen Hagel",
+  "Potenzial für extrem großen Hagel"
+ ],
+ "stormwind": [
+  "Gewitterböen-Potenzial",
+  "Potenzial für stürmische Gewitterböen",
+  "Potenzial für schwere Gewitterböen",
+  "Potenzial für Orkanböen im Gewitter",
+  "Potenzial für extreme Orkanböen"
+ ],
+ "stormrain": [
+  "Konvektiver Starkregen",
+  "Kräftiger konvektiver Starkregen",
+  "Heftiger konvektiver Starkregen",
+  "Unwetterartiger konvektiver Starkregen",
+  "Extremer konvektiver Starkregen"
+ ],
+ "rotation": [
+  "Rotationspotenzial (STP)"
+ ],
+ "mixed": [
+  "Intensiver Mischniederschlag",
+  "Starker Mischniederschlag",
+  "Sehr starker Mischniederschlag"
+ ],
+ "precip": [
+  "Intensiver Niederschlag (Art unklar)",
+  "Starker Niederschlag (Art unklar)",
+  "Sehr starker Niederschlag (Art unklar)"
+ ]
+});
+function hazardTitle(kind,level){return HAZARD_NAMES[kind]?.[level-1]||TYPES[kind]||RADAR_ONLY[kind]||'Wettergefahr'}
+function localHazardTitle(type,level,kind){
+ const aliases={'Luftfrost':'frost','Sturm / Orkan':'wind','Glättegefahr':'ice','Gefrierender Niederschlag':'freezing','Schneefall':'snow','Nebel':'fog','Hitze':'heat','Starkregen':'rain','Dauerregen':'durationrain'};
+ if(/potenzial|hinweis/i.test(type||'')&&!kind)return type;
+ const key=kind||aliases[type];return key?hazardTitle(key,level):type||'Wettergefahr';
+}
+
 function frostLevel(t){return !Number.isFinite(t)||t>=0?0:t< -20?3:t<=-10?2:1}
 // Older snapshots used -5/-10/-20 boundaries. Convert their stored codes
 // conservatively at the individual cell, never promoting by area or range.
@@ -335,7 +441,7 @@ function heightQualifier(d,event,n,stage){
 }
 function validRisk(d){const g=d?.grid;return d?.schema===1&&(!d.overview||d.tileSize===64&&Number.isFinite(d.detailEnd))&&g&&(g.nx===481&&g.ny===411&&g.step===.02||g.nx===193&&g.ny===165&&g.step===.05||g.nx===241&&g.ny===206&&g.step===.04)&&g.west===5.5&&g.south===47&&Array.isArray(d.models)&&Array.isArray(d.periods)&&d.periods.length<=(g.step===.04?25:17)&&d.periods.every(p=>Number.isFinite(p.start)&&p.end-p.start===10800&&Object.keys(TYPES).every(k=>OPTIONAL.includes(k)&&p.layers?.[k]===undefined||packedShape(p.layers?.[k],1,g.nx*g.ny)))}
 // Export side-effect-free rules for unit tests.
-if(typeof module!=='undefined'&&module.exports){module.exports={TYPES,decodeRisk,timedStage,timedGrid,radarHazards,radarSampleAt,radarKind,radarPhaseCode,eventsInWindow,alertStage,modelStage,stageMatches,groupWarnings,areaStats,modelLevel,frostLevel,legacyFrostCode,pointInRing,inPolygons,pickPeriods,cellsForPoint,validRisk,fresh,project,unproject,mapGeometry,districtAt,gridContour,contourMarkup,composeWarningAreas,complexMask,heightSteps,heightQualifier,hazardTitle,wholeTemperature,packedValue,unpackRisk,pointPeriods,arraysInWindow,cityMarkup,officialKind,warningGlyph,markerCandidates,collectOfficialMarkers,selectMarkers,markerMarkup,mapView,screenMap,mapPoint,zoomMap,panMap,MAX_ZOOM,MAP_W,MAP_H,stormFresh,stormKinds,stormTitle,stormLevel,direction,stormCorridor,stormHit,normalizeOfficial};return}
+if(typeof module!=='undefined'&&module.exports){module.exports={TYPES,decodeRisk,timedStage,timedGrid,radarHazards,radarSampleAt,radarKind,radarPhaseCode,eventsInWindow,alertStage,modelStage,stageMatches,groupWarnings,areaStats,modelLevel,frostLevel,legacyFrostCode,pointInRing,inPolygons,pickPeriods,cellsForPoint,validRisk,fresh,project,unproject,mapGeometry,districtAt,gridContour,contourMarkup,composeWarningAreas,complexMask,heightSteps,heightQualifier,hazardTitle,localHazardTitle,wholeTemperature,packedValue,unpackRisk,pointPeriods,arraysInWindow,cityMarkup,officialKind,warningGlyph,markerCandidates,collectOfficialMarkers,selectMarkers,markerMarkup,mapView,screenMap,mapPoint,zoomMap,panMap,MAX_ZOOM,MAP_W,MAP_H,stormFresh,stormKinds,stormTitle,stormLevel,direction,stormCorridor,stormHit,normalizeOfficial};return}
 const host=document.getElementById('national-warning');if(!host)return;
 let stage='active',filter='all',windowId='all',point=null,risk=null,watchRisk=null,errorWatch=false,stormData=null,selectedStorm=null,request=null,last=0,lastRiskCheck=0,errorR=false,errorStorm=false,showRadar=true;
 host.innerHTML=`<div class="nw-head"><div><h2>Warnlage Deutschland</h2></div><button type="button" id="nw-refresh" aria-label="Warnlage aktualisieren">↻</button></div>
@@ -593,7 +699,7 @@ async function refreshPoint(p){
   if(homeTile?.generated===d.generated&&homeTile?.grid?.west===g.west&&homeTile?.grid?.south===g.south)return;decodeRisk(d);homeTile=d;globalThis.WEATHER_APP_CONTEXT?.refreshHomeWarnings?.();
  }).catch(()=>{if(homeTileKey===key&&!fresh(homeTile,5400))homeTile=null;}).finally(()=>{if(homeTileRequest===task)homeTileRequest=null;});homeTileRequest=task;return task;
 }
-globalThis.WeatherWarningSystem=Object.freeze({pointWarnings,refreshPoint,liveChanged(){if(liveRenderTimer!==null||!page.classList.contains('active')||document.hidden)return;liveRenderTimer=setTimeout(()=>{liveRenderTimer=null;render()},100);}});
+globalThis.WeatherWarningSystem=Object.freeze({pointWarnings,refreshPoint,hazardTitle,localHazardTitle,liveChanged(){if(liveRenderTimer!==null||!page.classList.contains('active')||document.hidden)return;liveRenderTimer=setTimeout(()=>{liveRenderTimer=null;render()},100);}});
 render();if(typeof MutationObserver==='function')new MutationObserver(()=>{if(page.classList.contains('active'))refresh();else{clearSelection();areaCache.clear();clearPackets();localDetail=null;localDetailKey='';localDetailTask=null;localDetailError=false;canvas.innerHTML='';risk=null;watchRisk=null;radarCache={key:'',rows:[]};phaseCache=null;activeRadarGeometry={key:'',path:'',markers:[]};frostCache=null;fogCache=null;globalThis.WeatherWarningTerrain?.release?.();lastRiskCheck=0;lastWatchCheck=0;last=0;}}).observe(page,{attributes:true,attributeFilter:['class']});setInterval(()=>{if(!document.hidden&&page.classList.contains('active')){refresh();if(longRiskWindow())refreshWatch()}},60000);if(page.classList.contains('active'))refresh();
 })();
 
