@@ -63,6 +63,9 @@ export function transportFailure(error){
  if(message.includes('certificate')||message.includes('tls')||message.includes('ssl'))return 'tls';
  return 'network';
 }
+export function testWarningPayload(appUrl,now=Date.now()){
+ return {title:'TEST · WetterNah · Gewitter · Level 5',body:'SIMULATION – Außergewöhnlich starkes Gewitter (Level 5/5). Beispiel einer Unwetterwarnung. Keine reale Gefahr, keine amtliche Warnung und kein Handlungsbedarf.',url:appUrl,tag:'weather-push-test',expires:now+300000};
+}
 async function sendPayload(subscription,data,env,ttl,send=networkFetch){
  if(!validSubscription(subscription))return 'expired';
  let req;
@@ -150,7 +153,7 @@ export default {
    const claim=await db.prepare('UPDATE subscribers SET last_test=? WHERE id=? AND updated=? AND last_test<=?').bind(t,id,row.updated,t-60000).run();
    if(!claim.meta.changes)return json({error:'Test already requested; retry after one minute'},429,allowed);
    try{
-    const result=await sendPayload(JSON.parse(row.subscription),{title:'Wetter-App · Testmitteilung',body:'Dies ist nur ein Zustelltest. Keine Wetterwarnung.',url:env.APP_URL,tag:'weather-push-test',expires:t+300000},env,300);
+    const result=await sendPayload(JSON.parse(row.subscription),testWarningPayload(env.APP_URL,t),env,300);
     if(result==='expired'){await db.prepare('DELETE FROM subscribers WHERE id=? AND updated=?').bind(id,row.updated).run();return json({error:'Subscription expired'},410,allowed);}
     return json({accepted:true,delivered:false},200,allowed);
    }catch(e){return json({error:e instanceof PushDeliveryError?e.code:'test_failed',...(Number.isInteger(e?.providerStatus)?{providerStatus:e.providerStatus}:{}),...(e instanceof PushDeliveryError&&e.transport?{transport:e.transport}:{})},502,allowed);}
