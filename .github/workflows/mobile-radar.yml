@@ -115,13 +115,16 @@ jobs:
           tree=$(
             # Cached indexes may still refer to older run-addressed files.
             # Reuse retained blobs directly instead of downloading or rewriting them.
-            if test -n "$previous"; then
-              git ls-tree "$previous" | python scripts/split-radar-nowcast.py --retain-tree data/rv-split/index.json
-            fi
-            for file in data/rv-split/*; do
-              blob=$(git hash-object -w "$file")
-              printf '100644 blob %s\t%s\n' "$blob" "$(basename "$file")"
-            done | git mktree
+            set -eo pipefail
+            {
+              if test -n "$previous"; then
+                git ls-tree "$previous" | python scripts/split-radar-nowcast.py --retain-tree data/rv-split/index.json
+              fi
+              for file in data/rv-split/*; do
+                blob=$(git hash-object -w "$file")
+                printf '100644 blob %s\t%s\n' "$blob" "$(basename "$file")"
+              done
+            } | git mktree
           )
           if test -n "$previous" && test "$(git rev-parse "$previous^{tree}")" = "$tree"; then exit 0; fi
           commit=$(git commit-tree "$tree" -m "$subject")
