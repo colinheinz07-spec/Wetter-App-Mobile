@@ -1,6 +1,10 @@
 name: WetterNah - Cloudflare Testversion
 on:
   workflow_dispatch:
+  # One-shot fallback for the explicitly requested preview. Normal pushes never deploy.
+  push:
+    branches: [main]
+    paths: ['.github/workflows/wetternah-preview.yml']
 permissions:
   contents: read
 concurrency:
@@ -8,7 +12,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy-preview:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Start authorized WetterNah preview once (2026-12-02)'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
