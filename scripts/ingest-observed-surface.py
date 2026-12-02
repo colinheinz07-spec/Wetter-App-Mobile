@@ -69,6 +69,7 @@ def decode(doc, now):
                 'cloud':number(fields,'cloudCoverTotal','%',limits=(0,100)),
                 'visibility':number(fields,'horizontalVisibility','m',limits=(0,150000)),
                 'gust':number(fields,'maximumWindGustSpeed','m/s',lambda v:v*3.6,(0,300)),
+                'snowDepth':number(fields,'totalSnowDepth','m',lambda v:v*100,(0,1500)),
             }
             ph=phase(field('presentWeather'))
             if ph is not None:values['phase']=ph;values['strong']=int('HEAVY' in str(field('presentWeather')).upper())
@@ -114,6 +115,16 @@ def spatial_grid(rows, now):
         fields[key]=base64.b64encode(out.tobytes()).decode()
     return dict(grid,fields=fields,times=times)
 
+def retain_report(delivery, now):
+    if not now-30*3600<=delivery<=now:return False
+    if delivery>=now-95*60 or int(delivery)%3600==0:return True
+    # Snow-depth observations are often carried in the main morning reports
+    # rather than the precisely hourly delivery files (e.g. 05:55 UTC for
+    # a 06:00 UTC observation). Preserve these windows beyond the fast feed.
+    t=dt.datetime.fromtimestamp(delivery,UTC)
+    return (t.hour in (5,6) and t.minute<=15) or (t.hour in (4,5) and t.minute>=50)
+
+
 def main():
     now=int(dt.datetime.now(UTC).timestamp())
     listing=read(ROOT).decode();files=[]
@@ -121,7 +132,7 @@ def main():
         m=re.search(r'_(\d{14})_',p)
         if not m:continue
         t=dt.datetime.strptime(m[1],'%Y%m%d%H%M%S').replace(tzinfo=UTC).timestamp()
-        if now-30*3600<=t<=now and (t>=now-95*60 or int(t)%3600==0):files.append((t,p))
+        if retain_report(t,now):files.append((t,p))
     def get(item):
         try:return decode(json.loads(gzip.decompress(read(ROOT+item[1]))),now)
         except Exception as e:print('SYNOP',item[1],str(e)[:100],flush=True);return []

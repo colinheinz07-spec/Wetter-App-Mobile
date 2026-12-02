@@ -1,0 +1,14 @@
+{
+  "asOf": "2026-12-02T21:52:00Z",
+  "places": [
+    {"name":"Südbrandenburg, Rasterpunkt","lon":13.96,"lat":51.62},
+    {"name":"Köln, Kontrollpunkt","lon":6.96,"lat":50.94}
+  ],
+  "expected": [["Südbrandenburg, Rasterpunkt","ice",2]],
+  "radarSample": {"time":"2026-12-02T21:50:00+00:00","phaseTime":"2026-12-02T21:45:00+00:00","amount5MinMm":0.08,"phaseCode":4},
+  "packets": {
+    "radar-points.json.gz": {"commit":"289546e2dfc0b77c3de627aef13abb66a70f4ac6","sha256":"fceec6076d8f994475baeb4dafff9f1077b1efa2d0b834573f54df7ae4e4db59"},
+    "radar-phase.json.gz": {"commit":"a9c9e24a235ebc1be769341c97e1750482ad8ba7","sha256":"37da629be6e8307c70914b6bcdd80f10f4839b91e8c62ce91ceff52a4310c1ed"},
+    "storm-tracks.json": {"commit":"c6c8084c605ea620e17c38f1258ce3ecafc6a1d8","sha256":"5535508f611ea55cbf5e631b7739539e62a7ba91aea67788c42478afd3ee3238"}
+  }
+}

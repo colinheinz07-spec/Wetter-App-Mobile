@@ -40,6 +40,9 @@ async function github(token, path, options = {}, repository = REPOSITORY) {
 
 async function workflowStatus(name, token, repository = REPOSITORY, mainOnly = false) {
   const response = await github(token, `${encodeURIComponent(name)}/runs?per_page=15${mainOnly ? "&branch=main" : ""}`, {}, repository);
+  if (mainOnly && !Array.isArray(response?.workflow_runs)) {
+    throw new Error(`Invalid GitHub run history for ${name}`);
+  }
   const runs = Array.isArray(response?.workflow_runs) ? response.workflow_runs : [];
   return { name, runs };
 }

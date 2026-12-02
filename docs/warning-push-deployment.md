@@ -35,3 +35,40 @@ Für den iPhone-Test muss die App nicht zuerst auf main veröffentlicht oder ein
 - Cloudflare-Worker aktiv; erfolgreiche Registrierung, verschlüsselter echter Push am Zielgerät, deaktivieren/Opt-out und abgelaufenes Abonnement praktisch testen.
 - Die Warteschlange erfasst alle Abonnements pro Cron in Seiten à 400, arbeitet je fünf Abonnements pro Auftrag ab und skaliert parallel. Je Durchlauf und Abonnement wird ein erfolgreicher Versandstatus gespeichert. Alte Aufträge (ab zehn Minuten) werden nicht mehr verarbeitet; ein aktueller Durchlauf übernimmt. Wiederholungen, zeitweise Fehler, unzustellbare Abonnements und parallele Verarbeitung werden berücksichtigt. Die Rate-Limit-Bindung begrenzt Registrierungsanfragen näherungsweise pro Cloudflare-Standort; zusätzliche öffentliche Missbrauchsabwehr, Monitoring der Dead-Letter-Queue, Kosten-/Lasttests auf dem tatsächlichen Tarif und vollständige Datenschutzinformation sind vor kommerziellem Betrieb erforderlich. Die Warteschlange benötigt einen passenden Cloudflare-Tarif; fünf Minuten sind der Planungsrhythmus, keine Zustellgarantie.
 - Eigene Warnungen sind keine amtlichen Warnungen; keine Zustellgarantie.
+
+## Isolierte QA ohne Cloudflare-Ressourcenbindung oder Zustellung
+
+`wrangler.qa-readonly.jsonc` zielt nur auf den getrennten Worker
+`wetter-warning-qa-readonly`. Er enthält keine D1, Queue, VAPID-Schlüssel,
+Produktions-Route oder Cron-Trigger. `GET /api/weather-push/config` meldet
+`{"enabled":false,"mode":"isolated-read-only"}`; Registrierung und Test-Push
+sind gesperrt. Der bestehende Worker `wetter-warning-preview` und sein
+GitHub-Workflow sind **kein** isolierter Test: Sie verwenden den vorhandenen
+Abobestand; die bisherige Workflow-Prüfung kontaktiert zudem Apple.
+
+Lokale Prüfung ohne Bereitstellung im Repository-Stamm (Wrangler aus
+`cloudflare/push/node_modules/.bin`):
+
+```sh
+(cd cloudflare/push && npx wrangler deploy --dry-run --config wrangler.qa-readonly.jsonc --outdir /tmp/wetter-push-qa-build)
+node scripts/test-warning-push-isolated-runtime.mjs /tmp/wetter-push-qa-build/worker.js
+(cd cloudflare/push && npx wrangler deploy --dry-run --config wrangler.example.jsonc --outdir /tmp/wetter-push-build)
+node scripts/test-warning-push-runtime.mjs /tmp/wetter-push-build/worker.js
+```
+
+Für den reproduzierbaren Beobachtungs-Replay die drei in
+`scripts/fixtures/push-real-replay-20261202.json` gepinnten Wetterpakete
+jeweils von `https://raw.githubusercontent.com/colinheinz07-spec/Wetter-App-Mobile/{commit}/{dateiname}`
+in einen lokalen Ordner laden und diesen als zweites Argument an
+`test-warning-push-runtime.mjs` übergeben. Der Test prüft SHA-256 und die
+originalen Radarwerte, stellt ausschließlich im lokalen Testprozess die
+Uhr auf den Beobachtungszeitraum und fängt jeden Anbieteraufruf ab. Er belegt
+das Warnsignal und die lokale Übergabe, keine gemessene Eisdecke und keine
+Ankunft auf einem Gerät.
+
+Vor einem Einsatz in Cloudflare separat Tarif/Kontingent und Zielkonto
+prüfen. Für minimale Rechte legt der Kontoinhaber nur den QA-Worker an;
+anschließend genügt zum Aktualisieren des bereits bestehenden Workers
+ein konto-eigenes Token mit Editor-Rechten für **diesen** Worker.
+Kein DNS-, Routen-, D1- oder Queue-Schreibrecht. An der bestehenden
+Vorschau weder Abos noch VAPID-Schlüssel für einen Versuch ändern.

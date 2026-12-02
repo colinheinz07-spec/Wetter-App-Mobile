@@ -25,6 +25,7 @@ on:
       - 'manifest.webmanifest'
       - 'scripts/test-warning-push.mjs'
       - 'scripts/test-warning-push-runtime.mjs'
+      - 'scripts/test-warning-push-isolated-runtime.mjs'
       - 'scripts/test-observations.cjs'
       - 'scripts/test-observations-browser.cjs'
       - 'scripts/test-radar-phase.cjs'
@@ -111,6 +112,11 @@ jobs:
         run: npx wrangler deploy --dry-run --config wrangler.example.jsonc --outdir /tmp/wetter-push-build
       - name: Test automatic push in local Worker, D1 and Queue
         run: node scripts/test-warning-push-runtime.mjs /tmp/wetter-push-build/worker.js
+      - name: Validate isolated read-only Worker config
+        working-directory: cloudflare/push
+        run: npx wrangler deploy --dry-run --config wrangler.qa-readonly.jsonc --outdir /tmp/wetter-push-qa-build
+      - name: Check that the isolated Worker cannot enroll or send
+        run: node scripts/test-warning-push-isolated-runtime.mjs /tmp/wetter-push-qa-build/worker.js
   warning-ingest:
     runs-on: ubuntu-latest
     timeout-minutes: 10
