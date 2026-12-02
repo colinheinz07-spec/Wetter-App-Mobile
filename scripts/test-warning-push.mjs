@@ -80,6 +80,9 @@ console.log('PASS: shared warning tiles, exact 12h gate, freezing drizzle, place
  assert.equal(deliveries,30);
  const auth=randomBytes(32).toString('base64url'),headers={Origin:env2.APP_ORIGIN,Authorization:'Bearer '+auth,'Content-Type':'application/json'};
  const request=(path,method,body)=>new Request(env2.APP_URL+'api/weather-push/'+path,{method,headers,...(body?{body:JSON.stringify(body)}:{})});
+ const runtimeConfig=await worker.fetch(new Request(env2.APP_URL+'api/weather-push/config',{headers:{Origin:env2.APP_ORIGIN}}),env2);
+ assert.equal(runtimeConfig.status,200,'runtime must really encrypt with the configured VAPID keys');
+ assert.equal((await runtimeConfig.json()).publicKey,env.VAPID_PUBLIC_KEY);
  const oldFetch=globalThis.fetch;
  try{
   globalThis.fetch=async(url,opts)=>{assert.equal(url,subscription.endpoint);assert.equal(opts.headers['Content-Encoding'],'aes128gcm');return new Response(null,{status:201})};
@@ -88,6 +91,10 @@ console.log('PASS: shared warning tiles, exact 12h gate, freezing drizzle, place
   const test=await worker.fetch(request('test','POST'),env2);assert.equal(test.status,200);
   assert.deepEqual(await test.json(),{accepted:true,delivered:false});
   assert.equal((await worker.fetch(request('test','POST'),env2)).status,429);
+  sqlite.exec('UPDATE subscribers SET last_test=0');
+  globalThis.fetch=async()=>new Response(null,{status:403});
+  const rejected=await worker.fetch(request('test','POST'),env2);
+  assert.equal(rejected.status,502);assert.deepEqual(await rejected.json(),{error:'provider_rejected',providerStatus:403});
   assert.equal((await worker.fetch(request('subscription','DELETE'),env2)).status,200);
   assert.equal((await worker.fetch(request('test','POST'),env2)).status,404);
   const denied=await worker.fetch(request('subscription','PUT',{subscription,places:[place],minLevel:2}),{...env2,PUSH_RATE_LIMITER:{async limit(){return {success:false}}}});
