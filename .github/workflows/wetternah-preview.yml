@@ -12,14 +12,14 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy-preview:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Retry WetterNah preview after encryption self-test correction (2026-12-02)'))
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Repair WetterNah outbound push transport and verify Apple endpoint (2026-12-02)'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - name: Checkout verified preview revision
         uses: actions/checkout@v4
         with:
-          ref: bd3a59f0b2a1f9294e3de39b65f9a2ab4804a7af
+          ref: ec68a85eab483729afa6e5493a548e302082810a
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -76,14 +76,19 @@ jobs:
               const rejected=await get('/api/weather-push/subscription',{method:'PUT',headers:{Origin:origin,'Content-Type':'application/json'},body:'{}'});
               if(rejected.r.status!==401)throw Error('Missing token was not rejected');
               // A temporary synthetic subscription tests real D1 registration and removal.
-              // No test notification is sent to its non-existent endpoint.
+              // The random, non-existent Apple endpoint is used solely to verify outbound HTTP transport.
               const token=Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
               const k=await crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-256'},true,['deriveBits']);
               const publicKey=Buffer.from(await crypto.subtle.exportKey('raw',k.publicKey)).toString('base64url');
               const headers={Origin:origin,Authorization:'Bearer '+token,'Content-Type':'application/json'};
               try{
-                const registered=await get('/api/weather-push/subscription',{method:'PUT',headers,body:JSON.stringify({subscription:{endpoint:'https://web.push.apple.com/runtime-validation-only',keys:{p256dh:publicKey,auth:Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString('base64url')}},places:[{name:'Integrationstest',lon:5.5,lat:47}],minLevel:5})});
+                const registered=await get('/api/weather-push/subscription',{method:'PUT',headers,body:JSON.stringify({subscription:{endpoint:'https://web.push.apple.com/runtime-validation-only-'+crypto.randomUUID(),keys:{p256dh:publicKey,auth:Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString('base64url')}},places:[{name:'Integrationstest',lon:5.5,lat:47}],minLevel:5})});
                 if(registered.r.status!==200||JSON.parse(registered.body).enabled!==true)throw Error('Live registration failed: HTTP '+registered.r.status);
+                const probe=await get('/api/weather-push/test',{method:'POST',headers});
+                const result=JSON.parse(probe.body);
+                console.log('Apple transport probe: '+JSON.stringify({status:probe.r.status,error:result.error,providerStatus:result.providerStatus,transport:result.transport}));
+                if(!(probe.r.status===410||(probe.r.status===502&&result.error==='provider_rejected'&&Number.isInteger(result.providerStatus)&&result.providerStatus>=400&&result.providerStatus<500)))throw Error('Apple outbound transport has not been verified');
+                console.log('PASS: Apple push service returned an HTTP response for the intentionally invalid test destination. No device delivery was attempted.');
               }finally{
                 const removed=await get('/api/weather-push/subscription',{method:'DELETE',headers});
                 if(removed.r.status!==200||JSON.parse(removed.body).enabled!==false)throw Error('Live test registration cleanup failed');
