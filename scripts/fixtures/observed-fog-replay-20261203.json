@@ -1,0 +1,106 @@
+{
+  "provenance": "DWD SYNOP rows excerpted unchanged from Wetter-App-Mobile commit 0b9047dcf9ddacf87267d886dd1229f8fa0114ea surface-observations.json.gz. Raw DWD GeoJSON files MW_491 (08 UTC, Lechfeld & Meiningen) and MW_499 (09 UTC, Bergen, Meiningen & Zinnwald).",
+  "data": {
+    "schema": 1,
+    "product": "DWD-SYNOP-observations",
+    "generated": 1796288769,
+    "rows": [
+      {
+        "id": "10548",
+        "name": "Meiningen",
+        "lon": 10.37714,
+        "lat": 50.56113,
+        "height": 450.0,
+        "time": 1796284800,
+        "values": {
+          "temp2": -0.1,
+          "dew": -0.35,
+          "rh2": 98.2,
+          "wind": 3.96,
+          "winddir": 160,
+          "slp": 1037.4,
+          "cloud": 100,
+          "visibility": 120,
+          "gust": 5.76,
+          "fog": 1,
+          "fogRime": 1,
+          "snowDepth": 0.0
+        }
+      },
+      {
+        "id": "10856",
+        "name": "Lechfeld",
+        "lon": 10.8507,
+        "lat": 48.18487,
+        "height": 550.0,
+        "time": 1796284800,
+        "values": {
+          "temp2": -3.1,
+          "dew": -3.7,
+          "wind": 3.6,
+          "winddir": 260,
+          "slp": 1037.9,
+          "visibility": 100
+        }
+      },
+      {
+        "id": "10548",
+        "name": "Meiningen",
+        "lon": 10.37714,
+        "lat": 50.56113,
+        "height": 450.0,
+        "time": 1796288400,
+        "values": {
+          "temp2": 0.0,
+          "dew": -0.36,
+          "rh2": 97,
+          "wind": 5.04,
+          "winddir": 160,
+          "slp": 1037.7,
+          "cloud": 100,
+          "visibility": 1540,
+          "gust": 7.2,
+          "fog": 1,
+          "snowDepth": 0.0
+        }
+      },
+      {
+        "id": "10582",
+        "name": "Zinnwald-Georgenfeld",
+        "lon": 13.75161,
+        "lat": 50.73135,
+        "height": 876.6,
+        "time": 1796288400,
+        "values": {
+          "temp2": 0.0,
+          "dew": 1.0,
+          "rh2": 100,
+          "wind": 16.56,
+          "winddir": 280,
+          "cloud": 100,
+          "visibility": 110,
+          "gust": 19.8,
+          "fog": 1,
+          "snowDepth": 6.0
+        }
+      },
+      {
+        "id": "10238",
+        "name": "Bergen",
+        "lon": 9.92481,
+        "lat": 52.81523,
+        "height": 68.5,
+        "time": 1796288400,
+        "values": {
+          "temp2": 6.0,
+          "dew": 5.9,
+          "wind": 0.0,
+          "winddir": 0,
+          "slp": 1036.0,
+          "cloud": 100,
+          "visibility": 1000
+        }
+      }
+    ]
+  }
+}

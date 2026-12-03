@@ -200,3 +200,36 @@ if(require.main===module)testCloudInputs();
  assert.equal(reads,1,'Exact +120 remains eligible when real motion input can be found');
  console.log('PASS: observed cloud horizon is capped at +120 from the actual capture.');
 }
+
+// End-to-end label logic for the actual asynchronous state, without network.
+if(require.main===module){
+ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+ const src=fs.readFileSync('assets/app.js','utf8');
+ const start=src.indexOf('function timelineLabels('),end=src.indexOf('function timelineWaiting(',start);
+ assert.ok(start>=0&&end>start);
+ let shown=null;const labels={};
+ const el=k=>labels[k]??={};
+ const ctx=vm.createContext({el,liveMinute:120,radarRasterJob:null,
+  localTime:v=>new Date(v).toISOString().slice(11,16),timeText:v=>v.toISOString().slice(11,16),
+  displayedSatelliteRadar:()=>shown?{frame:shown}:null});
+ const paint=vm.runInContext(src.slice(start,end)+'\ntimelineLabels',ctx);
+ const now=Date.parse('2026-12-03T09:00:00Z'), target=new Date(now+120*60000);
+ const info={date:target,available:false,source:'Keine Satellitendaten · kein Nowcast'};
+ const radar=()=>labels['map-overlay-data'].textContent,cloud=()=>labels['map-overlay-model'].textContent;
+ paint({...info,waitingRadar:true,waitingCloud:true});
+ assert.equal(radar(),'Radar lädt …');assert.equal(cloud(),'Wolkendaten laden …');
+ paint(info);
+ assert.equal(radar(),'Keine Radarprognose zum Zeitpunkt');assert.equal(cloud(),info.source);
+ shown={key:'observed',time:now};
+ paint({...info,frame:shown,hold:{time:now},available:true,source:'Letzte Satellitenmessung · Nowcast nicht verfügbar'});
+ assert.equal(radar(),'Letzte Messung 09:00 · Keine Radarprognose zum Zeitpunkt');
+ assert.equal(cloud(),'Letzte Satellitenmessung · Nowcast nicht verfügbar');
+ assert.match(labels['map-valid'].textContent,/Radar: 09:00$/);
+ shown={key:'rv',time:+target,forecast:true,source:'DWD RV · Phase nicht verfügbar'};
+ paint({...info,frame:shown});assert.equal(radar(),shown.source);
+ shown=null;ctx.radarRasterJob={key:'rv'};paint({...info,frame:{key:'rv',time:+target}});
+ assert.equal(radar(),'Radar lädt …');
+ ctx.radarRasterJob=null;ctx.liveMinute=-1440;paint(info);
+ assert.equal(radar(),'Keine Radarmessung zum Zeitpunkt');
+ console.log('PASS: time slider exposes concluded gaps, preserves capture timestamps, and shows loading only during pending work');
+}

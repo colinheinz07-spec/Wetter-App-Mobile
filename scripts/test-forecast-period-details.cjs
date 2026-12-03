@@ -64,3 +64,14 @@ assert.equal(agreement.value,'2 von 3 · 67 %');
 assert.match(agreement.note,/keine kalibrierte/);
 assert.equal(api.periodPrecipChance(noPop,null,Date.parse(run)+24*hour).value,'—');
 console.log('PASS: hourly wet duration, coarse/missing data, blended duration, humidity/dew, circular wind direction, snow water, new snow hourly/6 h/day and rain/mixed phase, true probability vs. model agreement');
+
+{
+ const provenance=vm.runInNewContext(source.slice(source.indexOf('function forecastRunLabels('),source.indexOf('function periodDetailHTML('))+'\n({forecastRunLabels,temperatureHourOrigin,periodTemperatureOrigin})',{localTime:t=>new Date(t).toISOString().slice(0,16)});
+ const frame=(model,run)=>({d:{model,run}}), d2=frame('ICON-D2',run), gfs=frame('GFS','2026-11-22T06:00:00Z'), ifs=frame('IFS','2026-11-22T00:00:00Z');
+ assert.match(provenance.temperatureHourOrigin({temperature:1,model:'IFS',temperatureFrames:[d2]}),/^ICON-D2 · Lauf 2026-11-22T00:00/);
+ assert.equal(provenance.temperatureHourOrigin({temperature:1,temperatureFrames:[d2],temperatureSample:{source:'DWD'}}),'DWD');
+ assert.equal(provenance.temperatureHourOrigin({temperature:NaN,temperatureFrames:[gfs]}),'Keine Temperaturprognose');
+ const mixed=provenance.periodTemperatureOrigin({model:'ICON-D2',temperatureHours:[{temperature:1,temperatureFrames:[ifs,gfs]},{temperature:1,observed:true},{temperature:2,temperatureFrames:[ifs]},{temperature:NaN,temperatureFrames:[d2]}]});
+ assert.match(mixed,/^Örtliche Analyse \/ IFS · Lauf 2026-11-22T00:00 Uhr \/ GFS · Lauf 2026-11-22T06:00 Uhr$/);
+ console.log('PASS: provenance for actual temperature model runs, consensus, observations and unavailable data');
+}

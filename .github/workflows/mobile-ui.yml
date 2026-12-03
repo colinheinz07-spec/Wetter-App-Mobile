@@ -19,6 +19,8 @@ on:
       - 'scripts/test-local-warning-signals.cjs'
       - 'scripts/test-national-warnings.cjs'
       - 'scripts/test-today-extremes.cjs'
+      - 'scripts/test-civil-time-format.cjs'
+      - 'scripts/test-single-location-render.cjs'
       - 'scripts/test-cloudflare-updater.mjs'
       - 'cloudflare/**'
       - 'warning-sw.js'
@@ -28,6 +30,8 @@ on:
       - 'scripts/test-warning-push-isolated-runtime.mjs'
       - 'scripts/test-observations.cjs'
       - 'scripts/test-observations-browser.cjs'
+      - 'scripts/test-observed-fog-browser.cjs'
+      - 'scripts/fixtures/observed-fog-replay-20261203.json'
       - 'scripts/test-radar-phase.cjs'
       - 'scripts/test-radar-destination.cjs'
       - 'scripts/test-forecast-period-details.cjs'
@@ -35,6 +39,9 @@ on:
       - 'scripts/test-weather-audit.cjs'
       - 'scripts/test-hazard-data.cjs'
       - 'scripts/test-observed-surface.py'
+      - 'scripts/test-satellite-cloud.py'
+      - 'scripts/ingest-satellite-cloud.py'
+      - 'scripts/ingest-satellite-archive.py'
       - 'scripts/ingest-observed-surface.py'
       - 'scripts/test-nowcast-worker.cjs'
       - 'scripts/test-rv-split.cjs'
@@ -83,6 +90,10 @@ jobs:
         if: success() || failure()
       - run: node scripts/test-today-extremes.cjs
         if: success() || failure()
+      - run: node scripts/test-civil-time-format.cjs
+        if: success() || failure()
+      - run: node scripts/test-single-location-render.cjs
+        if: success() || failure()
       - run: node scripts/test-observations.cjs
         if: success() || failure()
       - run: node scripts/test-radar-phase.cjs
@@ -127,6 +138,16 @@ jobs:
           python-version: '3.12'
       - run: pip install numpy
       - run: python scripts/test-mobile-warning-ingest.py
+  satellite-ingest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install numpy netCDF4
+      - run: python scripts/test-satellite-cloud.py
   browser:
     runs-on: ubuntu-latest
     timeout-minutes: 18
@@ -143,6 +164,9 @@ jobs:
       - name: Test observation data and current frost on iPad layout
         if: success() || failure()
         run: node scripts/test-observations-browser.cjs
+      - name: Replay measured low visibility and explicit freezing fog
+        if: success() || failure()
+        run: node scripts/test-observed-fog-browser.cjs
       - name: Test storm tracking and live warning lifecycle
         if: success() || failure()
         run: node scripts/test-storm-browser.cjs

@@ -59,5 +59,33 @@ const oldFetch=global.fetch;global.fetch=async url=>new Response(JSON.stringify(
  const failed=obs.diagnostics(now);
  assert.match(failed.sources.satellite.error.message,/HTTP 503/,'failed imports must be diagnosable');
  assert.equal(failed.sources.satellite.loaded,true,'last validated snapshot is retained on fetch failure');
+ // Exact original air and visibility values from the published DWD SYNOP
+ // packet: 100 m alone doesn't identify fog, but Meiningen did report rime.
+ delete require.cache[require.resolve('../assets/observations.js')];
+ const replay=require('../assets/observations.js');
+ const fixture=require('./fixtures/observed-fog-replay-20261203.json').data,tReal=fixture.generated*1000, clock=Date.now;
+ try{
+  Date.now=()=>tReal;
+  global.fetch=async url=>url.includes('surface-observations')?new Response(JSON.stringify(fixture)):new Response('not in replay',{status:404});
+  await replay.refresh(null,true);
+  const old=replay.fogAt([10.8507,48.18487],550,Date.parse('2026-12-03T08:06:00Z'));
+  assert.equal(old?.state,'risk','Lechfeld: 100 m measured but present weather unavailable; no confirmed fog or L2');
+  assert.equal(old?.visibility,100);
+  const mist=replay.fogAt([9.92481,52.81523],68.5,tReal);
+  assert.equal(mist?.state,'risk','Bergen: MIST reported at 1000 m, not confirmed FOG');
+  assert.equal(mist?.visibility,1000);
+  const rime=replay.fogAt([10.37714,50.56113],453,Date.parse('2026-12-03T08:06:00Z'));
+  assert.equal(rime?.state,'observed','Meiningen explicit current fog and rime remains confirmed');
+  assert.equal(rime?.rime,true);
+  assert.equal(rime?.visibility,120);
+  const dissipating=replay.fogAt([10.37714,50.56113],453,tReal);
+  assert.equal(dissipating?.state,'risk','Meiningen: report now FOG but measured 1540 m; no stale rime attribution');
+  assert.equal(dissipating?.visibility,1540);
+  const zinnwald=replay.fogAt([13.75161,50.73135],877,tReal);
+  assert.equal(zinnwald?.state,'observed','Zinnwald explicit fog remains confirmed');
+  assert.equal(zinnwald?.rime,false);
+  assert.equal(zinnwald?.visibility,110);
+  assert.ok(!replay.fogStations(tReal).some(r=>r.id==='10238'),'station list confirms explicit fog only');
+ }finally{Date.now=clock;}
  console.log('PASS: direct near-station snowfall and frost, height checks, missing cells, disjoint RADOLAN intervals, actual high replaces expired forecast');
  }finally{global.fetch=oldFetch;}})().catch(e=>{console.error(e);process.exitCode=1});

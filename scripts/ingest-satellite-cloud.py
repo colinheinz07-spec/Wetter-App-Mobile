@@ -29,6 +29,10 @@ def decode(blob, filename, now, max_age_seconds=45*60):
         if opa.shape!=(1,len(lat),len(lon)) or len(lat)*len(lon)>2000000 or not np.allclose(np.diff(lon),.03,atol=1e-5) or not np.allclose(np.diff(lat),.03,atol=1e-5):raise ValueError('Unexpected CTH grid')
         a=np.ma.filled(opa,-1)[0];valid=(a>=0)&(a<=100)
         if not np.any(valid):raise ValueError('Empty CTH cloud mask')
+        # The complete DWD Europe raster can arrive as a saturated placeholder.
+        # Keep supported overcast regions (and real clear sky); reject only an
+        # exact continent-sized all-opaque raster, not a meteorological threshold.
+        if a.size>=1000000 and np.all(a==100):raise ValueError('Uniform opaque CTH placeholder')
         return dict(schema=1,product='DWD-METEOSAT-CTH',generated=int(now.timestamp()),time=int(scan.timestamp()),grid=dict(west=round(float(lon[0]),2),south=round(float(lat[0]),2),step=.03,nx=len(lon),ny=len(lat)),cloud=base64.b64encode(np.where(valid,a,255).astype('u1').tobytes()).decode())
 
 def get(url):

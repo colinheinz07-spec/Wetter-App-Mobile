@@ -27,3 +27,33 @@ with tempfile.TemporaryDirectory() as d:
         except ValueError:pass
         else:raise AssertionError('Accepted a mismatched or stale scan')
 print('PASS: actual cloud opacity, clear sky, missing pixels, timestamps and metadata integrity')
+
+# Regression: the live archive held a continent-wide uniform 100% placeholder
+# despite a later official source for that timestamp carrying clear regions.
+with tempfile.TemporaryDirectory() as d:
+    import numpy as np
+    path = Path(d) / 'europe.nc'
+    nx, ny = 1601, 933
+    with netCDF4.Dataset(path, 'w', format='NETCDF3_CLASSIC') as ds:
+        ds.source = 'Meteosat'
+        ds.nominal_product_time = '2026-11-22 22:00:00'
+        for name, n in [('time', 1), ('lat', ny), ('lon', nx)]:
+            ds.createDimension(name, n)
+        ds.createVariable('lat', 'f4', ('lat',))[:] = 35.02 + .03*np.arange(ny)
+        ds.createVariable('lon', 'f4', ('lon',))[:] = -20. + .03*np.arange(nx)
+        ds.createVariable('opa', 'i2', ('time','lat','lon'), fill_value=-1)[:] = 100
+    def read_packet():
+        return decode(bz2.compress(path.read_bytes()),'CTHin202611222200nEU.nc.bz2',now)
+    try:
+        read_packet()
+    except ValueError as exc:
+        assert 'Uniform opaque' in str(exc)
+    else:
+        raise AssertionError('Accepted uniformly opaque Europe placeholder')
+    with netCDF4.Dataset(path,'r+') as ds:
+        ds['opa'][0, 0, 0] = 0
+    assert base64.b64decode(read_packet()['cloud']).count(100) == nx*ny-1
+    with netCDF4.Dataset(path,'r+') as ds:
+        ds['opa'][:] = 0
+    assert not any(base64.b64decode(read_packet()['cloud'])), 'Real clear-sky signal is not discarded'
+print('PASS: all-opaque Europe placeholders rejected; overcast regions and clear sky retained')
