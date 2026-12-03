@@ -3,6 +3,7 @@ import {createECDH,createHash,randomBytes} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {resolve} from 'node:path';
+import {gunzipSync} from 'node:zlib';
 import {setTimeout as delay} from 'node:timers/promises';
 
 const require=createRequire(new URL('../cloudflare/push/package.json',import.meta.url));
@@ -15,13 +16,34 @@ const token=randomBytes(32).toString('base64url');
 const id=createHash('sha256').update(token).digest('hex');
 const client=createECDH('prime256v1');client.generateKeys();
 const subscription={endpoint,keys:{p256dh:client.getPublicKey().toString('base64url'),auth:randomBytes(16).toString('base64url')}};
-const places=[{name:'Freilingen',lon:7.84,lat:50.56},{name:'Köln',lon:6.96,lat:50.94}];
+const replayDir=process.argv[3];
+const replay=replayDir?JSON.parse(readFileSync(new URL('./fixtures/push-real-replay-20261202.json',import.meta.url),'utf8')):null;
+const packets=new Map();
+for(const [file,{sha256}] of Object.entries(replay?.packets||{})){
+ const buffer=readFileSync(resolve(replayDir,file));
+ assert.equal(createHash('sha256').update(buffer).digest('hex'),sha256,file+' differs from immutable observed package');
+ packets.set(file,buffer);
+}
+const replayNow=replay?Date.parse(replay.asOf):null;
+if(replay){
+ assert.ok(Number.isFinite(replayNow));
+ const echo=JSON.parse(gunzipSync(packets.get('radar-points.json.gz')));
+ const phase=JSON.parse(gunzipSync(packets.get('radar-phase.json.gz')));
+ const point=replay.places[0];
+ const index=({west,south,step,nx})=>Math.round((point.lat-south)/step)*nx+Math.round((point.lon-west)/step);
+ assert.equal(echo.time,replay.radarSample.time);
+ assert.equal(phase.time,replay.radarSample.phaseTime);
+ assert.equal(Buffer.from(echo.amount,'base64').readInt16LE(index(echo.grid)*2)*echo.grid.scale,replay.radarSample.amount5MinMm);
+ assert.equal(Buffer.from(phase.classes,'base64')[index(phase.grid)],replay.radarSample.phaseCode);
+}
+const places=replay?.places??[{name:'Freilingen',lon:7.84,lat:50.56},{name:'Köln',lon:6.96,lat:50.94}];
+const expected=replay?.expected??[['Freilingen','ice',2]];
 const grid={west:7.84,south:50.56,step:.02,nx:1,ny:1};
 const time=new Date(Date.now()-30000).toISOString();
 let providerRequests=0, unexpected=[], seen=[];
 const mf=new Miniflare(convertV4MiniflareOptions({
  modules:true,scriptPath:resolve('worker.js'),
- script:readFileSync(process.argv[2]||'/tmp/wetter-push-build/worker.js','utf8').replace(/\n\/\/# sourceMappingURL=.*$/m,''),
+ script:(replay?'globalThis.Date.now=()=>'+JSON.stringify(replayNow)+';\n':'')+readFileSync(process.argv[2]||'/tmp/wetter-push-build/worker.js','utf8').replace(/\n\/\/# sourceMappingURL=.*$/m,''),
  compatibilityDate:'2026-11-23',compatibilityFlags:['nodejs_compat'],
  bindings:{APP_ORIGIN:origin,APP_URL:origin+'/',VAPID_PUBLIC_KEY:key.publicKey,VAPID_PRIVATE_KEY:key.privateKey,VAPID_SUBJECT:'mailto:local-runtime@example.test'},
  d1Databases:{PUSH_DB:'runtime-fixture'},
@@ -37,6 +59,8 @@ const mf=new Miniflare(convertV4MiniflareOptions({
    return new Response(null,{status:201});
   }
   if(u.hostname==='raw.githubusercontent.com'){
+   const pinned=packets.get(u.pathname.split('/').at(-1));
+   if(pinned)return new Response(pinned);
    if(u.pathname.endsWith('/radar-points.json.gz'))return Response.json({schema:1,product:'RY',intervalMinutes:5,time,grid:{...grid,scale:.01},amount:'AQA='});
    if(u.pathname.endsWith('/radar-phase.json.gz'))return Response.json({schema:1,product:'HymecNG',time,grid,classes:'BA=='});
    if(/\/details\/risk-[0-9]+-[0-9]+\.json\.gz$/.test(u.pathname))return new Response(null,{status:404});
@@ -56,7 +80,7 @@ try{
  assert.equal((await request('subscription','PUT',regBody)).status,200);
  const find=async()=>db.prepare('SELECT * FROM subscribers WHERE id=?').bind(id).first();
  const registered=await find();assert.equal(JSON.parse(registered.places).length,2);
- const cycle=Math.floor(Date.now()/300000)*300;
+ const cycle=Math.floor((replayNow??Date.now())/300000)*300;
  const waitFor=async predicate=>{
   for(let i=0;i<60;i++){if(await predicate())return;await delay(100)}
   assert.fail('Timed out waiting for local queue consumer');
@@ -65,7 +89,15 @@ try{
  await waitFor(async()=>(await find()).last_cycle===cycle);
  assert.equal(providerRequests,1,'observed upstream paths: '+seen.join(', '));
  const delivered=await find();
- assert.deepEqual(JSON.parse(delivered.state).map(e=>[e.placeName,e.kind,e.level]),[['Freilingen','ice',2]]);
+ const state=JSON.parse(delivered.state);
+ assert.deepEqual(state.map(e=>[e.placeName,e.kind,e.level]),expected);
+ if(replay){
+  assert.equal(state[0].start,Date.parse(replay.radarSample.time)/1000);
+  const displayRate=(replay.radarSample.amount5MinMm*12).toLocaleString('de-DE',{maximumFractionDigits:1});
+  assert.ok(state[0].details.includes(displayRate+' l/m²/h (aus 5 min, keine Stundensumme)'));
+  assert.match(state[0].summary,/nicht direkt gemessen/);
+  assert.equal(state[0].source,'DWD Radar / HymecNG');
+ }
  assert.equal((await request('subscription','PUT',regBody)).status,200);
  assert.equal((await find()).last_cycle,cycle);
  // Replay the same completed cycle and allow a full queue delivery window.
@@ -80,6 +112,7 @@ try{
  assert.equal(await find(),null);
  assert.equal((await request('test','POST')).status,404);
  assert.equal(providerRequests,2);assert.deepEqual(unexpected,[]);
- assert.ok(seen.some(u=>u.includes('/storm-tracks.json')),'test also checks rejected source redirects');
- console.log('PASS: workerd / Miniflare, local D1 and Queue scan/consumer, two warning locations, Level-2 live ice fixture, encrypted provider handoff intercepted, duplicate replay, test cooldown and opt-out; no outbound network.');
+ assert.ok(seen.some(u=>u.includes('/storm-tracks.json')),'test also checks the storm packet route');
+ if(replay)console.log('OBSERVED REPLAY '+JSON.stringify({asOf:replay.asOf,sample:replay.radarSample,place:state[0].placeName,kind:state[0].kind,level:state[0].level,start:new Date(state[0].start*1000).toISOString(),details:state[0].details}));
+ console.log('PASS: workerd / Miniflare, local D1 and Queue scan/consumer, two warning locations, Level-2 ice detection, encrypted provider handoff intercepted, duplicate replay, test cooldown and opt-out; no outbound network.');
 }finally{await mf.dispose()}

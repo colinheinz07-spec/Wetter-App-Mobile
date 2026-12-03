@@ -108,3 +108,24 @@ class Clock extends Date {constructor(...args){super(...(args.length?args:[now])
  assert.ok(Number.isNaN(get('modelSnowFraction({...f,interpolated:true})')));
  console.log('PASS: snowfall amounts drive missing-WW icons; explicit phases, missing data and accumulation resets remain distinct.');
 }
+
+// Do not round past a missing comparison lead, and label the run actually used.
+{
+ const comparisonNow=Date.parse('2026-12-03T05:10:00Z'), target=Date.parse('2026-12-04T06:00:00Z');
+ const recent={run:'2026-12-03T03:00:00Z',hours:[0,28,30],data:{28:200,30:200}};
+ const old={run:'2026-12-01T18:00:00Z',hours:[0,60],data:{60:7},pointNative:true};
+ const future={run:'2026-12-03T06:00:00Z',hours:[0,24],data:{24:999}};
+ const absent={run:'2026-12-03T00:00:00Z',hours:[0,30],data:{}};
+ const runs=[future,recent,absent,old];
+ const ctx=vm.createContext({modelProvider:()=>'NOAA',locationRuns:()=>runs,forecastPriority:['GFS'],modelAgeLimit:()=>24,
+  localTime:(t,opts)=>new Date(t).toISOString(),temperatureText:v=>Number.isFinite(v)?String(v):'—',localFormat:v=>Number.isFinite(v)?String(v):'—',
+  realModelRequests:new Map(),frameVal:(f,id)=>id==='temp2'?f.d.data[f.hour]??NaN:NaN});
+ const api=vm.runInContext(chunk('function comparisonFrame(','function isNightAt(')+'\n({comparisonFrame,modelComparison})',ctx);
+ assert.equal(api.comparisonFrame('GFS',[8,51],target,comparisonNow)?.d,old);
+ assert.equal(api.comparisonFrame('GFS',[8,51],target+2*hour,comparisonNow),null);
+ const html=api.modelComparison([8,51],comparisonNow);
+ assert.match(html,/Lauf 2026-12-01T18:00:00\.000Z · Ortskachel · \+60 h · Archiv/);
+ assert.match(html,/<span>7<\/span><span>—<\/span><span>—<\/span>/);
+ assert.doesNotMatch(html,/03T03:00|<span>200<|<span>999</);
+ console.log('PASS: model comparison displays the actual run, lead and product; unavailable or future data are excluded.');
+}

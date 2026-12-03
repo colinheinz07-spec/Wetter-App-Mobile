@@ -1,108 +1,54 @@
-name: WetterNah - Cloudflare Testversion
+name: WetterNah - Push-Prüfung ohne Zustellung
 on:
   workflow_dispatch:
-  # Explicit one-shot preview repair; normal pushes never deploy.
-  push:
-    branches: [main]
-    paths: ['.github/workflows/wetternah-preview.yml']
+    inputs:
+      check_existing_https:
+        description: "Bestehende Test-URL nur per GET/OPTIONS prüfen (keine Anmeldung oder Zustellung)"
+        required: false
+        default: false
+        type: boolean
 permissions:
   contents: read
-concurrency:
-  group: weather-push-preview
-  cancel-in-progress: false
 jobs:
-  deploy-preview:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Test and deploy unified WetterNah ice warning categories (2026-12-02)'))
+  push-local:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 12
     steps:
-      - name: Checkout verified preview revision
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
-          ref: 0a0238c323d1031b55261e323239fa1ac5afcb07
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
-      - name: Test meteorological icing calculation
-        run: |
-          python -m pip install numpy
-          python scripts/test-mobile-warning-ingest.py
+          node-version: '24'
       - run: npm install --prefix cloudflare/push --ignore-scripts --no-audit --no-fund
-      - name: Test warning policy, queues and preview configuration
+      - name: Test rules, encryption and preview request boundaries
         run: |
           node scripts/test-national-warnings.cjs
           node scripts/test-warning-push.mjs
           node scripts/test-push-preview-config.mjs
-          node --check cloudflare/push/deploy-preview.mjs
-          node --check assets/warning-push.js
-          node --check warning-sw.js
-      - name: Validate Cloudflare bundle
+          node scripts/test-push-preview-readonly.mjs
+      - name: Bundle Workers locally without deployment
         working-directory: cloudflare/push
-        run: npx wrangler deploy --dry-run --config wrangler.example.jsonc --outdir /tmp/wetter-push-build
-      - name: Deploy isolated HTTPS preview
-        run: node cloudflare/push/deploy-preview.mjs
+        run: |
+          npx wrangler deploy --dry-run --config wrangler.example.jsonc --outdir /tmp/wetter-push-build
+          npx wrangler deploy --dry-run --config wrangler.qa-readonly.jsonc --outdir /tmp/wetter-push-qa-build
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          PUSH_CONTACT_EMAIL: ${{ secrets.PUSH_CONTACT_EMAIL }}
-  verify-preview:
-    if: github.ref == 'refs/heads/main' && needs.deploy-preview.result == 'success'
-    needs: [deploy-preview]
+          WRANGLER_SEND_METRICS: 'false'
+      - name: Run Workers locally without provider access
+        run: |
+          node scripts/test-warning-push-isolated-runtime.mjs /tmp/wetter-push-qa-build/worker.js
+          node scripts/test-warning-push-runtime.mjs /tmp/wetter-push-build/worker.js
+  public-https-readonly:
+    if: github.event_name == 'workflow_dispatch' && inputs.check_existing_https == true
+    needs: [push-local]
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 3
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
-      - name: Verify live HTTPS, push configuration and browser access
-        shell: bash
-        run: |
-          node --input-type=module <<'JS'
-          const origin='https://wetter-warning-preview.colinheinz07-f9f.workers.dev';
-          async function get(path,init={}){
-            const r=await fetch(origin+path,{...init,redirect:'manual',signal:AbortSignal.timeout(15000)});
-            const type=r.headers.get('content-type')||'',body=await r.text();
-            const title=type.includes('html')?body.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1]?.slice(0,100):undefined;
-            console.log(JSON.stringify({path,status:r.status,type,title,mitigation:r.headers.get('cf-mitigated'),redirected:r.status>=300&&r.status<400}));
-            return {r,type,body};
-          }
-          let last;
-          for(let i=0;i<6;i++){
-            try{
-              const root=await get('/');
-              const conf=await get('/api/weather-push/config',{headers:{Accept:'application/json',Origin:origin}});
-              if(!root.r.ok||!root.type.includes('html')||!conf.r.ok||!conf.type.includes('json'))throw Error('HTTPS or push config not ready');
-              const data=JSON.parse(conf.body);
-              if(data.enabled!==true||typeof data.publicKey!=='string'||Buffer.from(data.publicKey,'base64url').length!==65)throw Error('Invalid public push configuration');
-              if(conf.r.headers.get('access-control-allow-origin')!==origin)throw Error('Unexpected config CORS');
-              const options=await get('/api/weather-push/subscription',{method:'OPTIONS',headers:{Origin:origin,'Access-Control-Request-Method':'PUT','Access-Control-Request-Headers':'authorization,content-type'}});
-              if(options.r.status!==204||options.r.headers.get('access-control-allow-origin')!==origin)throw Error('Push preflight failed');
-              const rejected=await get('/api/weather-push/subscription',{method:'PUT',headers:{Origin:origin,'Content-Type':'application/json'},body:'{}'});
-              if(rejected.r.status!==401)throw Error('Missing token was not rejected');
-              // A temporary synthetic subscription tests real D1 registration and removal.
-              // The random, non-existent Apple endpoint is used solely to verify outbound HTTP transport.
-              const token=Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
-              const k=await crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-256'},true,['deriveBits']);
-              const publicKey=Buffer.from(await crypto.subtle.exportKey('raw',k.publicKey)).toString('base64url');
-              const headers={Origin:origin,Authorization:'Bearer '+token,'Content-Type':'application/json'};
-              try{
-                const registered=await get('/api/weather-push/subscription',{method:'PUT',headers,body:JSON.stringify({subscription:{endpoint:'https://web.push.apple.com/runtime-validation-only-'+crypto.randomUUID(),keys:{p256dh:publicKey,auth:Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString('base64url')}},places:[{name:'Integrationstest',lon:5.5,lat:47}],minLevel:5})});
-                if(registered.r.status!==200||JSON.parse(registered.body).enabled!==true)throw Error('Live registration failed: HTTP '+registered.r.status);
-                const probe=await get('/api/weather-push/test',{method:'POST',headers});
-                const result=JSON.parse(probe.body);
-                console.log('Apple transport probe: '+JSON.stringify({status:probe.r.status,error:result.error,providerStatus:result.providerStatus,transport:result.transport}));
-                if(!(probe.r.status===410||(probe.r.status===502&&result.error==='provider_rejected'&&Number.isInteger(result.providerStatus)&&result.providerStatus>=400&&result.providerStatus<500)))throw Error('Apple outbound transport has not been verified');
-                console.log('PASS: Apple push service returned an HTTP response for the intentionally invalid test destination. No device delivery was attempted.');
-              }finally{
-                const removed=await get('/api/weather-push/subscription',{method:'DELETE',headers});
-                if(removed.r.status!==200||JSON.parse(removed.body).enabled!==false)throw Error('Live test registration cleanup failed');
-              }
-              const sw=await get('/warning-sw.js');
-              if(!sw.r.ok||!sw.body.includes('showNotification'))throw Error('Service worker missing');
-              console.log('PASS: deployed application and push API are reachable; real iPhone delivery still needs a device test.');
-              process.exit(0);
-            }catch(e){last=e;console.log('Verification attempt '+(i+1)+': '+e.message);if(i<5)await new Promise(r=>setTimeout(r,5000))}
-          }
-          throw last;
-          JS
+          node-version: '24'
+      - name: Verify the existing HTTPS preview without registration or delivery
+        run: node scripts/push-preview-readonly.mjs

@@ -6,6 +6,7 @@ const prefix='/api/weather-push',pageSize=400,batchSize=5;
 const encoder=new TextEncoder();
 // Workers' native fetch needs its global receiver; never pass it as a detached callback.
 const networkFetch=(url,options)=>globalThis.fetch(url,options);
+const isolated=e=>e.PUSH_DEPLOYMENT_MODE==='isolated-read-only';
 const configured=e=>!!(e.PUSH_DB&&e.PUSH_QUEUE&&e.PUSH_RATE_LIMITER&&e.VAPID_PUBLIC_KEY&&e.VAPID_PRIVATE_KEY&&e.VAPID_SUBJECT&&e.APP_ORIGIN&&e.APP_URL);
 const json=(body,status=200,origin=null)=>Response.json(body,{status,headers:{'Cache-Control':'no-store',...(origin?{'Access-Control-Allow-Origin':origin,'Vary':'Origin'}:{})}});
 export function validSubscription(s){
@@ -24,9 +25,12 @@ async function identifier(request){
 }
 const germanTime=new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 const germanDate=new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',day:'2-digit',month:'2-digit'});
+const germanZone=new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',timeZoneName:'short'});
+const localZone=d=>germanZone.formatToParts(d).find(part=>part.type==='timeZoneName')?.value;
 export function warningWindow(start,end){
  const a=new Date(start*1000),b=new Date(end*1000),da=germanDate.format(a),db=germanDate.format(b);
- return da+(da.endsWith('.')?'':'.')+' '+germanTime.format(a)+'–'+(da===db?'':db+(db.endsWith('.')?'':'.')+' ')+germanTime.format(b)+' Uhr';
+ const az=localZone(a),bz=localZone(b),crossesOffset=az&&bz&&az!==bz;
+ return da+(da.endsWith('.')?'':'.')+' '+germanTime.format(a)+(crossesOffset?' Uhr '+az:'')+'–'+(da===db?'':db+(db.endsWith('.')?'':'.')+' ')+germanTime.format(b)+' Uhr'+(crossesOffset?' '+bz:'');
 }
 export function payload(events,appUrl,t){
  const ordered=[...events].sort((a,b)=>b.level-a.level||a.start-b.start),first=ordered[0];
@@ -84,6 +88,7 @@ export function testWarningPayload(appUrl,now=Date.now(),place='Testort'){
  return {title:'TEST · '+eventTitle('storm',5),body:'SIMULATION · '+place+' · '+warningWindow(start,end)+' (Beispielzeit)\nBeispiel: Starkregen 90–110 l/m² in 1 h, Orkanböen 150–170 km/h, Hagel 9–12 cm, starke Blitzaktivität.\nKeine reale Gefahr, kein Handlungsbedarf.',url:appUrl,tag:'weather-push-test',expires:now+300000};
 }
 async function sendPayload(subscription,data,env,ttl,send=networkFetch){
+ if(isolated(env))throw new PushDeliveryError('delivery_disabled');
  if(!validSubscription(subscription))return 'expired';
  let req;
  try{req=encryptedRequest(subscription,data,env,ttl)}catch{throw new PushDeliveryError('encryption_failed')}
@@ -151,6 +156,10 @@ export async function consumeMessage(env,body,t=Math.floor(Date.now()/1000),sour
 }
 export default {
  async fetch(request,env){
+  if(isolated(env)){
+   const check=request.method==='GET'&&new URL(request.url).pathname===prefix+'/config';
+   return json({enabled:false,mode:'isolated-read-only'},check?200:503);
+  }
   const url=new URL(request.url),origin=request.headers.get('Origin'),allowed=origin===env.APP_ORIGIN?origin:null;
   if(origin&&!allowed)return json({error:'Origin not allowed'},403);
   if(request.method==='OPTIONS'&&allowed)return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':allowed,'Access-Control-Allow-Methods':'GET, PUT, DELETE, POST, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type','Access-Control-Max-Age':'600','Vary':'Origin'}});
@@ -185,6 +194,6 @@ export default {
   await env.PUSH_DB.prepare('INSERT INTO subscribers(id,subscription,places,min_level,updated) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET subscription=excluded.subscription,places=excluded.places,min_level=excluded.min_level,updated=excluded.updated,lease=0,last_cycle=0 WHERE subscribers.subscription<>excluded.subscription OR subscribers.places<>excluded.places OR subscribers.min_level<>excluded.min_level').bind(id,sub,JSON.stringify(places),data.minLevel,t).run();
   return json({enabled:true},200,allowed);
  },
- async scheduled(_controller,env){await tick(env)},
- async queue(batch,env){for(const message of batch.messages){try{if(await consumeMessage(env,message.body))message.ack();else message.retry({delaySeconds:60})}catch{console.warn('warning-push queue retry');message.retry({delaySeconds:60})}}}
+ async scheduled(_controller,env){if(!isolated(env))await tick(env)},
+ async queue(batch,env){if(isolated(env))throw Error('Isolated worker must not be bound to a queue');for(const message of batch.messages){try{if(await consumeMessage(env,message.body))message.ack();else message.retry({delaySeconds:60})}catch{console.warn('warning-push queue retry');message.retry({delaySeconds:60})}}}
 };

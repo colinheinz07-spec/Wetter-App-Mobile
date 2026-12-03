@@ -52,6 +52,15 @@ function current(point,height,now=Date.now()){
  }
  memo.set(key,result);if(memo.size>24)memo.delete(memo.keys().next().value);return result;
 }
+// Snow depth is the measured cover at a single station, not an areal
+// field, precipitation phase, forecast or new-snow amount.
+function snowDepthAt(point,height,now=Date.now()){
+ if(!surface||!finite(now)||now<surface.generated*1000||now-surface.generated*1000>3*H)return null;
+ const rows=surface.rows.filter(r=>finite(r.values.snowDepth)&&r.values.snowDepth>=0&&r.values.snowDepth<=1500);
+ const hit=nearby(latestRows(rows,now,26*H,'snowDepth'),point,height,1.5)
+  .find(x=>sameSite(x)||finite(height)&&heightMatches(x,height));
+ return hit?{value:hit.r.values.snowDepth,time:hit.r.time*1000,station:hit.r.name,distance:Math.round(hit.d*1000)}:null;
+}
 function phaseAt(point,height,now=Date.now()){
  if(!surface)return null;
  const a=nearby(latestRows(surface.rows,now,60*MIN),point,height,2).filter(x=>Number.isInteger(x.r.values.phase)&&x.r.values.phase>=2&&x.r.values.phase<=11&&(!finite(height)?x.d<=1.5:heightMatches(x,height,150)));
@@ -167,6 +176,6 @@ function diagnostics(now=Date.now()){
  }));
  return {lastCheckedAt:lastCheck||null,pending:!!request,sources};
 }
-const api={refresh,diagnostics,current,phaseAt,series,localTemperatureSeries,temperatureAt,gridField,gridValue,mapField,mapValue,cloudField,sampleField,analysisPacket,satellitePacket,fogPotential,dewpointFromHumidity,fogAt,fogStations,stationFog,observedIntervals,accumulation,combineDayTemperature,interpolate,latestRows,surfacePacket,radarPacket,cellAmount,get revision(){return revision},get surface(){return surface},get radar(){return radar}};
+const api={refresh,diagnostics,current,snowDepthAt,phaseAt,series,localTemperatureSeries,temperatureAt,gridField,gridValue,mapField,mapValue,cloudField,sampleField,analysisPacket,satellitePacket,fogPotential,dewpointFromHumidity,fogAt,fogStations,stationFog,observedIntervals,accumulation,combineDayTemperature,interpolate,latestRows,surfacePacket,radarPacket,cellAmount,get revision(){return revision},get surface(){return surface},get radar(){return radar}};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.WeatherObservation=api;
 })(globalThis);

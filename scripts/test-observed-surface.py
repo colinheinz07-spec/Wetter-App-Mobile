@@ -49,4 +49,20 @@ feature['properties']['airTemperature']['value']=True
 assert 'temp2' not in api['decode'](doc,now)[0]['values']
 feature['properties']['hour']['value']=23
 assert api['decode'](doc,now)==[]
-print('PASS: SYNOP present/past/negated precipitation, snow pellets, ice pellets, physical units and future rejection')
+# The reference Feldberg SYNOP bulletin reports 13 cm as 0.13 m.
+feature['properties']['hour']['value']=20
+feature['properties']['totalSnowDepth']={'shortname':'totalSnowDepth','unit':'m','value':.13}
+assert api['decode'](doc,now)[0]['values']['snowDepth']==13
+feature['properties']['totalSnowDepth']['value']=0
+assert api['decode'](doc,now)[0]['values']['snowDepth']==0
+for invalid in [None,-.02,9999,True]:
+    feature['properties']['totalSnowDepth']['value']=invalid
+    assert 'snowDepth' not in api['decode'](doc,now)[0]['values'],invalid
+feature['properties']['totalSnowDepth'].update(unit='cm',value=13)
+assert 'snowDepth' not in api['decode'](doc,now)[0]['values']
+utc=lambda h,m:dt.datetime(2026,12,2,h,m,tzinfo=dt.timezone.utc).timestamp()
+assert api['retain_report'](utc(5,55),utc(20,0))  # MW_271, report valid 06:00 UTC
+assert api['retain_report'](utc(4,55),utc(20,0))  # 05 UTC observation in summer
+assert not api['retain_report'](utc(6,27),utc(20,0))
+assert not api['retain_report'](utc(5,55),utc(4,0))
+print('PASS: SYNOP phase, units, future rejection and snow-depth decoding/retention')

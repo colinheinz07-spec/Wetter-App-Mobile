@@ -99,7 +99,7 @@ async function testArchiveEdge() {
  const onRender=()=>{const done=redraw;redraw=null;done?.()};
  const index={schema:1,bounds:[1,44,19,58],frames:[],radar:legacy,cth:[],phase:[],
   history:{frames:oldFrames,radar:[edge/1000],cth:[],phase:[]}};
- const ctx={Date:class extends Date {static now(){return now;}},AbortSignal,Uint8Array,Blob,Response,JSON,setTimeout:resolve=>resolve(),Image:class {
+ const ctx={Date:class extends Date {static now(){return now;}},AbortSignal,Uint8Array,Blob,Response,JSON,setTimeout:(fn,delay)=>delay===750?fn():setTimeout(fn,delay),clearTimeout,Image:class {
    set src(v){calls.push(v);} async decode(){} naturalWidth=900; naturalHeight=700;
   },fetch:async url=>{
    calls.push(url);if(url.includes('index.json'))return indexFailures-->0?{ok:false}:{ok:true,json:async()=>index};
@@ -130,9 +130,35 @@ async function testArchiveEdge() {
  const attempted=calls.length;unavailable.file('radar',edge);
  assert.equal(calls.length,attempted,'short redraws must not restart exhausted retries');
 }
+async function testArchiveSlots(){
+ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+ const src=fs.readFileSync('assets/satellite-timeline.js','utf8');
+ const now=Date.parse('2026-12-03T05:10:00Z'),edge=now-24*3600000,stamp=edge/1000;
+ const calls=[],reserved=new Map(),index={schema:1,bounds:[1,44,19,58],frames:[],radar:[stamp],cth:[stamp-1200,stamp-600,stamp],phase:[stamp]};
+ let redraw;const rendered=()=>new Promise(resolve=>{redraw=resolve});
+ const factory=vm.runInNewContext(src+'\ncreateSatelliteArchive',{
+  Date:class extends Date {static now(){return now;}}, AbortSignal, Uint8Array, Blob, Response, setTimeout,clearTimeout,
+  fetch:async url=>{
+   if(url.includes('index.json'))return {ok:true,json:async()=>index};
+   const file=new URL(url).pathname.split('/').at(-1);calls.push(file);
+   return new Promise(resolve=>reserved.set(file,resolve));
+  }
+ });
+ const archive=factory(()=>{const resolve=redraw;redraw=null;resolve?.();},x=>x);
+ let pending=rendered();archive.atOrBefore('cth',edge,45*60000);await pending;
+ assert.equal(archive.atOrBefore('cth',edge,45*60000),null);
+ assert.equal(archive.atOrBefore('phase',edge,15*60000),null);
+ assert.equal(archive.file('radar',edge),null);
+ assert.deepEqual(calls,[stamp+'.cth.json.gz',stamp+'.phase.json.gz',stamp+'.json.gz']);
+ archive.atOrBefore('cth',edge,45*60000);
+ assert.equal(calls.length,3,'redraw while preferred request pending adds no older frames');
+ pending=rendered();reserved.get(stamp+'.cth.json.gz')({ok:false});await pending;
+ archive.atOrBefore('cth',edge,45*60000);
+ assert.deepEqual(calls.slice(3),[(stamp-600)+'.cth.json.gz'],'verified missing exact capture permits one fallback');
+}
 if(require.main===module){
  const timeout=setTimeout(()=>{console.error('Archive regression timed out');process.exitCode=1;},5000);
- testArchiveEdge().then(()=>console.log('PASS: archive clock lag, timestamp integrity and legacy compatibility')).catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>clearTimeout(timeout));
+ testArchiveEdge().then(testArchiveSlots).then(()=>console.log('PASS: archive clock lag, timestamp integrity, legacy compatibility and fair download slots')).catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>clearTimeout(timeout));
 }
 
 function testCloudInputs(){
@@ -155,3 +181,22 @@ function testCloudInputs(){
  console.log('PASS: CTH motion resolution, independent GeoColour fallback and age');
 }
 if(require.main===module)testCloudInputs();
+
+// Real A05 capture clocks: radar 05:05 UTC and CTH 04:40 UTC. The slider
+// reaches 07:05 but the captured image would then be 145 minutes old.
+{
+ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+ const src=fs.readFileSync('assets/app.js','utf8');
+ const start=src.indexOf('function cloudPrediction('),end=src.indexOf('// Observation-only radar advection',start);
+ const sat=Date.parse('2026-12-03T04:40:00Z'),slider=Date.parse('2026-12-03T07:05:00Z');
+ let reads=0;
+ const f=vm.runInNewContext(src.slice(start,end)+'\ncloudPrediction',{priorCth:()=>{reads++;return null;}});
+ const realBase={time:sat,mask:true};
+ assert.equal(f(slider,realBase),null);
+ assert.equal(f(sat-1,realBase),null);
+ assert.equal(f(sat+120*60000+1,realBase),null);
+ assert.equal(reads,0,'Do not start archive work for an invalid extrapolation');
+ assert.equal(f(sat+120*60000,realBase),null);
+ assert.equal(reads,1,'Exact +120 remains eligible when real motion input can be found');
+ console.log('PASS: observed cloud horizon is capped at +120 from the actual capture.');
+}
