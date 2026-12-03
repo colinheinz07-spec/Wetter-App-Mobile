@@ -108,7 +108,7 @@ async function testArchiveEdge() {
  const onRender=()=>{const done=redraw;redraw=null;done?.()};
  const index={schema:1,bounds:[1,44,19,58],frames:[],radar:legacy,cth:[],phase:[],
   history:{frames:oldFrames,radar:[edge/1000],cth:[],phase:[]}};
- const ctx={Date:class extends Date {static now(){return now;}},AbortSignal,Uint8Array,Blob,Response,JSON,setTimeout:(fn,delay)=>delay===750?fn():setTimeout(fn,delay),clearTimeout,Image:class {
+ const ctx={Date:class extends Date {static now(){return now;}},AbortSignal,AbortController,Uint8Array,Blob,Response,JSON,setTimeout:(fn,delay)=>delay===750?fn():setTimeout(fn,delay),clearTimeout,Image:class {
    set src(v){calls.push(v);} async decode(){} naturalWidth=900; naturalHeight=700;
   },fetch:async url=>{
    calls.push(url);if(url.includes('index.json'))return indexFailures-->0?{ok:false}:{ok:true,json:async()=>index};
@@ -146,7 +146,7 @@ async function testArchiveSlots(){
  const calls=[],reserved=new Map(),index={schema:1,bounds:[1,44,19,58],frames:[],radar:[stamp],cth:[stamp-1200,stamp-600,stamp],phase:[stamp]};
  let redraw;const rendered=()=>new Promise(resolve=>{redraw=resolve});
  const factory=vm.runInNewContext(src+'\ncreateSatelliteArchive',{
-  Date:class extends Date {static now(){return now;}}, AbortSignal, Uint8Array, Blob, Response, setTimeout,clearTimeout,
+  Date:class extends Date {static now(){return now;}}, AbortSignal, AbortController, Uint8Array, Blob, Response, setTimeout,clearTimeout,
   fetch:async url=>{
    if(url.includes('index.json'))return {ok:true,json:async()=>index};
    const file=new URL(url).pathname.split('/').at(-1);calls.push(file);
@@ -164,10 +164,56 @@ async function testArchiveSlots(){
  pending=rendered();reserved.get(stamp+'.cth.json.gz')({ok:false});await pending;
  archive.atOrBefore('cth',edge,45*60000);
  assert.deepEqual(calls.slice(3),[(stamp-600)+'.cth.json.gz'],'verified missing exact capture permits one fallback');
+ for(const resolve of reserved.values())resolve({ok:false});
+}
+async function testArchiveCancellation(){
+ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+ const src=fs.readFileSync('assets/satellite-timeline.js','utf8');
+ const now=Date.parse('2026-12-03T05:10:00Z'),old=now-24*3600000,selected=now-12*3600000,live=now-10*60000;
+ const toStamp=t=>t/1000;
+ const index={schema:1,bounds:[1,44,19,58],frames:[toStamp(old)],radar:[old,selected,live].map(toStamp),cth:[toStamp(old)],phase:[toStamp(old)]};
+ let redraws=0,imageAborts=0;
+ const requests=[];
+ const settle=()=>new Promise(resolve=>setImmediate(resolve));
+ const factory=vm.runInNewContext(src+'\ncreateSatelliteArchive',{
+  Date:class extends Date {static now(){return now;}}, AbortSignal,AbortController,Uint8Array,Blob,Response,setTimeout,clearTimeout,
+  Image:class {set src(_){} decode(){return new Promise(()=>{});} removeAttribute(key){assert.equal(key,'src');imageAborts++;}},
+  fetch:(url,{signal})=>{
+   if(url.includes('index.json'))return Promise.resolve({ok:true,json:async()=>index});
+   const file=new URL(url).pathname.split('/').at(-1);
+   return new Promise((resolve,reject)=>{
+    const row={file,signal,resolve};requests.push(row);
+    signal.addEventListener('abort',()=>reject(Error('aborted')),{once:true});
+   });
+  }
+ });
+ const archive=factory(()=>redraws++,x=>x);
+ archive.file('radar',old);await settle();
+ for(const kind of ['frames','cth','phase','radar'])archive.file(kind,old);
+ assert.equal(archive.file('radar',selected),null);assert.equal(requests.length,3,'all four slots occupied (three fetches, one image)');
+ const n=redraws;
+ assert.equal(archive.cancelObsolete(selected),4,'far jump frees unrelated archive slots immediately');
+ assert.equal(imageAborts,1,'an image download is cancelled too');
+ assert.ok(requests.every(x=>x.signal.aborted));
+ archive.file('radar',selected);
+ assert.equal(requests.at(-1).file,toStamp(selected)+'.json.gz');
+ archive.file('radar',live);
+ assert.equal(archive.cancelObsolete(selected),0,'shared recent observation and selected frame retained');
+ // Return to the old time before its cancellation callbacks run.
+ archive.cancelObsolete(old);archive.file('radar',old);await settle();
+ assert.equal(redraws,n,'cancelled generations do not repaint');
+ assert.equal(archive.pending('radar',old),true,'old callbacks do not drop the replacement');
+ const row=requests.at(-1);assert.equal(row.file,toStamp(old)+'.json.gz');
+ row.resolve(new Response(JSON.stringify({time:new Date(old).toISOString(),grid:{},amount:'fixture'})));
+ for(let i=0;i<5;i++)await settle();
+ assert.equal(archive.file('radar',old)?.time,old,'capture time unchanged after returning to old slot');
+ assert.equal(archive.cancelObsolete(),0,'completed imagery and a live request survive the page exit');
+ requests.find(r=>r.file===toStamp(live)+'.json.gz').resolve({ok:false});
+ await settle();
 }
 if(require.main===module){
  const timeout=setTimeout(()=>{console.error('Archive regression timed out');process.exitCode=1;},5000);
- testArchiveEdge().then(testArchiveSlots).then(()=>console.log('PASS: archive clock lag, timestamp integrity, legacy compatibility and fair download slots')).catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>clearTimeout(timeout));
+ testArchiveEdge().then(testArchiveSlots).then(testArchiveCancellation).then(()=>console.log('PASS: archive clock lag, timestamp integrity, legacy compatibility, fair slots, fast scrubbing, and cancelled generation isolation')).catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>clearTimeout(timeout));
 }
 
 function testCloudInputs(){

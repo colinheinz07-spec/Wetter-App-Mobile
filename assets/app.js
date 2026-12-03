@@ -874,7 +874,7 @@ function liveLegend(){
  el('live-lightning-note').hidden=liveLayer==='lightning'||!liveLightning||liveIsFuture();
 }
 function selectLiveLayer(id){
- stopPlay();liveLayer=id;if(!liveHasDayTabs())liveMinute=clamp(liveMinute,-120,liveMaxMinute());
+ stopPlay();if(liveLayer==='satellite'&&id!=='satellite')satelliteFrames.cancelObsolete();liveLayer=id;if(!liveHasDayTabs())liveMinute=clamp(liveMinute,-120,liveMaxMinute());
  if(['temperature','wind','gust'].includes(id)){liveTempDay=0;liveTempHour=liveBaseHour();}
  if(imageLayers.has(id)){satelliteTimelineAnchor=null;liveMinute=0;if(realLiveEnabled){if(id==='doppler')fetchDoppler();else if(solarLayers.has(id))fetchSolar();else fetchLiveImagery()}}
  el('map-live-layer').value=id;scheduleMap();
@@ -915,7 +915,7 @@ function advanceLiveTime(){
  else liveMinute=liveMinute>=liveMaxMinute()?(liveLayer==='satellite'&&realLiveEnabled?-1440:-120):liveMinute+5;
 }
 function setMapSource(source){
- stopPlay();endMapGesture();mapSource=source;
+ stopPlay();endMapGesture();if(mapSource==='live'&&source!=='live'&&liveLayer==='satellite')satelliteFrames.cancelObsolete();mapSource=source;
  if(terrainMode==='topo'){terrainMode='weather-relief';el('map-terrain-mode').value=terrainMode}
  renderMap();if(source==='model'&&modelDataMode==='real')fetchMapAvailability(mapModel);
 }
@@ -3576,6 +3576,11 @@ function satelliteTime(){
  return satelliteTimelineAnchor+liveMinute*60000;
 }
 function cthBounds(g){return [g.west-g.step/2,g.south-g.step/2,g.west+(g.nx-.5)*g.step,g.south+(g.ny-.5)*g.step];}
+function cancelUnusedSatelliteHistory(){
+ if(activePage==='map'&&realLiveEnabled&&mapSource==='live'&&liveLayer==='satellite'&&terrainMode!=='topo'){
+  satelliteFrames.cancelObsolete(liveMinute<0?satelliteTime():null);
+ }
+}
 const cthRecent=new Map();
 function rememberCth(field){
  if(!field||field.kind!=='satellite')return;
@@ -4566,14 +4571,35 @@ function drawRealLiveField(ctx,b,fast){
  }x.putImageData(im,0,0);ctx.drawImage(c,0,0,b.w,b.h);
 }
 const observationImages=new Map();
+// Integer CTH opacity is validated on ingestion. Cache the exact RGBA
+// transfer curve once; do not evaluate 1M powers or allocate per-cell arrays.
+const observedCloudColors=new Uint32Array(102);
+{
+ const rgba=new Uint8Array(observedCloudColors.buffer);
+ for(let v=1;v<=100;v++)rgba.set([242,246,250,Math.round((v/100)**1.7*145)],v*4);
+ rgba.set([95,110,125,160],101*4);
+}
+function paintObservedCloud(values,nx,ny,data){
+ const pixels=new Uint32Array(data.buffer,data.byteOffset,nx*ny);
+ for(let y=ny-1,i=0;y>=0;y--){
+  const start=y*nx;
+  for(let j=0;j<nx;j++,i++){
+   const v=values[start+j];
+   if(v>=0&&v<=100&&v===(v|0)){pixels[i]=observedCloudColors[v];continue;}
+   if(!Number.isFinite(v)){pixels[i]=observedCloudColors[101];continue;}
+   // Retain the renderer's behavior for any future fractional opacity input.
+   data.set([242,246,250,Math.round(Math.pow(Math.min(100,v)/100,1.7)*145)],i*4);
+  }
+ }
+}
 function drawObservedField(ctx,b,id,selected=null){
  const field=selected??(typeof WeatherObservation!=='undefined'?(id==='cloud'?WeatherObservation.cloudField():WeatherObservation.mapField(id)):null);
  if(!field)return false;
  const g=field.grid,key=id+'/'+field.kind+'/'+field.time;let c=observationImages.get(key);
  if(!c){c=document.createElement('canvas');c.width=g.nx;c.height=g.ny;const cx=c.getContext('2d'),im=cx.createImageData(g.nx,g.ny);
-  for(let j=0;j<g.ny;j++)for(let i=0;i<g.nx;i++){const v=field.values[(g.ny-1-j)*g.nx+i],n=(j*g.nx+i)*4;if(!Number.isFinite(v)){im.data.set(id==='cloud'?[95,110,125,160]:[155,164,166,255],n);continue;}
-   if(id==='cloud'){if(v===0)continue;im.data[n]=242;im.data[n+1]=246;im.data[n+2]=250;im.data[n+3]=Math.round(Math.pow(Math.min(100,v)/100,1.7)*145);}
-   else{const rgb=rgbForLive(liveColor(id==='temp2'?'temperature':'wind',id==='temp2'?{temp:v}:{wind:v}));im.data.set([...rgb,255],n);}}
+  if(id==='cloud')paintObservedCloud(field.values,g.nx,g.ny,im.data);
+  else for(let j=0;j<g.ny;j++)for(let i=0;i<g.nx;i++){const v=field.values[(g.ny-1-j)*g.nx+i],n=(j*g.nx+i)*4;if(!Number.isFinite(v)){im.data.set([155,164,166,255],n);continue;}
+   const rgb=rgbForLive(liveColor(id==='temp2'?'temperature':'wind',id==='temp2'?{temp:v}:{wind:v}));im.data.set([...rgb,255],n);}
   cx.putImageData(im,0,0);observationImages.set(key,c);while(observationImages.size>6)observationImages.delete(observationImages.keys().next().value);
  }
  const [x,y]=xy(g.west-g.step/2,g.south+(g.ny-.5)*g.step,b),[right,bottom]=xy(g.west+(g.nx-.5)*g.step,g.south-g.step/2,b);ctx.save();if(field.kind==='observation'){ctx.beginPath();for(const r of basemapData().germany.rings)pathRing(ctx,r.coords,b);ctx.clip('evenodd');}ctx.imageSmoothingEnabled=true;ctx.drawImage(c,x,y,right-x,bottom-y);ctx.restore();return true;
@@ -4766,6 +4792,7 @@ function releaseMapGraphics(){
  for(const c of [mapCanvas,mapSnapshot,mapBuffer,terrainCanvas,liveBuffer])freeCanvas(c);
  terrainRenderKey='';liveRasterKey='';terrainCanvas=null;liveBuffer=null;
  for(const r of ownRadarCache.values())freeCanvas(r.canvas);ownRadarCache.clear();
+ satelliteFrames.cancelObsolete();
  if(radarRasterJob?.timeout)clearTimeout(radarRasterJob.timeout);
  radarRasterJob=null;radarRasterWorker?.terminate();radarRasterWorker=null;
  if(radarWarmTimer!==null){clearTimeout(radarWarmTimer);radarWarmTimer=null}
@@ -5158,10 +5185,10 @@ el('map-nowcast-forward').addEventListener('click',()=>selectLiveNowcast(90));
 el('map-live-lightning').addEventListener('change',e=>{liveLightning=e.target.checked;scheduleMap()});
 el('map-live-symbols').addEventListener('change',e=>{liveSymbols=e.target.checked;scheduleMap()});
 bindFullMap();
-function stepMap(direction,wrap=false){if(realForecastMap()){syncModelTimeline();const i=mapFutureHours.indexOf(mapHour),max=mapFutureHours.length-1;if(i<0)return;const next=i+direction;selectFutureMapIndex(wrap&&next>max?0:clamp(next,0,max));scheduleMap();return}const slider=el('map-time'),step=+slider.step||1,min=+slider.min,max=+slider.max;if(mapSource==='live'&&liveHourlyMode()){let hour=liveTempHour+direction;if(hour<0&&liveTempDay>0){liveTempDay--;hour=23}else if(hour>23&&liveTempDay<2){liveTempDay++;hour=0}else if(wrap&&hour>23){liveTempDay=0;hour=0}liveTempHour=clamp(hour,0,23)}else{const value=(mapSource==='live'?liveMinute:mapHour)+direction*step,next=wrap&&value>max?min:clamp(value,min,max);if(mapSource==='live'){if(liveMinute===0||next===0)satelliteTimelineAnchor=null;liveMinute=next;}else mapHour=next;slider.value=next}scheduleMap()}
-el('satellite-now').addEventListener('click',()=>{stopPlay();satelliteTimelineAnchor=null;liveMinute=0;scheduleMap()});
+function stepMap(direction,wrap=false){if(realForecastMap()){syncModelTimeline();const i=mapFutureHours.indexOf(mapHour),max=mapFutureHours.length-1;if(i<0)return;const next=i+direction;selectFutureMapIndex(wrap&&next>max?0:clamp(next,0,max));scheduleMap();return}const slider=el('map-time'),step=+slider.step||1,min=+slider.min,max=+slider.max;if(mapSource==='live'&&liveHourlyMode()){let hour=liveTempHour+direction;if(hour<0&&liveTempDay>0){liveTempDay--;hour=23}else if(hour>23&&liveTempDay<2){liveTempDay++;hour=0}else if(wrap&&hour>23){liveTempDay=0;hour=0}liveTempHour=clamp(hour,0,23)}else{const value=(mapSource==='live'?liveMinute:mapHour)+direction*step,next=wrap&&value>max?min:clamp(value,min,max);if(mapSource==='live'){if(liveMinute===0||next===0)satelliteTimelineAnchor=null;liveMinute=next;}else mapHour=next;slider.value=next}if(!wrap)cancelUnusedSatelliteHistory();scheduleMap()}
+el('satellite-now').addEventListener('click',()=>{stopPlay();satelliteTimelineAnchor=null;liveMinute=0;cancelUnusedSatelliteHistory();scheduleMap()});
 el('map-back').addEventListener('click',()=>{stopPlay();stepMap(-1)});el('map-next').addEventListener('click',()=>{stopPlay();stepMap(1)});
-el('map-time').addEventListener('input',e=>{stopPlay();const value=+e.target.value;if(realForecastMap())selectFutureMapIndex(value);else if(mapSource==='live'){if(liveHourlyMode())liveTempHour=value;else{if(liveMinute===0||value===0)satelliteTimelineAnchor=null;liveMinute=value}}else mapHour=value;scheduleMap()});
+el('map-time').addEventListener('input',e=>{stopPlay();const value=+e.target.value;if(realForecastMap())selectFutureMapIndex(value);else if(mapSource==='live'){if(liveHourlyMode())liveTempHour=value;else{if(liveMinute===0||value===0)satelliteTimelineAnchor=null;liveMinute=value}}else mapHour=value;cancelUnusedSatelliteHistory();scheduleMap()});
 el('map-play').addEventListener('click',()=>{if(mapTimer!==null){stopPlay();return}el('map-play').textContent='Ⅱ';el('map-play').setAttribute('aria-label','Wiedergabe pausieren');mapTimer=setInterval(()=>{if(document.hidden){stopPlay();return}if(mapSource==='live'&&realLiveEnabled&&liveLayer==='satellite'&&liveMinute!==0&&timelineWaiting())return;if(mapSource==='live'&&realLiveEnabled&&['radar','types','snowfall'].includes(liveLayer)&&!liveHourlyMode()){const date=realLiveTime(),frame=ownRadarFrame(date,liveMinute===0);if(!frame){fetchNowcastMapFrame(date);prefetchNextRadar(date);stepMap(1,true);return;}if(!readyRadarFrame(frame,liveLayer,false)){ownRadarRaster(frame,liveLayer);return;}}const d=realData();if(mapSource==='model'&&d?.nativeMap&&!nativeFieldsReady(d,fields[mapLayer],mapHour)&&mapFieldRequirements(d,fields[mapLayer],mapHour).some(([h,k])=>nativeFieldLoading.has(d.file+'/'+d.generated+'/'+h+'/'+k)))return;stepMap(1,true)},750)});
 // Re-evaluate at the civil hour boundary even if the user leaves the map open.
 // Returning from a suspended mobile tab must also immediately discard old times.

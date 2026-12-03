@@ -9,6 +9,22 @@ class TestDate extends Date{static now(){return now}}
  assert.equal(vm.runInContext("validSolarPacket(packet,'sunshine')",solar),true);assert.equal(vm.runInContext('solarValue(packet,[5.5,47])',solar),41.5);assert.ok(Number.isNaN(vm.runInContext('solarValue(packet,[5.52,47])',solar)));assert.equal(vm.runInContext("validSolarPacket(packet,'sunshine',Date.now()+4*3600000)",solar),false);
  console.log('Sunshine observation: raster cell, missing value and timestamp validation: OK');
 }
+// The fast cloud path must preserve every byte, including valid clear sky,
+ // missing cells, fractional opacity fallback, and vertical axis orientation.
+{
+ const paint=vm.runInNewContext(chunk('const observedCloudColors=','function drawObservedField')+'\npaintObservedCloud');
+ const nx=53,ny=2;
+ const values=Float32Array.from([...Array.from({length:101},(_,i)=>i),NaN,29.3,112,-4,Infinity]);
+ const actual=new Uint8ClampedArray(nx*ny*4),expected=new Uint8ClampedArray(actual.length);
+ paint(values,nx,ny,actual);
+ for(let y=0;y<ny;y++)for(let x=0;x<nx;x++){
+  const v=values[(ny-1-y)*nx+x],n=(y*nx+x)*4;
+  if(!Number.isFinite(v))expected.set([95,110,125,160],n);
+  else if(v!==0)expected.set([242,246,250,Math.round(Math.pow(Math.min(100,v)/100,1.7)*145)],n);
+ }
+ assert.deepEqual(actual,expected);
+ console.log('CTH observation raster: exact RGBA, orientation, opacity, and missing-cell parity: OK');
+}
 const ctx=vm.createContext({console,Date:TestDate,Map,Set,Math,Number,Int16Array,atob,URLSearchParams,AbortSignal,setTimeout:()=>0,clearTimeout:()=>{},navigator:{connection:{saveData:false}},document:{hidden:false}});
 const ev=s=>vm.runInContext(s,ctx);
 vm.runInContext(chunk('const realModelFiles=','async function fetchRealModel')+`
