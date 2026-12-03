@@ -2,6 +2,8 @@
 import base64
 import bz2
 import datetime as dt
+import gzip
+import json
 import runpy
 import tempfile
 from pathlib import Path
@@ -57,3 +59,54 @@ with tempfile.TemporaryDirectory() as d:
         ds['opa'][:] = 0
     assert not any(base64.b64decode(read_packet()['cloud'])), 'Real clear-sky signal is not discarded'
 print('PASS: all-opaque Europe placeholders rejected; overcast regions and clear sky retained')
+
+# The 3 Dec provider outage left eight stale names in the listing. Reject
+# by nominal timestamps before retrieving their full NetCDF payloads.
+from unittest.mock import patch
+
+publisher=runpy.run_path(str(Path(__file__).with_name('ingest-satellite-cloud.py')))
+pub=publisher['main'].__globals__
+NOW=dt.datetime(2026,12,3,13,6,tzinfo=dt.timezone.utc)
+class OutageClock(dt.datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return NOW
+
+STALE=[f'CTHin20261203{time}nEU.nc.bz2' for time in ('1210','1200','1150','1140','1130','1120','1110','1100')]
+EDGE='CTHin202612031221nEU.nc.bz2'
+NEW='CTHin202612031250nEU.nc.bz2'
+BROKEN='CTHin202612031300nEU.nc.bz2'
+FUTURE='CTHin202612031310nEU.nc.bz2'
+INVALID='CTHin202613031250nEU.nc.bz2'
+LEGACY='CTHin202612031245.nc.bz2'
+assert publisher['recent_names'](' '.join([*STALE,EDGE,NEW,BROKEN,FUTURE,INVALID,LEGACY,NEW]), NOW)==[BROKEN,NEW,EDGE]
+
+def replay_listing(names):
+    seen=[]
+    def get(url):
+        seen.append(url.removeprefix(pub['ROOT']))
+        if url==pub['ROOT']:return ' '.join(names).encode()
+        return b'netCDF bytes'
+    def decode_fallback(blob, name, now):
+        assert blob==b'netCDF bytes' and now==NOW
+        if name==BROKEN:raise ValueError('Uniform opaque CTH placeholder')
+        assert name==NEW
+        return {'grid':{},'time':int(publisher['capture_time'](name).timestamp())}
+    with tempfile.TemporaryDirectory() as work, patch.dict(pub, get=get, decode=decode_fallback, Path=lambda _:Path(work)), patch.object(pub['dt'], 'datetime', OutageClock):
+        publisher['main']()
+        with gzip.open(Path(work)/'satellite-cloud.json.gz','rt') as f:
+            assert json.load(f)['time']==1796302200
+    return seen
+
+assert replay_listing([*STALE,BROKEN,FUTURE,NEW])==['',BROKEN,NEW]
+calls=[]
+def stale_only_get(url):
+    calls.append(url)
+    assert url==pub['ROOT'], 'Stale scan must not be downloaded'
+    return ' '.join(STALE).encode()
+with patch.dict(pub,get=stale_only_get),patch.object(pub['dt'],'datetime',OutageClock):
+    try:publisher['main']()
+    except RuntimeError as err:assert '45-minute freshness window' in str(err)
+    else:raise AssertionError('Freshness outage must remain a failure')
+assert calls==[pub['ROOT']]
+print('PASS: stale/future scans cause no body downloads; fresh observations, valid fallback and failure semantics retained')
