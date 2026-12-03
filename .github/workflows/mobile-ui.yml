@@ -40,6 +40,7 @@ on:
       - 'scripts/test-hazard-data.cjs'
       - 'scripts/test-observed-surface.py'
       - 'scripts/test-satellite-cloud.py'
+      - 'scripts/test-satellite-archive.py'
       - 'scripts/ingest-satellite-cloud.py'
       - 'scripts/ingest-satellite-archive.py'
       - 'scripts/ingest-observed-surface.py'
@@ -146,8 +147,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install numpy netCDF4
+      - run: pip install numpy netCDF4 pillow h5py pyproj
       - run: python scripts/test-satellite-cloud.py
+      - run: python scripts/test-satellite-archive.py
   browser:
     runs-on: ubuntu-latest
     timeout-minutes: 18
