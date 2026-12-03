@@ -14,10 +14,25 @@ import numpy as np
 ROOT='https://opendata.dwd.de/weather/satellite/clouds/CTH/'
 UTC=dt.timezone.utc
 
-def decode(blob, filename, now, max_age_seconds=45*60):
-    match=re.fullmatch(r'CTHin(\d{12})n?EU\.nc\.bz2',filename)
+LIVE_MAX_AGE_SECONDS=45*60
+SCAN_NAME=re.compile(r'CTHin(\d{12})n?EU\.nc\.bz2')
+
+def capture_time(filename):
+    match=SCAN_NAME.fullmatch(filename)
     if not match:raise ValueError('Unexpected CTH filename')
-    scan=dt.datetime.strptime(match[1],'%Y%m%d%H%M').replace(tzinfo=UTC)
+    return dt.datetime.strptime(match[1],'%Y%m%d%H%M').replace(tzinfo=UTC)
+
+def recent_names(listing, now):
+    candidates=[]
+    for name in {match.group(0) for match in SCAN_NAME.finditer(listing)}:
+        try:scan=capture_time(name)
+        except ValueError:continue
+        if 0<=(now-scan).total_seconds()<=LIVE_MAX_AGE_SECONDS:
+            candidates.append((scan,name))
+    return [name for _,name in sorted(candidates,reverse=True)]
+
+def decode(blob, filename, now, max_age_seconds=LIVE_MAX_AGE_SECONDS):
+    scan=capture_time(filename)
     if not 0<=(now-scan).total_seconds()<=max_age_seconds:raise ValueError('CTH scan is outside retention window')
     with netCDF4.Dataset('CTH',memory=bz2.decompress(blob)) as ds:
         # The producer's CF time units are truncated in some files. Validate
@@ -40,7 +55,11 @@ def get(url):
 
 def main():
     now=dt.datetime.now(UTC)
-    names=sorted(set(re.findall(r'CTHin\d{12}n?EU\.nc\.bz2',get(ROOT).decode())),reverse=True)
+    names=recent_names(get(ROOT).decode(),now)
+    # The file name already proves that an out-of-window scan cannot be
+    # published. Do not fetch its full NetCDF merely to discard it.
+    if not names:
+        raise RuntimeError('No DWD Meteosat CTH scan listed within the 45-minute freshness window')
     for name in names[:8]:
         try:packet=decode(get(ROOT+name),name,now)
         except (OSError,ValueError,RuntimeError) as e:print(name,e,flush=True);continue
