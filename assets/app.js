@@ -2295,12 +2295,24 @@ async function fetchPointProfile(point,preferred){
  })().catch(()=>{}).finally(()=>{pointProfileTask=null;if(homeLocationPoint(location)?.join('/')!==point.join('/'))fetchPointProfile(homeLocationPoint(location),currentGridFrame(homeLocationPoint(location)))});
  return pointProfileTask;
 }
+// A comparison is an exact common validity time. A newer run without
+// this lead must not hide an older matching one or lend it its timestamp.
+function comparisonFrame(model,point,target,now){
+ for(const d of locationRuns(model,point)){
+  const run=Date.parse(d.run),hour=(target-run)/3600000;
+  if(!Number.isFinite(run)||run>now||!d.hours.includes(hour))continue;
+  const frame={d,point,hour,time:target};
+  if(['temp2','wind','rainrate'].some(id=>Number.isFinite(frameVal(frame,id))))return frame;
+ }
+ return null;
+}
 function modelComparison(point,now){
  const target=Math.ceil((now+24*3600000)/(6*3600000))*6*3600000;
  return '<section class="panel model-comparison"><h2>Modellvergleich</h2><p class="small muted">'+localTime(target,{weekday:'short',hour:'2-digit',minute:'2-digit'})+' · gleiche Gültigkeitszeit, + ca. 24–30 h</p><div class="compare-row compare-heading"><div>Modell</div><span>°C</span><span>km/h</span><span>mm/h</span></div>'+forecastPriority.map(model=>{
-  const f=chooseLocationModel(target,point,false,[model]),exact=f?.time===target?f:null;
-  const cached=locationRuns(model,point)[0],stale=cached&&now-Date.parse(cached.run)>modelAgeLimit(model)*3600000;
-  const label='<div><b>'+model+'</b><small>'+modelProvider(model)+(cached?' · '+localTime(Date.parse(cached.run),{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+(stale?' · Archiv':''):'')+'</small></div>';
+  const exact=comparisonFrame(model,point,target,now),cached=locationRuns(model,point)[0],shown=exact?.d??cached;
+  const shownAt=Date.parse(shown?.run),stale=Number.isFinite(shownAt)&&now-shownAt>modelAgeLimit(model)*3600000;
+  const detail=shown&&Number.isFinite(shownAt)?(exact?' · Lauf ':' · letzter geladener Lauf ')+localTime(shownAt,{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+(exact?' · '+(shown.pointNative?'Ortskachel':'Modellraster')+' · +'+exact.hour+' h':'')+(stale?' · Archiv':''):'';
+  const label='<div><b>'+model+'</b><small>'+modelProvider(model)+detail+'</small></div>';
   return '<div class="compare-row">'+label+(exact?'<span>'+temperatureText(frameVal(exact,'temp2'))+'</span><span>'+localFormat(frameVal(exact,'wind'))+'</span><span>'+localFormat(frameVal(exact,'rainrate'))+'</span>':'<span class="compare-action">'+(realModelRequests.has(model)?'Lädt …':!cached?'<button class="btn" data-load-model="'+model+'">Modell laden</button>':'Kein passender Zeitpunkt')+'</span>')+'</div>';
  }).join('')+'<p class="small muted">Niederschlagsrate: Mittel über das jeweilige Modellintervall. ENS Control ist der Kontrolllauf, kein Ensemblemittel.</p></section>';
 }
