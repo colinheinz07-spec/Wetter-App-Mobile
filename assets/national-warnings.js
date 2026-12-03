@@ -470,7 +470,7 @@ function validRisk(d){const g=d?.grid;return d?.schema===1&&(!d.overview||d.tile
 // Export side-effect-free rules for unit tests.
 if(typeof module!=='undefined'&&module.exports){module.exports={TYPES,modelCoverage,displayWarningWindow,decodeRisk,timedStage,timedGrid,radarHazards,radarSampleAt,radarKind,radarPhaseCode,radarIceForecastIndex,eventsInWindow,alertStage,modelStage,stageMatches,groupWarnings,areaStats,modelLevel,frostLevel,legacyFrostCode,pointInRing,inPolygons,pickPeriods,cellsForPoint,validRisk,fresh,project,unproject,mapGeometry,districtAt,gridContour,contourMarkup,composeWarningAreas,complexMask,heightSteps,heightQualifier,hazardTitle,localHazardTitle,iceCauseLabels,wholeTemperature,packedValue,unpackRisk,pointPeriods,arraysInWindow,cityMarkup,officialKind,warningGlyph,markerCandidates,collectOfficialMarkers,selectMarkers,markerMarkup,mapView,screenMap,mapPoint,zoomMap,panMap,MAX_ZOOM,MAP_W,MAP_H,stormFresh,stormKinds,stormTitle,stormLevel,direction,stormCorridor,stormHit,normalizeOfficial};return}
 const host=document.getElementById('national-warning');if(!host)return;
-let stage='active',filter='all',windowId='all',point=null,risk=null,watchRisk=null,errorWatch=false,stormData=null,selectedStorm=null,request=null,last=0,lastRiskCheck=0,errorR=false,errorStorm=false,showRadar=true;
+let stage='active',filter='all',windowId='all',point=null,risk=null,watchRisk=null,lastRiskGenerated=0,lastWatchGenerated=0,errorWatch=false,stormData=null,selectedStorm=null,request=null,last=0,lastRiskCheck=0,errorR=false,errorStorm=false,showRadar=true;
 host.innerHTML=`<div class="nw-head"><div><h2>Warnlage Deutschland</h2></div><button type="button" id="nw-refresh" aria-label="Warnlage aktualisieren">↻</button></div>
 <div class="nw-tabs" role="group" aria-label="Warnlage"><button data-nw-stage="active" aria-pressed="true">Aktiv</button><button data-nw-stage="upcoming" aria-pressed="false">Bevorstehend</button><button data-nw-stage="risk" aria-pressed="false">Risiken</button></div>
 <div class="nw-controls"><label id="nw-time-label">Zeitraum<select id="nw-time"><option value="all">Nächste 24 h</option><option value="now">Aktueller Zeitraum</option><option value="0-6">0–6 h</option><option value="6-12">6–12 h</option><option value="12-24">12–24 h</option><option value="24-96">24–96 h</option></select></label></div><p id="nw-explain" class="nw-note"></p><aside id="nw-type-tiles" class="nw-type-tiles" aria-label="Gefahren auf der Karte"></aside><div class="nw-map-layout"><div class="nw-map"><img class="nw-map-base" src="assets/national-map.svg" alt="Deutschland mit Bundeslandgrenzen"><svg id="nw-canvas" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${MAP_W} ${MAP_H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Deutschlandkarte der Wettergefahren. Ort antippen für Details."></svg><div id="nw-map-status" class="nw-map-status" role="status" aria-live="polite" hidden></div><div class="nw-zoom-controls" aria-label="Kartenzoom"><button type="button" id="nw-zoom-plus" aria-label="Hineinzoomen">+</button><button type="button" id="nw-zoom-minus" aria-label="Herauszoomen">−</button><button type="button" id="nw-zoom-reset" aria-label="Deutschlandübersicht" title="Deutschlandübersicht">⌂</button></div><span class="nw-zoom-level" id="nw-zoom-level">1×</span><section id="nw-popup" class="nw-popup" aria-label="Details zum gewählten Kartenpunkt" hidden><div class="nw-popup-head"><strong>Information zum Kartenpunkt</strong><button type="button" id="nw-close" aria-label="Information schließen">×</button></div><div id="nw-detail" class="nw-detail" aria-live="polite"></div></section></div></div><p class="nw-note nw-map-help">Warngebiet antippen für Details</p>
@@ -646,9 +646,11 @@ function render(){
  if(filter!=='all'&&!available.has(filter))filter='all';
  const status=$('#nw-map-status'),hasInputs=!!r||sf||currentRadarWindow()&&((showRadar&&radarRows().length>0)||!!globalThis.WeatherObservation?.gridField('temp2'))||fogWindow()&&((globalThis.WeatherObservation?.fogStations?.().length||0)>0||!!currentFogRisk()?.markers.length);
  const noFresh=!hasInputs;
- const statusText=noFresh?'Keine aktuellen Warnkartendaten: Datenimport verzögert'+(risk?.generated?' · letztes Warnpaket '+fmt(risk.generated):'')+'. Keine Entwarnung.':
+ const lastGenerated=longRiskWindow()?lastWatchGenerated:lastRiskGenerated;
+ const lastPacket=lastGenerated?' · '+(longRiskWindow()?'letztes Risikopaket ':'letztes Warnpaket ')+fmt(lastGenerated):'';
+ const statusText=noFresh?'Keine aktuellen Warnkartendaten: Datenimport verzögert'+lastPacket+'. Keine Entwarnung.':
   r&&coverage.notice?coverage.notice:
-  !r?'Aktuelles Modell-Warnpaket fehlt. Verfügbare Beobachtungen werden separat angezeigt. Keine Entwarnung.':
+  !r?'Aktuelles Modell-Warnpaket fehlt'+lastPacket+'. Verfügbare Beobachtungen werden separat angezeigt. Keine Entwarnung.':
   available.size===0?'Für diese Ansicht liegen keine erkannten Gefahrensignale vor. Das ist keine amtliche Entwarnung.':'';
  status.hidden=!statusText;status.textContent=statusText;
  const tiles=$('#nw-type-tiles');tiles.innerHTML=[['all','Alle'],...Object.entries({...TYPES,...RADAR_ONLY}).filter(([k])=>available.has(k))].map(([k,v])=>`<button type="button" data-nw-kind="${k}" aria-pressed="${filter===k}">${k==='all'?'<span class="nw-all-icon">▦</span>':warningIcon(k)}<span>${esc(v)}</span></button>`).join('');
@@ -699,17 +701,25 @@ function decodeRisk(d){
   if(p.frostThresholdVersion!==2){const a=p.decoded.frost.slice();let metric=null;try{metric=unpackRisk(p.metricPackets.frost,size,2)}catch{}for(let i=0;i<a.length;i++)a[i]=legacyFrostCode(a[i],metric&&metric[i]!==-32768?metric[i]/10:NaN);Object.defineProperty(p.decoded,'frost',{value:a,enumerable:true});}
  }
 }
+function requireFreshWarningPacket(d,watch=false,t=now()){
+ if(!validRisk(d)||(watch&&d.grid.step!==.04)||!Number.isFinite(d.generated)||d.generated<=0||d.generated>t+300)throw Error('invalid warning packet');
+ // Keep metadata only. Expired warnings never reach the decoder or UI layers.
+ if(watch)lastWatchGenerated=Math.max(lastWatchGenerated,d.generated);
+ else lastRiskGenerated=Math.max(lastRiskGenerated,d.generated);
+ if(!fresh(d,5400,t))throw Error('stale warning packet');
+ return d;
+}
 async function refreshWatch(force=false){
  if(watchRequest)return watchRequest;if(!force&&now()-lastWatchCheck<300)return;
  lastWatchCheck=now();
  watchRequest=fetchData('mobile-warning-data','national-watches.json.gz',MOBILE_ROOT).then(d=>{
-  if(!fresh(d,5400)||!validRisk(d)||d.grid.step!==.04)throw Error('invalid watch');
+  requireFreshWarningPacket(d,true);
   if(!force&&typeof MutationObserver==='function'&&!page.classList.contains('active'))return;if(watchRisk&&watchRisk.generated>=d.generated){errorWatch=false;return}
   decodeRisk(d);
   watchRisk=d;areaCache.clear();errorWatch=false;
  }).catch(()=>{errorWatch=true}).finally(()=>{watchRequest=null;if(longRiskWindow()&&(force||page.classList.contains('active')||typeof MutationObserver==='undefined'))render()});return watchRequest;
 }
-async function refresh(force=false){render();if(request)return request;if(!force&&now()-last<60)return;last=now();const forecast=async()=>{if(!force&&riskData(now())&&now()-lastRiskCheck<300)return;lastRiskCheck=now();let d;try{d=await fetchData('mobile-warning-data','national-risks.json.gz',MOBILE_ROOT);if(!fresh(d,5400)||!validRisk(d))throw Error('invalid forecast')}catch{d=await fetchData('national-risks-data','national-risks.json.gz');if(!fresh(d,5400)||!validRisk(d))throw Error('invalid fallback')}
+async function refresh(force=false){render();if(request)return request;if(!force&&now()-last<60)return;last=now();const forecast=async()=>{if(!force&&riskData(now())&&now()-lastRiskCheck<300)return;lastRiskCheck=now();let d;try{d=requireFreshWarningPacket(await fetchData('mobile-warning-data','national-risks.json.gz',MOBILE_ROOT))}catch{d=requireFreshWarningPacket(await fetchData('national-risks-data','national-risks.json.gz'))}
  if(!force&&typeof MutationObserver==='function'&&!page.classList.contains('active'))return;if(risk&&d.generated===risk.generated&&d.grid.step===risk.grid.step)return;decodeRisk(d);if(!risk||d.generated>=risk.generated||d.grid.step<risk.grid.step){risk=d;areaCache.clear()}errorR=false};request=Promise.allSettled([Promise.resolve(globalThis.WEATHER_APP_CONTEXT?.refreshRadar?.()),fetchData('storm-tracks-data','storm-tracks.json',MOBILE_ROOT).then(d=>{if(!stormFresh(d))throw Error('stale storm tracking');if(!stormData||d.observed>=stormData.observed)stormData=d;errorStorm=false;if(force||page.classList.contains('active'))render()}).catch(()=>{errorStorm=true}),forecast().catch(()=>{errorR=true})]).finally(()=>{request=null;if(force||page.classList.contains('active'))render()});return request}
 host.querySelectorAll('[data-nw-stage]').forEach(b=>b.addEventListener('click',()=>{clearSelection();stage=b.dataset.nwStage;filter='all';windowId='all';$('#nw-time').value='all';render();return refresh()}));$('#nw-type-tiles').addEventListener('click',e=>{const b=e.target.closest?.('[data-nw-kind]');if(b){clearSelection();filter=b.dataset.nwKind;render()}});$('#nw-time').addEventListener('change',e=>{clearSelection();windowId=e.target.value;render();if(longRiskWindow())return refreshWatch()});$('#nw-refresh').addEventListener('click',()=>{localDetailError=false;return longRiskWindow()?Promise.all([refresh(true),refreshWatch(true)]):refresh(true)});$('#nw-close').addEventListener('click',()=>{clearSelection();render()});
 $('#nw-my-location').addEventListener('click',()=>{try{const place=globalThis.WEATHER_APP_CONTEXT?.getLocation?.(),p=place?[place.lon,place.lat]:null;if(p){selectedStorm=null;point=p;showDetails()}}catch{}});

@@ -125,6 +125,27 @@ assert.doesNotMatch(el('national-warning').innerHTML,/id="nw-list"/);
  const wg={west:5.5,south:47,step:.04,nx:241,ny:206},wf=Buffer.alloc(wg.nx*wg.ny),we=Buffer.from(wf);for(let y=65;y<=85;y++)for(let x=52;x<=72;x++)wf[y*wg.nx+x]=11;
  const wl=Object.fromEntries(Object.keys(layers).map(k=>[k,(k==='frost'?wf:we).toString('base64')]));
  const watch={schema:1,generated:now,grid:wg,models:[],periods:[{start:now+90000,end:now+100800,layers:wl}]};
+ // A cold start during an outage can still report the last validated
+ // packet timestamp without decoding its warning geometry.
+ const respond=d=>({ok:true,arrayBuffer:async()=>Uint8Array.from(Buffer.from(JSON.stringify(d))).buffer});
+ const lastPublished=now-6*3600;
+ mobile.fetch=async url=>{
+  if(!url.includes('national-risks.json.gz'))throw Error('observation unavailable');
+  return respond({...model,generated:url.includes('mobile-warning-data')?lastPublished:lastPublished-3600});
+ };
+ await handlers.get('#nw-refresh:click')();
+ const stamp=new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}).format(new Date(lastPublished*1000));
+ assert.match(el('#nw-map-status').textContent,/Datenimport verzögert.*letztes Warnpaket.*Keine Entwarnung/);
+ assert.ok(el('#nw-map-status').textContent.includes(stamp),'older fallback must not replace the primary timestamp');
+ assert.doesNotMatch(canvas.innerHTML,/data-warning-kind="frost"/,'do not render stale model warnings');
+ const diagnostic=el('#nw-map-status').textContent;
+ mobile.fetch=async url=>{
+  if(!url.includes('national-risks.json.gz'))throw Error('observation unavailable');
+  return respond(url.includes('mobile-warning-data')?{...model,generated:now+600}:{...model,generated:now-7200,grid:{...grid,nx:1}});
+ };
+ await handlers.get('#nw-refresh:click')();
+ assert.equal(el('#nw-map-status').textContent,diagnostic,'future or malformed timestamp must not replace real last publication');
+ console.log('PASS: stale packet timestamp is diagnostic metadata only');
  const urls=[];mobile.fetch=async url=>{urls.push(url);const d=url.includes('storm-tracks.json')?{schema:1,generated:now,observed:now-300,cells}:url.includes('national-risks.json.gz')?model:url.includes('national-watches.json.gz')?watch:null;if(!d)throw Error('Unexpected request '+url);return {ok:true,arrayBuffer:async()=>Uint8Array.from(Buffer.from(JSON.stringify(d))).buffer}};
  await handlers.get('#nw-refresh:click')();
  assert.match(canvas.innerHTML,/data-storm-id="test"/);
