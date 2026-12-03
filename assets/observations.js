@@ -125,14 +125,19 @@ function dewpointFromHumidity(t,rh){
  return finite(v)&&v<=t+.2?v:NaN;
 }
 function fogPotential(t,dew,rh,wind){return [t,dew,wind].every(finite)&&t-dew>=-.5&&t-dew<=1&&wind>=0&&wind<=12&&(!finite(rh)||rh>=94);}
-function stationFog(r){const v=r.values;return v.fog===1&&(!finite(v.visibility)||v.visibility<=1000)||finite(v.visibility)&&v.visibility<=1000&&!(v.phase>=2)&&finite(v.temp2)&&finite(v.dew)&&v.temp2-v.dew<=1&&v.temp2-v.dew>=-.5;}
+// A visibility sensor measures range, not the cause. Only an explicit,
+// sufficiently local report confirms fog or rime.
+function stationFog(r){const v=r.values;return v.fog===1&&(!finite(v.visibility)||v.visibility<=1000);}
 function fogStations(now=Date.now()){return surface?latestRows(surface.rows,now,60*MIN).filter(stationFog):[];}
 function fogAt(point,height,now=Date.now()){
- const direct=nearby(fogStations(now),point,height,1.5).find(x=>heightMatches(x,height));
- if(direct){const r=direct.r,rime=r.values.fog===1&&r.values.fogRime===1;return {state:'observed',time:r.time*1000,visibility:r.values.visibility,rime,source:'DWD SYNOP · '+r.name+' · '+(rime?'Nebel mit Reifbildung gemeldet':r.values.fog===1?'lokale Nebelmeldung':'geringe Sicht gemessen, Nebel wahrscheinlich')};}
- const reported=surface&&nearby(latestRows(surface.rows,now,60*MIN),point,height,1.5).find(x=>heightMatches(x,height)&&x.r.values.fog===1&&x.r.values.visibility>1000);
- if(reported)return {state:'risk',time:reported.r.time*1000,source:'DWD SYNOP · '+reported.r.name+' · Nebel gemeldet, Messsicht über 1000 m; örtliche Nebelbänke möglich'};
- const near=surface&&nearby(latestRows(surface.rows,now,60*MIN),point,height,1.5).find(x=>heightMatches(x,height)&&fogPotential(x.r.values.temp2,x.r.values.dew,x.r.values.rh2,x.r.values.wind));
+ const candidates=surface?nearby(latestRows(surface.rows,now,60*MIN),point,height,1.5).filter(x=>heightMatches(x,height)):[];
+ const direct=candidates.find(x=>stationFog(x.r));
+ if(direct){const r=direct.r,rime=r.values.fogRime===1;return {state:'observed',time:r.time*1000,visibility:r.values.visibility,rime,source:'DWD SYNOP · '+r.name+' · '+(rime?'Nebel mit Reifbildung gemeldet':'lokale Nebelmeldung')};}
+ const reported=candidates.find(x=>x.r.values.fog===1&&x.r.values.visibility>1000);
+ if(reported){const r=reported.r;return {state:'risk',time:r.time*1000,visibility:r.values.visibility,source:'DWD SYNOP · '+r.name+' · Nebel gemeldet, Sicht über 1000 m; örtliche Nebelbänke möglich'};}
+ const reduced=candidates.find(({r:{values:v}})=>finite(v.visibility)&&v.visibility<=1000&&!(v.phase>=2)&&finite(v.temp2)&&finite(v.dew)&&v.temp2-v.dew<=1&&v.temp2-v.dew>=-.5);
+ if(reduced){const r=reduced.r;return {state:'risk',time:r.time*1000,visibility:r.values.visibility,source:'DWD SYNOP · '+r.name+' · geringe Messsicht, Ursache nicht bestätigt'};}
+ const near=candidates.find(({r:{values:v}})=>!(v.phase>=2)&&fogPotential(v.temp2,v.dew,v.rh2,v.wind));
  if(near)return {state:'risk',time:near.r.time*1000,source:'DWD SYNOP · '+near.r.name+' · nahezu gesättigte Luft und schwacher Wind; Nebel möglich, nicht bestätigt'};
  const a=['temp2','dew','rh2','wind'].map(k=>mapField(k,now));
  const [tf,df,rhf,wf]=a;

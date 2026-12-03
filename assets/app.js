@@ -1120,7 +1120,10 @@ function placeSubtitle(p){
 function selectWeatherPlace(p,{fromGps=false}={}){
  const temp=demoObservationAdapter.sample(p.lon,p.lat,0,'winter').temp;
  location={name:p.name,region:p.region||p.country||'Europa',country:p.country||countryName(p.countryCode),countryCode:p.countryCode,lon:p.lon,lat:p.lat,district:p.district||'',kind:p.kind,offset:clamp(Math.round(temp-7),-15,15)};
- rememberWeatherPlace(location,fromGps);selectedHour=0;openDay=-1;openPeriod=-1;closeDialog();renderWeather();renderQuickPlaces();renderPreferenceControls();setPage('weather');
+ rememberWeatherPlace(location,fromGps);selectedHour=0;openDay=-1;openPeriod=-1;closeDialog();
+ renderQuickPlaces();renderPreferenceControls();setPage('weather');
+ // setPage renders the real forecast. Do not rebuild it twice per place change.
+ if(!weatherRealEnabled)renderWeather();
 }
 function cancelPlaceLookup(){
  placeRequestId++;if(placeRequest){placeRequest.abort();placeRequest=null}
@@ -1701,8 +1704,26 @@ function windBeaufort(kmh){
  return [1,6,12,20,29,39,50,62,75,89,103,118].findIndex(x=>kmh<x)===-1?12:[1,6,12,20,29,39,50,62,75,89,103,118].findIndex(x=>kmh<x);
 }
 const displayValue=(v,unit)=>unit==='°C'?temperatureText(v):localFormat(v);
-const localTime=(t,opts={})=>new Date(t).toLocaleString('de-DE',{timeZone:'Europe/Berlin',...opts});
-const localDay=t=>new Date(t).toLocaleDateString('sv-SE',{timeZone:'Europe/Berlin'});
+// Reuse small ICU formatters across forecast renders and animation frames.
+const dateFormats=new Map();
+function displayDate(value,locale,zone,opts={}){
+ const date=new Date(value);
+ if(!Number.isFinite(date.getTime()))return 'Invalid Date';
+ const key=locale+'/'+zone+'/'+JSON.stringify(opts);
+ let format=dateFormats.get(key);
+ if(!format){
+  // Date#toLocaleString(), unlike Intl.DateTimeFormat(), defaults to a
+  // date *and* time when no display fields are supplied.
+  const fields=Object.keys(opts).length?opts:{year:'numeric',month:'numeric',day:'numeric',hour:'numeric',minute:'numeric',second:'numeric'};
+  format=new Intl.DateTimeFormat(locale,{timeZone:zone,...fields});
+  if(dateFormats.size>=24)dateFormats.delete(dateFormats.keys().next().value);
+  dateFormats.set(key,format);
+ }
+ return format.format(date);
+}
+const localTime=(t,opts={})=>displayDate(t,'de-DE','Europe/Berlin',opts);
+const berlinDayOptions={year:'numeric',month:'2-digit',day:'2-digit'};
+const localDay=t=>displayDate(t,'sv-SE','Europe/Berlin',berlinDayOptions);
 
 // Sunrise and sunset are computed astronomically for the selected coordinates;
 // never presented as a model or station observation.
@@ -2420,12 +2441,24 @@ const intervalLabel=(a,b)=>utcHour(a)+'–'+utcHour(b);
 const localIntervalLabel=(a,b)=>localTime(a,{hour:'2-digit',minute:'2-digit',hourCycle:'h23'})+'–'+localTime(b,{hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 // Civil days follow Europe/Berlin, including 23/25-hour DST days.
 const zoneOffset=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Berlin',timeZoneName:'longOffset'});
-function localBoundary(t,offset=0,hour=0){
- const [y,m,d]=localDay(t).split('-').map(Number),nominal=Date.UTC(y,m-1,d+offset,hour);let actual=nominal;
- for(let i=0;i<3;i++){const parts=zoneOffset.formatToParts(actual),value=parts.find(p=>p.type==='timeZoneName').value,match=/GMT([+-])(\d\d):(\d\d)/.exec(value);actual=nominal-(match?(match[1]==='-'?-1:1)*(+match[2]*60 + +match[3])*60000:0);}
+function berlinCivilBoundary(nominal){
+ let actual=nominal;
+ for(let i=0;i<3;i++){
+  const value=zoneOffset.formatToParts(actual).find(p=>p.type==='timeZoneName').value,match=/GMT([+-])(\d\d):(\d\d)/.exec(value);
+  const next=nominal-(match?(match[1]==='-'?-1:1)*(+match[2]*60 + +match[3])*60000:0);
+  if(next===actual)break;
+  actual=next;
+ }
  return actual;
 }
-function dailyBoundaries(now,offset){return [0,6,12,18,24].map(h=>localBoundary(now,offset,h));}
+function localBoundary(t,offset=0,hour=0){
+ const [y,m,d]=localDay(t).split('-').map(Number);
+ return berlinCivilBoundary(Date.UTC(y,m-1,d+offset,hour));
+}
+function dailyBoundaries(now,offset){
+ const [y,m,d]=localDay(now).split('-').map(Number);
+ return [0,6,12,18,24].map(h=>berlinCivilBoundary(Date.UTC(y,m-1,d+offset,h)));
+}
 const frameAt=(d,point,time)=>{
  const run=Date.parse(d.run),step=d.hours[1],h=(time-run)/HOUR_MS,lo=Math.floor(h/step)*step,hi=Math.ceil(h/step)*step;
  if(!d.hours.includes(lo)||!d.hours.includes(hi))return null;
@@ -2901,7 +2934,7 @@ function localWarnings(days,now,elevation=NaN,point=null){
   if(fog){
     const observed=fog.state==='observed',v=fog.visibility;
     const level=observed&&Number.isFinite(v)?v<50?3:v<150?2:1:1;
-    add(observed?(fog.rime?'Gefrierender Nebel':'Nebel'):'Nebelpotenzial',level,fog.time,now+30*60000,v,'m',0,[fog.source.startsWith('DWD SYNOP')?'DWD SYNOP':'ICON-D2-RUC'],fog.source+(observed&&Number.isFinite(v)?' · gemessene Sichtweite':' · lokal keine gesicherte Sichtweite; besonders Muldenlagen'),fog.state);
+    add(observed?(fog.rime?'Gefrierender Nebel':'Nebel'):'Nebelpotenzial',level,fog.time,now+30*60000,v,'m',0,[fog.source.startsWith('DWD SYNOP')?'DWD SYNOP':'ICON-D2-RUC'],fog.source+(Number.isFinite(v)?' · Sichtweite an der Messstation':' · lokal keine gesicherte Sichtweite; besonders Muldenlagen'),fog.state);
    }
   if(typeof pointRadarAt==='function'&&typeof resolveLivePhase==='function'){
    const radar=pointRadarAt(point,now),phase=resolveLivePhase(point,radar,now);
@@ -3130,7 +3163,7 @@ function currentFogWeather(point,now){
   const dense=Number.isFinite(fog.visibility)&&fog.visibility<200;
   return {icon:fog.rime?'66_gefrierender_nebel':dense?'44_dichter_nebel':'43_nebel',condition:fog.rime?'Gefrierender Nebel':dense?'Dichter Nebel':'Nebel',fogObserved:true,fogTime:fog.time,source:fog.source+(Number.isFinite(fog.visibility)?' · Sicht '+Math.round(fog.visibility)+' m':'')+' · bodennah beobachtet'};
  }
- if(fog.state==='risk')return {icon:'43_nebel',condition:'Nebel möglich · nicht bestätigt',source:fog.source+' · Sichtweite nicht gemessen'};
+ if(fog.state==='risk')return {icon:'43_nebel',condition:'Nebel möglich · nicht bestätigt',source:fog.source+(Number.isFinite(fog.visibility)?' · gemessene Sicht '+Math.round(fog.visibility)+' m':' · Sichtweite nicht gemessen')};
  return null;
 }
 function currentCloudWeather(f,point,now,live=null){
@@ -3878,8 +3911,11 @@ function selectedSatelliteInfo(){
  let prediction=null,hold=null;
  if(!past)for(const base of cloudNowcastBases(time)){hold??=base;prediction=cloudPrediction(time,base);if(prediction){hold=null;break;}}
  const mask=past?cth?.value??null:null,frame=timelineRadar(time);
- const waitingCloud=past&&(entry?.state==='loading'||satelliteFrames.pendingNear('cth',time,45*60000)||satelliteFrames.pendingNear('frames',time,45*60000));
- const waitingRadar=past&&(!!frame||satelliteFrames.pendingNear('radar',time,10*60000)||brightRadarPending.has(time+'/observation'));
+ const cloudTarget=past?time:Math.min(time,Date.now());
+ const waitingCloud=entry?.state==='loading'||(!past&&cloudMotionWorker!==null)||
+  ['cth','frames'].some(k=>satelliteFrames.pendingNear(k,cloudTarget,45*60000));
+ const waitingRadar=past?satelliteFrames.pendingNear('radar',time,10*60000)||brightRadarPending.has(time+'/observation'):
+  nowcastFramePending.has(time)||brightRadarPending.has(time+'/forecast')||radarMotionWorker!==null;
  return {satellite:true,timeline:true,date:new Date(time),img,imageTime,imageBounds,mask,prediction,hold,frame,waitingCloud,waitingRadar,available:!!(img||mask||prediction||hold),source:past?(mask?.source||(img?'© EUMETSAT / NASA · GeoColour':'Keine Satellitenmessung zum Zeitpunkt')):prediction?.source||(hold?'Letzte Satellitenmessung · Nowcast nicht verfügbar':'Keine Satellitendaten · kein Nowcast')};
 }
 // Display-only resampling: leave native rate/phase cells, timestamps and
@@ -3933,9 +3969,13 @@ function timelineLabels(info){
  const kind=liveMinute<0?'Rückblick':'Vorhersage',time=timeText(info.date);
  el('map-layer-title').textContent='Satellitenwolken + Niederschlagsradar';
  el('map-model-badge').textContent=kind;
- el('map-overlay-model').textContent=info.available?(info.img?'Satellit · '+localTime(info.imageTime,{hour:'2-digit',minute:'2-digit'}):info.source):liveMinute<0&&!info.waitingCloud?'Keine Satellitenmessung zum Zeitpunkt':'Wolkendaten laden …';
+ el('map-overlay-model').textContent=info.available?(info.img?'Satellit · '+localTime(info.imageTime,{hour:'2-digit',minute:'2-digit'}):info.source):info.waitingCloud?'Wolkendaten laden …':info.source;
  const shown=displayedSatelliteRadar(info)?.frame,matching=shown&&shown.key===info.frame?.key;
- el('map-overlay-data').textContent=matching&&shown.time===info.date.getTime()?shown.source:shown?(shown.forecast?'Letzte Prognose ':'Letzte Messung ')+localTime(shown.time,{hour:'2-digit',minute:'2-digit'})+' · lädt …':liveMinute<0&&!info.waitingRadar?'Keine Radarmessung zum Zeitpunkt':'Radar lädt …';
+ const radarPending=info.waitingRadar||!!(info.frame&&radarRasterJob?.key===info.frame.key);
+ const radarMissing=liveMinute<0?'Keine Radarmessung zum Zeitpunkt':'Keine Radarprognose zum Zeitpunkt';
+ el('map-overlay-data').textContent=matching&&shown.time===info.date.getTime()?shown.source:
+  shown?(shown.forecast?'Letzte Prognose ':'Letzte Messung ')+localTime(shown.time,{hour:'2-digit',minute:'2-digit'})+(radarPending?' · lädt …':' · '+radarMissing):
+  radarPending?'Radar lädt …':radarMissing;
  el('map-valid').textContent=kind+' · '+time+(liveMinute<0?' · Satellit: '+(info.img?timeText(new Date(info.imageTime)):info.mask?timeText(new Date(info.mask.time)):info.waitingCloud?'lädt':'keine Daten'):'')+(shown&&(!matching||shown.time!==info.date.getTime())?' · Radar: '+timeText(new Date(shown.time)): '');
  el('map-data-notice').textContent=kind;
  el('map-time-label').textContent=localTime(info.date.getTime(),{hour:'2-digit',minute:'2-digit'})+' · '+(liveMinute>0?'+':'')+liveMinute+' min';
@@ -5013,7 +5053,7 @@ function renderSample(){
  const district=districtAt(lon,lat),name=mapPointName||(district?district.type+' '+district.name:'');
  if(name){const label=document.createElement('span');label.textContent=name+' · ';el('map-sample').firstElementChild.prepend(label)}
 }
-const timeText=d=>d.toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit',timeZone:'UTC'})+' · '+d.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit',timeZone:'UTC'})+' UTC';
+const timeText=d=>displayDate(d,'de-DE','UTC',{day:'2-digit',month:'2-digit'})+' · '+displayDate(d,'de-DE','UTC',{hour:'2-digit',minute:'2-digit'})+' UTC';
 const forecastTimeText=d=>localTime(d.getTime(),{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})+' Uhr';
 function minHour(){const step=effectiveModel().step;return modelDataMode==='real'&&mapLayer==='rainrate'?step:Math.ceil(fields[mapLayer].interval/step)*step}
 let mapTargetTime=null,mapFutureHours=[];

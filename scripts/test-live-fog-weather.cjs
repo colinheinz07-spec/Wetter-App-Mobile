@@ -33,3 +33,8 @@ ctx.WeatherObservation.fogAt=()=>({state:'risk',time:now-90*60000,source:'stale'
 weather=api.currentCloudWeather(null,point,now,live);
 assert.equal(weather.condition,'Heiter','stale fog risk is rejected');
 console.log('PASS: direct fog overrides clear sky; potential remains explicitly unconfirmed; wet radar and freshness handled');
+ctx.WeatherObservation.fogAt=()=>({state:'risk',time:now-5*60000,visibility:100,source:'DWD SYNOP · Lechfeld · geringe Messsicht, Ursache nicht bestätigt'});
+weather=api.currentCloudWeather(null,point,now,live);
+assert.equal(weather.condition,'Nebel möglich · nicht bestätigt');
+assert.match(weather.source,/gemessene Sicht 100 m/);
+assert.doesNotMatch(weather.source,/nicht gemessen/);

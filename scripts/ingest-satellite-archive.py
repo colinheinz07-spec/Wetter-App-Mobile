@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
 import gzip
+import base64
 import runpy
 import json
 import os
@@ -93,6 +94,22 @@ def radar_download(dest, stamp):
         return None
 
 
+def saturated_cth(path):
+    if not path.exists() or path.stat().st_size>4096:
+        return False
+    # Uniform full CTH rasters are <4 KiB in this publisher's gzip format.
+    # A small packet alone is not evidence; inspect the actual raster bytes.
+    try:
+        with gzip.open(path, 'rt') as stream:
+            packet = json.load(stream)
+        if packet.get('product') != 'DWD-METEOSAT-CTH':
+            return False
+        pixels = base64.b64decode(packet['cloud'], validate=True)
+        return len(pixels) >= 1_000_000 and pixels.count(100) == len(pixels)
+    except (OSError, EOFError, ValueError, KeyError):
+        return False
+
+
 def update_cth(dest, now, cutoff):
     # Read the producer's actual capture list, never manufacture timestamps.
     # netCDF4 is not thread-safe: decode serially and bound work per job.
@@ -104,10 +121,15 @@ def update_cth(dest, now, cutoff):
     for name in names:
         scan = datetime.strptime(re.search(r'\d{12}', name)[0], '%Y%m%d%H%M').replace(tzinfo=timezone.utc)
         stamp = int(scan.timestamp())
-        if cutoff <= stamp <= now and stamp % 300 == 0 and not (dest / f'{stamp}.cth.json.gz').exists():
+        target = dest / f'{stamp}.cth.json.gz'
+        if cutoff <= stamp <= now and stamp % 300 == 0 and (not target.exists() or saturated_cth(target)):
             pending.append((name, stamp))
     for name, stamp in pending[:8]:
         target = dest / f'{stamp}.cth.json.gz'
+        # The same timestamp can appear twice in the listing. Never overwrite
+        # a valid capture already saved during this run.
+        if target.exists() and not saturated_cth(target):
+            continue
         try:
             packet = ingest['decode'](ingest['get'](root + name), name, current, RETENTION_SECONDS)
             if packet['time'] != stamp:
