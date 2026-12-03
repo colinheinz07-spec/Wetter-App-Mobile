@@ -1,5 +1,6 @@
 """SYNOP code-table text, units and observation-time regression checks."""
 import datetime as dt
+import json
 import runpy
 from pathlib import Path
 
@@ -18,9 +19,9 @@ for text,expected in [
 now=int(dt.datetime(2026,11,24,20,40,tzinfo=dt.timezone.utc).timestamp())
 values={'year':2026,'month':11,'day':24,'hour':20,'minute':30,
         'stationOrSiteName':'Teststation','wigosLocalIdentifierCharacter':'test-id',
-        'presentWeather':'HEAVY_SNOW','airTemperature':272.15,
+        'presentWeather':'HEAVY_SNOW','heightOfSensorAboveLocalGroundOrDeckOfMarinePlatform':2.0,'airTemperature':272.15,
         'dewpointTemperature':270.15,'windSpeed':5,'horizontalVisibility':80}
-units={'airTemperature':'K','dewpointTemperature':'K','windSpeed':'m/s','horizontalVisibility':'m'}
+units={'airTemperature':'K','dewpointTemperature':'K','windSpeed':'m/s','horizontalVisibility':'m','heightOfSensorAboveLocalGroundOrDeckOfMarinePlatform':'m'}
 feature={'geometry':{'coordinates':[10.27,47.4,806]},'properties':{
     key:{'shortname':key,'value':value,'unit':units.get(key,'')} for key,value in values.items()
 }}
@@ -65,4 +66,17 @@ assert api['retain_report'](utc(5,55),utc(20,0))  # MW_271, report valid 06:00 U
 assert api['retain_report'](utc(4,55),utc(20,0))  # 05 UTC observation in summer
 assert not api['retain_report'](utc(6,27),utc(20,0))
 assert not api['retain_report'](utc(5,55),utc(4,0))
+# Original BUFR descriptors for real, co-located but physically distinct
+# thermometer groups. The report containing only 5 cm temperature was last.
+replay=json.loads(Path(__file__).with_name('fixtures').joinpath('observed-temperature-heights-20261203.json').read_text())
+at=int(dt.datetime.fromisoformat('2026-12-03T09:05:00+00:00').timestamp())
+garmisch=api['decode'](replay['data'],at)
+assert len(garmisch)==1 and garmisch[0]['id']=='10963',garmisch
+assert garmisch[0]['values']['temp2']==-4.8,garmisch
+assert garmisch[0]['values']['dew'] is not None and garmisch[0]['values']['rh2'] is not None
+only_ground=api['decode']({'features':replay['data']['features'][1:]},at)
+assert all('temp2' not in r['values'] for r in only_ground),only_ground
+for report in replay['data']['features']:
+    report['properties']=dict(reversed(list(report['properties'].items())))
+assert api['decode'](replay['data'],at)==garmisch,'GeoJSON key order is not BUFR sequence'
 print('PASS: SYNOP phase, units, future rejection and snow-depth decoding/retention')
