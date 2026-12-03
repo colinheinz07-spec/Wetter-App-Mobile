@@ -79,4 +79,9 @@ assert all('temp2' not in r['values'] for r in only_ground),only_ground
 for report in replay['data']['features']:
     report['properties']=dict(reversed(list(report['properties'].items())))
 assert api['decode'](replay['data'],at)==garmisch,'GeoJSON key order is not BUFR sequence'
+# Only metadata changes; checking schema and original measured values guards
+# older consumers and accidental replacement of the actual 2 m reading.
+annotated=api['observation_packet'](garmisch,at,None)
+assert annotated.pop('temperatureSensorHeightM')==2
+assert annotated==dict(schema=1,product='DWD-SYNOP-observations',generated=at,rows=garmisch,grid=None)
 print('PASS: SYNOP phase, units, future rejection and snow-depth decoding/retention')
