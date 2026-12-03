@@ -1,0 +1,191 @@
+{
+  "runUtc": "2024-01-17T00:00:00Z",
+  "station": "Saarbrücken-Ensheim (EDDR)",
+  "grid": [
+    49.25,
+    7.0
+  ],
+  "rounding": "Kelvin converted to Celsius (rounded to 0.001 °C); amounts identical to encoded kg/m2",
+  "records": [
+    {
+      "leadHour": 5,
+      "url": "https://noaa-gfs-bdp-pds.s3.amazonaws.com/gfs.20240117/00/atmos/gfs.t00z.pgrb2.0p25.f005",
+      "fields": {
+        "TMP": {
+          "value": -1.869,
+          "byteRange": "402047934-402618934",
+          "sha256": "a8058d6b8607440ab1e50705f809e4332895ee1eca2e18d968a1d31dc9d44c4f"
+        },
+        "APCP": {
+          "value": 0.6875,
+          "byteRange": "420975303-421317123",
+          "sha256": "016910e6fcd0bc7c986b73a6c093b24b277f9823dae2a1d217eb9ef067c3fc9d"
+        },
+        "CSNOW": {
+          "value": 0.0,
+          "byteRange": "422130063-422168690",
+          "sha256": "0df0d99d82e2c5375627cfb577baaceb2fe0e842a296d1468f39ba1b6a440015"
+        },
+        "CICEP": {
+          "value": 0.0,
+          "byteRange": "422168691-422168987",
+          "sha256": "b2862ebdbffabee820c9c01f04bb1521f3ef5459145bd3a72b478b83d3161cb0"
+        },
+        "CFRZR": {
+          "value": 1.0,
+          "byteRange": "422168988-422169737",
+          "sha256": "c6dc598b9dd062a7f461191db8438c817232de59d4c8e5d322eca549cd39b935"
+        },
+        "CRAIN": {
+          "value": 0.0,
+          "byteRange": "422169738-422274044",
+          "sha256": "f6d8f79f4f9049d08c7f262087cca3de47bb2a85a420233248a4ee17a2c0e97c"
+        }
+      }
+    },
+    {
+      "leadHour": 6,
+      "url": "https://noaa-gfs-bdp-pds.s3.amazonaws.com/gfs.20240117/00/atmos/gfs.t00z.pgrb2.0p25.f006",
+      "fields": {
+        "TMP": {
+          "value": -1.537,
+          "byteRange": "402473881-403046014",
+          "sha256": "0760263edd23cdf58e4c5fda703493d8dc22b4d22ce0afde8e9c48bfe8a72c6d"
+        },
+        "APCP": {
+          "value": 1.5625,
+          "byteRange": "421338590-421694386",
+          "sha256": "0856ea43de69c139780d2400e62f66b43cee867dadaa07950e3a02965b0475ec"
+        },
+        "CSNOW": {
+          "value": 0.0,
+          "byteRange": "422537646-422576420",
+          "sha256": "171f0d5bbf6d83e92c590054af2871b48390486c7306b101cfa5c6a1c3bc452d"
+        },
+        "CICEP": {
+          "value": 0.0,
+          "byteRange": "422576421-422576702",
+          "sha256": "eb52facc67c7974ae04fca997625028ae03ad84f1c09d7e5884055bbe9249b18"
+        },
+        "CFRZR": {
+          "value": 1.0,
+          "byteRange": "422576703-422577460",
+          "sha256": "a0d84873e11f8879efa4cf64cf8f036d5218ef290747d4e8431d043f45d80df0"
+        },
+        "CRAIN": {
+          "value": 0.0,
+          "byteRange": "422577461-422680502",
+          "sha256": "166e11bacdc09af906b234963501cab342e75d4f576f10b8062f14b65fb458db"
+        }
+      }
+    },
+    {
+      "leadHour": 7,
+      "url": "https://noaa-gfs-bdp-pds.s3.amazonaws.com/gfs.20240117/00/atmos/gfs.t00z.pgrb2.0p25.f007",
+      "fields": {
+        "TMP": {
+          "value": -0.918,
+          "byteRange": "402525372-403096920",
+          "sha256": "904a49b06e16b5f962ae8b432cc51ce388fedff120ef813c5eb1e962b471f914"
+        },
+        "APCP": {
+          "value": 2.625,
+          "byteRange": "421256321-421625007",
+          "sha256": "01512d753586eb1fd7007559d4cb08bc33378ebe3f271c41c009c1d2a1a069dc"
+        },
+        "CSNOW": {
+          "value": 0.0,
+          "byteRange": "422343989-422382490",
+          "sha256": "969577da2f262de322772264a218357374b6c8e8295a8d3e95fd6d6f97f38fd1"
+        },
+        "CICEP": {
+          "value": 0.0,
+          "byteRange": "422382491-422382786",
+          "sha256": "bfba14b8b752ed158ee2413e0ed36fea74f845c427d3112cfa9fcfe82e54f293"
+        },
+        "CFRZR": {
+          "value": 1.0,
+          "byteRange": "422382787-422383559",
+          "sha256": "81512ab6efde6079539aa5b9d5b6fb186ca41c587c6ed51c46e54cdb87bae2c4"
+        },
+        "CRAIN": {
+          "value": 0.0,
+          "byteRange": "422383560-422487088",
+          "sha256": "473b9b5ec15de6969b6e480af6bb9a804de300cb3a472fe3fb402cf51b2f1df0"
+        }
+      }
+    },
+    {
+      "leadHour": 8,
+      "url": "https://noaa-gfs-bdp-pds.s3.amazonaws.com/gfs.20240117/00/atmos/gfs.t00z.pgrb2.0p25.f008",
+      "fields": {
+        "TMP": {
+          "value": -0.206,
+          "byteRange": "402343216-402913718",
+          "sha256": "664e5a4b54b8616ad855d447a546946810516bbb84b2e42c16231374203957d7"
+        },
+        "APCP": {
+          "value": 3.8125,
+          "byteRange": "420789208-421169650",
+          "sha256": "9096cb7d5f38cfb4c6aa936e1f166999bd1c713c01830d0e88673b855e558846"
+        },
+        "CSNOW": {
+          "value": 0.0,
+          "byteRange": "421937367-421975638",
+          "sha256": "8229eb0a6ed40245fceeadaf8a1270133e643c1fa093a1e8879ad4953f0484d9"
+        },
+        "CICEP": {
+          "value": 0.0,
+          "byteRange": "421975639-421975939",
+          "sha256": "92ac6c575b85fbc99674b5fb860c46f89294ab0fd3c86be320b167aa87f692da"
+        },
+        "CFRZR": {
+          "value": 1.0,
+          "byteRange": "421975940-421976678",
+          "sha256": "98048e75cae06427399ab7e2511f48ae2e9743e460875a1c93010e5aff7ab5c6"
+        },
+        "CRAIN": {
+          "value": 0.0,
+          "byteRange": "421976679-422079946",
+          "sha256": "3191c9f98bd926ad95078e604a95f3a2398531745a9b752a0753e254f84f7185"
+        }
+      }
+    },
+    {
+      "leadHour": 9,
+      "url": "https://noaa-gfs-bdp-pds.s3.amazonaws.com/gfs.20240117/00/atmos/gfs.t00z.pgrb2.0p25.f009",
+      "fields": {
+        "TMP": {
+          "value": 0.112,
+          "byteRange": "402665885-403236942",
+          "sha256": "e036d3b82a2dab702687f0bdb5fab9823820e7cc0ffe1fa168e5e82eb89c4746"
+        },
+        "APCP": {
+          "value": 5.75,
+          "byteRange": "421224325-421615096",
+          "sha256": "4b445891580af22bcd6092b69028584e9cf4c0246cdfcc9494a4b73ed92ebd72"
+        },
+        "CSNOW": {
+          "value": 0.0,
+          "byteRange": "422420846-422459157",
+          "sha256": "dceb3cde3f4d388f0fcbc4d4dc235d106d194848f06bc15f75209acf92331571"
+        },
+        "CICEP": {
+          "value": 0.0,
+          "byteRange": "422459158-422459472",
+          "sha256": "6c11158490daf6f155e7323f355f9e5d3fba0575e3adb08634250517fa18115d"
+        },
+        "CFRZR": {
+          "value": 0.0,
+          "byteRange": "422459473-422460152",
+          "sha256": "bc2a29d4042e855b7995f54457c83d9db1eba1e9767e715e77a4744d9d20453e"
+        },
+        "CRAIN": {
+          "value": 1.0,
+          "byteRange": "422460153-422564041",
+          "sha256": "3e993e4b3d851517af6ee2b101fa72fe056c636802ed539737e5ca85b2943485"
+        }
+      }
+    }
+  ]
+}

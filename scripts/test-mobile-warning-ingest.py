@@ -221,3 +221,73 @@ assert base64.b64decode(ice_hour['code'])[0]==14
 assert np.frombuffer(base64.b64decode(ice_hour['iceAmount']),dtype='<i2')[0]==80
 assert np.frombuffer(base64.b64decode(ice_hour['iceHours']),dtype='<i2')[0]==40
 print('PASS: confirmed Level 4 hourly ice warnings carry the native 8 l/m² / 4h episode')
+
+# Private numerical regression, not sampled weather. When a 3-hour snapshot
+# rolls forward, true prior native hours remain accessible to diagnose ice.
+first_end=9*3600
+rolled_slot=7*3600
+expected_context=set(range(1*3600,7*3600,3600))
+assert r.native_ice_lookback([first_end])==expected_context
+assert r.native_ice_lookback([])==set()
+source={(t+4*3600,k):v for (t,k),v in icing_fields(4,2).items()}
+old_published_times={3*3600,6*3600,7*3600,8*3600,9*3600}
+old={pair:value for pair,value in source.items() if pair[0] in old_published_times}
+new={pair:value for pair,value in source.items() if pair[0] in old_published_times or pair[0] in expected_context and pair[1] in r.ICE_CONTEXT_FIELDS}
+assert r.ice_episode(old,rolled_slot,3600)[0][0]==0
+lev,amt,length=r.ice_episode(new,rolled_slot,3600)
+assert lev[0]==4 and amt[0]==8 and length[0]==4
+new.pop((5*3600,'tground'))
+assert r.ice_episode(new,rolled_slot,3600)[0][0]<4
+print('PASS: ongoing multi-hour severe icing survives snapshot rollover only with complete native evidence')
+
+# NOAA archived GFS 17 Jan 2024 00 UTC, Saarbrücken/Ensheim nearest cell
+# (49.25°N, 7.00°E). Runtime regression, not observational calibration.
+# Binary ranges and hashes identify the original GRIB fields exactly.
+fixture=json.loads(Path(__file__).with_name('fixtures').joinpath('warning-ice-gfs-saarbruecken-20240117.json').read_text())
+source={}
+for record in fixture['records']:
+    t=record['leadHour']*3600
+    f={key:entry['value'] for key,entry in record['fields'].items()}
+    assert f['CFRZR'] in (0,1) and sum(f[k] for k in ('CFRZR','CRAIN','CICEP','CSNOW'))==1
+    # Mutually exclusive categorical flags at this cell. The native application
+    # represents a categorical freezing rain signal as ptype=3.
+    source.update(field(t,ptype=3 if f['CFRZR'] else 1,tground=f['TMP'],rainTotal=f['APCP']))
+old={p:v for p,v in source.items() if p[0] in old_published_times}
+new={p:v for p,v in source.items() if p[0] in old_published_times|r.native_ice_lookback([first_end])}
+for hour in (7,8):
+    t=hour*3600
+    before=r.ice_level(old,t,3600)
+    after=r.ice_level(new,t,3600)
+    assert before[0]==2 and after[0]==3
+    assert r.ice_episode(new,t,3600)[1][0]==3.125
+    assert r.combine([after],'ice')[0]==3, 'one GFS family is an L3 risk, not a confirmed warning'
+assert r.ice_episode(new,9*3600,3600)[0][0]==0, 'warming and rain end the freezing phase'
+print('PASS: archived GFS Saarbrücken rollover retains the 3.125 l/m² / 3h single-family risk, not a confirmed warning')
+
+# Exercise the real load_model() entry point using native-format one-cell
+# packets. Only the HTTP transport is replaced, and values are rounded exactly
+# as native maps (0.1 °C / 0.1 l/m²); the source is the GRIB record above.
+actual_run=r.timestamp(fixture['runUtc'])
+generated='2024-01-17T06:00:00Z'  # fixture transport metadata, not a publication claim
+hour_frames={str(rec['leadHour']):['tground','ptype','rainTotal'] for rec in fixture['records']}
+cell=dict(south=fixture['grid'][0],west=fixture['grid'][1],step=.25,nx=1,ny=1,missing=-32768)
+scales=dict(tground=.1,ptype=1,rainTotal=.1)
+index=dict(schema=2,model='GFS',run=fixture['runUtc'],generated=generated,grid=cell,scales=scales,
+           hours=list(map(int,hour_frames)),frames=hour_frames)
+packets={'index.json':index}
+for (t,k),a in source.items():
+    h=t//3600
+    packed=base64.b64encode(np.array([np.rint(a[0]/scales[k])],dtype='<i2').tobytes()).decode()
+    packets[f'{h}-{k}.json.gz?v={generated}']=dict(schema=2,run=index['run'],generated=generated,hour=h,field=k,values=packed)
+original=r.read,r.GRID,r.N
+try:
+    r.read=lambda url:packets[url.rsplit('/',1)[1]]
+    r.GRID=cell
+    r.N=1
+    loaded=r.load_model('GFS','offline-replay',24,actual_run+6*3600+5*60,[actual_run+first_end])['fields']
+    assert (actual_run+5*3600,'tground') in loaded, 'actual native loader must retain the f005 pre-window endpoint'
+    lev,amt,length=r.ice_episode(loaded,actual_run+7*3600,3600)
+    assert lev[0]==3 and abs(amt[0]-3.1)<.01 and length[0]==3
+finally:
+    r.read,r.GRID,r.N=original
+print('PASS: native packet reader retains real archived GFS endpoint; precision-aware replay 3.1 l/m² / 3h')
