@@ -6,7 +6,13 @@ const config = JSON.parse(readFileSync(new URL("../cloudflare/wrangler.jsonc", i
 assert.deepEqual(config.triggers.crons, ["*/5 * * * *"]);
 assert.equal(config.name, "wetter-live-updater");
 
-const expected = ["mobile-radar.yml", "mobile-observations.yml", "mobile-live.yml", "mobile-warnings.yml", "storm-tracking.yml", "doppler-radar.yml"];
+const expected = ["mobile-radar.yml", "mobile-observations.yml", "mobile-live.yml", "mobile-warnings.yml"];
+const observationsWorkflow = readFileSync(new URL("../.github/workflows/mobile-observations.yml", import.meta.url), "utf8");
+const delegated = [...observationsWorkflow.matchAll(/uses: \.\/\.github\/workflows\/([a-z-]+\.yml)/g)].map(x => x[1]);
+for (const name of ["storm-tracking.yml", "doppler-radar.yml", "satellite-archive.yml"]) {
+  assert.ok(delegated.includes(name), `Expected observation workflow to own ${name}`);
+  assert.ok(!expected.includes(name), `Do not dispatch ${name} twice`);
+}
 const token = "fixture-not-real";
 let posts = [], checks = [];
 const now = Date.now();

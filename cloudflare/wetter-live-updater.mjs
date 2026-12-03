@@ -7,9 +7,8 @@ const WORKFLOWS = Object.freeze([
   "mobile-radar.yml",
   "mobile-observations.yml",
   "mobile-live.yml",
-  "mobile-warnings.yml",
-  "storm-tracking.yml",
-  "doppler-radar.yml"
+  // mobile-observations.yml already calls storm, Doppler and satellite.
+  "mobile-warnings.yml"
 ]);
 const MODEL_REPOSITORY = "colinheinz07-spec/Wetter-App";
 const ACTIVE = new Set(["queued", "in_progress", "waiting", "pending", "requested"]);
