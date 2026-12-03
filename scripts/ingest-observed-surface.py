@@ -45,15 +45,29 @@ def phase(value):
 
 def decode(doc, now):
     rows={}
+    screen_fields={'airTemperature','dewpointTemperature','relativeHumidity'}
+    height_key='heightOfSensorAboveLocalGroundOrDeckOfMarinePlatform'
     for f in doc.get('features',[]):
         try:
             lon,lat,h=f['geometry']['coordinates'][:3]
             if not (4<=lon<=17 and 46<=lat<=56 and -100<=h<=3200):continue
             fields={}
-            # Repeated BUFR fields can contain later nulls; keep the first
-            # non-null observation, and never read a historical weather code.
-            for v in f['properties'].values():
-                if isinstance(v,dict) and v.get('shortname') and v.get('value') is not None:fields.setdefault(v['shortname'],v)
+            # Temperature/humidity descriptors are repeated at distinct
+            # sensor heights (e.g. 2 m and 5 cm in the same WIGOS report).
+            # A ground-temperature-only delivery must never overwrite screen
+            # temperature when duplicate station-and-time rows are combined.
+            # Use the BUFR descriptor sequence, not JSON object's key order.
+            properties=list(f['properties'].items())
+            if any(re.fullmatch(r'data_\d+',k) for k,_ in properties):
+                properties.sort(key=lambda item:int(item[0][5:]) if re.fullmatch(r'data_\d+',item[0]) else -1)
+            screen=False
+            for _,v in properties:
+                if not isinstance(v,dict):continue
+                k=v.get('shortname')
+                if k==height_key:
+                    screen=number({k:v},k,'m',limits=(2,2))==2
+                elif k and v.get('value') is not None and (k not in screen_fields or screen):
+                    fields.setdefault(k,v)
             field=lambda k:fields.get(k,{}).get('value')
             time=int(dt.datetime(*(int(field(k)) for k in ('year','month','day','hour','minute')),tzinfo=UTC).timestamp())
             if not now-30*3600<=time<=now:continue

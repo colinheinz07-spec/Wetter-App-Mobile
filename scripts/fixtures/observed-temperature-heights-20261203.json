@@ -1,0 +1,201 @@
+{
+  "provenance": "DWD SYNOP GeoJSON MW_499 Dec 3 2026 09 UTC; WIGOS 10963 Garmisch-Partenkirchen, exact descriptor values and order (relevant fields excerpt). SHA-256 e0abce6ee3f4a94a60c563ae1c40a20dfd5a1bf0831c059f52ba45dd2dbfd35e.",
+  "data": {
+    "features": [
+      {
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            11.06213,
+            47.48299,
+            719.3
+          ]
+        },
+        "properties": {
+          "data_003": {
+            "name": "WIGOS LOCAL IDENTIFIER (CHARACTER)",
+            "value": "10963           ",
+            "shortname": "wigosLocalIdentifierCharacter"
+          },
+          "data_006": {
+            "name": "STATION OR SITE NAME",
+            "value": "Garmisch-Partenkirch",
+            "shortname": "stationOrSiteName"
+          },
+          "data_008": {
+            "name": "YEAR",
+            "value": 2026,
+            "shortname": "year",
+            "unit": "a"
+          },
+          "data_009": {
+            "name": "MONTH",
+            "value": 12,
+            "shortname": "month",
+            "unit": "mon"
+          },
+          "data_010": {
+            "name": "DAY",
+            "value": 3,
+            "shortname": "day",
+            "unit": "d"
+          },
+          "data_011": {
+            "name": "HOUR",
+            "value": 9,
+            "shortname": "hour",
+            "unit": "h"
+          },
+          "data_012": {
+            "name": "MINUTE",
+            "value": 0,
+            "shortname": "minute",
+            "unit": "min"
+          },
+          "data_021": {
+            "name": "HEIGHT OF SENSOR ABOVE LOCAL GROUND (OR DECK OF MARINE PLATFORM)",
+            "value": 2.0,
+            "shortname": "heightOfSensorAboveLocalGroundOrDeckOfMarinePlatform",
+            "unit": "m"
+          },
+          "data_022": {
+            "name": "TEMPERATURE/AIR TEMPERATURE",
+            "value": 268.35,
+            "shortname": "airTemperature",
+            "unit": "K"
+          },
+          "data_023": {
+            "name": "DEWPOINT TEMPERATURE",
+            "value": 266.88,
+            "shortname": "dewpointTemperature",
+            "unit": "K"
+          },
+          "data_024": {
+            "name": "RELATIVE HUMIDITY",
+            "value": 89,
+            "shortname": "relativeHumidity",
+            "unit": "%"
+          },
+          "data_025": {
+            "name": "HEIGHT OF SENSOR ABOVE LOCAL GROUND (OR DECK OF MARINE PLATFORM)",
+            "value": 2.45,
+            "shortname": "heightOfSensorAboveLocalGroundOrDeckOfMarinePlatform",
+            "unit": "m"
+          },
+          "data_027": {
+            "name": "HEIGHT OF SENSOR ABOVE LOCAL GROUND (OR DECK OF MARINE PLATFORM)",
+            "value": 1.5,
+            "shortname": "heightOfSensorAboveLocalGroundOrDeckOfMarinePlatform",
+            "unit": "m"
+          },
+          "data_029": {
+            "name": "HEIGHT OF SENSOR ABOVE LOCAL GROUND (OR DECK OF MARINE PLATFORM)",
+            "value": null,
+            "shortname": "heightOfSensorAboveLocalGroundOrDeckOfMarinePlatform",
+            "unit": "m"
+          },
+          "data_074": {
+            "name": "HEIGHT OF SENSOR ABOVE LOCAL GROUND (OR DECK OF MARINE PLATFORM)",
+            "value": 1.5,
+            "shortname": "heightOfSensorAboveLocalGroundOrDeckOfMarinePlatform",
+            "unit": "m"
+          },
+          "data_079": {
+            "name": "HEIGHT OF SENSOR ABOVE LOCAL GROUND (OR DECK OF MARINE PLATFORM)",
+            "value": 2.0,
+            "shortname": "heightOfSensorAboveLocalGroundOrDeckOfMarinePlatform",
+            "unit": "m"
+          },
+          "data_086": {
+            "name": "HEIGHT OF SENSOR ABOVE LOCAL GROUND (OR DECK OF MARINE PLATFORM)",
+            "value": 15.0,
+            "shortname": "heightOfSensorAboveLocalGroundOrDeckOfMarinePlatform",
+            "unit": "m"
+          },
+          "data_099": {
+            "name": "HEIGHT OF SENSOR ABOVE LOCAL GROUND (OR DECK OF MARINE PLATFORM)",
+            "value": null,
+            "shortname": "heightOfSensorAboveLocalGroundOrDeckOfMarinePlatform",
+            "unit": "m"
+          }
+        }
+      },
+      {
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            11.06213,
+            47.48299,
+            719.3
+          ]
+        },
+        "properties": {
+          "data_003": {
+            "name": "WIGOS LOCAL IDENTIFIER (CHARACTER)",
+            "value": "10963           ",
+            "shortname": "wigosLocalIdentifierCharacter"
+          },
+          "data_008": {
+            "name": "STATION OR SITE NAME",
+            "value": "Garmisch-Partenkirch",
+            "shortname": "stationOrSiteName"
+          },
+          "data_010": {
+            "name": "YEAR",
+            "value": 2026,
+            "shortname": "year",
+            "unit": "a"
+          },
+          "data_011": {
+            "name": "MONTH",
+            "value": 12,
+            "shortname": "month",
+            "unit": "mon"
+          },
+          "data_012": {
+            "name": "DAY",
+            "value": 3,
+            "shortname": "day",
+            "unit": "d"
+          },
+          "data_013": {
+            "name": "HOUR",
+            "value": 9,
+            "shortname": "hour",
+            "unit": "h"
+          },
+          "data_014": {
+            "name": "MINUTE",
+            "value": 0,
+            "shortname": "minute",
+            "unit": "min"
+          },
+          "data_037": {
+            "name": "HEIGHT OF SENSOR ABOVE LOCAL GROUND (OR DECK OF MARINE PLATFORM)",
+            "value": 0.05,
+            "shortname": "heightOfSensorAboveLocalGroundOrDeckOfMarinePlatform",
+            "unit": "m"
+          },
+          "data_038": {
+            "name": "TEMPERATURE/AIR TEMPERATURE",
+            "value": 268.95,
+            "shortname": "airTemperature",
+            "unit": "K"
+          },
+          "data_078": {
+            "name": "HEIGHT OF SENSOR ABOVE LOCAL GROUND (OR DECK OF MARINE PLATFORM)",
+            "value": 0.05,
+            "shortname": "heightOfSensorAboveLocalGroundOrDeckOfMarinePlatform",
+            "unit": "m"
+          },
+          "data_081": {
+            "name": "HEIGHT OF SENSOR ABOVE LOCAL GROUND (OR DECK OF MARINE PLATFORM)",
+            "value": 15.0,
+            "shortname": "heightOfSensorAboveLocalGroundOrDeckOfMarinePlatform",
+            "unit": "m"
+          }
+        }
+      }
+    ]
+  }
+}
