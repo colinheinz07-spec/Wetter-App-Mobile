@@ -80,6 +80,15 @@ function testRadarDestination(source, decode){
  eq(api.ownRadarPixel(fallback,points[2]).code,3,'fallback advects measured phase along with rate field');
  eq(api.ownRadarPixel(fallback,points[2]).estimated,true,'local extrapolation is not an observation');
  eq(api.ownRadarPixel(fallback,points[2]).time,valid,'local extrapolation has exact selected time');
+ const nextFallback=(lead,phaseTime=base)=>api.destinationRadarFrame({...mock.baseFrame,time:base+lead*60000,forecast:true,phaseTime,
+  advection:{...fallback.advection,lead}});
+ eq(api.ownRadarPixel(nextFallback(30),points[2]).code,3,'same-time measured phase remains eligible through +30');
+ eq(api.ownRadarPixel(nextFallback(30,base-300000),points[2]).code,1,'phase horizon ages from its own actual capture');
+ const end=nextFallback(120);
+ eq(api.ownRadarPixel(end,points[2]).code,1,'no long-range phase from local extrapolation');
+ eq(api.ownRadarPixel(end,points[2]).rate,api.ownRadarPixel(fallback,points[2]).rate,'rate stays available without phase');
+ eq(end.models.length,0,'local +120 uses no model phase');
+ eq(end.source.endsWith('Phase nicht verfügbar'),true,'local +120 provenance label');
 
  return count;
 }

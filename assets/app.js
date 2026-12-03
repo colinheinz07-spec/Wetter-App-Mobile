@@ -3862,12 +3862,19 @@ function radarMotionForBasis(base){
  return null;
 }
 const forecastAttempts=new Map();
+const OBSERVED_RADAR_PHASE_HORIZON_MS=30*60000;
+function withinObservedRadarPhaseHorizon(valid,rateScan,phaseScan){
+ return valid>rateScan&&valid>phaseScan&&valid-rateScan<=OBSERVED_RADAR_PHASE_HORIZON_MS&&valid-phaseScan<=OBSERVED_RADAR_PHASE_HORIZON_MS;
+}
 function destinationRadarFrame(raw){
  if(!raw)return null;
  // The live satellite/radar timeline is observation-only. RV provides rates;
  // carry HymecNG only where radar motion supports a matched observed origin.
  const transport=raw.advection?null:radarTransportFor({...raw,observationOnly:true});
- const phase=raw.advection&&raw.classes&&Number.isFinite(raw.phaseTime)&&Math.abs(raw.phaseTime-raw.advection.baseTime)<=300000;
+ // Transported phase is only an estimate. Use the same short horizon
+ // whether RV supplied rates or we advected the observed rates ourselves.
+ const phase=raw.advection&&raw.classes&&Math.abs(raw.phaseTime-raw.advection.baseTime)<=300000&&
+  withinObservedRadarPhaseHorizon(raw.time,raw.advection.baseTime,raw.phaseTime);
  return {...raw,observationOnly:true,transport,models:[],classes:phase?raw.classes:null,phaseTime:phase?raw.phaseTime:null,
   key:raw.key+'/observed-nowcast/'+(transport?.key||phase&&raw.phaseTime||'none'),
   source:raw.source.split(' · Phase: DWD HymecNG')[0]+(phase||transport?' · HymecNG-Fortschreibung (geschätzt)':' · Phase nicht verfügbar')};
@@ -4265,7 +4272,8 @@ function radarTransportFor(frame){
  // RV coordinate system, not by raw array index or equal raster size.
  const source=obs.rateSources.filter(v=>Math.abs(v.time-phaseTime)<=5*60000&&v.time<frame.time).sort((a,b)=>a.priority-b.priority||b.time-a.time)[0];
  if(!source)return null;
- const lead=(frame.time-source.time)/60000;if(!(lead>0&&lead<=(frame.observationOnly?30:120)))return null;
+ const lead=(frame.time-source.time)/60000;
+ if(!(lead>0&&lead<=120)||frame.observationOnly&&!withinObservedRadarPhaseHorizon(frame.time,source.time,phaseTime))return null;
  const key=frame.key+'/'+source.time+'/'+phaseTime;
  if(radarTransportCache.has(key))return radarTransportCache.get(key);
  const w=120,h=90;

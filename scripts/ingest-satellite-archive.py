@@ -220,7 +220,12 @@ def main(dest):
         return sorted(stamps)
     frames = retained('*.jpg', '.jpg', STEP)
     radar = retained('*.json.gz', '.json.gz', radar_step)
-    cth = retained('*.cth.json.gz', '.cth.json.gz', radar_step)
+    # Keep a quarantined object's timestamp eligible for update_cth, but
+    # never advertise a known saturated placeholder as an available scan.
+    cth_all = retained('*.cth.json.gz', '.cth.json.gz', radar_step)
+    cth = [stamp for stamp in cth_all if not saturated_cth(dest / f'{stamp}.cth.json.gz')]
+    if len(cth_all) != len(cth):
+        print(len(cth_all)-len(cth), 'saturated CTH captures excluded from index', flush=True)
     phase = retained('*.phase.json.gz', '.phase.json.gz', radar_step)
     if not frames and not radar and not cth and not phase:
         raise ValueError('Neither radar nor satellite archive has valid data')
