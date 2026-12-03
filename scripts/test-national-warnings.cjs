@@ -146,6 +146,23 @@ assert.doesNotMatch(el('national-warning').innerHTML,/id="nw-list"/);
  await handlers.get('#nw-refresh:click')();
  assert.equal(el('#nw-map-status').textContent,diagnostic,'future or malformed timestamp must not replace real last publication');
  console.log('PASS: stale packet timestamp is diagnostic metadata only');
+ // The brief degraded/fallback path may use a different grid. A late
+ // CDN response with finer, older geometry must not undo newer evidence.
+ const coarseGrid={west:5.5,south:47,step:.05,nx:193,ny:165};
+ const coarseLayers=Object.fromEntries(Object.keys(layers).map(k=>[k,Buffer.alloc(coarseGrid.nx*coarseGrid.ny).toString('base64')]));
+ const coarse={...model,grid:coarseGrid,generated:now-10,models:[{model:'GFS',run:now-3600}],periods:model.periods.map(p=>({start:p.start,end:p.end,layers:coarseLayers}))};
+ const fine={...model,generated:now-70,models:[{model:'ICON-D2',run:now-7200}]};
+ const installPacket=d=>{mobile.fetch=async url=>{if(!url.includes('national-risks.json.gz'))throw Error('observation unavailable');return respond(d)};};
+ installPacket(coarse);await handlers.get('#nw-refresh:click')();
+ assert.match(el('#nw-sources').textContent,/GFS/);
+ installPacket(fine);await handlers.get('#nw-refresh:click')();
+ assert.match(el('#nw-sources').textContent,/GFS/,'an older finer packet must not replace a newer accepted publication');
+ assert.doesNotMatch(canvas.innerHTML,/data-warning-kind="frost"/,'do not resurrect older warning geometry');
+ installPacket({...fine,generated:coarse.generated});await handlers.get('#nw-refresh:click')();
+ assert.match(el('#nw-sources').textContent,/ICON-D2/,'prefer finer only when the publication time ties');
+ installPacket({...coarse,generated:now-5});await handlers.get('#nw-refresh:click')();
+ assert.match(el('#nw-sources').textContent,/GFS/,'a newer degraded publication must still be shown');
+ console.log('PASS: warning publication ordering across full and degraded grid responses');
  const urls=[];mobile.fetch=async url=>{urls.push(url);const d=url.includes('storm-tracks.json')?{schema:1,generated:now,observed:now-300,cells}:url.includes('national-risks.json.gz')?model:url.includes('national-watches.json.gz')?watch:null;if(!d)throw Error('Unexpected request '+url);return {ok:true,arrayBuffer:async()=>Uint8Array.from(Buffer.from(JSON.stringify(d))).buffer}};
  await handlers.get('#nw-refresh:click')();
  assert.match(canvas.innerHTML,/data-storm-id="test"/);
