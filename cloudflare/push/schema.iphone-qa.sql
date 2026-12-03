@@ -3,6 +3,13 @@ CREATE TABLE qa_push_identity (
  role TEXT PRIMARY KEY CHECK(role='wetternah-iphone-qa-db-v1')
 );
 INSERT INTO qa_push_identity(role) VALUES('wetternah-iphone-qa-db-v1');
+-- Optional guided one-shot, scoped to this dedicated database. Reruns require
+-- removing the enrolled device first; no normal scheduler is enabled.
+CREATE TABLE qa_push_scenario (
+ id TEXT PRIMARY KEY,
+ started INTEGER NOT NULL,
+ step INTEGER NOT NULL DEFAULT -1
+);
 -- Atomically reserve a single subscription even if two clients race enrolment.
 CREATE TRIGGER qa_single_subscription
 BEFORE INSERT ON subscribers

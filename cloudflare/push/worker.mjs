@@ -50,6 +50,13 @@ export function payload(events,appUrl,t){
 export async function deliver(subscription,events,env,t,send=networkFetch){
  if(!validSubscription(subscription))return 'expired';
  const data=payload(events,env.APP_URL,t);
+ if(env.PUSH_DEPLOYMENT_MODE==='isolated-iphone-qa'&&env.QA_GUIDED_PAYLOAD==='true'){
+  const level=Math.max(...events.map(e=>e.level));
+  data.title='TEST · Stufe '+level+' · '+data.title;
+  data.body='SIMULATION · Keine reale Gefahr. Kein Handlungsbedarf.\n'+data.body;
+  data.tag='wetternah-qa-level-'+level;
+  data.expires=Date.now()+240000;
+ }
  const ttl=Math.max(1,Math.min(3600,Math.min(...events.map(e=>e.end))-t));
  return sendPayload(subscription,data,env,ttl,send);
 }
