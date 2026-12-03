@@ -3652,12 +3652,15 @@ function* cloudNowcastBases(time){
 }
 function cloudPrediction(time,base){
  if(!base)return null;
- const {img,mask,bounds,time:stamp}=base;
+ const {img,mask,bounds,time:stamp}=base,lead=(time-stamp)/60000;
+ // The radar slider and the cloud capture can have different clocks.
+ // Keep the last measurement visible, but do not extrapolate it past +120.
+ if(!Number.isFinite(lead)||lead<0||lead>120)return null;
  const previous=t=>mask?priorCth(t-5*60000,25*60000):satelliteFrames.atOrBefore('frames',t-5*60000,25*60000);
  const older=previous(stamp),oldest=older?previous(older.time):null;
  if(!older||!oldest)return null;
  const motion=cloudMotionFor(base,older,oldest);if(!motion?.motion)return null;
- const m=motion.motion,lead=(time-stamp)/60000,key=[motion.key,time].join('/');
+ const m=motion.motion,key=[motion.key,time].join('/');
  if(cloudPredictionCache?.key===key)return cloudPredictionCache;
  const overlay=mask?null:satelliteCloudOverlay(img);if(!mask&&!overlay)return null;
  try{
