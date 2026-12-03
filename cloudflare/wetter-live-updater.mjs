@@ -1,4 +1,4 @@
-import { modelFreshness, recoverModels } from "./model-freshness.mjs";
+import { auditModelStarts, modelFreshness, recoverModels } from "./model-freshness.mjs";
 // Cloudflare Worker: dispatch the existing mobile weather data pipelines every 5 minutes.
 // The Python importers continue to run on GitHub Actions; the Worker does not claim to
 // compute a new analysis merely by dispatching a job.
@@ -74,10 +74,19 @@ async function executeTick(env, now = Date.now(), scheduledMs = now) {
     if (r.status === "fulfilled") successes.push(r.value);
     else errors.push({ workflow: WORKFLOWS[i], error: String(r.reason?.message || r.reason) });
   });
+  // Only the five model schedule checkpoints query history. In a recovery
+  // window identical status calls share the result, never doubling requests.
+  const history = new Map();
+  const modelStatus = name => {
+    if (!history.has(name)) history.set(name, workflowStatus(name, env.GITHUB_TOKEN, MODEL_REPOSITORY, true).then(r=>r.runs));
+    return history.get(name);
+  };
+  const schedules = await auditModelStarts({scheduledMs,now,status:modelStatus});
+  if (schedules.length) console.log("weather-model-schedule", JSON.stringify(schedules));
   if (env.MODEL_RECOVERY_ENABLED === "true") {
     const model = await recoverModels({
       now, scheduledMs,
-      status: async name => (await workflowStatus(name, env.GITHUB_TOKEN, MODEL_REPOSITORY, true)).runs,
+      status: modelStatus,
       dispatch: name => github(env.GITHUB_TOKEN, `${encodeURIComponent(name)}/dispatches`, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ref: "main" })
       }, MODEL_REPOSITORY)

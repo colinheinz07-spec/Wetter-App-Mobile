@@ -5,20 +5,27 @@ const MIN=60_000, HOUR=60*MIN;
 const ICON_HOURS=[2,5,8,11,14,17,20,23];
 const point=(model,maxHours)=>({model,path:`generated-points-${model}/point-index.json`,maxHours,minLeadHours:27});
 const hourly=(model,maxHours)=>({model,path:`main/data/${model}-hourly.meta.json`,maxHours,minLeadHours:27,compact:true});
-const compact=(model,maxHours)=>({model,path:`main/data/${model}.meta.json`,maxHours,minLeadHours:240,compact:true});
+const compact=(model,maxHours,minLeadHours=240)=>({model,path:`main/data/${model}.meta.json`,maxHours,minLeadHours,compact:true});
+const observe=(source)=>({...source,observeOnly:true});
+const identities={'ifs-short':'IFS','aifs-ens-control':'AIFS-ENS Control'};
 const native=(model,maxHours,minLeadHours,area='-de',file='index.json')=>({model,path:`generated-native-${model}${area}/${file}`,maxHours,minLeadHours});
 const activeStatuses=new Set(['queued','in_progress','waiting','pending','requested']);
 export const MODEL_WORKFLOWS=[
  {name:'icon-hourly.yml',hours:ICON_HOURS,minute:15,sources:[hourly('icon-d2',7),hourly('icon-eu',10)]},
  {name:'native-points.yml',hours:ICON_HOURS,minute:35,sources:[point('icon-d2',7),point('icon-eu',10)]},
- {name:'ifs-data.yml',hours:[0,6,12,18],minute:45,sources:[compact('ifs',19)]},
+ {name:'ifs-data.yml',hours:[0,6,12,18],minute:45,sources:[compact('ifs',19),observe(compact('ifs-short',13,90)),
+  observe(compact('aifs',19,360)),observe(compact('aifs-ens-control',19,360))]},
  {name:'gfs-data.yml',hours:[4,10,16,22],minute:5,sources:[compact('gfs',16)]},
  // Production triggers currently use separate workflow-concurrency groups.
  // Observe this wide matrix but do not add a competing recovery event.
  {name:'native-maps.yml',hours:[1,7,13,19],minute:25,monitorOnly:true,sources:[
   native('icon-d2',10,48),native('icon-eu',12,120),native('ifs',19,360),native('gfs',16,384),
   native('ifs',19,240,''),native('gfs',16,240,''),
-  native('ifs',19,240,'','point-index.json'),native('gfs',16,240,'','point-index.json')
+  native('ifs',19,240,'','point-index.json'),native('gfs',16,240,'','point-index.json'),
+  native('icon-d2',10,48,''),native('icon-eu',12,120,''),
+  native('ifs-short',13,90),native('ifs-short',13,90,''),native('ifs-short',13,90,'','point-index.json'),
+  native('aifs',19,360,''),native('aifs',19,360,'','point-index.json'),
+  native('aifs-ens-control',19,360,''),native('aifs-ens-control',19,360,'','point-index.json')
  ]},
 ];
 const timeout=()=>AbortSignal.timeout(8000);
@@ -29,7 +36,7 @@ export async function inspectModelProduct(source,now=Date.now(),fetcher=fetch){
   const d=await response.json(),run=Date.parse(d?.run),built=Date.parse(d?.generated);
   if(!Number.isFinite(run)||!Number.isFinite(built)||run>now||built>now+5*MIN||built<run)
    return {...source,state:'unavailable',reason:'invalid release timestamps'};
-  if(d?.model!==source.model.toUpperCase())return {...source,state:'unavailable',reason:'unexpected model identity'};
+  if(d?.model!==(identities[source.model]??source.model.toUpperCase()))return {...source,state:'unavailable',reason:'unexpected model identity'};
   const hours=d?.hours,lead=source.compact ? d?.maxHour :
    Array.isArray(hours)&&hours.length>1&&hours[0]===0&&hours.every((h,i)=>Number.isInteger(h)&&(!i||h>hours[i-1])) ?
     hours.at(-1) : null;
@@ -50,11 +57,38 @@ export function recoverySlot(workflow,scheduledMs){
  const expected=Math.floor(scheduledMs/MIN)*MIN-30*MIN,t=new Date(expected);
  return t.getUTCMinutes()===workflow.minute&&workflow.hours.includes(t.getUTCHours())?expected:null;
 }
+// Diagnose starts independently of publication. The audit is read-only and
+// runs only at due times, even when automatic recovery is switched off.
+export async function auditModelStarts({scheduledMs,now,status}){
+ const due=MODEL_WORKFLOWS.flatMap(w=>{
+  const slot=recoverySlot(w,scheduledMs);
+  // A delayed/replayed Worker tick must not reclassify an old interval.
+  return slot!==null&&now>=scheduledMs&&now-scheduledMs<5*MIN?[{w,slot}]:[];
+ });
+ return Promise.all(due.map(async ({w,slot})=>{
+  const row={workflow:w.name,expectedAt:new Date(slot).toISOString(),
+   deadlineAt:new Date(slot+30*MIN).toISOString()};
+  try {
+   const runs=await status(w.name);
+   if(!Array.isArray(runs)||runs.some(r=>!r||!Number.isFinite(Date.parse(r.created_at))||
+      Date.parse(r.created_at)>now||typeof r.event!=='string'))return {...row,result:'unknown_run_history'};
+   const inSlot=runs.filter(r=>Date.parse(r.created_at)>=slot&&Date.parse(r.created_at)<=slot+30*MIN);
+   const scheduled=inSlot.filter(r=>r.event==='schedule'), alternate=inSlot.filter(r=>r.event!=='schedule');
+   const started=scheduled[0]??alternate[0];
+   if(started)return {...row,result:scheduled.length>1?'multiple_scheduled_starts':
+    scheduled.length?'scheduled_started':'other_trigger_in_window',
+    scheduledStarts:scheduled.length,otherStarts:alternate.length,firstTrigger:started.event,
+    firstStartedAt:started.created_at};
+   if(runs.length>=15&&!runs.some(r=>Date.parse(r.created_at)<slot))return {...row,result:'unknown_truncated_history'};
+   return {...row,result:'no_start_within_30_min'};
+  } catch {return {...row,result:'history_unavailable'};}
+ }));
+}
 export async function recoverModels({now,scheduledMs,status,dispatch,fetcher=fetch}){
  return Promise.allSettled(MODEL_WORKFLOWS.map(async w=>{
   const slot=recoverySlot(w,scheduledMs);if(slot===null)return {name:w.name,result:'not_due'};
   if(w.monitorOnly)return {name:w.name,result:'monitor_only'};
-  const rows=await Promise.all(w.sources.map(s=>inspectModelProduct(s,now,fetcher)));
+  const rows=await Promise.all(w.sources.filter(s=>!s.observeOnly).map(s=>inspectModelProduct(s,now,fetcher)));
   if(rows.some(x=>x.state==='unavailable'))return {name:w.name,result:'unknown_freshness'};
   if(!rows.some(x=>x.state==='stale'))return {name:w.name,result:'already_fresh'};
   const runs=await status(w.name);

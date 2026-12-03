@@ -16,6 +16,7 @@ for (const name of ["storm-tracking.yml", "doppler-radar.yml", "satellite-archiv
 const token = "fixture-not-real";
 let posts = [], checks = [];
 const now = Date.now();
+const ordinaryTick = Math.floor(now / 60000) * 60000 - ((new Date(now).getUTCMinutes() + 59) % 60) * 60000;
 
 function fixture({ running = null, recent = null, fail = null } = {}) {
   posts = [];
@@ -52,7 +53,7 @@ try {
   await assert.rejects(() => worker.scheduled({}, {}), /GITHUB_TOKEN/);
 
   fixture();
-  await worker.scheduled({}, { GITHUB_TOKEN: token });
+  await worker.scheduled({scheduledTime:ordinaryTick}, { GITHUB_TOKEN: token });
   assert.deepEqual(new Set(posts), new Set(expected));
   assert.equal(checks.length, expected.length);
   const healthy = await worker.fetch(new Request("https://example.test/health"), { GITHUB_TOKEN: token });
@@ -62,11 +63,11 @@ try {
   assert.equal(health.workflows.length, expected.length);
 
   fixture({ running: "mobile-live.yml", recent: "mobile-radar.yml" });
-  await worker.scheduled({}, { GITHUB_TOKEN: token });
+  await worker.scheduled({scheduledTime:ordinaryTick}, { GITHUB_TOKEN: token });
   assert.deepEqual(new Set(posts), new Set(expected.filter(x => x !== "mobile-live.yml" && x !== "mobile-radar.yml")));
 
   fixture({ fail: "mobile-radar.yml" });
-  await assert.rejects(() => worker.scheduled({}, { GITHUB_TOKEN: token }), /dispatch errors/);
+  await assert.rejects(() => worker.scheduled({scheduledTime:ordinaryTick}, { GITHUB_TOKEN: token }), /dispatch errors/);
 } finally {
   globalThis.fetch = originalFetch;
   console.log = originalLog;
@@ -74,7 +75,7 @@ try {
 }
 console.log("Cloudflare weather updater tests passed");
 
-const { inspectModelProduct, modelFreshness, MODEL_WORKFLOWS, recoverySlot, recoverModels }=
+const { auditModelStarts, inspectModelProduct, modelFreshness, MODEL_WORKFLOWS, recoverySlot, recoverModels }=
   await import("../cloudflare/model-freshness.mjs");
 const when=Date.parse("2026-12-02T21:05:00Z");
 const nativePoints=MODEL_WORKFLOWS.find(x=>x.name==="native-points.yml");
@@ -99,7 +100,8 @@ const published=(run,generated="2026-12-02T00:13:35Z",overrides=()=>null)=>async
   const path=new URL(url).pathname.replace(/^\/colinheinz07-spec\/Wetter-App\//,"");
   const source=MODEL_WORKFLOWS.flatMap(w=>w.sources).find(s=>s.path===path);
   assert.ok(source,`Unexpected model manifest ${path}`);
-  const original={model:source.model.toUpperCase(),run,generated,maxHour:source.minLeadHours,hours:[0,source.minLeadHours]};
+  const id={'ifs-short':'IFS','aifs-ens-control':'AIFS-ENS Control'}[source.model]??source.model.toUpperCase();
+  const original={model:id,run,generated,maxHour:source.minLeadHours,hours:[0,source.minLeadHours]};
   return overrides(path,original)??Response.json(original);
 };
 const stagnant=published("2026-12-01T21:00:00Z");
@@ -135,3 +137,60 @@ const unattended=await recoverModels({now:mapsSlot,scheduledMs:mapsSlot,
 assert.equal(check(unattended,"native-maps.yml"),"monitor_only");
 assert.deepEqual(submitted,["ifs-data.yml","gfs-data.yml"]);
 console.log("PASS model backstop: independent compact IFS/GFS, global/native manifests, exact UTC schedules, unavailable/malformed/active/recent protections");
+
+
+const aifsProducts=MODEL_WORKFLOWS.flatMap(x=>x.sources).filter(x=>x.model.startsWith("aifs"));
+assert.equal(aifsProducts.length,6);
+for(const model of ["aifs","aifs-ens-control"]){
+ const products=aifsProducts.filter(x=>x.model===model);
+ assert.ok(products.some(x=>x.path===`main/data/${model}.meta.json`&&x.observeOnly));
+ assert.ok(products.some(x=>x.path===`generated-native-${model}/index.json`));
+ assert.ok(products.some(x=>x.path===`generated-native-${model}/point-index.json`));
+}
+const slot=Date.parse("2026-12-03T02:45:00Z");
+const run=(event,minutes)=>({event,created_at:new Date(slot+(minutes-30)*60000).toISOString()});
+let queries=[];
+const audit=async (runs, now=slot, scheduledMs=slot)=>auditModelStarts({now,scheduledMs,status:async name=>{
+ queries.push(name);if(runs instanceof Error)throw runs;return runs;
+}});
+const result=async runs=>(await audit(runs))[0].result;
+assert.equal(await result([run("schedule",14)]),"scheduled_started");
+assert.equal(await result([run("workflow_dispatch",29)]),"other_trigger_in_window");
+assert.equal(await result([run("schedule",5),run("schedule",9)]),"multiple_scheduled_starts");
+assert.equal(await result([run("schedule",-1)]),"no_start_within_30_min");
+assert.equal(await result([]),"no_start_within_30_min");
+assert.equal(await result(null),"unknown_run_history");
+assert.equal(await result(new Error("network")),"history_unavailable");
+assert.deepEqual(new Set(queries),new Set(["icon-hourly.yml"]));
+queries=[];
+assert.deepEqual(await audit([],slot+5*60000),[]);
+assert.deepEqual(await audit([],slot-60000),[]);
+assert.deepEqual(await audit([],slot+60000,slot+60000),[]);
+assert.deepEqual(queries,[]);
+const ambiguous=[...Array.from({length:15},()=>run("schedule",31))];
+assert.equal((await audit(ambiguous,slot+60000))[0].result,"unknown_truncated_history");
+console.log("PASS six AIFS products and bounded, read-only model schedule audit");
+const savedNow=Date.now, savedFetch=globalThis.fetch, savedLog=console.log;
+const requests=[], logs=[];
+try {
+ Date.now=()=>slot;
+ console.log=(label,v)=>logs.push({label,rows:v?JSON.parse(v):[]});
+ globalThis.fetch=async (url,options)=>{
+  const path=new URL(url).pathname;
+  requests.push({path,method:options.method??"GET"});
+  if(path.includes("/Wetter-App/actions/")){
+    assert.ok(new URL(url).searchParams.get("branch")==="main");
+    assert.ok(path.endsWith("icon-hourly.yml/runs"));
+    return Response.json({workflow_runs:[]});
+  }
+  assert.ok(path.includes("/Wetter-App-Mobile/actions/"));
+  return options.method==="POST"?new Response(null,{status:204}):Response.json({workflow_runs:[]});
+ };
+ await worker.scheduled({scheduledTime:slot},{GITHUB_TOKEN:token,MODEL_RECOVERY_ENABLED:"false"});
+ assert.equal(requests.filter(x=>x.path.includes("/Wetter-App/actions/")).length,1);
+ assert.equal(requests.filter(x=>x.method==="POST").length,4);
+ assert.equal(logs.find(x=>x.label==="weather-model-schedule").rows[0].result,"no_start_within_30_min");
+}finally{
+ Date.now=savedNow;globalThis.fetch=savedFetch;console.log=savedLog;
+}
+console.log("PASS Worker due model checkpoint: one data-history GET and no model dispatch with recovery off");
