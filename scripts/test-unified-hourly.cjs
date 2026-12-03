@@ -12,14 +12,20 @@ const forecastPeriod=(p,start,n,end)=>({start,end,duration:(end-start)/hour,step
 const context=vm.createContext({HOUR_MS:hour,frameAt,frameVal,forecastPeriod,consensusPeriod:forecastPeriod,forecastCandidates:()=>[data],forecastPriority:[data.model],modelAgeLimit:()=>1000,modelProvider:m=>m,radarForecastRows:()=>[],radarNowcastData:null,forecastIcon:()=>rain,frameWeather:()=>rain,isNightAt:()=>true,periodNewSnow:()=>0,periodNewSnowBounds:()=>[0,0],dailyWeatherFrame:()=>null,dailyBoundaries:(n,i)=>[0,6,12,18,24].map(h=>(h+i*24)*hour),localBoundary:(t,i,h)=>(Math.floor(t/(24*hour))+i)*24*hour+h*hour});
 const start=source.indexOf('function temperatureForecastAt('),end=source.indexOf('// Colin',start),display=source.slice(source.indexOf('const periodDisplay='),source.indexOf('function consensusPeriod('));
 assert.ok(start>=0&&end>start);
-const api=vm.runInContext(source.slice(source.indexOf('function frameHumidity('),source.indexOf('\n',source.indexOf('function frameHumidity(')))+'\n'+display+source.slice(source.indexOf('function forecastLeadPriority('),source.indexOf('const modelProvider='))+'\n'+source.slice(start,end)+'\n({applyCurrentHour,forecastDayCoverage,forecastCalendarDays,hourlyForecast,upcomingNight,periodDisplay,summarizeTemperatureHours,periodHourTemperature,periodTemperature})',context);
+const api=vm.runInContext(source.slice(source.indexOf('function frameHumidity('),source.indexOf('\n',source.indexOf('function frameHumidity(')))+'\n'+display+source.slice(source.indexOf('function forecastLeadPriority('),source.indexOf('const modelProvider='))+'\n'+source.slice(start,end)+'\n({applyCurrentHour,forecastDayCoverage,forecastDayUncertainty,forecastCalendarDays,hourlyForecast,upcomingNight,periodDisplay,summarizeTemperatureHours,periodHourTemperature,periodTemperature})',context);
 const live={start:20*hour,temperature:{kind:'analysis',value:-1},weather:snow,rate:.4};
 const days=api.forecastCalendarDays(point,now,live),hours=api.hourlyForecast(days,now,point);
 const longDays=api.forecastCalendarDays(point,now,live,16);
-assert.equal(longDays.length,16);
-assert.equal(longDays[15].start,15*24*hour);
-assert.equal(longDays[15].end,16*24*hour);
-assert.equal(api.forecastCalendarDays(point,now,live,17).length,16);
+assert.equal(longDays.length,14);
+assert.equal(longDays[13].start,13*24*hour);
+assert.equal(longDays[13].end,14*24*hour);
+assert.equal(api.forecastCalendarDays(point,now,live,17).length,14);
+assert.deepEqual(Array.from(longDays,(_,i)=>api.forecastDayUncertainty(i)),[
+ ...Array(2).fill('Kurzfristprognose'),
+ ...Array(4).fill('Erste Unsicherheiten'),
+ ...Array(8).fill('Große Unsicherheiten · nur grober Wettertrend')
+]);
+assert.match(source,/<h2>14-Tage-Prognose<\/h2>/);
 const lastDay=longDays.at(-1), missingHours=lastDay.temperatureHours.map(h=>({...h,temperature:NaN}));
 assert.equal(api.forecastDayCoverage(lastDay),'');
 assert.equal(api.forecastDayCoverage({...lastDay,rain:NaN,periods:[],temperatureHours:missingHours}),'Keine verfügbaren Prognosedaten');
