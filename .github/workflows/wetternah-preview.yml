@@ -38,6 +38,8 @@ jobs:
         run: |
           node scripts/test-warning-push-isolated-runtime.mjs /tmp/wetter-push-qa-build/worker.js
           node scripts/test-warning-push-runtime.mjs /tmp/wetter-push-build/worker.js
+      - name: Check single-iPhone harness without deployment or provider access
+        run: bash scripts/check-warning-push-iphone-qa.sh
   public-https-readonly:
     if: github.event_name == 'workflow_dispatch' && inputs.check_existing_https == true
     needs: [push-local]

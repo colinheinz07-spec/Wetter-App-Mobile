@@ -4,16 +4,87 @@ Der separate Worker unter `cloudflare/push/` nutzt verschlüsselte Web-Push-Nach
 
 **Nicht live eingerichtet:** Die Vorlage enthält bewusst keine gültige Datenbank-ID, Domain oder Schlüssel. Niemals private VAPID-Schlüssel oder Cloudflare-API-Tokens in Git einchecken.
 
-## Einfacher Weg: separate HTTPS-Testversion über GitHub Actions
+## Einzelnes iPhone: eigener, standardmäßig inaktiver Testdienst
 
-Für den iPhone-Test muss die App nicht zuerst auf main veröffentlicht oder eine eigene Domain gekauft werden. Der manuelle Workflow `Mobile weather app quality checks` kann aus dem Entwicklungszweig eine eigenständige Testversion auf workers.dev bereitstellen. Der vorhandene Wetterdaten-Worker wird nicht verändert. Die Testversion ist über ihre HTTPS-URL grundsätzlich öffentlich erreichbar (noindex, kein Zugriffsschutz). Vor Aktivierung Tarif und mögliche Kosten prüfen; keine öffentliche Bewerbung vor vollständiger Freigabe.
+**`wetter-warning-preview` ist die ausgelieferte App, kein isolierter Test.**
+Den alten manuellen Deployment-Workflow nicht für einen Testversand
+verwenden. Vor einer echten Geräteprüfung sind das konkrete iPhone und das
+Testfenster ausdrücklich zu bestätigen sowie der vorhandene Tarif, die
+verbleibenden D1-/Queue-/Worker-Kontingente und die Berechtigungen zu prüfen.
+Bis dahin nur lokale Prüfungen ohne Zugriff auf Push-Anbieter.
 
-1. Im eigenen Cloudflare-Konto unter API Tokens einen zeitlich befristeten, auf das eigene Konto beschränkten Token erstellen. Er benötigt Account Settings Read sowie die Berechtigungen für das Anlegen und Ändern von Workers Scripts, D1-Datenbanken und Queues. Keine Global API Key, DNS- oder sonstigen unnötigen Berechtigungen vergeben. Ein workers.dev-Subdomain muss vorhanden sein.
-2. In GitHub unter Settings → Secrets and variables → Actions → New repository secret drei Secrets speichern: `CLOUDFLARE_API_TOKEN` (Token), `CLOUDFLARE_ACCOUNT_ID` (Cloudflare Account ID), `PUSH_CONTACT_EMAIL` (erreichbare Betreiberadresse). Schlüssel nicht in den Chat, Issues, Dateien oder Logs kopieren.
-3. Unter Actions → Mobile weather app quality checks → Run workflow den Zweig `fix/dynamic-warning-lifecycle-20261129` wählen und `deploy_push_preview` aktivieren. Der Deployment-Job startet ausschließlich bei manueller Auslösung auf diesem Zweig nach erfolgreichen Tests. Falls die GitHub-Oberfläche die verzweigungsspezifische Option nicht anbietet, kann derselbe Workflow über die GitHub CLI mit `gh workflow run mobile-ui.yml --ref fix/dynamic-warning-lifecycle-20261129 -f deploy_push_preview=true` ausgelöst werden.
-4. Der Job richtet getrennte Ressourcen namens `wetter-warning-preview` ein. Die VAPID-Schlüssel werden bei erstmaliger Einrichtung erzeugt und als Worker-Secrets gespeichert; bei Updates werden vorhandene Schlüssel nicht absichtlich rotiert. Bei Teilkonfiguration wird abgebrochen. Die HTTPS-Adresse steht nach erfolgreichem Konfigurationsabruf im Job-Summary. Kein realer Deployment-Test ohne Konto-Zugang möglich.
-5. Auf dem iPhone in Safari öffnen, über Teilen zum Home-Bildschirm hinzufügen, als Web-App starten, Push aktivieren und Testmitteilung senden. Nur der sichtbare Empfang auf dem Gerät bestätigt die Zustellung. Danach auch Abmeldung testen. Die Testumgebung ist keine kommerzielle Freigabe.
-6. Nach erfolgreichem Test den Bereitstellungstoken widerrufen oder bei Bedarf für spätere kontrollierte Deployments aufbewahren. Der Worker benötigt diesen Token nicht für den laufenden Push-Versand. Ein separates Produktionsdeployment muss danach ausdrücklich festgelegt werden.
+Die Vorlage `wrangler.iphone-qa.example.jsonc` zielt auf
+`wetter-warning-qa-iphone.<subdomain>.workers.dev`, nicht auf die
+ausgelieferte App. Keine Custom-Domain und keine Route der App verwenden.
+Sie hat weder einen Zeitplan noch einen Queue-Consumer; automatischer
+Versand ist standardmäßig deaktiviert. Ohne eine maximal 24 Stunden
+gültige Ablaufzeit, Gerätecode-Hash, separate Datenbankmarkierung
+und passende URL antwortet sie geschlossen.
+
+### Bereitstellen erst nach Freigabe und Tarifprüfung
+
+1. Einen frischen Commit mit den beabsichtigten App-Assets auschecken.
+   `node scripts/prepare-iphone-qa-assets.mjs /tmp/wetternah-iphone-qa-www`
+   erzeugt eine getrennte, klar markierte Kopie in einem noch nicht
+   vorhandenen Verzeichnis. Sie enthält eine gleichursprüngliche Push-API,
+   eine Geräteaktivierungsseite und einen eindeutig benannten Home-Screen-
+   Eintrag. Keine Staging-Assets in das reale App-Bundle kopieren.
+2. Der Betreiber legt eine **neue, leere D1** namens
+   `wetter-warning-qa-iphone-db` und eine **neue Queue**
+   `wetter-warning-qa-iphone-jobs` an. Die D1-Kennung und die Namen
+   im Dashboard gegen den realen Worker abgleichen; sie dürfen nicht
+   übereinstimmen. Auf ausschließlich der neuen D1 erst `schema.sql`,
+   dann `schema.iphone-qa.sql` anwenden. Kein Schema der realen Abos ändern.
+   Eine neue Rate-Limit-Namespace-ID und ein eigenes VAPID-Schlüsselpaar
+   verwenden. Den Gerätecode lokal aus 32 kryptographisch zufälligen Bytes
+   als Base64url erzeugen und nur den SHA-256-Hash des 43-Zeichen-Codes als
+   Worker-Secret `QA_DEVICE_TOKEN_SHA256` hinterlegen. Keine Codes,
+   Endpunkte oder privaten Schlüssel in Logs, URL-Parametern oder Git.
+3. Eine lokale Kopie der Vorlage mit QA-Assets-Ordner, separater D1-ID,
+   neuer Namespace-ID, vollständigem QA-HTTPS-Origin, Kontaktadresse
+   und dem Ende des bestätigten Testfensters (ISO 8601, UTC)
+   vervollständigen. Prüfen, dass weder die ID noch die URL, Queue, Route,
+   Namespace-ID oder VAPID-Schlüssel des realen Workers verwendet werden.
+   Diese Einstellungen vor dem ersten Deployment durch Dry Run prüfen.
+   Keine bestehenden Cloudflare-Ressourcen umwidmen. Vor einem Update
+   einer vorhandenen QA-Version deren Bereitstellungs-ID festhalten.
+4. Die QA-URL in Safari öffnen, zum Home-Bildschirm hinzufügen und
+   ausschließlich den Eintrag **WetterNah TEST** starten. Darin „Testgerät
+   vorbereiten“ öffnen, den Code auf dem genehmigten iPhone eingeben,
+   zur App zurückkehren, einen Testort und einen Favoriten auswählen
+   und Push ausdrücklich aktivieren. Der Code bleibt im lokalen Speicher
+   dieses Ursprungs. Er ersetzt keine Gerätefreigabe. Mit einem zweiten
+   Browser ohne Code muss die Registrierung abgelehnt werden.
+5. „Testmitteilung senden“ auf dem Testgerät auslösen und die sichtbare
+   Meldung **TEST · …** auf genau diesem Gerät prüfen. Getrennt erfassen:
+   registriert, vom Anbieter angenommen, auf dem Gerät sichtbar. Uhrzeit,
+   iOS-Version, PWA-Modus, Netz und Vorder-/Hintergrund notieren. Keine
+   Abonnementdaten in Screenshots oder den Bericht übernehmen.
+
+### Automatische Zustellung separat abnehmen
+
+Aktivierung nur innerhalb des bestätigten Fensters und nach positiver
+manueller Prüfung: **nur** in der QA-Konfiguration die ausschließlich
+eigene Queue auch als Consumer hinzufügen (maximal ein Auftrag pro Batch,
+maximal drei Wiederholungen) und den Cron `*/5 * * * *` setzen.
+`QA_AUTOMATIC_ENABLED` explizit auf `true` setzen. Der QA-Worker fragt
+dieselben echten Warnquellen wie die App ab, scannt jedoch nie seine
+Datenbank nach Empfängern und fügt pro Zyklus ausschließlich die
+vorab freigegebene Geräte-ID ein. Der Consumer akzeptiert nur diese
+eine ID und die benannte QA-Queue. Keine Testwarnungen in echte
+Wetterdaten einspeisen. Nur bei tatsächlich passender Warnung den
+automatischen Empfang abnehmen; wenn keine beobachtet wird,
+bleibt dieser Test offen. Wiederholungen, Stufenerhöhungen und
+Daten- oder Providerfehler lassen sich zusätzlich lokal testen;
+sie gelten nicht als auf dem Gerät nachgewiesen.
+
+Nach dem Versuch auf dem Gerät abmelden und verifizieren, dass
+die QA-D1 leer ist. Cron und Consumer abschalten, Gerätecode-Hash
+widerrufen und ausschließlich die eigenen QA-Ressourcen nach
+Bedarf löschen. Die kurze Laufzeitgrenze sperrt Versand und
+Registrierung auch dann, wenn ein Rückbau versehentlich verspätet
+ausgeführt wird. Zur Rückkehr aus einem Fehlversuch keine zuletzt
+verwendeten Live-Versionen oder Abonnements ändern.
 
 ## Alternative: manuelle Aktivierung im eigenen Cloudflare-Konto
 1. `cd cloudflare/push && npm install`

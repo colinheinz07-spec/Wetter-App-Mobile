@@ -1,0 +1,32 @@
+{
+  "name": "wetter-warning-qa-iphone",
+  "main": "worker.iphone-qa.mjs",
+  "compatibility_date": "2026-11-23",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": "REPLACE_WITH_EXPLICIT_QA_ASSET_DIRECTORY",
+    "run_worker_first": ["/api/weather-push/*"]
+  },
+  "vars": {
+    "PUSH_DEPLOYMENT_MODE": "isolated-iphone-qa",
+    "QA_AUTOMATIC_ENABLED": "false",
+    "QA_TEST_EXPIRES_AT": "REPLACE_WITH_EXPLICIT_UTC_EXPIRY_WITHIN_24_HOURS",
+    "APP_ORIGIN": "https://wetter-warning-qa-iphone.REPLACE_WITH_SUBDOMAIN.workers.dev",
+    "APP_URL": "https://wetter-warning-qa-iphone.REPLACE_WITH_SUBDOMAIN.workers.dev/",
+    "VAPID_SUBJECT": "mailto:REPLACE_WITH_CONTACT"
+  },
+  "d1_databases": [
+    {"binding": "PUSH_DB", "database_name": "wetter-warning-qa-iphone-db", "database_id": "REPLACE_WITH_NEW_QA_D1_ID"}
+  ],
+  "queues": {
+    "producers": [{"binding":"PUSH_QUEUE","queue":"wetter-warning-qa-iphone-jobs"}]
+  },
+  "ratelimits": [
+    {"name":"PUSH_RATE_LIMITER","namespace_id":"REPLACE_WITH_NEW_QA_NAMESPACE","simple":{"limit":5,"period":60}}
+  ],
+  "secrets": {
+    "required": ["QA_DEVICE_TOKEN_SHA256", "VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY"]
+  }
+}
