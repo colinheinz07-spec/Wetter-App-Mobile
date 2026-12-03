@@ -139,6 +139,14 @@ def retain_report(delivery, now):
     return (t.hour in (5,6) and t.minute<=15) or (t.hour in (4,5) and t.minute>=50)
 
 
+def observation_packet(rows, now, grid):
+    # The field is additive provenance, not a meteorological reading. Set it
+    # only in this producer, whose decoder requires the explicit BUFR 2 m
+    # descriptor. Legacy surface consumers continue to read schema 1.
+    return dict(schema=1,product='DWD-SYNOP-observations',generated=now,
+                temperatureSensorHeightM=2,rows=rows,grid=grid)
+
+
 def main():
     now=int(dt.datetime.now(UTC).timestamp())
     listing=read(ROOT).decode();files=[]
@@ -160,7 +168,8 @@ def main():
     if not any(now-75*60<=r['time']<=now and 'temp2' in r['values'] for r in rows.values()):raise RuntimeError('No fresh SYNOP temperatures')
     # Publish hourly history and recent subhourly measurements; the date is
     # observation time, not BUFR delivery time. No model data in this packet.
-    data=dict(schema=1,product='DWD-SYNOP-observations',generated=now,rows=list(rows.values()),grid=spatial_grid(list(rows.values()),now))
+    decoded=list(rows.values())
+    data=observation_packet(decoded,now,spatial_grid(decoded,now))
     path=Path('data/surface-observations.json.gz');path.parent.mkdir(exist_ok=True)
     with gzip.open(path,'wt',encoding='utf-8') as f:json.dump(data,f,separators=(',',':'),allow_nan=False)
     print(len(rows),'observations',path.stat().st_size,'bytes',flush=True)
