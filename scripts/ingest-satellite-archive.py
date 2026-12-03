@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from io import BytesIO
+from itertools import islice
 from pathlib import Path
 import gzip
 import base64
@@ -176,6 +177,24 @@ def archive_index(now, history):
                    for kind, stamps in history.items()})
 
 
+def update_geocolour(dest, now, cutoff):
+    latest = latest_capture()
+    if not cutoff <= latest <= now or latest % STEP:
+        raise ValueError('No aligned GeoColour capture in the retained window')
+    # This is the history archive, not the live image. A delayed upstream
+    # clock does not invalidate its exact earlier captures. The UI applies
+    # its own freshness gate whenever it shows a current/forecast image.
+    if latest < now - 3600:
+        print('GeoColour source delayed; backfilling only confirmed historical times', flush=True)
+    missing = (stamp for stamp in range(latest, cutoff - 1, -STEP)
+               if not (dest / f'{stamp}.jpg').exists())
+    # Bound actual GetMap calls per cycle. The exact-time check in download()
+    # rejects the provider's nearest-image substitutions.
+    stamps = list(islice(missing, 16))
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(lambda stamp: download(dest, stamp), stamps))
+
+
 def main(dest):
     now = int(datetime.now(timezone.utc).timestamp())
     cutoff = now - RETENTION_SECONDS
@@ -183,12 +202,7 @@ def main(dest):
     # Satellite and radar clocks are independent. A delayed satellite image
     # must never prevent a new radar observation from entering the archive.
     try:
-        latest = latest_capture()
-        if not now - 3600 <= latest <= now or latest % STEP:
-            raise ValueError('No fresh aligned GeoColour capture')
-        stamps = list(range(latest, cutoff - 1, -STEP))
-        with ThreadPoolExecutor(max_workers=4) as pool:
-            list(pool.map(lambda t: download(dest, t), stamps))
+        update_geocolour(dest, now, cutoff)
     except Exception as exc:
         print('Satellite update delayed:', str(exc)[:160], flush=True)
     radar_step = 300
