@@ -44,7 +44,9 @@ Produktions-Route oder Cron-Trigger. `GET /api/weather-push/config` meldet
 `{"enabled":false,"mode":"isolated-read-only"}`; Registrierung und Test-Push
 sind gesperrt. Der bestehende Worker `wetter-warning-preview` und sein
 GitHub-Workflow sind **kein** isolierter Test: Sie verwenden den vorhandenen
-Abobestand; die bisherige Workflow-Prüfung kontaktiert zudem Apple.
+Abobestand; ältere Ausführungen der HTTPS-Prüfung kontaktierten zudem Apple. Der
+separate Bereitstellungs-Workflow aus dem Entwicklungspfad ist keine
+QA-Prüfung.
 
 Lokale Prüfung ohne Bereitstellung im Repository-Stamm (Wrangler aus
 `cloudflare/push/node_modules/.bin`):
@@ -72,3 +74,18 @@ anschließend genügt zum Aktualisieren des bereits bestehenden Workers
 ein konto-eigenes Token mit Editor-Rechten für **diesen** Worker.
 Kein DNS-, Routen-, D1- oder Queue-Schreibrecht. An der bestehenden
 Vorschau weder Abos noch VAPID-Schlüssel für einen Versuch ändern.
+
+## GitHub-Workflow für Zustelltests nicht verwenden
+
+Der Workflow **WetterNah - Push-Prüfung ohne Zustellung**
+(`.github/workflows/wetternah-preview.yml`) läuft nur nach manuellem Start.
+Ohne gesetzte Option baut und prüft er ausschließlich lokal auf dem
+GitHub-Runner: keine Secrets, kein Cloudflare-Deployment und kein
+Push-Anbieter. Mit `check_existing_https` prüft er die vorhandene
+öffentliche Vorschau zusätzlich per GET und OPTIONS. Diese Option
+registriert keine Geräte, greift nicht auf den Abobestand zu, folgt
+keinen Weiterleitungen und sendet weder Test- noch echte Warnungen.
+
+Zur tatsächlichen Bereitstellung oder zum Versand auf ein konkretes Gerät
+ist ein getrennt freigegebener Vorgang nötig. Eine grüne HTTPS-Prüfung
+belegt keine Zustellung auf einem Gerät.

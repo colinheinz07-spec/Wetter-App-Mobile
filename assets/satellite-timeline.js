@@ -38,7 +38,11 @@ function loadSatelliteIndex(){
 }
 async function readArchiveFile(kind,stamp){
  if(kind==='frames'){
-  const img=new Image();img.crossOrigin='anonymous';img.src=satelliteArchive+stamp+'.jpg?v='+Math.floor(Date.now()/300000);await img.decode();
+  const img=new Image();img.crossOrigin='anonymous';img.src=satelliteArchive+stamp+'.jpg?v='+Math.floor(Date.now()/300000);
+  let timer;
+  try{
+   await Promise.race([img.decode(),new Promise((_,reject)=>{timer=setTimeout(()=>{img.removeAttribute('src');reject(Error('Satellite archive image timeout'));},20000)})]);
+  }finally{clearTimeout(timer);}
   if(img.naturalWidth!==900||img.naturalHeight!==700)throw Error('Unexpected satellite geometry');
   return img;
  }
@@ -76,9 +80,19 @@ function archiveFile(kind,time){
 function atOrBefore(kind,time,maxAge){
  loadSatelliteIndex();
  const step=kind==='frames'?600000:300000,exact=Math.floor(time/step)*step;
- const direct=time-exact<=maxAge?archiveFile(kind,exact):null;if(direct)return {value:direct,time:exact};
  const stamps=(archiveIndex?.[kind]||[]).filter(t=>t*1000<=time&&time-t*1000<=maxAge).sort((a,b)=>b-a);
- for(const stamp of stamps.slice(0,3)){const value=archiveFile(kind,stamp*1000);if(value)return {value,time:stamp*1000};}
+ const candidates=[...new Set([...(time-exact<=maxAge?[exact]:[]),...stamps.slice(0,3).map(t=>t*1000)])];
+ // One pending request per source for this target. Do not take all archive
+ // slots from radar/phase just to prefetch unseen cloud fallbacks.
+ let requested=false;
+ for(const t of candidates){
+  const key=kind+'/'+t/1000,entry=archiveCache.get(key);
+  if(entry?.value)return {value:entry.value,time:t};
+  if(entry?.pending){requested=true;continue;}
+  if(requested)continue;
+  const value=archiveFile(kind,t);if(value)return {value,time:t};
+  requested=!!archiveCache.get(key)?.pending;
+ }
  return null;
 }
 function latest(minimumTime){
