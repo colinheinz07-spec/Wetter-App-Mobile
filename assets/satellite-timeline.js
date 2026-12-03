@@ -36,21 +36,28 @@ function loadSatelliteIndex(){
   }
  })().finally(()=>{archiveIndexPending=false;archiveIndexChecked=Date.now();scheduleMap()});
 }
-async function readArchiveFile(kind,stamp){
+async function readArchiveFile(kind,stamp,signal){
  if(kind==='frames'){
-  const img=new Image();img.crossOrigin='anonymous';img.src=satelliteArchive+stamp+'.jpg?v='+Math.floor(Date.now()/300000);
-  let timer;
+  const img=new Image();img.crossOrigin='anonymous';
+  let onAbort;
   try{
-   await Promise.race([img.decode(),new Promise((_,reject)=>{timer=setTimeout(()=>{img.removeAttribute('src');reject(Error('Satellite archive image timeout'));},20000)})]);
-  }finally{clearTimeout(timer);}
+   const cancelled=new Promise((_,reject)=>{
+    onAbort=()=>{img.removeAttribute('src');reject(Error('Satellite archive image cancelled'));};
+    signal.addEventListener('abort',onAbort,{once:true});
+   });
+   img.src=satelliteArchive+stamp+'.jpg?v='+Math.floor(Date.now()/300000);
+   await Promise.race([img.decode(),cancelled]);
+  }finally{signal.removeEventListener('abort',onAbort);}
   if(img.naturalWidth!==900||img.naturalHeight!==700)throw Error('Unexpected satellite geometry');
   return img;
  }
- const r=await fetch(satelliteArchive+stamp+(kind==='cth'?'.cth.json.gz':kind==='phase'?'.phase.json.gz':'.json.gz')+'?v='+Math.floor(Date.now()/300000),{signal:AbortSignal.timeout(20000)});
+ const r=await fetch(satelliteArchive+stamp+(kind==='cth'?'.cth.json.gz':kind==='phase'?'.phase.json.gz':'.json.gz')+'?v='+Math.floor(Date.now()/300000),{signal});
  if(!r.ok)throw Error('Missing radar scan');
  const bytes=await r.arrayBuffer(),header=new Uint8Array(bytes);
+ if(signal.aborted)throw Error('Obsolete satellite archive selection');
  const body=new Blob([bytes]).stream();
  const packet=await new Response(header[0]===31&&header[1]===139?body.pipeThrough(new DecompressionStream('gzip')):body).json();
+ if(signal.aborted)throw Error('Obsolete satellite archive selection');
  if(kind==='cth'){const g=packet.grid;if(packet.schema!==1||packet.product!=='DWD-METEOSAT-CTH'||packet.time!==stamp||!g||!Number.isInteger(g.nx)||!Number.isInteger(g.ny)||g.nx<2||g.ny<2||g.nx*g.ny>2000000||![g.west,g.south,g.step].every(Number.isFinite)||g.step!==.03||typeof packet.cloud!=='string'||packet.cloud.length!==4*Math.ceil(g.nx*g.ny/3))throw Error('Invalid CTH archive');const b=atob(packet.cloud);if(b.length!==g.nx*g.ny)throw Error('Invalid CTH raster');let allOpaque=b.length>=1000000;const values=Float32Array.from(b,c=>{const v=c.charCodeAt(0);if(v!==100)allOpaque=false;return v<=100?v:NaN;});if(allOpaque)throw Error('Uniform opaque CTH placeholder');return {grid:g,values,time:stamp*1000,kind:'satellite',source:'DWD / EUMETSAT · Meteosat CTH'};}
  if(kind==='phase'){const g=packet.grid;if(packet.schema!==1||packet.product!=='HymecNG'||Date.parse(packet.time)!==stamp*1000||!g||!Number.isInteger(g.nx)||!Number.isInteger(g.ny)||g.nx<2||g.ny<2||g.nx*g.ny>3000000||g.missing!==255||![g.west,g.south,g.step].every(Number.isFinite)||g.step<=0||typeof packet.classes!=='string'||packet.classes.length!==4*Math.ceil(g.nx*g.ny/3))throw Error('Invalid HymecNG archive');return packet;}
  const data=decodeRadarPoints(packet);
@@ -68,9 +75,14 @@ function archiveFile(kind,time){
  const key=kind+'/'+stamp, existing=archiveCache.get(key);
  if(existing && (existing.value || existing.pending || Date.now()-existing.started<15000))return existing.value;
  if([...archiveCache.values()].filter(e=>e.pending).length>=4)return null;
- const entry={started:Date.now(),pending:true,value:null};
+ const controller=new AbortController(),entry={started:Date.now(),pending:true,value:null,controller};
  archiveCache.set(key,entry);
- readArchiveFile(kind,stamp).then(v=>entry.value=v).catch(()=>{}).finally(()=>{
+ const timeout=setTimeout(()=>controller.abort(),20000);
+ readArchiveFile(kind,stamp,controller.signal).then(v=>{if(!controller.signal.aborted)entry.value=v;}).catch(()=>{}).finally(()=>{
+  clearTimeout(timeout);
+  // A cancelled slot can already have been replaced after dragging back.
+  // Its completion must not evict, repaint or otherwise touch the new request.
+  if(archiveCache.get(key)!==entry)return;
   entry.pending=false;
   for(const [k,e] of archiveCache){if(archiveCache.size<=8)break;if(!e.pending)archiveCache.delete(k)}
   scheduleMap();
@@ -107,6 +119,26 @@ function latestRadar(minimumTime){
  const stamp=archiveIndex?.radar.filter(t=>t*1000<=Date.now()&&t*1000>=minimumTime).at(-1);
  return stamp?archiveFile('radar',stamp*1000):null;
 }
+// Keep nearby fallback captures and requests shared by the live map.
+// Only pending work is removed; a completed capture stays reusable.
+function cancelObsolete(target=null){
+ const now=Date.now(),history=Number.isFinite(target);
+ let cancelled=0;
+ for(const [key,entry] of archiveCache){
+  if(!entry.pending)continue;
+  const [kind,stamp]=key.split('/'),time=Number(stamp)*1000;
+  const liveAge=kind==='radar'||kind==='phase'?25:105;
+  const oldest=kind==='frames'||kind==='cth'?45:kind==='radar'?10:5;
+  const wanted=history?(time>=target-oldest*60000&&time<=target+10*60000):(time>=now-liveAge*60000&&time<=now);
+  // The newest radar or phase packet can also serve the live warnings.
+  const shared=(kind==='radar'||kind==='phase')&&time>=now-20*60000&&time<=now;
+  if(wanted||shared)continue;
+  archiveCache.delete(key);
+  entry.controller.abort();
+  cancelled++;
+ }
+ return cancelled;
+}
 function pendingNear(kind,time,maxAge){
  if(archiveIndexPending)return true;
  for(const [key,entry] of archiveCache){
@@ -116,5 +148,5 @@ function pendingNear(kind,time,maxAge){
  }
  return false;
 }
-return {file:archiveFile,atOrBefore,latest,latestRadar,pendingNear,pending(kind,time){return archiveIndexPending||Boolean(archiveCache.get(kind+'/'+time/1000)?.pending)},get bounds(){return archiveIndex?.bounds||[1,44,19,58]}};
+return {file:archiveFile,atOrBefore,latest,latestRadar,cancelObsolete,pendingNear,pending(kind,time){return archiveIndexPending||Boolean(archiveCache.get(kind+'/'+time/1000)?.pending)},get bounds(){return archiveIndex?.bounds||[1,44,19,58]}};
 }
