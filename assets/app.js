@@ -1352,7 +1352,7 @@ function validateIconSourceGrid(m,model){
 }
 const iconMappedGrid=d=>['ICON-D2','ICON-EU'].includes(d?.model)&&d.sourceGrid?.type==='unstructured_grid'&&d.sourceGrid.mapping==='nearest-cell-center';
 const iconMappedLabel='ICON-Dreiecksraster · Rasterabbildung';
-const temperatureRaster=(d,point)=>{if(iconMappedGrid(d))return iconMappedLabel+' auf '+d.grid.step.toLocaleString('de-DE',{maximumFractionDigits:5})+'°';if(d?.pointNative)return 'Originalraster '+d.grid.step.toLocaleString('de-DE',{maximumFractionDigits:5})+'°';const r=nativeTemperatureTile(d,point);return r?'Originalraster '+r.meta.grid.dx.toLocaleString('de-DE',{maximumFractionDigits:5})+'°':d?'Reduziertes '+d.grid.step.toLocaleString('de-DE')+'°-Raster':null};
+const temperatureRaster=(d,point)=>{if(iconMappedGrid(d))return iconMappedLabel+' auf '+d.grid.step.toLocaleString('de-DE',{maximumFractionDigits:5})+'°';if(d?.pointNative)return 'Originalraster '+d.grid.step.toLocaleString('de-DE',{maximumFractionDigits:5})+'°';const r=nativeTemperatureTile(d,point);return r?(iconMappedGrid(r.meta)?iconMappedLabel+' auf ':'Originalraster ')+r.meta.grid.dx.toLocaleString('de-DE',{maximumFractionDigits:5})+'°':d?'Reduziertes '+d.grid.step.toLocaleString('de-DE')+'°-Raster':null};
 const shortModelCache=new Map(),modelCheckTimes=new Map();
 const modelRuns=model=>[shortModelCache.get(model),realModelCache.get(model)].filter(Boolean).sort((a,b)=>Date.parse(b.run)-Date.parse(a.run));
 const weatherCodesCache=new Map();
@@ -1549,7 +1549,7 @@ function validateRealData(d,model){
  if(!Array.isArray(d.hours)||d.hours.length<2||d.hours[0]!==0||!d.hours.every((h,i)=>Number.isInteger(h)&&h===i*d.hours[1])||d.hours[1]<=0)throw Error('Ungültige Prognoseschritte');
  const encodedLength=4*Math.ceil(g.nx*g.ny*2/3);
  for(const h of d.hours){const frame=d.frames?.[h];for(const p of ['temp2','dew','wind','slp','cloud','rainTotal'])if(typeof frame?.[p]!=='string')throw Error('Unvollständiges Modellfeld: '+p);for(const [p,packed] of Object.entries(frame))if(typeof packed!=='string'||packed.length!==encodedLength)throw Error('Ungültiges Modellfeld: '+p);}
- return d;
+ return validateIconSourceGrid(d,model);
 }
 function decodeRealField(d,h,id){
  if(d.nativeMap)return d.decoded.get(h+'/'+id)||null;
@@ -1654,7 +1654,7 @@ function modelStatus(){
   const provider=modelProvider(d.model),old=Date.now()-Date.parse(d.run)>modelAgeLimit(d.model)*3600000;
   const count=new Set(Object.values(d.frames).flatMap(Object.keys)).size;
   if(d.nativeMap){const ready=nativeFieldsReady(d,fields[mapLayer],mapHour),available=realModelSupported(fields[mapLayer],d.hours[1],d.hours.at(-1)),failed=available&&mapFieldRequirements(d,fields[mapLayer],mapHour).some(([h,k])=>nativeFieldFailures.has(d.file+'/'+d.generated+'/'+h+'/'+k));return {label:ready?(iconMappedGrid(d)?iconMappedLabel:d.gridMapping==='nearest-source-cell'?'RUC · Rasterabbildung':'Originalraster'):failed?'Datenabruf wird erneut versucht':available?(iconMappedGrid(d)?'Modellfelder werden geladen':'Originaldaten werden geladen'):(iconMappedGrid(d)?'Keine Modellfelder':'Keine Originaldaten'),detail:provider+' · '+(iconMappedGrid(d)?iconMappedLabel+' · nächste Modellzelle · ':d.gridMapping==='nearest-source-cell'?'ICON-D2-RUC · nächste Originalzelle · ':'')+d.grid.step.toLocaleString('de-DE',{maximumFractionDigits:5})+((iconMappedGrid(d)||d.gridMapping==='nearest-source-cell')?'° Darstellungsraster · keine räumliche Glättung':'° Originalraster · keine räumliche Glättung')+(profileFieldNote(d,mapHour,mapLayer)?' · Druckflächenprofil · Näherung':'')+(old?' · nicht aktuell':'')}}
-  if(mapLayer==='temp2'){const n=matchingNativeMap();return {label:n?'Originalraster':'Originaltemperatur ausstehend',detail:provider+' · '+(n?n.meta.grid.dx.toLocaleString('de-DE',{maximumFractionDigits:5})+'° Originalraster · ungeglättete Modellzellen':'Passender Originalraster-Modelllauf wird geladen · keine Ersatzwerte')+(old?' · nicht aktuell':'')}}
+  if(mapLayer==='temp2'){const n=matchingNativeMap();return {label:n?(iconMappedGrid(n.meta)?iconMappedLabel:'Originalraster'):'Temperaturdaten ausstehend',detail:provider+' · '+(n?n.meta.grid.dx.toLocaleString('de-DE',{maximumFractionDigits:5})+(iconMappedGrid(n.meta)?'° Darstellungsraster · nächste Modellzelle':'° Originalraster · ungeglättete Modellzellen'):'Passende Temperaturdaten werden geladen · keine Ersatzwerte')+(old?' · nicht aktuell':'')}}
   return {label:'Originaldaten ausstehend',detail:'Quelle: '+(provider==='ECMWF'?'ECMWF '+d.model+' · CC BY 4.0 · aufbereitet':provider==='NOAA'?'NOAA / NCEP GFS':'Deutscher Wetterdienst')+' · Originalraster wird importiert · keine gröberen Ersatzkarten'+(old?' · nicht aktuell':'')};
  }
  if(!realModelFiles[mapModel])return {label:'Noch nicht angebunden',detail:'Für dieses Modell stehen noch keine echten Daten bereit.'};
@@ -3045,7 +3045,7 @@ async function fetchD2LegacyTemperature(point){
   if(!nativeTemperatureRequest){nativeTemperatureCheck=Date.now();nativeTemperatureRequests.clear();nativeTemperatureRequest=(async()=>{for(const prefix of [dataRoot,'data/'])try{
    const r=await fetch(prefix+root+'index.json?t='+Math.floor(Date.now()/60000),{signal:AbortSignal.timeout(8000),cache:'no-store'});if(!r.ok)continue;
    const m=await r.json(),g=m.grid;if(m.schema!==1||m.model!=='ICON-D2'||!Number.isFinite(Date.parse(m.run))||!Number.isFinite(Date.parse(m.generated))||!g||![g.west,g.south,g.dx,g.dy].every(Number.isFinite)||g.dx<=0||g.dy<=0||![g.nx,g.ny,m.tileSize].every(n=>Number.isInteger(n)&&n>0)||g.nx*g.ny>1000000||m.tileSize>200||!Array.isArray(m.hours)||!m.hours.every((h,i)=>h===i))continue;
-   if(newerSnapshot(m,nativeTemperatureMeta)){nativeTemperatureMeta=m;nativeTemperatureTiles.clear();nativeTemperatureRequests.clear()}return;
+   if(newerSnapshot(m,nativeTemperatureMeta)){nativeTemperatureMeta=validateIconSourceGrid(m,m.model);nativeTemperatureTiles.clear();nativeTemperatureRequests.clear()}return;
   }catch{}})().finally(()=>{nativeTemperatureRequest=null});}
  }
  if(nativeTemperatureRequest)await nativeTemperatureRequest;
@@ -3076,7 +3076,7 @@ async function nativeMeta(root){
  if(Date.now()-(nativeExtraChecks.get(key)||0)<5*60000)return nativeExtraMeta.get(root);
  nativeExtraChecks.set(key,Date.now());
  const task=(async()=>{const m=await nativeJSON(root+'/index.json');if(validNativeTemperatureMeta(m)&&newerSnapshot(m,nativeExtraMeta.get(root))){
-  nativeExtraMeta.set(root,m);for(const k of nativeExtraTiles.keys())if(k.startsWith(root+'/'))nativeExtraTiles.delete(k);
+  try{nativeExtraMeta.set(root,validateIconSourceGrid(m,m.model))}catch{return nativeExtraMeta.get(root)};for(const k of nativeExtraTiles.keys())if(k.startsWith(root+'/'))nativeExtraTiles.delete(k);
  }return nativeExtraMeta.get(root)})().finally(()=>nativeExtraRequests.delete(key));nativeExtraRequests.set(key,task);return task;
 }
 async function fetchNativeTemperature(point){
@@ -5127,7 +5127,7 @@ function selectFutureMapIndex(index){
 }
 function mapLabels(){
  const p=fields[mapLayer],status=modelStatus();el('map-layer-title').textContent=terrainMode==='topo'?'Topografie · Geländehöhe':p.label;el('map-model-badge').textContent=terrainMode==='topo'?'Relief':mapModel;el('map-overlay-model').textContent=terrainMode==='topo'?'TOPO':mapModel;
- el('map-overlay-data').textContent=terrainMode==='topo'?'GELÄNDE':mapSource==='live'||modelDataMode==='demo'?'DEMO':(realData()?.nativeMap?nativeFieldsReady(realData(),p,mapHour):mapLayer==='temp2'&&matchingNativeMap())?(iconMappedGrid(realData())?'RASTERABBILDUNG':'ORIGINALRASTER'):(iconMappedGrid(realData())?'MODELLFELDER AUSSTEHEND':'ORIGINALDATEN AUSSTEHEND');
+ el('map-overlay-data').textContent=terrainMode==='topo'?'GELÄNDE':mapSource==='live'||modelDataMode==='demo'?'DEMO':(realData()?.nativeMap?nativeFieldsReady(realData(),p,mapHour):mapLayer==='temp2'&&matchingNativeMap())?((realData()?.nativeMap?iconMappedGrid(realData()):iconMappedGrid(matchingNativeMap()?.meta))?'RASTERABBILDUNG':'ORIGINALRASTER'):(iconMappedGrid(realData())?'MODELLFELDER AUSSTEHEND':'ORIGINALDATEN AUSSTEHEND');
  el('map-weather-controls').hidden=terrainMode==='topo';el('map-time-controls').hidden=terrainMode==='topo';el('map-run-info').hidden=terrainMode==='topo';
  el('map-live-controls').hidden=mapSource!=='live'||terrainMode==='topo';
  el('map-data-notice').textContent=mapSource==='live'?'Demo · keine Messdaten':status.label;
