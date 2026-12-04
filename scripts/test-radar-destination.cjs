@@ -211,9 +211,38 @@ async function testArchiveCancellation(){
  requests.find(r=>r.file===toStamp(live)+'.json.gz').resolve({ok:false});
  await settle();
 }
+async function testArchiveRecency(){
+ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+ const src=fs.readFileSync('assets/satellite-timeline.js','utf8');
+ const now=Date.parse('2026-12-03T05:10:00Z'),stamps=Array.from({length:10},(_,i)=>now/1000-(40-i)*300);
+ const times=stamps.map(t=>t*1000),calls=[];
+ const index={schema:1,bounds:[1,44,19,58],frames:[],radar:stamps,cth:[],phase:[]};
+ let redraw;
+ const rendered=()=>new Promise(resolve=>{redraw=resolve});
+ const factory=vm.runInNewContext(src+'\ncreateSatelliteArchive',{
+  Date:class extends Date {static now(){return now;}}, AbortSignal,AbortController,Uint8Array,Blob,Response,setTimeout,clearTimeout,
+  fetch:async url=>{
+   if(url.includes('index.json'))return {ok:true,json:async()=>index};
+   const stamp=+url.match(/(\d+)\.json\.gz/)[1];
+   calls.push(stamp);
+   return new Response(JSON.stringify({time:new Date(stamp*1000).toISOString(),grid:{},amount:'observed packet'}));
+  }
+ });
+ const archive=factory(()=>{const done=redraw;redraw=null;done?.();},x=>x);
+ let changed=rendered();archive.file('radar',times[0]);await changed;
+ const load=async t=>{changed=rendered();assert.equal(archive.file('radar',t),null);await changed;assert.equal(archive.file('radar',t)?.time,t);};
+ for(const t of times.slice(0,8))await load(t);
+ assert.equal(archive.file('radar',times[0])?.time,times[0],'exact read updates recency');
+ assert.equal(archive.atOrBefore('radar',times[1]+60000,300000)?.time,times[1],'nearby read updates recency, returns exact captured time');
+ for(const t of times.slice(8))await load(t);
+ assert.equal(archive.file('radar',times[0])?.time,times[0],'exact read survives cache turnover');
+ assert.equal(archive.atOrBefore('radar',times[1]+60000,300000)?.time,times[1],'nearby read survives cache turnover');
+ assert.equal(calls.length,10,'warm reads do not request the network');
+ await load(times[2]); assert.equal(calls.filter(s=>s===stamps[2]).length,2,'oldest unread frame evicted, decoded budget unchanged');
+}
 if(require.main===module){
  const timeout=setTimeout(()=>{console.error('Archive regression timed out');process.exitCode=1;},5000);
- testArchiveEdge().then(testArchiveSlots).then(testArchiveCancellation).then(()=>console.log('PASS: archive clock lag, timestamp integrity, legacy compatibility, fair slots, fast scrubbing, and cancelled generation isolation')).catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>clearTimeout(timeout));
+ testArchiveEdge().then(testArchiveSlots).then(testArchiveCancellation).then(testArchiveRecency).then(()=>console.log('PASS: archive clock lag, timestamp integrity, legacy compatibility, fair slots, fast scrubbing, cancellation isolation, and bounded cache recency')).catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>clearTimeout(timeout));
 }
 
 function testCloudInputs(){
