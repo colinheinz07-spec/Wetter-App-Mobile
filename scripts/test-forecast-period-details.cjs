@@ -79,10 +79,11 @@ console.log('PASS: hourly wet duration, coarse/missing data, blended duration, h
 // Product metadata only: no synthetic meteorological values used by any dataset.
 {
  const chunk=(a,b)=>{const i=source.indexOf(a), j=source.indexOf(b,i);assert.ok(i>=0&&j>i,a);return source.slice(i,j)};
- const src=chunk('function validateIconSourceGrid','const shortModelCache=')+chunk('function validateNativeMapManifest','async function fetchNativeMapModel')+chunk('function validatePointManifest','function pointCell')+chunk('function currentSource(','\n');
+ const src=chunk('function validateIconSourceGrid','const shortModelCache=')+chunk('function validateNativeMapManifest','async function fetchNativeMapModel')+chunk('function validatePointManifest','function pointCell')+chunk('function currentSource(','\n')+chunk('function validateRealData','function decodeRealField')+chunk('function modelStatus()','function selectModelDataMode');
  const pointCore=['temp2','dew','wind','slp','cloud','rainTotal'];
- const ctx=vm.createContext({pointCore,localTime:()=>'12:00',nativeTemperatureTile:()=>null});
- const grid=vm.runInContext(src+'\n({validateNativeMapManifest,validatePointManifest,currentSource,temperatureRaster})',ctx);
+ let localTile=null;
+ const ctx=vm.createContext({pointCore,localTime:()=>'12:00',nativeTemperatureTile:()=>localTile,matchingNativeMap:()=>localTile,modelDataMode:'real',mapSource:'model',mapHour:1,mapLayer:'temp2',realData:()=>({model:'ICON-D2',run:new Date().toISOString(),frames:{}}),modelProvider:()=>'DWD',modelAgeLimit:()=>12});
+ const grid=vm.runInContext(src+'\n({validateNativeMapManifest,validatePointManifest,validateRealData,currentSource,temperatureRaster,modelStatus})',ctx);
  const time='2026-12-04T12:00:00Z', sourceGrid={type:'unstructured_grid',uuid:'c6b12daa91ad64045b26c1b6452a2a20',mapping:'nearest-cell-center',maxDistanceKm:3}, keys=['temp2','dew','wind','slp','cloud','rainTotal'];const m={schema:2,model:'ICON-D2',run:time,generated:time,hours:[0,1],grid:{west:4,south:47,step:.02,scale:.1,missing:-32768,nx:10,ny:10},scales:Object.fromEntries(keys.map(k=>[k,.1])),frames:{0:keys,1:keys},sourceGrid};
  const packet=grid.validateNativeMapManifest(m,m.model,'icon-d2');
  const point=grid.validatePointManifest({...m,schema:3,tileSize:12},m.model);
@@ -96,6 +97,16 @@ console.log('PASS: hourly wet duration, coarse/missing data, blended duration, h
  assert.match(grid.temperatureRaster({...point,pointNative:false},[]),/ICON-Dreiecksraster · Rasterabbildung/);
  assert.match(grid.temperatureRaster({...point,sourceGrid:undefined,pointNative:true},[]),/^Originalraster/);
  assert.match(grid.temperatureRaster({...point,sourceGrid:undefined,pointNative:false},[]),/^Reduziertes/);
+ const compact={...m,schema:1,frames:Object.fromEntries(m.hours.map(h=>[h,Object.fromEntries(keys.map(k=>[k,'A'.repeat(4*Math.ceil(200/3))]))]))};
+ assert.deepEqual({...grid.validateRealData(compact,m.model).sourceGrid},sourceGrid);
+ localTile={meta:{model:m.model,grid:{dx:.02},sourceGrid}};
+ const legacyCompact={model:m.model,grid:{step:.05}};
+ assert.match(grid.temperatureRaster(legacyCompact,[]),/ICON-Dreiecksraster · Rasterabbildung/);
+ assert.equal(grid.modelStatus().label,'ICON-Dreiecksraster · Rasterabbildung');
+ assert.doesNotMatch(grid.modelStatus().detail,/Originalraster/);
+ localTile={meta:{model:m.model,grid:{dx:.02}}};
+ assert.match(grid.temperatureRaster(legacyCompact,[]),/^Originalraster/);
+ assert.equal(grid.modelStatus().label,'Originalraster');
  assert.match(grid.currentSource({d:{model:'ICON-D2-RUC',gridMapping:'nearest-source-cell'},time:0}),/2,2-km-Modellzelle · Rasterabbildung/);
  assert.match(grid.currentSource({d:{model:'IFS',pointNative:true},time:0}),/Originalraster/);
  for(const sourceGrid of [null,{...m.sourceGrid,uuid:'bad'},{...m.sourceGrid,mapping:'interpolation'},{...m.sourceGrid,maxDistanceKm:Infinity}]){
