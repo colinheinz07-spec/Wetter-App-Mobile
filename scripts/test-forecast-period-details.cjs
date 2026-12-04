@@ -75,3 +75,33 @@ console.log('PASS: hourly wet duration, coarse/missing data, blended duration, h
  assert.match(mixed,/^Örtliche Analyse \/ IFS · Lauf 2026-11-22T00:00 Uhr \/ GFS · Lauf 2026-11-22T06:00 Uhr$/);
  console.log('PASS: provenance for actual temperature model runs, consensus, observations and unavailable data');
 }
+
+// Product metadata only: no synthetic meteorological values used by any dataset.
+{
+ const chunk=(a,b)=>{const i=source.indexOf(a), j=source.indexOf(b,i);assert.ok(i>=0&&j>i,a);return source.slice(i,j)};
+ const src=chunk('function validateIconSourceGrid','const shortModelCache=')+chunk('function validateNativeMapManifest','async function fetchNativeMapModel')+chunk('function validatePointManifest','function pointCell')+chunk('function currentSource(','\n');
+ const pointCore=['temp2','dew','wind','slp','cloud','rainTotal'];
+ const ctx=vm.createContext({pointCore,localTime:()=>'12:00',nativeTemperatureTile:()=>null});
+ const grid=vm.runInContext(src+'\n({validateNativeMapManifest,validatePointManifest,currentSource,temperatureRaster})',ctx);
+ const time='2026-12-04T12:00:00Z', sourceGrid={type:'unstructured_grid',uuid:'c6b12daa91ad64045b26c1b6452a2a20',mapping:'nearest-cell-center',maxDistanceKm:3}, keys=['temp2','dew','wind','slp','cloud','rainTotal'];const m={schema:2,model:'ICON-D2',run:time,generated:time,hours:[0,1],grid:{west:4,south:47,step:.02,scale:.1,missing:-32768,nx:10,ny:10},scales:Object.fromEntries(keys.map(k=>[k,.1])),frames:{0:keys,1:keys},sourceGrid};
+ const packet=grid.validateNativeMapManifest(m,m.model,'icon-d2');
+ const point=grid.validatePointManifest({...m,schema:3,tileSize:12},m.model);
+ assert.deepEqual({...packet.sourceGrid},sourceGrid);
+ assert.deepEqual({...point.sourceGrid},sourceGrid);
+ for(const d of [packet,{...point,pointNative:true}]){
+  assert.match(grid.currentSource({d,time:0}),/ICON-Dreiecksraster · Rasterabbildung/);
+  assert.doesNotMatch(grid.currentSource({d,time:0}),/Originalraster/);
+ }
+ assert.match(grid.temperatureRaster({...point,pointNative:true},[]),/ICON-Dreiecksraster · Rasterabbildung/);
+ assert.match(grid.temperatureRaster({...point,pointNative:false},[]),/ICON-Dreiecksraster · Rasterabbildung/);
+ assert.match(grid.temperatureRaster({...point,sourceGrid:undefined,pointNative:true},[]),/^Originalraster/);
+ assert.match(grid.temperatureRaster({...point,sourceGrid:undefined,pointNative:false},[]),/^Reduziertes/);
+ assert.match(grid.currentSource({d:{model:'ICON-D2-RUC',gridMapping:'nearest-source-cell'},time:0}),/2,2-km-Modellzelle · Rasterabbildung/);
+ assert.match(grid.currentSource({d:{model:'IFS',pointNative:true},time:0}),/Originalraster/);
+ for(const sourceGrid of [null,{...m.sourceGrid,uuid:'bad'},{...m.sourceGrid,mapping:'interpolation'},{...m.sourceGrid,maxDistanceKm:Infinity}]){
+  assert.throws(()=>grid.validateNativeMapManifest({...m,sourceGrid},m.model,'icon-d2'),/Rasterherkunft/);
+  assert.throws(()=>grid.validatePointManifest({...m,schema:3,tileSize:12,sourceGrid},m.model),/Rasterherkunft/);
+ }
+ assert.throws(()=>grid.validateNativeMapManifest({...m,model:'IFS'},'IFS','ifs'),/Rasterherkunft/);
+ console.log('PASS: mapped ICON source validated and distinct from original, reduced and RUC products');
+}
