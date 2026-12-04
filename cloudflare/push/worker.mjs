@@ -173,6 +173,8 @@ export default {
   const id=await identifier(request);if(!id)return json({error:'Missing subscription token'},401,allowed);
   if(!['PUT','DELETE','POST'].includes(request.method))return json({error:'Method not allowed'},405,allowed);
   if(url.pathname===prefix+'/test'){
+   // Synthetic messages are a capability of the dedicated iPhone QA wrapper only.
+   if(env.PUSH_DEPLOYMENT_MODE!=='isolated-iphone-qa')return json({error:'Not found'},404,allowed);
    if(request.method!=='POST')return json({error:'Method not allowed'},405,allowed);
    const t=Date.now(),db=env.PUSH_DB,row=await db.prepare('SELECT subscription,places,updated FROM subscribers WHERE id=?').bind(id).first();
    if(!row)return json({error:'No registered subscription'},404,allowed);
