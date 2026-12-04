@@ -76,7 +76,7 @@ const waitFor=async tester=>{
  for(let i=0;i<60;i++){if(await tester())return;await delay(100)}
  assert.fail('Timed out waiting for isolated queue');
 };
-for(const [automatic,extra] of [['false',{}],['true',{}],['true',{QA_TEST_EXPIRES_AT:'2000-01-01T00:00:00Z'}]]){
+for(const [automatic,extra] of [['false',{}],['true',{}],['false',{QA_TEST_EXPIRES_AT:'2000-01-01T00:00:00Z'}]]){
  const mf=makeQA(automatic,extra);
  try{
   outbound=[];approved=0;
@@ -84,8 +84,8 @@ for(const [automatic,extra] of [['false',{}],['true',{}],['true',{QA_TEST_EXPIRE
   assert.equal((await request(mf,'config')).status,503,'ordinary subscriber DB, lacking QA marker, is rejected');
   assert.equal((await request(mf,'subscription','PUT',regBody)).status,503);
   await mark(db);
-  if(extra.QA_TEST_EXPIRES_AT){
-   assert.equal((await request(mf,'config')).status,503,'expiry closes the worker');
+  if(extra.QA_TEST_EXPIRES_AT||automatic==='true'){
+   assert.equal((await request(mf,'config')).status,503,'expiry or background-auto enablement closes the worker');
    assert.equal((await request(mf,'test','POST')).status,503);
    assert.deepEqual(outbound,[]);continue;
   }
@@ -111,26 +111,18 @@ for(const [automatic,extra] of [['false',{}],['true',{}],['true',{QA_TEST_EXPIRE
   await delay(1450);assert.deepEqual(outbound,[]);
   const row=()=>db.prepare('SELECT * FROM subscribers WHERE id=?').bind(id).first();
   await queue.send({type:'subscribers',cycle,ids:[id]});
-  if(automatic==='true'){
-   await waitFor(async()=>(await row()).last_cycle===cycle);
-   assert.equal(approved,1);
-   const state=JSON.parse((await row()).state);assert.deepEqual(state.map(e=>[e.placeName,e.kind,e.level]),[['Freilingen','ice',2]]);
-   await queue.send({type:'subscribers',cycle,ids:[id]});await delay(1450);
-   assert.equal(approved,1);
-  }else{
-   await delay(1450);assert.deepEqual(outbound,[]);assert.equal((await row()).last_cycle,0);
-  }
-  assert.equal((await request(mf,'test','POST',undefined,otherToken)).status,403);
-  assert.equal((await request(mf,'test','POST')).status,200);
-  assert.equal(approved,automatic==='true'?2:1);
-  assert.equal((await request(mf,'test','POST')).status,429);
+  await delay(1450);assert.deepEqual(outbound,[]);assert.equal((await row()).last_cycle,0);
+  assert.equal((await request(mf,'guided','POST')).status,503,'explicit guided flag is required');
+  assert.equal((await request(mf,'test','POST',undefined,otherToken)).status,404);
+  assert.equal((await request(mf,'test','POST')).status,404,'direct synthetic endpoint is absent');
+  assert.equal(approved,0);
   assert.equal((await request(mf,'subscription','DELETE')).status,200);
   assert.equal(await row(),null);
   assert.equal((await request(mf,'test','POST')).status,404);
  }finally{await mf.dispose();}
 }
 assert.equal(outbound.length,0);
-console.log('PASS: isolated iPhone workerd, dedicated DB marker, expiry, origin+device, Apple only, race guard, no audience scan, automatic off/on, L2/local place, replay dedup, test and removal; no network.');
+console.log('PASS: isolated iPhone workerd, dedicated DB marker, expiry, origin+device, Apple only, race guard, no audience scan, background auto rejected, no direct test, removal; no network.');
 
 const guided=makeQA('false',{QA_GUIDED_ENABLED:'true'});
 try {
@@ -140,28 +132,35 @@ try {
  assert.equal((await request(guided,'guided','POST',undefined,token,api,'https://other.invalid')).status,403);
  assert.equal((await request(guided,'guided','POST')).status,409);
  assert.equal((await request(guided,'subscription','PUT',regBody)).status,200);
+ let status=await (await request(guided,'guided')).json();
+ assert.equal(status.registered,true);assert.equal(status.placesCount,2);assert.equal(status.freilingen,true);
+ assert.equal((await request(guided,'subscription','PUT',{...regBody,places:[regBody.places[1]]})).status,200);
+ assert.equal((await request(guided,'guided','POST')).status,409,'cannot start out of the declared test area');
+ assert.equal((await request(guided,'subscription','DELETE')).status,200);
+ status=await (await request(guided,'guided')).json();assert.equal(status.registered,false);
+ assert.equal((await request(guided,'subscription','PUT',regBody)).status,200);
  const attempts=await Promise.all([request(guided,'guided','POST'),request(guided,'guided','POST')]);
  assert.deepEqual(attempts.map(r=>r.status).sort(),[200,202]);
  const scenario=()=>db.prepare('SELECT * FROM qa_push_scenario WHERE id=?').bind(id).first();
  const {started}=await scenario();
  const queue=await guided.getQueueProducer('PUSH_QUEUE');
  await queue.send({type:'guided',id:otherId,started,step:0});
- // Advance those exact messages without waiting ~125 seconds in CI. The
+ // Advance those exact messages without waiting ~135 seconds in CI. The
  // production delay and original user-queued first step remain unchanged.
- for(let step=0;step<5;step++){
+ for(let step=0;step<3;step++){
   await queue.send({type:'guided',id,started,step});
   await waitFor(async()=>(await scenario()).step===step);
  }
  const done=await request(guided,'guided');assert.equal(done.status,200);assert.equal((await done.json()).state,'done');
- await queue.send({type:'guided',id,started,step:4});await delay(1450);
- assert.equal(approved,4);
- assert.deepEqual(decoded.map(d=>+d.title.match(/^TEST · Stufe ([2-5])/)[1]),[2,3,4,5]);
- assert.deepEqual(decoded.map(d=>d.tag),[2,3,4,5].map(x=>'wetternah-qa-level-'+x));
+ await queue.send({type:'guided',id,started,step:2});await delay(1450);
+ assert.equal(approved,2);
+ assert.deepEqual(decoded.map(d=>+d.title.match(/^TEST · Stufe ([2-5])/)[1]),[2,3]);
+ assert.deepEqual(decoded.map(d=>d.tag),[2,3].map(x=>'wetternah-qa-level-'+x));
  for(const payload of decoded){
   assert.match(payload.body,/SIMULATION.*Keine reale Gefahr/);
-  assert.match(payload.body,/Freilingen/);assert.match(payload.body,/Köln/);
+  assert.match(payload.body,/Freilingen/);assert.doesNotMatch(payload.body,/Köln/);
   assert.equal(payload.url,origin+'/');
  }
  assert.ok(outbound.every(u=>u===endpoint));
 }finally{await guided.dispose();}
-console.log('PASS guided one-shot, token/origin/min-level, real selection/escalation/dedup, AES-decrypted TEST payloads L2/3/4/5 exactly once; no network');
+console.log('PASS guided one-shot, token/origin/min-level, real selection/escalation/dedup, AES-decrypted TEST payloads L2/3 exactly once; control city excluded; no network');
