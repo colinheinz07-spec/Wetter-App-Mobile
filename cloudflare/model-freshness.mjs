@@ -59,11 +59,13 @@ export function recoverySlot(workflow,scheduledMs){
 }
 // Diagnose starts independently of publication. The audit is read-only and
 // runs only at due times, even when automatic recovery is switched off.
+const timelyTick=(scheduledMs,now)=>Number.isFinite(scheduledMs)&&Number.isFinite(now)&&
+ now>=scheduledMs&&now-scheduledMs<5*MIN;
 export async function auditModelStarts({scheduledMs,now,status}){
  const due=MODEL_WORKFLOWS.flatMap(w=>{
   const slot=recoverySlot(w,scheduledMs);
   // A delayed/replayed Worker tick must not reclassify an old interval.
-  return slot!==null&&now>=scheduledMs&&now-scheduledMs<5*MIN?[{w,slot}]:[];
+  return slot!==null&&timelyTick(scheduledMs,now)?[{w,slot}]:[];
  });
  return Promise.all(due.map(async ({w,slot})=>{
   const row={workflow:w.name,expectedAt:new Date(slot).toISOString(),
@@ -87,6 +89,7 @@ export async function auditModelStarts({scheduledMs,now,status}){
 export async function recoverModels({now,scheduledMs,status,dispatch,fetcher=fetch}){
  return Promise.allSettled(MODEL_WORKFLOWS.map(async w=>{
   const slot=recoverySlot(w,scheduledMs);if(slot===null)return {name:w.name,result:'not_due'};
+  if(!timelyTick(scheduledMs,now))return {name:w.name,result:'outside_tick_window'};
   if(w.monitorOnly)return {name:w.name,result:'monitor_only'};
   const rows=await Promise.all(w.sources.filter(s=>!s.observeOnly).map(s=>inspectModelProduct(s,now,fetcher)));
   if(rows.some(x=>x.state==='unavailable'))return {name:w.name,result:'unknown_freshness'};
