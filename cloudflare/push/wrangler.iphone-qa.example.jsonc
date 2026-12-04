@@ -12,6 +12,7 @@
   "vars": {
     "PUSH_DEPLOYMENT_MODE": "isolated-iphone-qa",
     "QA_AUTOMATIC_ENABLED": "false",
+    "QA_GUIDED_ENABLED": "false",
     "QA_TEST_EXPIRES_AT": "REPLACE_WITH_EXPLICIT_UTC_EXPIRY_WITHIN_24_HOURS",
     "APP_ORIGIN": "https://wetter-warning-qa-iphone.REPLACE_WITH_SUBDOMAIN.workers.dev",
     "APP_URL": "https://wetter-warning-qa-iphone.REPLACE_WITH_SUBDOMAIN.workers.dev/",

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
 <title>WetterNah • iPhone-Test</title>
 <script src="testgeraet.js" defer></script>
 </head>
@@ -14,6 +14,10 @@
 <p>Nur auf dem ausdrücklich freigegebenen Gerät und in der installierten Test-Web-App verwenden. Der Code bleibt auf diesem Gerät und authentifiziert später nur die Anfragen beim separaten Testdienst.</p>
 <label>Gerätecode <input id="code" type="password" size="35" autocomplete="off" maxlength="43"></label>
 <button id="activate">Gerät vorbereiten</button>
+<h2>Automatische TEST-Meldungen</h2>
+<p>Zuerst in der Test-App Push aktivieren, der Abfrage am iPhone zustimmen und Mindestwarnstufe 2 wählen. Einen Ort und gern einen Favoriten auswählen. Dann hier den Ablauf <strong>einmal</strong> starten und den Bildschirm sperren.</p>
+<button id="guided-start">TEST-Ablauf starten</button>
+<button id="guided-status">Ablaufstatus prüfen</button>
 <p id="status" role="status"></p>
 <p><a href="/">Zur WetterNah-Test-App</a></p>
 </body>

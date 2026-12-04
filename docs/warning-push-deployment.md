@@ -160,3 +160,13 @@ keinen Weiterleitungen und sendet weder Test- noch echte Warnungen.
 Zur tatsächlichen Bereitstellung oder zum Versand auf ein konkretes Gerät
 ist ein getrennt freigegebener Vorgang nötig. Eine grüne HTTPS-Prüfung
 belegt keine Zustellung auf einem Gerät.
+
+### Geführte Meldungsfolge, nur für das freigegebene iPhone
+
+Die separate HTTPS-WetterNah-PWA und normale Warnkarte zeigen ausschließlich die regulären Daten. Die Seite `/testgeraet.html` bietet nach Eingabe des privaten 43-Zeichen-Gerätecodes und persönlicher Push-Freigabe in der installierten PWA einen einmaligen Test. Den Code nie in einen URL-Parameter schreiben. Die Simulation startet erst mit „TEST-Ablauf starten“ bei Mindestwarnstufe 2. Die Queue führt automatische Schritte ungefähr alle 25 Sekunden aus: Stufe 2, 3, 4, 5 und unveränderte Stufe 5. Erwartet sind vier deutlich als TEST markierte Sperrbildschirm-Meldungen und keine fünfte. Die Berechnung verwendet die reguläre Auswahl, Eskalations-/Deduplizierungslogik, Verschlüsselung und Apple-Web-Push-Zustellung, mit isolierten Daten und künstlichen logisch fortgeschrittenen Test-Zyklen. Keine dieser TEST-Warnungen erscheint auf der regulären Karte. Teststatus steht nach Rückkehr auf derselben Seite. Die Annahme durch den Push-Anbieter ist kein Beweis der Anzeige am Gerät.
+
+Der sichere Default bleibt `QA_GUIDED_ENABLED=false`, `QA_AUTOMATIC_ENABLED=false`, ohne Cron und Queue-Consumer. Beim kontrollierten iPhone-Rollout darf nur der geführte Ablauf aktiviert werden: `QA_GUIDED_ENABLED=true` und in der expliziten Deploy-Konfiguration unter `queues.consumers`:
+```json
+[{"queue":"wetter-warning-qa-iphone-jobs","max_batch_size":1,"max_batch_timeout":1,"max_retries":2,"max_concurrency":1}]
+```
+Die neue QA-Datenbank mit dem regulären Basisschema und dem separaten QA-Schema anlegen. Den Ablauf, wenn er begonnen hat, nicht durch Abmelden/Neuanmelden „zurücksetzen“. Er bleibt ein einmaliger Test innerhalb des angegebenen Fensters, unabhängig von Folgeregistrierungen. Testressourcen nach Abnahme oder Ablauf prüfen, die Queue deaktivieren und den Zugangscode nicht erneut verwenden. Keine Planänderung durchführen.

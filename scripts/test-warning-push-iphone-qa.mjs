@@ -8,6 +8,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 const require=createRequire(new URL('../cloudflare/push/package.json',import.meta.url));
 const {Miniflare,convertV4MiniflareOptions}=require('miniflare');
 const webpush=require('web-push');
+const {decrypt}=require('http_ece');
 const origin='https://wetter-warning-qa-iphone.local-test.workers.dev',api=origin+'/api/weather-push/';
 const endpoint='https://web.push.apple.com/isolation-fixture-never-send';
 const token=randomBytes(32).toString('base64url'),otherToken=randomBytes(32).toString('base64url');
@@ -31,7 +32,7 @@ const qaSchema=readFileSync(new URL('../cloudflare/push/schema.iphone-qa.sql',im
 const cycle=Math.floor(Date.now()/300000)*300;
 const grid={west:7.84,south:50.56,step:.02,nx:1,ny:1};
 const time=new Date(Date.now()-1000).toISOString();
-let outbound=[],approved=0;
+let outbound=[],approved=0,decoded=[];
 function makeQA(automatic='false',extra={}){
  return new Miniflare(convertV4MiniflareOptions({
   modules:true,scriptPath:resolve('worker.js'),script,
@@ -45,7 +46,8 @@ function makeQA(automatic='false',extra={}){
    const u=new URL(req.url);
    if(u.href===endpoint){
     assert.equal(req.method,'POST');assert.equal(req.headers.get('Content-Encoding'),'aes128gcm');
-    assert.ok((await req.arrayBuffer()).byteLength>100);approved++;
+    const b=Buffer.from(await req.arrayBuffer());assert.ok(b.byteLength>100);approved++;
+    decoded.push(JSON.parse(decrypt(b,{version:'aes128gcm',privateKey:client,authSecret:subscription.keys.auth})));
     return new Response(null,{status:201});
    }
    if(u.hostname==='raw.githubusercontent.com'){
@@ -129,3 +131,37 @@ for(const [automatic,extra] of [['false',{}],['true',{}],['true',{QA_TEST_EXPIRE
 }
 assert.equal(outbound.length,0);
 console.log('PASS: isolated iPhone workerd, dedicated DB marker, expiry, origin+device, Apple only, race guard, no audience scan, automatic off/on, L2/local place, replay dedup, test and removal; no network.');
+
+const guided=makeQA('false',{QA_GUIDED_ENABLED:'true'});
+try {
+ outbound=[];approved=0;decoded=[];
+ const db=await guided.getD1Database('PUSH_DB');await install(db);await mark(db);
+ assert.equal((await request(guided,'guided','POST',undefined,otherToken)).status,403);
+ assert.equal((await request(guided,'guided','POST',undefined,token,api,'https://other.invalid')).status,403);
+ assert.equal((await request(guided,'guided','POST')).status,409);
+ assert.equal((await request(guided,'subscription','PUT',regBody)).status,200);
+ const attempts=await Promise.all([request(guided,'guided','POST'),request(guided,'guided','POST')]);
+ assert.deepEqual(attempts.map(r=>r.status).sort(),[200,202]);
+ const scenario=()=>db.prepare('SELECT * FROM qa_push_scenario WHERE id=?').bind(id).first();
+ const {started}=await scenario();
+ const queue=await guided.getQueueProducer('PUSH_QUEUE');
+ await queue.send({type:'guided',id:otherId,started,step:0});
+ // Advance those exact messages without waiting ~125 seconds in CI. The
+ // production delay and original user-queued first step remain unchanged.
+ for(let step=0;step<5;step++){
+  await queue.send({type:'guided',id,started,step});
+  await waitFor(async()=>(await scenario()).step===step);
+ }
+ const done=await request(guided,'guided');assert.equal(done.status,200);assert.equal((await done.json()).state,'done');
+ await queue.send({type:'guided',id,started,step:4});await delay(1450);
+ assert.equal(approved,4);
+ assert.deepEqual(decoded.map(d=>+d.title.match(/^TEST · Stufe ([2-5])/)[1]),[2,3,4,5]);
+ assert.deepEqual(decoded.map(d=>d.tag),[2,3,4,5].map(x=>'wetternah-qa-level-'+x));
+ for(const payload of decoded){
+  assert.match(payload.body,/SIMULATION.*Keine reale Gefahr/);
+  assert.match(payload.body,/Freilingen/);assert.match(payload.body,/Köln/);
+  assert.equal(payload.url,origin+'/');
+ }
+ assert.ok(outbound.every(u=>u===endpoint));
+}finally{await guided.dispose();}
+console.log('PASS guided one-shot, token/origin/min-level, real selection/escalation/dedup, AES-decrypted TEST payloads L2/3/4/5 exactly once; no network');
