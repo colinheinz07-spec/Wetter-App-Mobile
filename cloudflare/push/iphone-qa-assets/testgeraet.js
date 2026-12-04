@@ -24,8 +24,9 @@ async function guided(method){
   const response=await fetch('/api/weather-push/guided',{method,cache:'no-store',headers:{Authorization:'Bearer '+token}});
   const r=await response.json();
   if(!response.ok){status.textContent=r.error||'Test nicht verfügbar.';return;}
-  status.textContent=r.state==='done'?'Testablauf abgeschlossen. Erwartet: Stufe 2, 3, 4 und 5 je einmal. Keine zweite Stufe 5. Bitte auf dem Gerät prüfen.':
-   r.state==='running'?'Test läuft. Jetzt Bildschirm sperren. Erste Meldung nach etwa 25 Sekunden, danach weitere im Abstand von etwa 25 Sekunden.':'Noch kein Test gestartet.';
+  const reg=typeof r.registered==='boolean'?(r.registered?' Gerät registriert: '+r.placesCount+' Ort(e). Freilingen '+(r.freilingen?'enthalten.':'nicht enthalten.'):' Kein Testgerät registriert.'):'';
+  status.textContent=(r.state==='done'?'Testablauf verarbeitet. Erwartet: Stufe 2 und 3 je einmal und keine dritte Meldung. Der Status allein bestätigt keine Zustellung.':
+   r.state==='running'?'Test läuft. Bildschirm sperren. Stufe 2 nach etwa 35 Sekunden; die Erhöhung folgt ungefähr 55 Sekunden später.':'Noch kein Test gestartet.')+reg;
  }catch{status.textContent='Keine Verbindung zum Testdienst.';}
 }
 document.querySelector('#guided-start').addEventListener('click',()=>guided('POST'));
