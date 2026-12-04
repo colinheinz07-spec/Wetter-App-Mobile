@@ -104,15 +104,27 @@ try{
  await queue.send({type:'subscribers',cycle,ids:[id]});
  await delay(1250);
  assert.equal(providerRequests,1,'observed upstream paths: '+seen.join(', '));
- assert.equal((await request('test','POST')).status,200);
- assert.equal(providerRequests,2);
- assert.equal((await request('test','POST')).status,429);
+ assert.equal((await request('test','POST')).status,404,'ordinary subscriptions cannot dispatch synthetic messages');
+ assert.equal(providerRequests,1);
  assert.equal((await find()).state,delivered.state);
+ // The server should adopt the new selected-place list instead of the old location.
+ const quietPlace=places.find(q=>q.name!==expected[0][0]);
+ assert.ok(quietPlace,'fixture must contain a second place outside the warning footprint');
+ assert.equal((await request('subscription','PUT',{...regBody,places:[quietPlace]})).status,200);
+ assert.deepEqual(JSON.parse((await find()).places).map(q=>q.name),[quietPlace.name]);
+ await queue.send({type:'scan',cycle,after:''});
+ await waitFor(async()=>(await find()).last_cycle===cycle);
+ assert.equal(providerRequests,1,'no push to a removed warning location');
  assert.equal((await request('subscription','DELETE')).status,200);
  assert.equal(await find(),null);
+ await queue.send({type:'subscribers',cycle,ids:[id]});
+ await delay(1250);
+ assert.equal(providerRequests,1,'pending jobs cannot notify an already removed subscription');
+ assert.equal((await request('subscription','PUT',regBody)).status,200);
+ assert.equal(JSON.parse((await find()).places).length,2,'a fresh registration succeeds after opt-out');
  assert.equal((await request('test','POST')).status,404);
- assert.equal(providerRequests,2);assert.deepEqual(unexpected,[]);
+ assert.equal(providerRequests,1);assert.deepEqual(unexpected,[]);
  assert.ok(seen.some(u=>u.includes('/storm-tracks.json')),'test also checks the storm packet route');
  if(replay)console.log('OBSERVED REPLAY '+JSON.stringify({asOf:replay.asOf,sample:replay.radarSample,place:state[0].placeName,kind:state[0].kind,level:state[0].level,start:new Date(state[0].start*1000).toISOString(),details:state[0].details}));
- console.log('PASS: workerd / Miniflare, local D1 and Queue scan/consumer, two warning locations, Level-2 ice detection, encrypted provider handoff intercepted, duplicate replay, test cooldown and opt-out; no outbound network.');
+ console.log('PASS: workerd / Miniflare, local D1 and Queue scan/consumer, two warning locations, Level-2 ice detection, encrypted provider handoff intercepted, duplicate replay, location change, opt-out and re-registration, synthetic sends blocked in normal worker; no outbound network.');
 }finally{await mf.dispose()}
