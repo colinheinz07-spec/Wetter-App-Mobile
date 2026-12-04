@@ -4,6 +4,14 @@
 function createSatelliteArchive(scheduleMap,decodeRadarPoints){
 const satelliteArchive = 'https://raw.githubusercontent.com/colinheinz07-spec/Wetter-App-Mobile/mobile-satellite-archive/';
 const archiveCache = new Map();
+// Keep the decoded-entry budget unchanged, but give recent reads/completions
+// priority over old captures. Pending and failed entries never gain recency.
+function cachedArchiveFile(key,entry){
+ if(!entry?.value)return null;
+ archiveCache.delete(key);
+ archiveCache.set(key,entry);
+ return entry.value;
+}
 let archiveIndex, archiveIndexChecked = -Infinity, archiveIndexPending = false;
 const retentionMs = 26*3600000;
 const validStamps = (list,step,max)=>Array.isArray(list)&&list.length<=max&&list.every(t=>Number.isInteger(t)&&t%step===0);
@@ -73,7 +81,8 @@ function archiveFile(kind,time){
  if(Date.now()-time>retentionMs||time>Date.now())return null;
  if(!archiveIndex?.[kind]?.includes(stamp)&&(kind==='cth'||kind==='phase'||Date.now()-time>45*60000))return null;
  const key=kind+'/'+stamp, existing=archiveCache.get(key);
- if(existing && (existing.value || existing.pending || Date.now()-existing.started<15000))return existing.value;
+ if(existing?.value)return cachedArchiveFile(key,existing);
+ if(existing && (existing.pending || Date.now()-existing.started<15000))return null;
  if([...archiveCache.values()].filter(e=>e.pending).length>=4)return null;
  const controller=new AbortController(),entry={started:Date.now(),pending:true,value:null,controller};
  archiveCache.set(key,entry);
@@ -84,6 +93,7 @@ function archiveFile(kind,time){
   // Its completion must not evict, repaint or otherwise touch the new request.
   if(archiveCache.get(key)!==entry)return;
   entry.pending=false;
+  cachedArchiveFile(key,entry);
   for(const [k,e] of archiveCache){if(archiveCache.size<=8)break;if(!e.pending)archiveCache.delete(k)}
   scheduleMap();
  });
@@ -99,7 +109,7 @@ function atOrBefore(kind,time,maxAge){
  let requested=false;
  for(const t of candidates){
   const key=kind+'/'+t/1000,entry=archiveCache.get(key);
-  if(entry?.value)return {value:entry.value,time:t};
+  if(entry?.value)return {value:cachedArchiveFile(key,entry),time:t};
   if(entry?.pending){requested=true;continue;}
   if(requested)continue;
   const value=archiveFile(kind,t);if(value)return {value,time:t};
