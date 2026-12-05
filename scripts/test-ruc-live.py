@@ -4,6 +4,7 @@ import gzip
 import json
 import runpy
 import tempfile
+from unittest.mock import patch
 from pathlib import Path
 
 import numpy as np
@@ -18,6 +19,33 @@ assert np.isclose(fields['temp2'][0],-1)
 assert fields['wind'][0]==0 and fields['wind'][1]==18
 assert fields['slp'][0]==1013
 assert m['encode_field']('gust',fields['gust']).tolist()==[0,220,350,-32768]
+native_uuid='c6b12daa91ad64045b26c1b6452a2a20'
+try:
+    m['decode'](b'not a grib','2026-12-05T22:00',parameter='VIS')
+except ValueError as e:
+    assert 'one complete GRIB2' in str(e)
+else:
+    raise AssertionError('malformed context packet accepted')
+def context_decoder(blob, run, parameter=None):
+    if parameter=='VIS':
+        return native_uuid,np.array([110.25,82900.,np.nan,0.])
+    if parameter=='CEILING':
+        return native_uuid,np.array([670.125,-9.985,np.nan,123.5])
+    raise ValueError('unknown parameter')
+with patch.dict(m['optional_context'].__globals__,{'decode':context_decoder}):
+    context=m['optional_context']('2026-12-05T22:00',native_uuid,4,
+             lambda parameter,run:f'{parameter}/{run}/',lambda step:'PT000H00M.grib2',
+             download=lambda url:bytes(url,'ascii'))
+    assert context['visibility'].tolist()==[110.25,82900.,-1.,0.]
+    assert context['ceiling'].tolist()==[670.125,-1.,-1.,123.5]
+    assert m['optional_context']('2026-12-05T22:00','wrong',4,
+             lambda parameter,run:'',lambda step:'',download=lambda url:b'test')=={}
+    def partial(url):
+        if url.startswith('CEILING'):raise OSError('fixture missing')
+        return b'test'
+    assert list(m['optional_context']('2026-12-05T22:00',native_uuid,4,
+             lambda parameter,run:parameter,lambda step:'',download=partial))==['visibility']
+
 lon=np.array([7.995,8.005,8.5,9.07]); lat=np.array([50.5,50.5,50.8,51.02])
 run='2026-11-22T10:00:00+00:00';gen='2026-11-22T10:40:00+00:00'
 gust={'run':'2026-11-22T09:00:00+00:00','valid':run,'intervalMinutes':60}
@@ -37,4 +65,21 @@ with tempfile.TemporaryDirectory() as out:
     v=np.frombuffer(base64.b64decode(packet['fields']['temp2']),dtype='<i2')
     assert v[0] in [-10,30] and v[1]==30 and v[-1]==-32768
     assert packet['run']<packet['generated']
+    assert 'modelContext' not in manifest and 'modelContext' not in t1 and 'modelContext' not in packet
+    changed=m['build_snapshot'](out,lon,lat,fields,run,gen,gust,np.array([800,1000,1400,2000]),context,native_uuid)
+    new,_,_=unpack('7_50')
+    assert changed['fields']==manifest['fields'] and new==t1
+    with gzip.open(Path(out)/'context-7_50.json.gz','rt') as f: sidecar=json.load(f)
+    assert [sidecar[k] for k in ('run','generated','key','count')]==[t1[k] for k in ('run','generated','key','count')]
+    assert sidecar['gridUuid']==native_uuid
+    meta=changed['modelContext']
+    assert meta['kind']=='model-analysis' and meta['leadMinutes']==0 and meta['unit']=='m'
+    assert meta['gridUuid']==native_uuid and meta['encoding']=='float32-le'
+    assert meta['tilePrefix']=='context-'
+    assert meta['verticalReference']=={'visibility':'surface','ceiling':'mean-sea-level'}
+    a=np.frombuffer(base64.b64decode(sidecar['modelContext']['visibility']),dtype='<f4')
+    assert a[l1.index(799500)]==110.25 and a[l1.index(800500)]==82900.
+    c=np.frombuffer(base64.b64decode(sidecar['modelContext']['ceiling']),dtype='<f4')
+    assert c[l1.index(799500)]==670.125 and c[l1.index(800500)]==meta['missing']
+
 print('PASS: native source cells, border halo, genuine zero, missing values, units and completed gust interval')

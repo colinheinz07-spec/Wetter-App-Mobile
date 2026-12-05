@@ -85,4 +85,26 @@ assert.equal(ev('liveLocalWeather(future,p,evening).temp2.kind'),'analysis');
 ev('sample.gust={run:"2026-11-22T09:00:00Z",valid:m.run,intervalMinutes:60}');
 assert.equal(ev('liveSample("gust",frame,point,now).kind'),'interval');
 assert.match(ev('liveSample("gust",frame,point,now).source'),/letzte Stunde/);
+const floatPack=arr=>{const b=Buffer.alloc(arr.length*4);arr.forEach((v,i)=>b.writeFloatLE(v,4*i));return b.toString('base64')};
+ctx.contextMeta={edition:1,kind:'model-analysis',unit:'m',leadMinutes:0,encoding:'float32-le',missing:-1,
+ tilePrefix:'context-',gridUuid:'c6b12daa91ad64045b26c1b6452a2a20',fields:['ceiling','visibility'],verticalReference:{ceiling:'mean-sea-level',visibility:'surface'}};
+ctx.contextTile={schema:1,run,generated,key:tile.key,count:tile.count,gridUuid:ctx.contextMeta.gridUuid,
+ modelContext:{ceiling:floatPack([828.5,-1]),visibility:floatPack([57,1500.25])}};
+ev(`const contextualAnalysis=validateLiveAnalysis({...manifest,modelContext:contextMeta},now);
+ const hereWithContext=decodeLiveTile(contextualAnalysis,tile,point);
+ const otherWithContext=decodeLiveTile(contextualAnalysis,tile,other);
+ const originHere=liveContextOrigins.get(hereWithContext),originOther=liveContextOrigins.get(otherWithContext);`);
+assert.equal(ev('decodeLiveContext(originHere,contextTile).visibility'),57);
+assert.equal(ev('decodeLiveContext(originHere,contextTile).ceiling'),828.5);
+assert.equal(ev('decodeLiveContext(originOther,contextTile).visibility'),1500.25,'offset crosses Base64 quantum but remains aligned');
+assert.equal(ev('decodeLiveContext(originOther,contextTile).ceiling'),undefined,'-1 is missing, never a zero ceiling');
+assert.equal(ev('decodeLiveContext(originHere,{...contextTile,gridUuid:"wrong"})'),null);
+assert.equal(ev('decodeLiveContext(originHere,{...contextTile,generated:"different"})'),null);
+assert.equal(ev('decodeLiveContext(originHere,{...contextTile,key:"8_50"})'),null);
+assert.equal(ev('decodeLiveContext(originHere,{...contextTile,modelContext:{visibility:"e==="}})'),null);
+assert.equal(ev('validLiveContextMeta({...contextMeta,leadMinutes:15})'),null,'no forecast context');
+assert.equal(ev('validLiveContextMeta({...contextMeta,verticalReference:{ceiling:"above-ground",visibility:"surface"}})'),null);
+assert.equal(ev('liveContextOrigins.get(sample)'),undefined,'old manifest keeps its ordinary analysis with no context');
+assert.equal(ev('activeLiveContextSample(point,now)'),null,'an unadvertised or restored core sample cannot request context');
+
 console.log('PASS: native point analysis, local +0h analysis fallback, strict exclusion of forecast values, missing/future/stale rejection, no station substitution and independent gust intervals.');

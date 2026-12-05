@@ -1901,6 +1901,8 @@ function currentGridFrame(point,now=Date.now(),models=forecastPriority){
 const liveAnalysisRoot='https://raw.githubusercontent.com/colinheinz07-spec/Wetter-App/generated-live-ruc/';
 const mobileLiveAnalysisRoot='https://raw.githubusercontent.com/colinheinz07-spec/Wetter-App-Mobile/mobile-live-data/';
 const liveAnalysisCache=new Map(),liveAnalysisRequests=new Map(),liveAnalysisChecks=new Map();
+const liveContextOrigins=new WeakMap(),liveContextValues=new WeakMap(),liveContextTasks=new WeakMap();
+let liveContextOpenKey='';
 const liveAge=90*60000;
 const lastAnalysisAge=6*3600000;
 const liveAnalysisStore='wetter-mobile-local-analysis-v1';
@@ -1959,7 +1961,54 @@ function decodeLiveTile(m,t,point){
    terrainFit=localTerrainFit(rows);
   }
  }
- return {run:Date.parse(m.run),generated:Date.parse(m.generated),center,distance,values,gust:m.gust||null,modelElevation,terrainFit};
+ const sample={run:Date.parse(m.run),generated:Date.parse(m.generated),center,distance,values,gust:m.gust||null,modelElevation,terrainFit};
+ const descriptor=validLiveContextMeta(m.modelContext);
+ if(descriptor)liveContextOrigins.set(sample,{descriptor,run:m.run,generated:m.generated,key,count:n,nearest});
+ return sample;
+}
+function validLiveContextMeta(d){
+ const references={ceiling:'mean-sea-level',visibility:'surface'};
+ return d?.edition===1&&d.kind==='model-analysis'&&d.leadMinutes===0&&d.unit==='m'&&d.encoding==='float32-le'&&d.missing===-1&&d.tilePrefix==='context-'&&/^[a-f0-9]{32}$/.test(d.gridUuid)&&
+  Array.isArray(d.fields)&&d.fields.length>0&&d.fields.length<=2&&new Set(d.fields).size===d.fields.length&&
+  d.fields.every(k=>Object.hasOwn(references,k)&&d.verticalReference?.[k]===references[k])?d:null;
+}
+function decodeLiveContext(origin,t){
+ const {descriptor:d,run,generated,key,count,nearest}=origin;
+ if(t?.schema!==1||t.run!==run||t.generated!==generated||t.key!==key||t.count!==count||t.gridUuid!==d.gridUuid)return null;
+ const fields=Object.keys(t.modelContext||{});
+ if(fields.length!==d.fields.length||!d.fields.every(k=>fields.includes(k)
+  &&typeof t.modelContext[k]==='string'&&t.modelContext[k].length===4*Math.ceil(count*4/3)))return null;
+ const values={};
+ for(const k of fields){
+  const byte=nearest*4,offset=byte%3,base=Math.floor(byte/3)*4;
+  let raw;try{raw=atob(t.modelContext[k].slice(base,base+8))}catch{return null}
+  if(raw.length<offset+4)return null;
+  const bytes=Uint8Array.from(raw.slice(offset,offset+4),c=>c.charCodeAt(0));
+  const value=new DataView(bytes.buffer).getFloat32(0,true);
+  if(Number.isFinite(value)&&value>=0)values[k]=value;
+ }
+ return values;
+}
+function activeLiveContextSample(point,now){
+ const s=point&&liveAnalysisCache.get(pointKey(point));
+ if(!s||s.run>now||now-s.run>liveAge||!liveContextOrigins.get(s)?.root)return null;
+ return s;
+}
+async function requestLiveContext(point,now=Date.now()){
+ const s=activeLiveContextSample(point,now);
+ if(!s)return null;
+ if(liveContextValues.has(s))return liveContextValues.get(s);
+ if(liveContextTasks.has(s))return liveContextTasks.get(s);
+ const origin=liveContextOrigins.get(s);
+ const task=(async()=>{try{
+  const sidecar=await pointRead(origin.root,'context-'+origin.key+'.json.gz',true,origin.generated);
+  if(activeLiveContextSample(point,Date.now())!==s)return null;
+  const values=decodeLiveContext(origin,sidecar);
+  if(values)liveContextValues.set(s,values);
+  return values;
+ }catch{return null}finally{liveContextTasks.delete(s)}})();
+ liveContextTasks.set(s,task);
+ return task;
 }
 function restoreLocalAnalysis(point,now){
  const key=pointKey(point);if(!point||liveAnalysisCache.has(key))return;
@@ -1979,6 +2028,7 @@ async function fetchLiveAnalysis(point,force=false){
   const t=await pointRead(root,'tile-'+tile+'.json.gz',true,m.generated),sample=decodeLiveTile(m,t,point);
   if(!sample)return;
   const latest=liveAnalysisCache.get(key);if(latest&&(latest.run>sample.run||latest.run===sample.run&&latest.generated>=sample.generated))return;
+  const origin=liveContextOrigins.get(sample);if(origin)origin.root=root;
   liveAnalysisCache.set(key,sample);while(liveAnalysisCache.size>6)liveAnalysisCache.delete(liveAnalysisCache.keys().next().value);
   if(pointKey(homeLocationPoint(location))===key){try{localStorage.setItem(liveAnalysisStore,JSON.stringify({key,sample}))}catch{}refreshLiveHero()}
  }catch{}};
@@ -3316,6 +3366,14 @@ function refreshLiveHero(){
  const sourcePanel=document.querySelector('#weather-left .hero .live-source-list');if(sourcePanel)sourcePanel.innerHTML=liveSourceDetails(live,p,now,currentHourState(f,radar,p,now,live).weather,radar);
  const last=live.temp2.kind==='missing'?lastLocalAnalysis(p,now):null,badge=document.querySelector('#weather-left .hero-head .small');if(badge)badge.textContent=last?'Letzter bekannter Wert · nicht aktuell':liveKind(live.temp2)+' · Werte mit eigener Datenzeit';
  const tag=document.querySelector('#weather-left .hero-head .tag');if(tag)tag.textContent=liveHeroTag(live.temp2,last);
+ const contextResult=el('ruc-context-result');
+ if(contextResult?.dataset.loaded==='yes'){
+  const sample=activeLiveContextSample(p,now);
+  if(!sample||!liveContextValues.has(sample)){
+   contextResult.textContent='Kein aktueller Modellkontext geladen.';
+   delete contextResult.dataset.loaded;
+  }else contextResult.textContent=liveContextDescription(p,now);
+ }
  for(const n of document.querySelectorAll('#weather-right .parameter-value')){const label=n.querySelector('.p-label')?.textContent,row=liveDetailFields[label]?liveDetailValue(label,live):liveDerivedDetail(label,live);if(row)n.outerHTML=parameterValue(row);}
 }
 // Day-part details use the same forecast runs and intervals as the tile.
@@ -3432,10 +3490,24 @@ function observedVisibilityDetail(point,now){
   return [label,'—','m','Keine zeitnahe Sichtweitenmessung einer passenden Station'];
  return [label,localFormat(s.value,0),'m',liveEscape(s.source+' · '+localTime(s.time,{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+' Uhr · Wert an der Messstation')];
 }
+function liveContextDescription(point,now){
+ const sample=activeLiveContextSample(point,now),values=sample&&liveContextValues.get(sample);
+ if(!values)return 'Modellwerte laden, sofern für den Ort und aktuellen Analysezeitpunkt verfügbar.';
+ const measurement=v=>Number.isFinite(v)?localFormat(v)+' m':'nicht verfügbar';
+ return 'DWD ICON-D2-RUC · Modellanalyse (+0 h) · '+localTime(sample.run,{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+
+  ' Uhr. Modell-Sichtweite: '+measurement(values.visibility)+'. Hauptwolkenuntergrenze: '+measurement(values.ceiling)+
+  (Number.isFinite(values.ceiling)?' über dem Meeresspiegel, nicht über Grund.':'.')+' Keine Messung und kein Nachweis für Nebel.';
+}
+function liveContextHTML(point,now,wasOpen){
+ const optedIn=liveContextOpenKey===pointKey(point),sample=optedIn&&activeLiveContextSample(point,now),hasData=sample&&liveContextValues.has(sample);
+ const note=optedIn?liveContextDescription(point,now):'Nur bei Bedarf laden. Keine Messung und keine Warnung.';
+ return '<details class="hourly-info" id="ruc-context-panel" '+(optedIn&&wasOpen?'open':'')+'><summary>Modellkontext zu Sicht und Wolken</summary><p id="ruc-context-result" role="status"'+(hasData?' data-loaded="yes"':'')+'>'+liveEscape(note)+
+  '</p><button id="ruc-context-fetch" class="btn" type="button" aria-controls="ruc-context-result">ICON-D2-RUC-Modellwerte laden</button></details>';
+}
 function renderRealWeather(){
  refreshObservations();
  const oldScroll=document.querySelector('#weather-left .hour-scroll')?.scrollLeft||0;
- const openGroups=[...document.querySelectorAll('#weather-right details.parameter-group')].map(d=>d.open);
+ const openGroups=[...document.querySelectorAll('#weather-right details.parameter-group')].map(d=>d.open),contextWasOpen=el('ruc-context-panel')?.open;
  const point=homeLocationPoint(location);restorePointWeather(point);restoreQuickWeather(point);
  const now=Date.now(),f=currentGridFrame(point,now),radar=pointRadarAt(point,now),phaseDetail=localRadarPhaseDetail(f,radar,point,now);
  const live=liveLocalWeather(f,point,now),current=currentHourState(f,radar,point,now,live);
@@ -3475,10 +3547,25 @@ function renderRealWeather(){
   const lo=periodDisplay(d,'lo'),hi=periodDisplay(d,'hi'),range=dayTemperatureRange(lo,hi,rangeMin,rangeSpan);
   return '<button class="day real-day" data-day="'+i+'" aria-expanded="'+(openDay===i)+'"><div><div class="dayname">'+(i===0?'Heute':localTime(d.start,{weekday:'long'}))+periodWarningBadge(dayWarnings,true)+'</div><div class="daydate">'+localTime(d.start,{day:'2-digit',month:'2-digit'})+forecastPrecipAmounts(d,{withSnow:true})+'</div>'+(uncertainty?'<div class="small muted">'+uncertainty+'</div>':'')+'<span class="day-model" hidden>'+(models.join(' / ')||'Keine Daten')+(d.blended?' · Modellmittel':d.temperatureMapped?' · Rasterabbildung':d.temperatureNative?' · Originalraster':' · Modellraster')+'</span></div><span class="day-icon">'+(icon||'—')+'</span><div class="tempgroup">'+forecastTemperature(lo,'low',false,'Nachtminimum')+range+forecastTemperature(hi,'high',i===0&&(d.highIncomplete||d.highEstimated),'Tageshöchstwert')+'</div>'+ui('chevron',18,'chev')+'</button>'+(openDay===i?'<div class="day-open">'+dayWarnings.map(warningLine).join('')+'<p class="day-summary forecast-precip-explainer">Gesamt in mm: Wasseräquivalent aller Niederschlagsarten. Neuschnee in cm: separate Höhenangabe.</p><div class="period-grid">'+blocks+'</div>'+periodPanel+'<details class="hourly-info"><summary>ⓘ Prognoseinformationen</summary><p class="day-summary">Zeitabschnitt antippen für Details. Nacht: Tiefstwert 00–06 Uhr; Vormittag: 09-Uhr-Modellwert; Nachmittag: Höchstwert 12–18 Uhr; Abend: 21-Uhr-Modellwert. Vergangene Modellwerte sind keine Messungen. Heute: örtlich belastbarer Höchstwert seit 00 Uhr und nur noch zukünftige Tagesstunden von 06–18 Uhr als Restprognose. Abendprognosen dürfen den bereits beobachteten Höchstwert nicht erhöhen. Fehlende Beobachtungsstunden können durch verfügbare Modellstunden ergänzt werden. Geschätzte oder unvollständige Höchstwerte werden in den Tagesdetails gekennzeichnet. Sonstige Tage: Tagesmaximum 09–18 Uhr. Die Abkühlung am Abend gehört zum Nachtminimum des nächsten Tages. Die Zeitblöcke und Niederschlagsmengen bleiben auf den jeweiligen Kalendertag bezogen. Die laufende Stunde übernimmt die frische Ortsanalyse. — = Eingangsdaten fehlen. Tatsächliche Extremwerte zwischen den Stundenwerten können abweichen. Die Millimeterangabe enthält das Wasseräquivalent aller Niederschlagsarten. Neuschnee in Zentimetern ist eine separate Höhenangabe und wird nicht addiert. Die Mengenbereiche werden für Tag und Abschnitte separat gerundet; die angezeigten Intervallgrenzen sind daher nicht addierbar.</p></details><div class="hour-detail">'+dailyDetails+'</div>'+(!Number.isFinite(d.rain)?'<p class="small muted">Tagesmenge erst bei vollständiger Datenabdeckung.</p>':'')+'</div>':'');});
  const m=(label,id,unit,desc='Modell')=>{const sample=currentParameterAt(id,point,now,f,fields[id]?.interval||0);return [label,displayValue(sample.value,unit),unit,sample.frame?currentSource(sample.frame)+' · '+(sample.derived?'Berechnet / Näherung':desc):'Nicht verfügbar']}, groups=[['Temperatur & Feuchtigkeit','sun',[['Temperatur',temperatureText(temp),'°C','Ortsraster'],['Gefühlte Temperatur (Näherung)',temperatureText(comfort.value),'°C',comfort.label],['Taupunkt',temperatureText(dew),'°C','Ortsraster'],['Taupunktdifferenz',localFormat(Number.isFinite(temp)&&Number.isFinite(dew)?Math.max(0,temp-dew):NaN),'K','T minus Taupunkt · berechnet'],['Relative Feuchtigkeit',localFormat(humidity),'%','Berechnet'],m('Oberflächentemperatur','tground','°C'),m('Temperatur (850 hPa)','t850','°C'),m('Lufttemperatur (5 cm)','ground','°C')]],['Niederschlag & Schnee','drop',[['Nächste 6 Stunden',quantityRange(upcoming6),'','Radar-Nowcast + Modell · rollierender Zeitraum'],['Nächste 24 Stunden',quantityRange(upcoming24),'','Stundensummen · nur bei vollständiger Abdeckung'],['Niederschlagsart',phaseDetail.name,'',phaseDetail.source],['Niederschlag (Radar · 5 min)',localFormat(radar?.amount,2),'mm',radar?(radar.instantaneous?'Keine gemessene 5-min-Summe · ':'')+(radar.source||'DWD RY')+' · '+localTime(radar.time,{hour:'2-digit',minute:'2-digit'}):'Nicht verfügbar'],['Niederschlagsintensität (Radar)',localFormat(radar?.rate),'mm/h',radar?(radar.source||'DWD RY')+' · '+(radar.instantaneous?'Momentanrate':'5-min-Mittel'):'Nicht verfügbar'],m('Niederschlagsrate (Modell)','rainrate','mm/h','Mittel über Modellintervall'),m('Schneefallgrenze','snowline','m'),m('Nullgradgrenze','freezing','m'),observedSnowDepthDetail(point,now),m('Schneehöhe · Modell','snowdepth','cm'),['Neuschnee heute',snowfallRangeText(days[0]),'','Modell · Tagesmenge'],m('Schneetemperatur','tsnow','°C'),m('Schneewasseräquivalent (SWE)','snowWater','mm','Wasseräquivalent der Schneedecke'),m('Schneedichte','snowDensity','kg/m³','Modellfeld, soweit vorhanden'),m('Niederschlagswahrscheinlichkeit','pop','%'),m('Konvektiver Niederschlag · 24 h','conv','mm'),m('Stratiformer Niederschlag · 24 h','strat','mm')]],['Wind & Luftdruck','wind',[['Windgeschwindigkeit',localFormat(wind),'km/h'],['Windstärke',localFormat(windBeaufort(wind),0),'Bft','Aus 10-m-Modellwind umgerechnet'],m('Windböen','gust','km/h'),m('Wind · 100 m','wind100','km/h'),['Windrichtung',localFormat(frameVal(f,'winddir')),'°','Ortsraster'],['Luftdruck (NN)',localFormat(frameVal(f,'slp')),'hPa','Ortsraster']]],['Wolken, Nebel & Sicht','eye',[m('Gesamtbewölkung','cloud','%'),m('Tiefe Bewölkung','lowcloud','%'),m('Mittelhohe Bewölkung','midcloud','%'),m('Hohe Bewölkung','highcloud','%'),observedVisibilityDetail(point,now),m('Sichtweite · Modell','visibility','km'),m('Konvektive Wolkenbasis','cloudbase','m'),m('Konvektive Wolkenobergrenze','cloudtop','m'),m('Niederschlagbares Wasser','pwat','mm')]],['Sonne & Strahlung','sun',[['Sonnenaufgang',solar?localTime(solar.rise,{hour:'2-digit',minute:'2-digit'}):'—','Uhr','Für den ausgewählten Ort astronomisch berechnet'],['Sonnenuntergang',solar?localTime(solar.set,{hour:'2-digit',minute:'2-digit'}):'—','Uhr','Für den ausgewählten Ort astronomisch berechnet'],['Tageslänge',solar?Math.floor(solar.hours)+' h '+Math.round((solar.hours%1)*60)+' min':'—','','Astronomisch berechnet'],solarDetail('sunshine',point),solarDetail('solar',point),m('Sonnenstunden (Prognose)','sunhours','h'),m('UV-Index','uv',''),m('Globalstrahlung (Prognose)','radiation','W/m²','Intervallmittel')]]]; /* Full expert catalogue remains available in the Experten tab. */
- el('weather-right').innerHTML='<section class="panel forecast"><div class="section-head"><div><h2>14-Tage-Prognose</h2><p>Tag 1–2: Kurzfristprognose · Tag 3–6: Erste Unsicherheiten · Tag 7–14: Große Unsicherheiten, nur grober Wettertrend · — = keine verfügbaren Daten</p></div></div>'+dayItems.join('')+'</section><section class="panel parameter-panel"><h2>Wetter im Detail</h2><details class="hourly-info"><summary>ⓘ Dateninformationen</summary><p>Beobachtungsanalyse aus mehreren DWD-Messorten; modellgestützte Analyse ist separat markiert. Böen und Datenzeit je Quelle. — = kein zeitnaher Wert.</p></details>'+liveDetailGroups(groups,live).map(parameterGroup).join('')+'<button type="button" class="expert-shortcut" id="go-home-expert">Expertenanalyse öffnen <span>Alle vertikalen Profile, Scherungswerte und Gewitterparameter ›</span></button></section>'+modelComparison(point,now)+homeMapCards()+'<details class="hourly-info"><summary>ⓘ Datenquellen</summary><p class="demo-note">Quellen: DWD Open Data (SYNOP, RADOLAN RW / RY, HYMEC-NG; ICON-D2-RUC als modellgestützte Analyse; Radar-Rückfallquelle: Bright Sky / DWD RV), ECMWF IFS / AIFS Open Data (CC BY 4.0, © ECMWF), NOAA GFS; Daten gerastert und aufbereitet. Warnhinweise: automatische Basisstufen aus den Ortsprognosen, keine amtlichen Warnungen.</p></details>';
+ el('weather-right').innerHTML='<section class="panel forecast"><div class="section-head"><div><h2>14-Tage-Prognose</h2><p>Tag 1–2: Kurzfristprognose · Tag 3–6: Erste Unsicherheiten · Tag 7–14: Große Unsicherheiten, nur grober Wettertrend · — = keine verfügbaren Daten</p></div></div>'+dayItems.join('')+'</section><section class="panel parameter-panel"><h2>Wetter im Detail</h2><details class="hourly-info"><summary>ⓘ Dateninformationen</summary><p>Beobachtungsanalyse aus mehreren DWD-Messorten; modellgestützte Analyse ist separat markiert. Böen und Datenzeit je Quelle. — = kein zeitnaher Wert.</p></details>'+liveDetailGroups(groups,live).map(parameterGroup).join('')+liveContextHTML(point,now,contextWasOpen)+'<button type="button" class="expert-shortcut" id="go-home-expert">Expertenanalyse öffnen <span>Alle vertikalen Profile, Scherungswerte und Gewitterparameter ›</span></button></section>'+modelComparison(point,now)+homeMapCards()+'<details class="hourly-info"><summary>ⓘ Datenquellen</summary><p class="demo-note">Quellen: DWD Open Data (SYNOP, RADOLAN RW / RY, HYMEC-NG; ICON-D2-RUC als modellgestützte Analyse; Radar-Rückfallquelle: Bright Sky / DWD RV), ECMWF IFS / AIFS Open Data (CC BY 4.0, © ECMWF), NOAA GFS; Daten gerastert und aufbereitet. Warnhinweise: automatische Basisstufen aus den Ortsprognosen, keine amtlichen Warnungen.</p></details>';
  deferHomeMaps();fetchLocationForecast(point);cachePointWeather(point);
  const goWarn=el('go-local-warning');if(goWarn)goWarn.onclick=()=>setPage('warnings');
  const expertShortcut=el('go-home-expert');if(expertShortcut)expertShortcut.onclick=()=>setPage('expert');
+ const modelContextButton=el('ruc-context-fetch');
+ if(modelContextButton)modelContextButton.onclick=async()=>{
+  const key=pointKey(point);liveContextOpenKey=key;modelContextButton.disabled=true;
+  const result=el('ruc-context-result');delete result.dataset.loaded;result.textContent='Aktuellen Modellkontext laden …';
+  const values=await requestLiveContext(point);
+  if(activePage!=='weather'||pointKey(homeLocationPoint(location))!==key)return;
+  // A normal weather refresh may have rebuilt the panel in the meantime.
+  const current=el('ruc-context-result'),button=el('ruc-context-fetch');
+  if(current){
+   current.textContent=values?liveContextDescription(point,Date.now()):'Kein aktueller Modellkontext für diesen Ort verfügbar.';
+   if(values)current.dataset.loaded='yes';
+   current.parentElement.open=true;
+  }
+  if(button)button.disabled=false;
+ };
  document.querySelectorAll('[data-load-model]').forEach(b=>b.onclick=async()=>{b.disabled=true;b.textContent='Lädt …';await fetchLocationTile(point,b.dataset.loadModel,'https://raw.githubusercontent.com/colinheinz07-spec/Wetter-App/generated-native-'+realModelFiles[b.dataset.loadModel]+'/');if(b.isConnected){b.disabled=false;b.textContent=locationRuns(b.dataset.loadModel,point).length?'Geladen':'Noch nicht verfügbar'}});
  const hourScroll=document.querySelector('#weather-left .hour-scroll');if(hourScroll)hourScroll.scrollLeft=oldScroll;
  document.querySelectorAll('#weather-right details.parameter-group').forEach((d,i)=>{if(i<openGroups.length)d.open=openGroups[i]});
