@@ -86,11 +86,26 @@ export async function auditModelStarts({scheduledMs,now,status}){
   } catch {return {...row,result:'history_unavailable'};}
  }));
 }
-export async function recoverModels({now,scheduledMs,status,dispatch,reserve,fetcher=fetch}){
+// The trial is a separate, explicit default-deny mode for one scheduled occurrence.
+// Any partially set, malformed or conflicting opt-in disables recovery; it never
+// falls through to the global flag. No HTTP request can create a trial.
+export function recoveryMode(env){
+ const workflow=env?.MODEL_RECOVERY_TRIAL_WORKFLOW, utc=env?.MODEL_RECOVERY_TRIAL_SLOT_UTC;
+ if(workflow===undefined&&utc===undefined)return env?.MODEL_RECOVERY_ENABLED==="true"?{only:null}:null;
+ if(env?.MODEL_RECOVERY_ENABLED!=="false"||typeof workflow!=="string"||
+    typeof utc!=="string"||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00Z$/.test(utc))return null;
+ const w=MODEL_WORKFLOWS.find(x=>x.name===workflow&&!x.monitorOnly),slot=Date.parse(utc);
+ if(!w||!Number.isFinite(slot)||new Date(slot).toISOString().replace(".000Z","Z")!==utc||
+    recoverySlot(w,slot+30*MIN)!==slot)return null;
+ return {only:{workflow,slot}};
+}
+
+export async function recoverModels({now,scheduledMs,status,dispatch,reserve,fetcher=fetch,only=null}){
  return Promise.allSettled(MODEL_WORKFLOWS.map(async w=>{
   const slot=recoverySlot(w,scheduledMs);if(slot===null)return {name:w.name,result:'not_due'};
   if(!timelyTick(scheduledMs,now))return {name:w.name,result:'outside_tick_window'};
   if(w.monitorOnly)return {name:w.name,result:'monitor_only'};
+  if(only&&(only.workflow!==w.name||only.slot!==slot))return {name:w.name,result:'outside_trial_scope'};
   const rows=await Promise.all(w.sources.filter(s=>!s.observeOnly).map(s=>inspectModelProduct(s,now,fetcher)));
   if(rows.some(x=>x.state==='unavailable'))return {name:w.name,result:'unknown_freshness'};
   if(!rows.some(x=>x.state==='stale'))return {name:w.name,result:'already_fresh'};

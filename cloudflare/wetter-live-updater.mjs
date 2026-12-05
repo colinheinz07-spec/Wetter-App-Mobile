@@ -1,4 +1,4 @@
-import { auditModelStarts, modelFreshness, recoverModels } from "./model-freshness.mjs";
+import { auditModelStarts, modelFreshness, recoverModels, recoveryMode } from "./model-freshness.mjs";
 import { reserveRecoverySlot } from "./model-recovery-lock.mjs";
 // Cloudflare Worker: dispatch the existing mobile weather data pipelines every 5 minutes.
 // The Python importers continue to run on GitHub Actions; the Worker does not claim to
@@ -84,9 +84,10 @@ async function executeTick(env, now = Date.now(), scheduledMs = now) {
   };
   const schedules = await auditModelStarts({scheduledMs,now,status:modelStatus});
   if (schedules.length) console.log("weather-model-schedule", JSON.stringify(schedules));
-  if (env.MODEL_RECOVERY_ENABLED === "true") {
+  const mode=recoveryMode(env);
+  if (mode) {
     const model = await recoverModels({
-      now, scheduledMs,
+      now, scheduledMs, only: mode.only,
       status: modelStatus,
       reserve: (name,slot) => reserveRecoverySlot(env.MODEL_RECOVERY_DB,name,slot),
       dispatch: name => github(env.GITHUB_TOKEN, `${encodeURIComponent(name)}/dispatches`, {
@@ -145,7 +146,7 @@ export default {
       const products = await modelFreshness();
       const available = products.every(x=>x.products.every(p=>p.state==="fresh"));
       return Response.json({status:available?"fresh":"degraded",checkedAt:new Date().toISOString(),
-        recoveryEnabled:env?.MODEL_RECOVERY_ENABLED==="true",recoveryLockConfigured:typeof env?.MODEL_RECOVERY_DB?.prepare==="function",products},
+        recoveryEnabled:recoveryMode(env)?.only===null,recoveryLockConfigured:typeof env?.MODEL_RECOVERY_DB?.prepare==="function",products},
         {status:available?200:503,headers:{"Cache-Control":"no-store"}});
     }
     return new Response("Not found", { status: 404 });

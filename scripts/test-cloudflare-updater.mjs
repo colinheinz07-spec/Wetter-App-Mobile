@@ -205,3 +205,24 @@ try {
  Date.now=savedNow;globalThis.fetch=savedFetch;console.log=savedLog;
 }
 console.log("PASS Worker due model checkpoint: one data-history GET and no model dispatch with recovery off");
+
+// Closed-by-default trial admission. A future valid configuration does not authorize an earlier tick.
+{
+ const {recoveryMode}=await import("../cloudflare/model-freshness.mjs");
+ const workflow="icon-hourly.yml",utc="2026-12-03T02:15:00Z";
+ const env={MODEL_RECOVERY_ENABLED:"false",MODEL_RECOVERY_TRIAL_WORKFLOW:workflow,MODEL_RECOVERY_TRIAL_SLOT_UTC:utc};
+ assert.deepEqual(recoveryMode(env),{only:{workflow,slot:Date.parse(utc)}});
+ assert.equal(recoveryMode({MODEL_RECOVERY_ENABLED:"false"}),null);
+ assert.deepEqual(recoveryMode({MODEL_RECOVERY_ENABLED:"true"}),{only:null});
+ for(const bad of [{...env,MODEL_RECOVERY_ENABLED:"true"},{...env,MODEL_RECOVERY_TRIAL_WORKFLOW:"native-maps.yml"},
+  {...env,MODEL_RECOVERY_TRIAL_SLOT_UTC:utc.replace(":15:",":16:")},{...env,MODEL_RECOVERY_TRIAL_SLOT_UTC:"2026-02-31T02:15:00Z"},
+  {...env,MODEL_RECOVERY_TRIAL_SLOT_UTC:undefined},{...env,MODEL_RECOVERY_TRIAL_SLOT_UTC:utc.replace("Z","+00:00")}])
+  assert.equal(recoveryMode(bad),null);
+ for(const offSlot of [slot-3*3600000,slot+3*3600000,slot+20*60000]){
+   const out=await recoverModels({now:offSlot,scheduledMs:offSlot,only:recoveryMode(env).only,
+     fetcher(){throw Error("out-of-scope fetch");},status(){throw Error("out-of-scope status");},
+     dispatch(){throw Error("out-of-scope POST");},reserve(){throw Error("out-of-scope reservation");}});
+   assert.ok(out.every(x=>x.status==="fulfilled"));
+ }
+ console.log("PASS exact workflow and UTC trial scope, invalid config fail closed, other slots perform no recovery");
+}
