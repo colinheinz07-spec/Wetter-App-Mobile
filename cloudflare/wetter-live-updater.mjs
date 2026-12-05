@@ -1,4 +1,4 @@
-import { auditModelStarts, modelFreshness, recoverModels, recoveryMode } from "./model-freshness.mjs";
+import { auditModelStarts, modelFreshness, nativeIfsLongHealth, recoverModels, recoveryMode } from "./model-freshness.mjs";
 import { reserveRecoverySlot } from "./model-recovery-lock.mjs";
 // Cloudflare Worker: dispatch the existing mobile weather data pipelines every 5 minutes.
 // The Python importers continue to run on GitHub Actions; the Worker does not claim to
@@ -24,12 +24,21 @@ function headers(token) {
   };
 }
 
+// The supplemental native IFS audit never competes for the last API headroom.
+let lowQuotaUntil=0;
+function observeGithubQuota(response){
+  const remaining=response.headers.get("x-ratelimit-remaining");
+  const reset=response.headers.get("x-ratelimit-reset");
+  if (remaining!==null && Number(remaining)<=100)
+    lowQuotaUntil=Math.max(lowQuotaUntil,Date.now()+60_000,(Number(reset)||0)*1000);
+}
 async function github(token, path, options = {}, repository = REPOSITORY) {
   const response = await fetch(`https://api.github.com/repos/${repository}/actions/workflows/` + path, {
     ...options,
     headers: { ...headers(token), ...options.headers },
     signal: AbortSignal.timeout(12000)
   });
+  observeGithubQuota(response);
   if (!response.ok) {
     // Never log authorization headers or the secret, including on failure.
     throw new Error(`GitHub API ${response.status} for ${path.split("?")[0]}`);
@@ -75,10 +84,11 @@ async function executeTick(env, now = Date.now(), scheduledMs = now) {
     if (r.status === "fulfilled") successes.push(r.value);
     else errors.push({ workflow: WORKFLOWS[i], error: String(r.reason?.message || r.reason) });
   });
-  // Only the five model schedule checkpoints query history. In a recovery
+  // Only due model schedule checkpoints query history. In a recovery
   // window identical status calls share the result, never doubling requests.
   const history = new Map();
-  const modelStatus = name => {
+  const modelStatus = (name, {supplemental=false}={}) => {
+    if (supplemental && Date.now()<lowQuotaUntil) throw Error("Supplemental model history skipped to preserve GitHub API quota");
     if (!history.has(name)) history.set(name, workflowStatus(name, env.GITHUB_TOKEN, MODEL_REPOSITORY, true).then(r=>r.runs));
     return history.get(name);
   };
@@ -143,9 +153,9 @@ export default {
     if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
     if (path === "/" || path === "/health") return health(env);
     if (path === "/health/models") {
-      const products = await modelFreshness();
+      const now=Date.now(),products = await modelFreshness(now);
       const available = products.every(x=>x.products.every(p=>p.state==="fresh"));
-      return Response.json({status:available?"fresh":"degraded",checkedAt:new Date().toISOString(),
+      return Response.json({status:available?"fresh":"degraded",checkedAt:new Date(now).toISOString(),nativeIfsLong:nativeIfsLongHealth(products,now),
         recoveryEnabled:recoveryMode(env)?.only===null,recoveryLockConfigured:typeof env?.MODEL_RECOVERY_DB?.prepare==="function",products},
         {status:available?200:503,headers:{"Cache-Control":"no-store"}});
     }
