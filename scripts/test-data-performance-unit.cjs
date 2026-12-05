@@ -157,6 +157,16 @@ vm.runInContext(chunk('const realModelFiles=','async function fetchRealModel')+`
  r('radarPhaseData.time=new Date(Date.now()-2*60000).toISOString();radarPhaseData.classes='+JSON.stringify(Buffer.from([7,7,7,7,7,7]).toString('base64'))+';const snowFrame=ownRadarObservation();ownRadarRaster(snowFrame)');
  assert.match(sample([8.01,50]).source,/OPERA/);assert.equal(r('ownRadarPixel(snowFrame,[8.01,50]).code'),7);
  assert.deepEqual(Array.from(new Uint8Array(r("radarWorkerPaint(snowFrame,'radar',ownRadarColors,RADAR_SOURCE_TOLERANCE_MS)"))),Array.from(pixels),'phase-paired worker and point map must agree');
+ for(const mode of ['types','snowfall']){
+  r(`ownRadarRaster(snowFrame,'${mode}')`);
+  assert.deepEqual(Array.from(new Uint8Array(r(`radarWorkerPaint(snowFrame,'${mode}',ownRadarColors,RADAR_SOURCE_TOLERANCE_MS)`))),Array.from(pixels),'worker and fallback must agree for '+mode);
+ }
+ const packed=JSON.stringify(JSON.stringify([pack([0,-32768,-32768]),pack([200,-32768,100])]));
+ const mutable=r(`(()=>{const packed=JSON.parse(${packed}),recent=Date.now(),out=[],src=[
+   {data:atob(packed[0]),time:recent,priority:1,factor:1},
+   {data:atob(packed[1]),time:recent-600000,priority:0,factor:1}
+  ];return [0,1,2].map(i=>{radarPackedSelection(src,i,300000,0,out);return [out[0],out[1]===recent,out[1]===0]})})()`);
+ assert.equal(JSON.stringify(mutable),JSON.stringify([[0,true,false],[null,false,true],[100,false,false]]),'reused pair preserves real dry, missing, and cell-specific freshest valid fallback');
  assert.equal(r("selectRadarSample([{time:Date.now()-60000,rate:2,priority:0},{time:Date.now()-9*60000,rate:1,priority:2}],{time:Date.now()-9*60000,code:7}).priority"),0,'an older out-of-tolerance intensity cannot replace a valid newer scan');
  r('radarPointData=null;radarPhaseData=null');assert.equal(sample([8.02,50]).rate,3);assert.match(r('ownRadarObservation().source'),/OPERA/);
  r('radarPointData='+JSON.stringify(packet(2,[100,200,50,25,400,100]))+';operaRadarData.time='+JSON.stringify(new Date(now-19*60000).toISOString())+';swissRadarData=null');
