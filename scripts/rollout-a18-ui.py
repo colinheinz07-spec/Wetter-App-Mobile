@@ -60,12 +60,19 @@ def run_git(*args):
     return subprocess.check_output(['git',*args],stderr=subprocess.DEVNULL)
 
 def public(path, version=None):
-    h={'Cache-Control':'no-cache','Accept-Encoding':'identity'}
+    h={'Cache-Control':'no-cache','Accept-Encoding':'identity',
+       'User-Agent':'WetterNah-Release-Check/1.0','Accept':'*/*'}
+    if path==CONFIG: h.update({'Origin':ORIGIN,'Accept':'application/json'})
     if version: h['Cloudflare-Workers-Version-Overrides']=WORKER+'="'+version+'"'
-    url=ORIGIN+path+'?a18-smoke='+secrets.token_hex(8)
-    with urlopen(Request(url,headers=h),timeout=10) as r:
-        require(r.status==200 and r.url.startswith(ORIGIN+'/'),'Smoke request unexpected: '+path)
-        return r.read(5_000_000)
+    url=ORIGIN+path+('?a18-smoke='+secrets.token_hex(8) if version else '')
+    try:
+        with urlopen(Request(url,headers=h),timeout=10) as r:
+            require(r.status==200 and r.url.startswith(ORIGIN+'/'),'Smoke request unexpected: '+path)
+            return r.read(5_000_000)
+    except HTTPError as e:
+        body=e.read(8192).decode('utf-8','replace').lower()
+        msg='; site challenge' if 'cf-mitigated' in e.headers or 'just a moment' in body else ''
+        raise RuntimeError('Public smoke GET '+path+' returned HTTP '+str(e.code)+msg) from None
 
 def matching(expected, version=None):
     for attempt in range(3):
