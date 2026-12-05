@@ -36,6 +36,7 @@ on:
       - 'scripts/test-radar-phase.cjs'
       - 'scripts/test-radar-destination.cjs'
       - 'scripts/test-forecast-period-details.cjs'
+      - 'scripts/test-local-profile-ground.cjs'
       - 'scripts/test-unified-hourly.cjs'
       - 'scripts/test-weather-audit.cjs'
       - 'scripts/test-hazard-data.cjs'
@@ -103,6 +104,7 @@ jobs:
       - run: node scripts/test-radar-destination.cjs
         if: success() || failure()
       - run: node scripts/test-forecast-period-details.cjs
+      - run: node scripts/test-local-profile-ground.cjs
         if: success() || failure()
       - run: node scripts/test-storm-tracking.cjs
         if: success() || failure()

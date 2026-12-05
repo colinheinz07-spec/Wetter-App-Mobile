@@ -2216,23 +2216,36 @@ function parameterAt(id,point,time,preferred,interval=0){
 // selected coordinate. Keep just one Int16 per field, never dozens of full grids.
 let pointProfile=null,pointProfileTask=null,pointProfileCheck=0,pointProfileKey='';
 const profileLevels=[1000,975,950,925,900,850,800,700,600,500,400,300,250,200,150,100];
+// A pressure field can have a numerical value even below the model surface.
+// Require pressure and height evidence from the very same model column.
+function profileLevelUsable(read,p){
+ const ps=read('ps'),ground=read('orog'),height=read('z'+p)*10;
+ return ps>400&&ps<1100&&p<ps&&Number.isFinite(ground)&&Number.isFinite(height)&&height>ground+10;
+}
+const localPressureDepends={tt:[850,500],ki:[850,700,500],thetae:[850],lapse:[850,500],lapse7:[700,500],s850500:[850,500],jet:[300],synoptic:[500],syn850:[850],syn500:[500]};
+function localProfileValue(frame,id,interval=0){
+ const pressure=/^(?:t|rh|q|z|u|v|windp|winddirp)(\d+)$/.exec(id);
+ const level=pressure&&Number(pressure[1]);
+ const required=profileLevels.includes(level)?[level]:Object.hasOwn(localPressureDepends,id)?localPressureDepends[id]:null;
+ if(required&&!required.every(p=>profileLevelUsable(k=>frameVal(frame,k),p)))return NaN;
+ return frameVal(frame,id,interval);
+}
 const profileFields=new Set(['s01','s03','s06','srh01','srh03','stormrel','lcl','lfc','el','cape','cin','li','thetae','lapse','lapse7','freezing','ehi03']);
 // Derive point diagnostics from ONE model, initialization, cell and time.
 // Height interpolation is vertical only; never interpolate model times.
-function calculateExpertProfile(read,terrain=NaN){
+function calculateExpertProfile(read){
  const out={},t=read('temp2'),td=read('dew'),speed=read('wind')/3.6,dir=read('winddir')*Math.PI/180;
- const ground=Number.isFinite(read('orog'))?read('orog'):terrain;
- const levels=profileLevels.map(p=>({p,z:read('z'+p)*10,t:read('t'+p),rh:read('rh'+p),u:read('u'+p),v:read('v'+p)}));
+ const ground=read('orog'),ps=read('ps');
+ const levels=profileLevels.filter(p=>profileLevelUsable(read,p)).map(p=>({p,z:read('z'+p)*10,t:read('t'+p),rh:read('rh'+p),u:read('u'+p),v:read('v'+p)}));
+ const pressureValue=(id,p)=>levels.find(l=>l.p===p)?.[id]??NaN;
  const e=(t,rh=100)=>rh/100*6.112*Math.exp(17.67*t/(t+243.5));
  const mixing=(p,t,rh)=>{const v=e(t,rh);return v>=0&&v<p ? .622*v/(p-v) : NaN};
  const theta=(p,t,rh)=>{const v=e(t,rh),r=mixing(p,t,rh),a=Math.log(v/6.112),d=243.5*a/(17.67-a)+273.15,k=t+273.15,tl=1/(1/(d-56)+Math.log(k/d)/800)+56;return rh>0&&rh<=100?(k*(1000/(p-v))**(2/7)*(k/tl)**(.28*r))*Math.exp((3036/tl-1.78)*r*(1+.448*r)):NaN};
- out.thetae=theta(850,read('t850'),read('rh850'));
- for(const [p,id] of [[850,'lapse'],[700,'lapse7']]){const dz=(read('z500')-read('z'+p))/100;out[id]=dz>0?(read('t'+p)-read('t500'))/dz:NaN}
+ out.thetae=theta(850,pressureValue('t',850),pressureValue('rh',850));
+ for(const [p,id] of [[850,'lapse'],[700,'lapse7']]){const dz=(pressureValue('z',500)-pressureValue('z',p))/1000;out[id]=dz>0?(pressureValue('t',p)-pressureValue('t',500))/dz:NaN}
  if(Number.isFinite(t)&&Number.isFinite(td)&&td<=t+.3)out.lcl=125*Math.max(0,t-td);
  if(!Number.isFinite(ground))return out;
- const above=levels.filter(l=>Number.isFinite(l.z)&&l.z>ground+10).map(l=>({...l,z:l.z-ground})).sort((a,b)=>a.z-b.z);
- let ps=read('ps');const first=above.find(l=>Number.isFinite(l.t));
- if(!Number.isFinite(ps)&&first&&Number.isFinite(t))ps=first.p*Math.exp(9.80665*first.z/(287.05*(273.15+(first.t+t)/2)));
+ const above=levels.map(l=>({...l,z:l.z-ground})).sort((a,b)=>a.z-b.z);
  const u0=Number.isFinite(read('u10'))?read('u10'):-speed*Math.sin(dir),v0=Number.isFinite(read('v10'))?read('v10'):-speed*Math.cos(dir);
  const winds=[{z:0,u:u0,v:v0},...above.filter(l=>Number.isFinite(l.u)&&Number.isFinite(l.v))];
  const at=(rows,z,key)=>{const hi=rows.findIndex(r=>r.z>=z);if(hi<0)return NaN;if(rows[hi].z===z)return rows[hi][key];if(!hi)return NaN;const a=rows[hi-1],b=rows[hi];return a[key]+(b[key]-a[key])*(z-a.z)/(b.z-a.z)};
@@ -2274,7 +2287,7 @@ function calculateExpertProfile(read,terrain=NaN){
 const profileCache=new WeakMap();
 function derivedExpertSample(frame,id){
  if(!frame||!profileFields.has(id)||frame.interpolated)return null;
- let cache=profileCache.get(frame.d);if(!cache){cache=new Map();profileCache.set(frame.d,cache)}const key=frame.hour+'/'+pointKey(frame.point);if(!cache.has(key)){let terrain=NaN;try{terrain=warningElevation(frame.point)}catch{}cache.set(key,calculateExpertProfile(k=>frameVal(frame,k),terrain));if(cache.size>40)cache.delete(cache.keys().next().value)}const result=cache.get(key);return {value:result[id]??NaN,absent:!!result[id+'Absent']};
+ let cache=profileCache.get(frame.d);if(!cache){cache=new Map();profileCache.set(frame.d,cache)}const key=frame.hour+'/'+pointKey(frame.point);if(!cache.has(key)){cache.set(key,calculateExpertProfile(k=>frameVal(frame,k)));if(cache.size>40)cache.delete(cache.keys().next().value)}const result=cache.get(key);return {value:result[id]??NaN,absent:!!result[id+'Absent']};
 }
 function derivedSurfaceSample(f,id){
  if(!['snowdepth','snowWater','snowDensity','rh2','wind100','snowline'].includes(id))return NaN;
@@ -2286,20 +2299,20 @@ function derivedSurfaceSample(f,id){
  if(id==='wind100')return Math.hypot(get('u100'),get('v100'))*3.6;
  if(id==='snowline'){
   const ground=get('orog');if(!Number.isFinite(ground))return NaN;
-  const rows=[{t:get('temp2'),rh:frameHumidity(f),z:ground},...profileLevels.map(p=>({t:get('t'+p),rh:get('rh'+p),z:get('z'+p)*10}))].filter(r=>Number.isFinite(r.z)&&r.z>=ground&&r.t>=-20&&r.t<=50&&r.rh>=5&&r.rh<=100).sort((a,b)=>a.z-b.z);
+  const rows=[{t:get('temp2'),rh:frameHumidity(f),z:ground},...profileLevels.filter(p=>profileLevelUsable(get,p)).map(p=>({t:get('t'+p),rh:get('rh'+p),z:get('z'+p)*10}))].filter(r=>Number.isFinite(r.z)&&r.z>=ground&&r.t>=-20&&r.t<=50&&r.rh>=5&&r.rh<=100).sort((a,b)=>a.z-b.z);
   const tw=(t,rh)=>t*Math.atan(.151977*Math.sqrt(Math.min(rh,99)+8.313659))+Math.atan(t+rh)-Math.atan(rh-1.676331)+.00391838*rh**1.5*Math.atan(.023101*rh)-4.686035;
   for(let i=1;i<rows.length;i++){const a=rows[i-1],b=rows[i],u=tw(a.t,a.rh),v=tw(b.t,b.rh);if(u>=0&&v<0&&b.z>a.z)return a.z+(b.z-a.z)*u/(u-v)}
  }return NaN;
 }
 function currentParameterAt(id,point,now,preferred,interval=0){
- if(id==='hail'){for(const d of pointRuns('ICON-D2-RUC',point)){if(now-Date.parse(d.run)>6*HOUR_MS)continue;const h=d.hours.filter(h=>mapLeadTime(d,h)<=now).at(-1),time=mapLeadTime(d,h);if(!Number.isFinite(time)||now-time>2*HOUR_MS)continue;const frame={d,hour:h,time,point},value=frameVal(frame,id);if(Number.isFinite(value))return {frame,value};}return {frame:null,value:NaN};}
+ if(id==='hail'){for(const d of pointRuns('ICON-D2-RUC',point)){if(now-Date.parse(d.run)>6*HOUR_MS)continue;const h=d.hours.filter(h=>mapLeadTime(d,h)<=now).at(-1),time=mapLeadTime(d,h);if(!Number.isFinite(time)||now-time>2*HOUR_MS)continue;const frame={d,hour:h,time,point},value=localProfileValue(frame,id);if(Number.isFinite(value))return {frame,value};}return {frame:null,value:NaN};}
  const native=pointProfile&&pointProfile.point.every((x,i)=>x===point?.[i])&&pointProfile.time<=now&&now-pointProfile.time<=6*HOUR_MS&&now-Date.parse(pointProfile.d.run)<=modelAgeLimit(pointProfile.d.model)*HOUR_MS?pointProfile:null;
  // Preserve the original time and source of every individual value.
  const frames=[native,preferred,...forecastPriority.map(model=>currentGridFrame(point,now,[model]))].filter(Boolean);
- for(const frame of frames){if(frame.time>now)continue;const value=frameVal(frame,id,interval);if(Number.isFinite(value))return {frame,value};}
+ for(const frame of frames){if(frame.time>now)continue;const value=localProfileValue(frame,id,interval);if(Number.isFinite(value))return {frame,value};}
  // Optional diagnostics may be provided every 3/6 h even when the base
  // products are hourly. Search valid past samples instead of inventing them.
- for(const model of forecastPriority)for(const d of [...quickRuns(model,point),...locationRuns(model,point)]){const run=Date.parse(d.run);if(now-run>modelAgeLimit(model)*HOUR_MS)continue;for(const h of d.hours.filter(h=>run+h*HOUR_MS<=now&&run+h*HOUR_MS>=now-6*HOUR_MS).reverse()){const frame={d,hour:h,time:run+h*HOUR_MS,point},value=frameVal(frame,id,interval);if(Number.isFinite(value))return {frame,value};if(profileFields.has(id)||['snowdepth','snowWater','snowDensity','snowline','rh2','wind100'].includes(id))frames.push(frame);}}
+ for(const model of forecastPriority)for(const d of [...quickRuns(model,point),...locationRuns(model,point)]){const run=Date.parse(d.run);if(now-run>modelAgeLimit(model)*HOUR_MS)continue;for(const h of d.hours.filter(h=>run+h*HOUR_MS<=now&&run+h*HOUR_MS>=now-6*HOUR_MS).reverse()){const frame={d,hour:h,time:run+h*HOUR_MS,point},value=localProfileValue(frame,id,interval);if(Number.isFinite(value))return {frame,value};if(profileFields.has(id)||['snowdepth','snowWater','snowDensity','snowline','rh2','wind100'].includes(id))frames.push(frame);}}
  for(const frame of frames){if(frame.time>now)continue;const surface=derivedSurfaceSample(frame,id);if(Number.isFinite(surface))return {frame,value:surface,derived:true};const derived=derivedExpertSample(frame,id);if(derived&&(Number.isFinite(derived.value)||derived.absent))return {frame,...derived,derived:true};}
  return {frame:null,value:NaN};
 }
@@ -5313,7 +5326,7 @@ document.addEventListener('pointerdown',e=>{if(!el('map-search').contains(e.targ
 el('expert-open-map').addEventListener('click',()=>openMapLayer('ki'));
 const expertMapLinks={'SBCAPE':'cape','MLCAPE':'mlcape','MUCAPE':'mucape','SBCIN':'cin','MLCIN':'mlcin','K-Index':'ki','Lifted Index':'li','Total Totals (TT)':'tt','DCAPE':'dcape','Scherung 0–1 km':'s01','Scherung 0–3 km':'s03','Scherung 0–6 km':'s06','SRH 0–1 km':'srh01','SRH 0–3 km':'srh03','Jet (300 hPa)':'jet','T 850 hPa':'t850','T 700 hPa':'t700','T 500 hPa':'t500','Theta-e 850 hPa':'thetae','LCL':'lcl','LFC':'lfc','EL':'el','Lapse Rate 850–500 hPa':'lapse','Lapse Rate 700–500 hPa':'lapse7','Geopotential 500 hPa':'z500','PWAT':'pwat','Rel. Feuchte 850 hPa':'rh850','Rel. Feuchte 700 hPa':'rh700','Rel. Feuchte 500 hPa':'rh500','QPF 24 h':'rain24','Konvektive QPF':'conv','Stratiforme QPF':'strat'};
 Object.assign(expertMapLinks,{'Supercell Composite (SCP)':'scp','Significant Tornado (STP)':'stp','Significant Hail (SHIP)':'ship','Potenzielle Hagelgröße':'hail','Downburst / Microburst':'downburst','MUCIN':'mucin','Nullgradgrenze':'freezing','Scherung 850–500 hPa':'s850500','LCL (Näherung)':'lclApprox','Energy Helicity Index (EHI 0–3 km)':'ehi03','Ideale Abwindgeschwindigkeit':'dcapeSpeed','Storm-relative Wind':'stormrel'});
-const expertDerivedDescriptions={scp:'MUCAPE × effektive SRH × effektive Scherung · Rechtsläufer',stp:'MLCAPE, MLCIN, MLLCL, effektive SRH/Scherung',ship:'MU-Luftpaket, Temperaturprofil und 0–6-km-Scherung · NOAA NSHARP',downburst:'WMSI · feuchte Downburst-Umgebung, keine Böengeschwindigkeit',dcape:'Gesättigtes Abwindpaket · Druckflächenprofil',hail:'DWD DEMAX_HAIL_S · modellierter maximaler Durchmesser',s850500:'Vektordifferenz der Druckflächen, nicht 0–6 km AGL',lclApprox:'Näherung 125 × (T − Td), keine exakte Paketberechnung',ehi03:'MLCAPE × SRH 0–3 km / 160000; kein Tornadonachweis',dcapeSpeed:'Ideale Energieumwandlung, keine Böenprognose',rain24:'24 h bis zur Modellgültigkeitszeit (rückblickend)',conv:'Letzte 24 Modellstunden',strat:'Letzte 24 Modellstunden'};
+const expertDerivedDescriptions={tt:'Aus Druckflächen berechnet · Näherung',ki:'Aus Druckflächen berechnet · Näherung',thetae:'Aus Temperatur und Feuchte der Druckfläche berechnet · Näherung',scp:'MUCAPE × effektive SRH × effektive Scherung · Rechtsläufer',stp:'MLCAPE, MLCIN, MLLCL, effektive SRH/Scherung',ship:'MU-Luftpaket, Temperaturprofil und 0–6-km-Scherung · NOAA NSHARP',downburst:'WMSI · feuchte Downburst-Umgebung, keine Böengeschwindigkeit',dcape:'Gesättigtes Abwindpaket · Druckflächenprofil',hail:'DWD DEMAX_HAIL_S · modellierter maximaler Durchmesser',s850500:'Vektordifferenz der Druckflächen, nicht 0–6 km AGL',lclApprox:'Näherung 125 × (T − Td), keine exakte Paketberechnung',ehi03:'MLCAPE × SRH 0–3 km / 160000; kein Tornadonachweis',dcapeSpeed:'Ideale Energieumwandlung, keine Böenprognose',rain24:'24 h bis zur Modellgültigkeitszeit (rückblickend)',conv:'Letzte 24 Modellstunden',strat:'Letzte 24 Modellstunden'};
 const parameterExplanations={
  cape:'SBCAPE (Surface-Based CAPE) beschreibt die Auftriebsenergie eines vom Boden aufsteigenden Luftpakets. Je höher der Wert, desto kräftiger können sich Schauer und Gewitter entwickeln. Auslösung, Feuchte und Windscherung müssen ebenfalls betrachtet werden.',
  mlcape:'MLCAPE ist die Auftriebsenergie eines über die untere Luftschicht gemittelten Luftpakets. Sie beschreibt das Potenzial für kräftige Aufwinde, auch wenn die bodennahen Bedingungen schwanken. Hohe Werte allein garantieren kein Gewitter.',
@@ -5435,7 +5448,7 @@ for(const lev of extraPressureLevels){
   ['Spezifische Feuchte '+lev+' hPa','q'+lev,'g/kg']
  ]){
   expertMapLinks[label]=id;
-  extraPressureGroup[2].push([label,'—',unit,'Nur anzeigen, wenn das gewählte Modell diese Druckfläche liefert']);
+  extraPressureGroup[2].push([label,'—',unit,'Nur aus einer Modellspalte mit belegter Höhe über Modellgelände']);
  }
 }
 expertGroups[3][2].push(['Schneewasseräquivalent (SWE)','—','mm','Wasseräquivalent der Schneedecke'],['Schneedichte','—','kg/m³','Modellfeld']);
