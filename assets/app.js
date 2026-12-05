@@ -4459,27 +4459,26 @@ function drawOwnRadarSymbols(ctx,b,frame,mode='radar'){
  }ctx.restore();return count;
 }
 let radarRasterJob=null,radarRasterWorker=null,radarWorkerFailed=false,radarWarmTimer=null;
-// Same synchronized-phase selection in point lookup and both raster paths.
-function radarPackedSelection(sources,i,phaseCode,phaseTime,tolerance,defaultTime){
- let latest=-Infinity,priority=Infinity,pairPriority=Infinity,rate=NaN,time=defaultTime,pairRate=NaN,pairTime=NaN;
- for(const s of sources){const v=(s.data.charCodeAt(i*2)|(s.data.charCodeAt(i*2+1)<<8))<<16>>16;if(v<0)continue;if(latest===-Infinity)latest=s.time;if(latest-s.time>tolerance)break;
+// Keep the newest eligible intensity and prefer its highest-priority source.
+function radarPackedSelection(sources,i,tolerance,defaultTime,out){
+ let latest=-Infinity,priority=Infinity,rate=NaN,time=defaultTime;
+ const offset=i*2;
+ for(const s of sources){const v=(s.data.charCodeAt(offset)|(s.data.charCodeAt(offset+1)<<8))<<16>>16;if(v<0)continue;if(latest===-Infinity)latest=s.time;if(latest-s.time>tolerance)break;
   if(s.priority<priority){rate=v*s.factor;time=s.time;priority=s.priority}
-  if(phaseCode>=2&&phaseCode<=10&&v>0&&Math.abs(s.time-phaseTime)<=300000&&s.priority<pairPriority){pairRate=v*s.factor;pairTime=s.time;pairPriority=s.priority}
  }
- return [rate,time]; // Same intensity-selection rule as point lookup.
+ out[0]=rate;out[1]=time;
 }
 // The worker receives only the fields needed for this image, not whole model runs.
 function radarWorkerPaint(frame,mode,colors,tolerance){
  const g=frame.grid,n=g.nx*g.ny,pixels=new Uint32Array(n),palette={};
  for(const [code,cs] of Object.entries(colors))palette[code]=cs.map(hex=>{const v=parseInt(hex.slice(1),16);return new Uint32Array(new Uint8Array([v>>16,v>>8&255,v&255,224]).buffer)[0]});
- const missing=new Uint32Array(new Uint8Array([100,110,125,65]).buffer)[0];
  const sources=frame.rateSources?.map(s=>({data:atob(s.amount),factor:s.rateFactor*s.grid.scale,time:s.time,priority:s.priority??2})),amount=!sources&&frame.amount?atob(frame.amount):null,classes=frame.classes?atob(frame.classes):null;
  if((amount&&amount.length!==n*2)||(classes&&classes.length!==n)||sources?.some(s=>s.data.length!==n*2))throw Error('Invalid raster');
- const transported=frame.transport?atob(frame.transport.classes):null;
+ const transported=frame.transport?atob(frame.transport.classes):null,advect=!!frame.advection,defaultTime=frame.advection?.baseTime??frame.time,selection=sources?[]:null;
  for(const m of frame.models||[])m.cells=new Uint8Array(m.d.grid.nx*m.d.grid.ny);
  for(let y=0;y<g.ny;y++)for(let x=0;x<g.nx;x++){
-  const i=radarAdvectedIndex(frame,x,y),out=(g.ny-1-y)*g.nx+x;if(i<0)continue;let rate=NaN,time=frame.advection?.baseTime??frame.time;
-  if(sources)[rate,time]=radarPackedSelection(sources,i,classes?.charCodeAt(i),frame.phaseTime,tolerance,frame.advection?.baseTime??frame.time);
+  const i=advect?radarAdvectedIndex(frame,x,y):y*g.nx+x,out=(g.ny-1-y)*g.nx+x;if(i<0)continue;let rate=NaN,time=defaultTime;
+  if(sources){radarPackedSelection(sources,i,tolerance,defaultTime,selection);rate=selection[0];time=selection[1]}
   else if(amount){const v=(amount.charCodeAt(i*2)|amount.charCodeAt(i*2+1)<<8)<<16>>16;if(v>=0)rate=v*g.scale*(frame.rateFactor??12)}
   if(!Number.isFinite(rate))continue;if(!(rate>0))continue;
   let code=classes&&Math.abs(time-frame.phaseTime)<=300000?classes.charCodeAt(i):255;
@@ -4512,23 +4511,22 @@ function ownRadarRaster(frame,mode='radar'){
  const im=ctx.createImageData(g.nx,g.ny),pixels=new Uint32Array(im.data.buffer);
  // Build the RGBA lookup using typed arrays (native byte order).
  const palette={};for(const [code,colors] of Object.entries(ownRadarColors))palette[code]=colors.map(hex=>{const v=parseInt(hex.slice(1),16),b=new Uint8Array([v>>16,(v>>8)&255,v&255,224]);return new Uint32Array(b.buffer)[0]});
- const missingColor=new Uint32Array(new Uint8Array([100,110,125,65]).buffer)[0];
  const sources=frame.rateSources?.map(s=>({data:atob(s.amount),factor:s.rateFactor*s.grid.scale,time:s.time,priority:s.priority??2})),amount=!sources&&frame.amount?atob(frame.amount):null,classes=frame.classes?atob(frame.classes):null;
  if((amount&&amount.length!==n*2)||(classes&&classes.length!==n)||sources?.some(s=>s.data.length!==n*2))return null;
  // Packets are south-to-north; canvas rows are north-to-south.
- const transported=frame.transport?atob(frame.transport.classes):null;
+ const transported=frame.transport?atob(frame.transport.classes):null,advect=!!frame.advection,defaultTime=frame.advection?.baseTime??frame.time,selection=sources?[]:null;
  const paintRows=(start,end)=>{for(let y=start;y<end;y++){let out=(g.ny-1-y)*g.nx;for(let x=0;x<g.nx;x++,out++){
-  const i=radarAdvectedIndex(frame,x,y);if(i<0)continue;let rate=NaN,sampleTime=frame.advection?.baseTime??frame.time;
-  if(sources)[rate,sampleTime]=radarPackedSelection(sources,i,classes?.charCodeAt(i),frame.phaseTime,RADAR_SOURCE_TOLERANCE_MS,frame.advection?.baseTime??frame.time);
+  const i=advect?radarAdvectedIndex(frame,x,y):y*g.nx+x;if(i<0)continue;let rate=NaN,sampleTime=defaultTime;
+  if(sources){radarPackedSelection(sources,i,RADAR_SOURCE_TOLERANCE_MS,defaultTime,selection);rate=selection[0];sampleTime=selection[1]}
   else if(amount){const v=(amount.charCodeAt(i*2)|(amount.charCodeAt(i*2+1)<<8))<<16>>16;if(v>=0)rate=v*g.scale*(frame.rateFactor??12)}
-  let code=classes&&Math.abs(sampleTime-frame.phaseTime)<=5*60000?classes.charCodeAt(i):255;
   // A measured dry cell or a gap is never turned into precipitation by a
   // different network's phase classification, even at the same timestamp.
   if(!Number.isFinite(rate))continue;
   if(!(rate>0))continue;
-  if(rate>0&&(code===0||code===1||code===255))code=transportedRadarPhase(frame,x,y,frame.observationOnly?1:radarModelPhase(frame.models,g.west+x*g.step,g.south+y*g.step),transported);
-  if(mode==='snowfall'&&![6,7].includes(code))continue;
-  const color=palette[code]||palette[1],tier=mode==='types'?2:rate>0?ownRadarTier(rate):0;
+  let code=classes&&Math.abs(sampleTime-frame.phaseTime)<=5*60000?classes.charCodeAt(i):255;
+  if(code===0||code===1||code===255)code=transportedRadarPhase(frame,x,y,frame.observationOnly?1:radarModelPhase(frame.models,g.west+x*g.step,g.south+y*g.step),transported);
+  if(mode==='snowfall'&&code!==6&&code!==7)continue;
+  const color=palette[code]||palette[1],tier=mode==='types'?2:ownRadarTier(rate);
   pixels[out]=color[tier];
  }}};
  const finish=()=>{ctx.putImageData(im,0,0);
