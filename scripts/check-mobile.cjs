@@ -111,3 +111,15 @@ console.log('PASS: full app JS, all 66 weather glyphs, light/dark CSS and contra
 require('./test-forecast-period-details.cjs');
 require('./test-unified-hourly.cjs');
 
+const balanceStart=source.indexOf('function actualAmount('),balanceEnd=source.indexOf('\n',source.indexOf('function balancePanel(',balanceStart));
+assert.ok(balanceStart>0&&balanceEnd>balanceStart);
+const balanceRender=vm.runInNewContext(source.slice(balanceStart,balanceEnd)+'\n(balancePanel)',{
+ temperatureText:v=>String(v),quantityRange:()=> '—',localTime:()=> '14:00'
+});
+const balanceWithValues=balanceRender({actualHi:{temperature:2.1,kind:'direct'},actualLo:{temperature:-1.59,kind:'estimate'}});
+assert.match(balanceWithValues,/Höchster verfügbarer Ortswert<b>2\.1 °C · Stationsmessung/);
+assert.match(balanceWithValues,/Tiefster verfügbarer Ortswert<b>-1\.59 °C · Lokale Schätzung/);
+assert.match(balanceRender({}),/Tiefster verfügbarer Ortswert<b>Keine Daten/);
+assert.doesNotMatch(html,/Wetterwerte weiterhin Demo/);
+for(const model of ['icon-d2','icon-eu']) assert.ok(source.includes('https://opendata.dwd.de/weather/nwp/v1/m/'+model+'/'));
+console.log('PASS: daily balance distinguishes measured and estimated extrema, missing data and actual source links');
