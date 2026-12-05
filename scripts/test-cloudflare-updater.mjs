@@ -226,3 +226,68 @@ console.log("PASS Worker due model checkpoint: one data-history GET and no model
  }
  console.log("PASS exact workflow and UTC trial scope, invalid config fail closed, other slots perform no recovery");
 }
+
+// The native IFS schedule uses :17, independently of other native maps (:25).
+{
+ const {nativeIfsLongHealth}=await import("../cloudflare/model-freshness.mjs");
+ const t=Date.parse("2026-12-05T16:50:00Z");
+ let reads=[];
+ const inspect=(scheduledMs,now,runs=[])=>auditModelStarts({scheduledMs,now,status:async(name,options)=>{
+  reads.push({name,options});return runs;
+ }});
+ let r=await inspect(t,t,[{event:"workflow_dispatch",created_at:"2026-12-05T16:31:00Z"}]);
+ assert.equal(r.length,1);
+ assert.deepEqual(reads,[{name:"native-maps.yml",options:{supplemental:true}}]);
+ assert.equal(r[0].expectedLane,"ifs-long");
+ assert.equal(r[0].evidence,"event_and_start_window_only");
+ assert.equal(r[0].expectedAt,"2026-12-05T16:17:00.000Z");
+ assert.equal(r[0].deadlineAt,"2026-12-05T16:47:00.000Z");
+ assert.equal(r[0].result,"other_trigger_in_window");
+ r=await inspect(t,t,[{event:"schedule",created_at:"2026-12-05T16:48:00Z"}]);
+ assert.equal(r[0].result,"no_start_within_30_min"); // late scheduled start is not on time
+ r=await inspect(t,t,[{event:"workflow_dispatch",created_at:"2026-12-05T16:20:00Z"},{event:"schedule",created_at:"2026-12-05T16:47:00Z"}]);
+ assert.equal(r[0].result,"scheduled_started");
+ assert.equal(r[0].firstTrigger,"schedule");
+ reads=[];
+ assert.deepEqual(await inspect(t-3*60000,t-3*60000),[]);
+ assert.deepEqual(await inspect(t,t+5*60000),[]);
+ assert.deepEqual(reads,[]);
+ const day=Date.parse("2026-12-05T00:00:00Z");
+ const all=(await Promise.all(Array.from({length:288},(_,i)=>inspect(day+i*300000,day+i*300000)))).flat();
+ const sameDayNative=all.filter(x=>x.workflow==="native-maps.yml");
+ assert.equal(sameDayNative.length,8);
+ assert.deepEqual(sameDayNative.filter(x=>x.expectedLane==="ifs-long").map(x=>x.expectedAt.slice(11,16)),["04:17","10:17","16:17","22:17"]);
+ assert.deepEqual(sameDayNative.filter(x=>x.expectedLane==="other-native-products").map(x=>x.expectedAt.slice(11,16)),["01:25","07:25","13:25","19:25"]);
+ assert.equal(reads.filter(r=>r.options?.supplemental===true).length,4);
+ assert.equal(check(await recoverModels({now:t,scheduledMs:t,fetcher:unexpectedlyCalled,status:unexpectedlyCalled,dispatch:unexpectedlyCalled,reserve:unexpectedlyCalled}),"native-maps.yml"),"not_due");
+ const products=[{workflow:"native-maps.yml",products:[
+  {path:"generated-native-ifs/index.json",run:"2026-12-04T12:00:00Z",state:"stale",maxLeadHours:240},
+  {path:"generated-native-ifs/point-index.json",state:"unavailable"},
+  {path:"generated-native-ifs-de/index.json",run:"2026-12-05T00:00:00Z",state:"fresh",maxLeadHours:360}
+ ]}];
+ const iface=nativeIfsLongHealth(products,t);
+ assert.equal(iface.sourceReadiness,"not_probed");
+ assert.equal(iface.dispatch,"monitor_only");
+ assert.equal(iface.expectedRun,"2026-12-05T00:00:00.000Z");
+ assert.deepEqual(iface.products.map(x=>[x.product,x.state]),[["global-map","behind_expected_cycle"],["global-points","unavailable"],["germany-map","current"]]);
+ assert.equal(nativeIfsLongHealth(products,Date.parse("2026-01-01T04:50:00Z")).expectedRun,"2025-12-31T12:00:00.000Z");
+ assert.equal(nativeIfsLongHealth(products,Date.parse("2026-12-05T22:17:00Z")).expectedRun,"2026-12-05T12:00:00.000Z");
+}
+{
+ // Integration: normal worker work continues; supplemental GET is omitted as
+ // soon as an existing response signals low API quota.
+ const t=Date.parse("2026-12-05T16:50:00Z"),requests=[],logs=[];
+ try {
+  Date.now=()=>t;console.log=(label,v)=>logs.push({label,rows:v?JSON.parse(v):[]});
+  globalThis.fetch=async (url,options)=>{
+   requests.push({url,method:options.method??"GET"});
+   if(options.method==="POST")return new Response(null,{status:204});
+   return Response.json({workflow_runs:[]},{headers:{"x-ratelimit-remaining":"40","x-ratelimit-reset":String(t/1000+120)}});
+  };
+  await worker.scheduled({scheduledTime:t},{GITHUB_TOKEN:token,MODEL_RECOVERY_ENABLED:"false"});
+  assert.equal(requests.filter(x=>x.method==="POST").length,4);
+  assert.equal(requests.filter(x=>x.url.includes("/Wetter-App/actions/")).length,0);
+  assert.equal(logs.find(x=>x.label==="weather-model-schedule").rows[0].result,"history_unavailable");
+ }finally{Date.now=savedNow;globalThis.fetch=savedFetch;console.log=savedLog;}
+}
+console.log("PASS native IFS monitoring: four precise UTC audits, no extra manifest probes, quota guard, read-only products and schedule/history distinction");

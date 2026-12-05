@@ -2,6 +2,14 @@
 // The input observations below describe published runs, not Actions success.
 const RAW='https://raw.githubusercontent.com/colinheinz07-spec/Wetter-App/';
 const MIN=60_000, HOUR=60*MIN;
+// The Data repo runs only the two native 0.1° IFS jobs at these slots.
+const NATIVE_IFS_LONG={name:'native-maps.yml',hours:[4,10,16,22],minute:17,scheduleLane:'ifs-long',supplemental:true};
+const NATIVE_IFS_PATHS={
+ 'generated-native-ifs/index.json':'global-map',
+ 'generated-native-ifs/point-index.json':'global-points',
+ 'generated-native-ifs-de/index.json':'germany-map'
+};
+const TICK=5*MIN;
 const ICON_HOURS=[2,5,8,11,14,17,20,23];
 const point=(model,maxHours)=>({model,path:`generated-points-${model}/point-index.json`,maxHours,minLeadHours:27});
 const hourly=(model,maxHours)=>({model,path:`main/data/${model}-hourly.meta.json`,maxHours,minLeadHours:27,compact:true});
@@ -18,7 +26,7 @@ export const MODEL_WORKFLOWS=[
  {name:'gfs-data.yml',hours:[4,10,16,22],minute:5,sources:[compact('gfs',16)]},
  // Production triggers currently use separate workflow-concurrency groups.
  // Observe this wide matrix but do not add a competing recovery event.
- {name:'native-maps.yml',hours:[1,7,13,19],minute:25,monitorOnly:true,sources:[
+ {name:'native-maps.yml',hours:[1,7,13,19],minute:25,monitorOnly:true,scheduleLane:'other-native-products',sources:[
   native('icon-d2',10,48),native('icon-eu',12,120),native('ifs',19,360),native('gfs',16,384),
   native('ifs',19,240,''),native('gfs',16,240,''),
   native('ifs',19,240,'','point-index.json'),native('gfs',16,240,'','point-index.json'),
@@ -50,6 +58,26 @@ export async function inspectModelProduct(source,now=Date.now(),fetcher=fetch){
 export async function modelFreshness(now=Date.now(),fetcher=fetch){
  return Promise.all(MODEL_WORKFLOWS.map(async x=>({workflow:x.name,products:await Promise.all(x.sources.map(s=>inspectModelProduct(s,now,fetcher)))})));
 }
+// Account only for cycles whose primary start is due. 04:17/16:17 retry
+// the previous 12Z/same-day 00Z cycle, never invent a newer expected run.
+export function nativeIfsLongHealth(workflows,now){
+ const cycle=new Date(now);
+ if(!Number.isFinite(cycle.getTime()))return null;
+ const hour=cycle.getUTCHours(),minute=cycle.getUTCMinutes();
+ if(hour>22||(hour===22&&minute>=17))cycle.setUTCHours(12,0,0,0);
+ else if(hour>10||(hour===10&&minute>=17))cycle.setUTCHours(0,0,0,0);
+ else cycle.setUTCHours(-12,0,0,0);
+ const target=cycle.getTime(),published=workflows.find(w=>w.workflow===NATIVE_IFS_LONG.name)?.products??[];
+ const products=Object.entries(NATIVE_IFS_PATHS).map(([path,product])=>{
+  const checked=published.find(p=>p.path===path),run=Date.parse(checked?.run);
+  return {product,path,publishedRun:checked?.run??null,
+   state:!Number.isFinite(run)||checked.state==='unavailable'?'unavailable':
+    run<target?'behind_expected_cycle':checked.state==='stale'?'stale':'current',
+   maxLeadHours:checked?.maxLeadHours??null};
+ });
+ return {dispatch:'monitor_only',expectedRun:cycle.toISOString(),
+  sourceReadiness:'not_probed',products};
+}
 // GitHub has 30 minutes to start the intended schedule. Use the scheduled
 // tick rather than arrival wall time so a delayed cron event keeps its slot.
 export function recoverySlot(workflow,scheduledMs){
@@ -62,16 +90,23 @@ export function recoverySlot(workflow,scheduledMs){
 const timelyTick=(scheduledMs,now)=>Number.isFinite(scheduledMs)&&Number.isFinite(now)&&
  now>=scheduledMs&&now-scheduledMs<5*MIN;
 export async function auditModelStarts({scheduledMs,now,status}){
+ if(!timelyTick(scheduledMs,now))return [];
  const due=MODEL_WORKFLOWS.flatMap(w=>{
   const slot=recoverySlot(w,scheduledMs);
-  // A delayed/replayed Worker tick must not reclassify an old interval.
-  return slot!==null&&timelyTick(scheduledMs,now)?[{w,slot}]:[];
+  return slot!==null?[{w,slot}]:[];
  });
+ // The :17 schedule has until :47 to start. Audit at the first actual
+ // five-minute Worker tick, :50, but keep the evidence cutoff at :47.
+ const auditDelay=Math.ceil((NATIVE_IFS_LONG.minute*MIN+30*MIN)/TICK)*TICK-NATIVE_IFS_LONG.minute*MIN;
+ const ifsSlot=scheduledMs-auditDelay, ifsAt=new Date(ifsSlot);
+ if(ifsSlot%MIN===0&&ifsAt.getUTCMinutes()===NATIVE_IFS_LONG.minute&&NATIVE_IFS_LONG.hours.includes(ifsAt.getUTCHours()))
+  due.push({w:NATIVE_IFS_LONG,slot:ifsSlot});
  return Promise.all(due.map(async ({w,slot})=>{
   const row={workflow:w.name,expectedAt:new Date(slot).toISOString(),
-   deadlineAt:new Date(slot+30*MIN).toISOString()};
+   deadlineAt:new Date(slot+30*MIN).toISOString(),
+   ...(w.scheduleLane?{expectedLane:w.scheduleLane,evidence:'event_and_start_window_only'}:{})};
   try {
-   const runs=await status(w.name);
+   const runs=w.supplemental?await status(w.name,{supplemental:true}):await status(w.name);
    if(!Array.isArray(runs)||runs.some(r=>!r||!Number.isFinite(Date.parse(r.created_at))||
       Date.parse(r.created_at)>now||typeof r.event!=='string'))return {...row,result:'unknown_run_history'};
    const inSlot=runs.filter(r=>Date.parse(r.created_at)>=slot&&Date.parse(r.created_at)<=slot+30*MIN);
