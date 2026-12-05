@@ -2,6 +2,12 @@
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 const path=require('node:path');
+const source=require('node:fs').readFileSync(path.join(process.cwd(),'assets/app.js'),'utf8');
+const rangeStart=source.indexOf('const forecastTempBands='),rangeEnd=source.indexOf('function dayRow(',rangeStart);
+assert.ok(rangeStart>=0&&rangeEnd>rangeStart);
+const {forecastTemperature,dayTemperatureRange}=require('node:vm').runInNewContext(source.slice(rangeStart,rangeEnd)+'\n({forecastTemperature,dayTemperatureRange})');
+const rangeCases=[[3,7],[3,3],[7,3],[NaN,7],[3,NaN],[-12,23]].map(([low,high])=>forecastTemperature(low,'low',false,'Nachtminimum')+dayTemperatureRange(low,high,3,4)+forecastTemperature(high,'high',false,'Tageshöchstwert'));
+
 (async()=>{
  const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
  let errors=[],failures=[];
@@ -37,6 +43,31 @@ const path=require('node:path');
   const firstDay=page.locator('.real-day[data-day="0"]');
   await firstDay.click();
   assert.equal(await firstDay.getAttribute('aria-expanded'),'true');
+  assert.equal(await firstDay.locator('.forecast-water-equivalent').count(),1);
+  assert.match(await firstDay.locator('.forecast-water-equivalent').innerText(),/^Gesamt:/);
+  const alignment=await page.evaluate(cases=>{
+   const row=document.querySelector('.real-day'), measures=[],base=window.innerWidth;
+   for (const markup of cases) {
+    row.querySelector('.tempgroup').innerHTML=markup;
+    const [l,track,h]=row.querySelector('.tempgroup').children;
+    const rect=e=>{const r=e.getBoundingClientRect();return [r.left,r.right]};
+    const f=track.querySelector('.range-fill');
+    measures.push({track:rect(track),low:rect(l),high:rect(h),hasPoint:f?.classList.contains('range-point')??false,visible:getComputedStyle(track).visibility,fill:f?rect(f):null,overflow:document.documentElement.scrollWidth>base+3});
+   }
+   return measures;
+  },rangeCases);
+  assert.equal(alignment[1].hasPoint,true,'Equal forecasts need a visible marker');
+  assert.equal(alignment[2].visible,'visible','Separate daytime/night extremes can be inverted');
+  assert.equal(alignment[3].visible,'hidden','Missing value must not paint a data range');
+  assert.equal(alignment[4].visible,'hidden','Missing value must not paint a data range');
+  for(const x of alignment){
+   assert.equal(x.high[1],alignment[0].high[1],'Right-hand value must not move');
+   assert.equal(x.low[0],alignment[0].low[0],'Left-hand value must not move');
+   assert.deepEqual(x.track,alignment[0].track,'Track must occupy the same space');
+   assert.equal(x.overflow,false);
+   if(x.fill)assert.ok(x.fill[0]>=x.track[0]&&x.fill[1]<=x.track[1]+.1,'Range must fit the track');
+  }
+
   assert.equal(await page.locator('[data-period]').count(),4);
   const afternoon=page.locator('[data-period="2"]');
   await afternoon.click();
@@ -61,6 +92,6 @@ const path=require('node:path');
  await browser.close();
  assert.deepEqual(failures,[],'Responsive overflow regression');
  assert.deepEqual(errors,[],'JS runtime error');
- console.log('PASS: 320 / 360 / 390 / 768 px in light/dark themes, navigation, 7-day, hazards and experts, no errors');
+ console.log('PASS: 320 / 360 / 390 / 768 px in light/dark themes, navigation, 14-day, hazards and experts, no errors');
 })().catch(e=>{console.error(e);process.exitCode=1});
 

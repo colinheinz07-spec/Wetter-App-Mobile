@@ -34,6 +34,13 @@ const cases=[
     assert.equal(await page.locator('#location-name').innerText(),site.name);
     await page.waitForFunction(()=>document.querySelector('.hero .condition')?.textContent?.includes('Nebel'),{},{timeout:20000});
     assert.equal(await page.locator('.hero .condition').innerText(),hero);
+    const group=page.locator('details.parameter-group').filter({hasText:'Wolken, Nebel & Sicht'});
+    await group.locator('summary').click();
+    const station=group.locator('.parameter-value').filter({hasText:'Sichtweite · Stationsmessung'});
+    assert.equal((await station.locator('strong').innerText()).replace(/[.\s]/g,''),visibility+'m');
+    assert.match(await station.locator('.p-desc').innerText(),/DWD SYNOP.*Messstation.*Entfernung.*Uhr/);
+    const model=group.locator('.parameter-value').filter({hasText:'Sichtweite · Modell'});
+    assert.match(await model.locator('strong').innerText(),/—/);
     await page.locator('#navigation button[data-page="warnings"]').click();
     const weather=await page.locator('#local-warning-list').innerText();
     assert.match(weather,local);
