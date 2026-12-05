@@ -32,6 +32,9 @@ assert.ok(source.includes('dataRoot=')&&source.includes('colinheinz07-spec/Wette
 assert.ok(!source.includes('groups.push(...realExpertGroups(point,now,f))'),'Expensive expert tiles should not be constructed twice on home');
 assert.ok(css.includes('prefers-reduced-motion')&&css.includes('data-theme=light'),'Accessibility theme lost');
 assert.ok(baseCss.includes('.nav')&&baseCss.includes('.hero'),'Legacy UI baseline lost');
+assert.match(html,/data-home-jump="\.forecast">14 Tage<\/button>/,'Forecast shortcut must agree with the 14-day view');
+const aboutCopy=source.split("about:['Über die App',")[1]?.split("</p>']")[0]||'';
+assert.ok(aboutCopy.includes('14 Kalendertage einschließlich heute')&&aboutCopy.includes('nicht amtlich')&&aboutCopy.includes('keine Entwarnung'),'App info must explain the real forecast horizon and status of warnings');
 assert.ok(html.includes('assets/mobile-design.css')&&html.includes('assets/base.css')&&html.includes('assets/app.js'),'CSS/JS resources not loaded');
 const begin=source.indexOf('function modelComfort('),end=source.indexOf('const displayValue=',begin);
 assert.ok(begin>0 && end>begin,'Expected meteorological comfort index helpers');
