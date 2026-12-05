@@ -43,12 +43,12 @@ function current(point,height,now=Date.now()){
  if(!surface||now-surface.generated*1000>3*H)return null;
  const key=['current',revision,point?.join(','),height,Math.floor(now/MIN)].join('/');if(memo.has(key))return memo.get(key);
  const result={},localRows=nearby(surface.rows,point,height,65).map(x=>x.r);for(const id of fields){const rows=latestRows(localRows,now,75*MIN,id),near=nearby(rows,point,height,65),direct=near.find(x=>x.d<=1.5&&heightMatches(x,height)&&finite(x.r.values[id]));
-  if(direct){const r=direct.r;result[id]={value:r.values[id],kind:'observation',time:r.time*1000,cell:point,analysisId:'synop/'+r.id+'/'+r.time,source:'DWD SYNOP · Messstation '+r.name+' ('+Math.round(direct.d*1000)+' m Entfernung)'};continue;}
+  if(direct){const r=direct.r;result[id]={value:r.values[id],kind:'observation',provenance:'station',time:r.time*1000,cell:point,analysisId:'synop/'+r.id+'/'+r.time,source:'DWD SYNOP · Messstation '+r.name+' ('+Math.round(direct.d*1000)+' m Entfernung)'};continue;}
   const value=interpolate(near.map(x=>x.r),point,height,id);if(!finite(value))continue;
   // Observation timestamps are not model valid times. Use the oldest of the
   // contributing sites as conservative source age for this estimate.
   const used=nearby(rows,point,height,id==='cloud'?65:45).filter(x=>finite(x.r.values[id])).slice(0,8),time=Math.min(...used.map(x=>x.r.time*1000));
-  result[id]={value,kind:'observation',time,cell:point,analysisId:'synop/'+surface.generated,source:'DWD SYNOP · räumliche Beobachtungsanalyse · '+used.length+' Messorte'+(id==='gust'?' · beobachtetes Böenintervall':'')};
+  result[id]={value,kind:'observation',provenance:'spatial',time,cell:point,analysisId:'synop/'+surface.generated,source:'DWD SYNOP · räumliche Beobachtungsanalyse · '+used.length+' Messorte'+(id==='gust'?' · beobachtetes Böenintervall':'')};
  }
  memo.set(key,result);if(memo.size>24)memo.delete(memo.keys().next().value);return result;
 }

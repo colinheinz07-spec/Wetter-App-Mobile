@@ -25,6 +25,11 @@ const oldFetch=global.fetch;global.fetch=async url=>new Response(JSON.stringify(
  assert.equal(obs.localTemperatureSeries(point,810,(t-900)*1000,t*1000).at(-1).temperature,-.3,'direct nearby temperature supports daily high');
  assert.equal(obs.localTemperatureSeries([10.65,47.3984],810,(t-900)*1000,t*1000).length,0,'regional stations cannot establish exact remote daily extrema');
  assert.equal(obs.current(point,810,now).temp2.value,-.3);assert.match(obs.current(point,810,now).temp2.source,/Messstation Oberstdorf/);
+ assert.equal(obs.current(point,810,now).temp2.provenance,'station');
+ const between=obs.current([10.3059,47.3984],810,now).temp2;
+ assert.ok(Number.isFinite(between.value));
+ assert.equal(between.kind,'observation','interpolation retains the internal blend category');
+ assert.equal(between.provenance,'spatial','regional input is not a direct measurement');
  assert.equal(obs.mapField('temp2',now).kind,'analysis');assert.equal(obs.mapValue('temp2',[10.29,47.4],now),2);assert.ok(Number.isNaN(obs.mapValue('wind',[10.29,47.42],now)));
  assert.equal(obs.sampleField(obs.cloudField(now),[10.27,47.4]),0);assert.equal(obs.sampleField(obs.cloudField(now),[10.29,47.4]),100);assert.ok(Number.isNaN(obs.sampleField(obs.cloudField(now),[10.29,47.42])));
  assert.equal(obs.cloudField(now+3600000),null);assert.equal(obs.mapField('temp2',now+7200000).stale,true);assert.equal(obs.mapField('temp2',now+10800000),null);assert.equal(obs.fogAt([10.27,47.4],806,now+7200000),null);
