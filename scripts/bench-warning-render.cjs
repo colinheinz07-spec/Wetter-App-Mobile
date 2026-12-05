@@ -35,6 +35,7 @@ const output={before:[],after:[]};
   if(process.env.WEATHER_BENCH_DEBUG)console.error('Loaded',engine,trial,mode);
   const result=[];
   for(const s of [...cases,...cases,...cases,cases[2]]){
+   if(process.env.WEATHER_BENCH_ADVANCE)await page.clock.setFixedTime(new Date((data.generated+120+2*result.length)*1000));
    const out=await page.evaluate(async s=>{
     const canvas=document.querySelector('#nw-canvas'),target=document.querySelector(s);let svgReplacements=0;
     const obs=new MutationObserver(records=>{svgReplacements+=records.length});obs.observe(canvas,{childList:true});
@@ -54,7 +55,7 @@ const output={before:[],after:[]};
   const fields=o=>[o.tiles,o.svg,o.warningTitle];assert.deepEqual(fields(output.before[trial][i]),fields(output.after[trial][i]));
  }
  for(const [mode,results] of Object.entries(output)){
-  const changes=results.flat();console.log(JSON.stringify({engine,mode,n:changes.length,handlerMsP50P95Max:summary(changes.map(r=>r.handler)),paintMsP50P95Max:summary(changes.map(r=>r.paint)),totalSvgReplacements:changes.reduce((sum,r)=>sum+r.svgReplacements,0)}));
+  const changes=results.flat(),warm=results.flatMap(r=>r.slice(cases.length));console.log(JSON.stringify({engine,mode,n:changes.length,handlerMsP50P95Max:summary(changes.map(r=>r.handler)),paintMsP50P95Max:summary(changes.map(r=>r.paint)),warmPaintMsP50P95Max:summary(warm.map(r=>r.paint)),totalSvgReplacements:changes.reduce((sum,r)=>sum+r.svgReplacements,0)}));
  }
  }finally{server.close()}
 })().catch(e=>{console.error(e);server.close();process.exitCode=1;});

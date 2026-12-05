@@ -47,3 +47,26 @@ for(const a of [[0,0,0,0],[1,1,1,1],[0,2,0,3],[255,0,5,0],[255,255,255,255]]){
  m.forEach((s,i)=>assert.equal(Boolean(s),Boolean(w.gridContour(v,g.nx,g.ny,i===0?255:i,i===0))));
 }
 console.log('PASS: 240 reproducible warning-grid comparisons and sparse/unknown contour parity');
+
+// Reuse one decoded packet across ticks; a new array uses a cold-cache
+// interpretation. Compare both across exact starts, ends, lead and gaps.
+const period=(start,code,policy=false)=>({
+ start,end:start+10800,decoded:{frost:Uint8Array.of(...code)},warningVersion:3,
+ ...(policy?{hourlyDecoded:{frost:[{code:Uint8Array.of(254,12,255)},{code:Uint8Array.of(14,12,255)},{code:Uint8Array.of(0,12,255)}]}}:{})
+});
+const packet=[period(t,[12,0,255]),period(t+10800,[12,13,255],true),period(t+25200,[0,13,255])];
+let boundaryChecks=0;
+for(const anchor of [t-43200,t-32400,t,t+3600,t+10800,t+14400,t+18000,t+21600,t+25200,t+36000]){
+ for(const at of [anchor-2,anchor-1,anchor,anchor+1,anchor+2]){
+  for(const [stage,start,end] of [['active',at,at+1],['upcoming',at,at+43201],['risk',at+21600,at+43200],['risk',at+43200,at+86400]]){
+   for(const policy of [false,true]){
+    const warm=w.timedGrid(packet,'frost',3,at,stage,start,end,policy);
+    const cold=w.timedGrid(packet.slice(),'frost',3,at,stage,start,end,policy);
+    assert.deepEqual(warm,cold);boundaryChecks++;
+   }
+  }
+ }
+}
+assert.equal(w.forecastWindowKey(packet,t+1,t+1,t+2),w.forecastWindowKey(packet,t+2,t+2,t+3));
+assert.notEqual(w.forecastWindowKey(packet,t-1,t-1,t),w.forecastWindowKey(packet,t,t,t+1));
+console.log('PASS: '+boundaryChecks+' warm vs. cold around exact starts, ends and lead boundaries');
