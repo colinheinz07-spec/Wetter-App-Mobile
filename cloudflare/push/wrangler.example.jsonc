@@ -6,11 +6,10 @@
     "nodejs_compat"
   ],
   "triggers": {
-    "crons": [
-      "*/5 * * * *"
-    ]
+    "crons": []
   },
   "vars": {
+    "PUSH_AUTOMATIC_ENABLED": "false",
     "APP_ORIGIN": "https://REPLACE_WITH_APP_HOST",
     "APP_URL": "https://REPLACE_WITH_APP_HOST/",
     "VAPID_SUBJECT": "mailto:REPLACE_WITH_CONTACT"

@@ -53,7 +53,7 @@ assert.equal(planNotifications(afterGrace.next,[{...short,start:t+1900,end:t+270
 const keys=webpush.generateVAPIDKeys(),client=createECDH('prime256v1');client.generateKeys();
 const subscription={endpoint:'https://fcm.googleapis.com/fcm/send/unit-test',keys:{p256dh:client.getPublicKey().toString('base64url'),auth:randomBytes(16).toString('base64url')}};
 assert.ok(validSubscription(subscription));assert.equal(validSubscription({...subscription,endpoint:'https://127.0.0.1/push'}),false);
-const env={VAPID_PUBLIC_KEY:keys.publicKey,VAPID_PRIVATE_KEY:keys.privateKey,VAPID_SUBJECT:'mailto:test@example.com',APP_URL:'https://example.test/'};
+const env={PUSH_AUTOMATIC_ENABLED:'true',VAPID_PUBLIC_KEY:keys.publicKey,VAPID_PRIVATE_KEY:keys.privateKey,VAPID_SUBJECT:'mailto:test@example.com',APP_URL:'https://example.test/'};
 assert.equal(await deliver(subscription,[one],env,t,async(url,opts)=>{assert.equal(url,subscription.endpoint);assert.equal(opts.redirect,'manual');assert.equal(opts.method,'POST');assert.ok(opts.body instanceof Uint8Array);assert.equal(opts.headers['Content-Encoding'],'aes128gcm');assert.ok(opts.body.length>100);assert.ok(!Buffer.from(opts.body).includes(Buffer.from('Freilingen')));return new Response(null,{status:201})}),'accepted');
 assert.equal(await deliver(subscription,[one],env,t,async()=>new Response(null,{status:410})),'expired');
 await assert.rejects(()=>deliver(subscription,[one],env,t,async()=>new Response(null,{status:429})));
@@ -124,6 +124,29 @@ console.log('PASS: shared warning tiles, exact 12h gate, freezing drizzle, place
  for(const k of ['routes','triggers','d1_databases','queues','ratelimits','assets','kv_namespaces','services'])assert.equal(qa[k],undefined,'no '+k+' in the isolated account config');
  const insert=sqlite.prepare('INSERT INTO subscribers(id,subscription,places,min_level,updated) VALUES(?,?,?,?,?)');
  for(let i=1;i<=421;i++)insert.run(i.toString(16).padStart(64,'0'),JSON.stringify(subscription),JSON.stringify([place]),2,i);
+ const paused={...env2,PUSH_AUTOMATIC_ENABLED:undefined};
+ const pausedSnapshot=()=>sqlite.prepare('SELECT id,state,lease,last_cycle,last_test FROM subscribers ORDER BY id').all();
+ const beforePause=pausedSnapshot();
+ const pauseCycle=Math.floor(t/300)*300;
+ const pauseWork=[{type:'scan',cycle:pauseCycle,after:''},{type:'subscribers',cycle:pauseCycle,ids:['1'.padStart(64,'0')]}];
+ const forbidden=()=>assert.fail('paused delivery touched upstream or provider');
+ for(const flag of [undefined,'false','TRUE','1',true]){
+  const off={...paused,PUSH_AUTOMATIC_ENABLED:flag};
+  assert.deepEqual(await tick(off,t),{cycle:pauseCycle,queued:false});
+  await worker.scheduled({scheduledTime:Date.now()-1},off);
+  let acknowledged=0;
+  await worker.queue({messages:pauseWork.map(body=>({body,ack(){acknowledged++},retry:forbidden}))},off);
+  assert.equal(acknowledged,2);
+  for(const body of pauseWork)assert.equal(await consumeMessage(off,body,t,forbidden,forbidden),true);
+  await assert.rejects(()=>deliver(subscription,[one],off,t,forbidden),e=>e.code==='delivery_disabled');
+  assert.deepEqual(pausedSnapshot(),beforePause);
+  assert.deepEqual(messages,[]);
+ }
+ const now=Date.now();
+ for(const scheduledTime of [undefined,now-300001,now+60000]){
+  await worker.scheduled({scheduledTime},env2);
+  assert.deepEqual(messages,[],'invalid, stale or future ticks must not enqueue even when enabled');
+ }
  const {cycle}=await tick(env2,t);
  assert.equal(messages.length,1);
  const source=async()=>[one];let deliveries=0;
@@ -148,14 +171,14 @@ console.log('PASS: shared warning tiles, exact 12h gate, freezing drizzle, place
  assert.equal(deliveries,30);
  const auth=randomBytes(32).toString('base64url'),headers={Origin:env2.APP_ORIGIN,Authorization:'Bearer '+auth,'Content-Type':'application/json'};
  const request=(path,method,body)=>new Request(env2.APP_URL+'api/weather-push/'+path,{method,headers,...(body?{body:JSON.stringify(body)}:{})});
- const runtimeConfig=await worker.fetch(new Request(env2.APP_URL+'api/weather-push/config',{headers:{Origin:env2.APP_ORIGIN}}),env2);
+ const runtimeConfig=await worker.fetch(new Request(env2.APP_URL+'api/weather-push/config',{headers:{Origin:env2.APP_ORIGIN}}),paused);
  assert.equal(runtimeConfig.status,200,'runtime must really encrypt with the configured VAPID keys');
  assert.equal((await runtimeConfig.json()).publicKey,env.VAPID_PUBLIC_KEY);
  let testSends=0;
  const oldFetch=globalThis.fetch;
  try{
   globalThis.fetch=async function(url,opts){testSends++;assert.equal(this,globalThis,'native Worker fetch receiver must not be lost');assert.equal(url,subscription.endpoint);assert.equal(opts.headers['Content-Encoding'],'aes128gcm');assert.equal(opts.method,'POST');assert.ok(opts.body instanceof Uint8Array);return new Response(null,{status:201})};
-  const reg=await worker.fetch(request('subscription','PUT',{subscription,places:[place],minLevel:2}),env2);
+  const reg=await worker.fetch(request('subscription','PUT',{subscription,places:[place],minLevel:2}),paused);
   assert.equal(reg.status,200);assert.equal((await reg.json()).enabled,true);
   const beforeTest=sqlite.prepare('SELECT state FROM subscribers WHERE id=?');
 const authId=Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(auth))).toString('hex');

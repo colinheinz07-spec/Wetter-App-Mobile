@@ -45,7 +45,7 @@ const mf=new Miniflare(convertV4MiniflareOptions({
  modules:true,scriptPath:resolve('worker.js'),
  script:(replay?'globalThis.Date.now=()=>'+JSON.stringify(replayNow)+';\n':'')+readFileSync(process.argv[2]||'/tmp/wetter-push-build/worker.js','utf8').replace(/\n\/\/# sourceMappingURL=.*$/m,''),
  compatibilityDate:'2026-11-23',compatibilityFlags:['nodejs_compat'],
- bindings:{APP_ORIGIN:origin,APP_URL:origin+'/',VAPID_PUBLIC_KEY:key.publicKey,VAPID_PRIVATE_KEY:key.privateKey,VAPID_SUBJECT:'mailto:local-runtime@example.test'},
+ bindings:{PUSH_AUTOMATIC_ENABLED:process.env.WETTERNAH_TEST_PAUSED==='1'?'false':'true',APP_ORIGIN:origin,APP_URL:origin+'/',VAPID_PUBLIC_KEY:key.publicKey,VAPID_PRIVATE_KEY:key.privateKey,VAPID_SUBJECT:'mailto:local-runtime@example.test'},
  d1Databases:{PUSH_DB:'runtime-fixture'},
  queueProducers:{PUSH_QUEUE:'push-runtime'},queueConsumers:{'push-runtime':{maxBatchSize:1,maxBatchTimeout:1,maxRetries:1}},
  ratelimits:{PUSH_RATE_LIMITER:{namespace_id:'12345',simple:{limit:30,period:60}}},
@@ -85,6 +85,19 @@ try{
   for(let i=0;i<60;i++){if(await predicate())return;await delay(100)}
   assert.fail('Timed out waiting for local queue consumer');
  };
+ if(process.env.WETTERNAH_TEST_PAUSED==='1'){
+  await queue.send({type:'scan',cycle,after:''});
+  await queue.send({type:'subscribers',cycle,ids:[id]});
+  await delay(1600);
+  assert.deepEqual(await find(),registered,'paused workerd queue did not alter delivery or subscription state');
+  assert.deepEqual(seen,[],'paused workerd queue made no upstream or provider request');
+  assert.equal((await request('subscription','PUT',{...regBody,minLevel:3})).status,200);
+  assert.equal((await find()).min_level,3,'registration update works during pause');
+  assert.equal((await request('test','POST')).status,404);
+  assert.equal((await request('subscription','DELETE')).status,200);
+  assert.equal(await find(),null);
+  console.log('PASS: workerd / D1 / Queue pause; no upstream/provider call, no changes to warning state, subscription maintenance unaffected.');
+ }else{
  await queue.send({type:'scan',cycle,after:''});
  await waitFor(async()=>(await find()).last_cycle===cycle);
  assert.equal(providerRequests,1,'observed upstream paths: '+seen.join(', '));
@@ -127,4 +140,5 @@ try{
  assert.ok(seen.some(u=>u.includes('/storm-tracks.json')),'test also checks the storm packet route');
  if(replay)console.log('OBSERVED REPLAY '+JSON.stringify({asOf:replay.asOf,sample:replay.radarSample,place:state[0].placeName,kind:state[0].kind,level:state[0].level,start:new Date(state[0].start*1000).toISOString(),details:state[0].details}));
  console.log('PASS: workerd / Miniflare, local D1 and Queue scan/consumer, two warning locations, Level-2 ice detection, encrypted provider handoff intercepted, duplicate replay, location change, opt-out and re-registration, synthetic sends blocked in normal worker; no outbound network.');
+ }
 }finally{await mf.dispose()}

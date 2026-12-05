@@ -7,6 +7,9 @@ const encoder=new TextEncoder();
 // Workers' native fetch needs its global receiver; never pass it as a detached callback.
 const networkFetch=(url,options)=>globalThis.fetch(url,options);
 const isolated=e=>e.PUSH_DEPLOYMENT_MODE==='isolated-read-only';
+const iphoneQA=e=>e.PUSH_DEPLOYMENT_MODE==='isolated-iphone-qa';
+// Registration is independent from outbound delivery. Default closed on every deployment.
+const automaticDelivery=e=>!isolated(e)&&(iphoneQA(e)?e.QA_AUTOMATIC_ENABLED==='true':e.PUSH_AUTOMATIC_ENABLED==='true');
 const configured=e=>!!(e.PUSH_DB&&e.PUSH_QUEUE&&e.PUSH_RATE_LIMITER&&e.VAPID_PUBLIC_KEY&&e.VAPID_PRIVATE_KEY&&e.VAPID_SUBJECT&&e.APP_ORIGIN&&e.APP_URL);
 const json=(body,status=200,origin=null)=>Response.json(body,{status,headers:{'Cache-Control':'no-store',...(origin?{'Access-Control-Allow-Origin':origin,'Vary':'Origin'}:{})}});
 export function validSubscription(s){
@@ -87,8 +90,8 @@ export function testWarningPayload(appUrl,now=Date.now(),place='Testort'){
  const start=Math.floor(now/900000)*900+900,end=start+3600;
  return {title:'TEST · '+eventTitle('storm',5),body:'SIMULATION · '+place+' · '+warningWindow(start,end)+' (Beispielzeit)\nBeispiel: Starkregen 90–110 l/m² in 1 h, Orkanböen 150–170 km/h, Hagel 9–12 cm, starke Blitzaktivität.\nKeine reale Gefahr, kein Handlungsbedarf.',url:appUrl,tag:'weather-push-test',expires:now+300000};
 }
-async function sendPayload(subscription,data,env,ttl,send=networkFetch){
- if(isolated(env))throw new PushDeliveryError('delivery_disabled');
+async function sendPayload(subscription,data,env,ttl,send=networkFetch,qaSynthetic=false){
+ if(!automaticDelivery(env)&&!(qaSynthetic&&iphoneQA(env)))throw new PushDeliveryError('delivery_disabled');
  if(!validSubscription(subscription))return 'expired';
  let req;
  try{req=encryptedRequest(subscription,data,env,ttl)}catch{throw new PushDeliveryError('encryption_failed')}
@@ -129,12 +132,15 @@ async function processRow(row,env,source,t,cycle,send){
 }
 const validId=id=>typeof id==='string'&&/^[a-f0-9]{64}$/.test(id);
 export async function tick(env,t=Math.floor(Date.now()/1000)){
- if(!configured(env))throw Error('Push configuration missing');
  const cycle=Math.floor(t/300)*300;
+ if(!automaticDelivery(env))return {cycle,queued:false};
+ if(!configured(env))throw Error('Push configuration missing');
  await env.PUSH_QUEUE.send({type:'scan',cycle,after:''});
  return {cycle,queued:true};
 }
 export async function consumeMessage(env,body,t=Math.floor(Date.now()/1000),source=createSources(),send=networkFetch){
+ // Acknowledge and discard paused queue jobs without touching registrations or state.
+ if(!automaticDelivery(env))return true;
  if(!configured(env))throw Error('Push configuration missing');
  if(!body||!Number.isInteger(body.cycle)||body.cycle%300!==0||body.cycle>t||t-body.cycle>=600)return true;
  if(body.type==='scan'){
@@ -174,14 +180,14 @@ export default {
   if(!['PUT','DELETE','POST'].includes(request.method))return json({error:'Method not allowed'},405,allowed);
   if(url.pathname===prefix+'/test'){
    // Synthetic messages are a capability of the dedicated iPhone QA wrapper only.
-   if(env.PUSH_DEPLOYMENT_MODE!=='isolated-iphone-qa')return json({error:'Not found'},404,allowed);
+   if(!iphoneQA(env))return json({error:'Not found'},404,allowed);
    if(request.method!=='POST')return json({error:'Method not allowed'},405,allowed);
    const t=Date.now(),db=env.PUSH_DB,row=await db.prepare('SELECT subscription,places,updated FROM subscribers WHERE id=?').bind(id).first();
    if(!row)return json({error:'No registered subscription'},404,allowed);
    const claim=await db.prepare('UPDATE subscribers SET last_test=? WHERE id=? AND updated=? AND last_test<=?').bind(t,id,row.updated,t-60000).run();
    if(!claim.meta.changes)return json({error:'Test already requested; retry after one minute'},429,allowed);
    try{
-    const result=await sendPayload(JSON.parse(row.subscription),testWarningPayload(env.APP_URL,t,JSON.parse(row.places)?.[0]?.name||'Testort'),env,300);
+    const result=await sendPayload(JSON.parse(row.subscription),testWarningPayload(env.APP_URL,t,JSON.parse(row.places)?.[0]?.name||'Testort'),env,300,networkFetch,true);
     if(result==='expired'){await db.prepare('DELETE FROM subscribers WHERE id=? AND updated=?').bind(id,row.updated).run();return json({error:'Subscription expired'},410,allowed);}
     return json({accepted:true,delivered:false},200,allowed);
    }catch(e){return json({error:e instanceof PushDeliveryError?e.code:'test_failed',...(Number.isInteger(e?.providerStatus)?{providerStatus:e.providerStatus}:{}),...(e instanceof PushDeliveryError&&e.transport?{transport:e.transport}:{})},502,allowed);}
@@ -196,6 +202,9 @@ export default {
   await env.PUSH_DB.prepare('INSERT INTO subscribers(id,subscription,places,min_level,updated) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET subscription=excluded.subscription,places=excluded.places,min_level=excluded.min_level,updated=excluded.updated,lease=0,last_cycle=0 WHERE subscribers.subscription<>excluded.subscription OR subscribers.places<>excluded.places OR subscribers.min_level<>excluded.min_level').bind(id,sub,JSON.stringify(places),data.minLevel,t).run();
   return json({enabled:true},200,allowed);
  },
- async scheduled(_controller,env){if(!isolated(env))await tick(env)},
+ async scheduled(controller,env){
+  const at=controller?.scheduledTime,now=Date.now();
+  if(automaticDelivery(env)&&Number.isSafeInteger(at)&&at>0&&at<=now&&now-at<300000)await tick(env,Math.floor(at/1000));
+ },
  async queue(batch,env){if(isolated(env))throw Error('Isolated worker must not be bound to a queue');for(const message of batch.messages){try{if(await consumeMessage(env,message.body))message.ack();else message.retry({delaySeconds:60})}catch{console.warn('warning-push queue retry');message.retry({delaySeconds:60})}}}
 };
