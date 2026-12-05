@@ -291,3 +291,29 @@ assert.deepEqual([-7.3,7.3,-.3,-7.5,7.5].map(w.wholeTemperature),['-7','7','0','
  assert.equal(w.timedStage(12,a+43201,a+50000,a),'risk');
  console.log('PASS: repeated German hour is unambiguous and 12-hour lead is elapsed time');
 }
+{
+ const onset=t+18*3600;
+ const make=(kind,codes,coarse=12)=>({start:onset,end:onset+10800,warningVersion:3,decoded:{[kind]:Uint8Array.of(coarse)},hourlyDecoded:{[kind]:codes.map(code=>({code:Uint8Array.of(code)}))}});
+ const g={nx:1,ny:1};
+ for(const kind of ['snow','frost']){
+  const periods=[make(kind,[12,12,0])];
+  assert.equal(w.timedGrid(periods,kind,1,t,'upcoming',t,onset+7200,true).hazard[0],2);
+  assert.equal(w.timedGrid(periods,kind,1,t,'risk',t,onset+7200,true).hazard[0],0);
+  assert.equal(w.timedGrid(periods,kind,1,t,'upcoming',t,onset+7200,false).hazard[0],0);
+  assert.deepEqual(w.groupWarnings(periods,g,kind,0,'upcoming',t,true).map(x=>[x.start,x.end,x.code]),[[onset,onset+7200,12]]);
+  assert.equal(w.groupWarnings(periods,g,kind,0,'upcoming',t,false).length,0);
+  for(const codes of [[32,32,0],[254,254,254],[2,2,0],[255,255,255]]){
+   const ps=[make(kind,codes)];
+   assert.equal(w.timedGrid(ps,kind,1,t,'upcoming',t,onset+7200,true).hazard[0],0);
+   assert.equal(w.groupWarnings(ps,g,kind,0,'upcoming',t,true).length,0);
+  }
+  assert.equal(w.groupWarnings(periods,g,kind,0,'active',onset,true).length,1);
+ }
+ const convection=[make('storm',[12,12,0])];
+ assert.equal(w.timedGrid(convection,'storm',1,t,'risk',t,onset+7200,true).hazard[0],2);
+ const sameFamily={warningPolicyVersion:2,models:[{model:'ICON-D2',run:t-1},{model:'ICON-EU',run:t-1}]};
+ assert.equal(w.extendedLeadPacket(sameFamily),false);
+ assert.equal(w.extendedLeadPacket({...sameFamily,models:[...sameFamily.models,{model:'IFS',run:t-1}]}),true);
+ assert.equal(w.availableWarningEnd({periods:[{end:onset+10800}]},t),onset+10800);
+ console.log('PASS: independently confirmed hourly snow/frost qualify at 18 h, without extending unconfirmed, coarse or convective forecast signals');
+}

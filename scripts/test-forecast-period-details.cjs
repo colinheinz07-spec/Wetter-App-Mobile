@@ -9,7 +9,7 @@ const frameVal=(f,id)=>f?.values?.[id]??NaN;
 const context=vm.createContext({frameVal,frameHumidity:f=>frameVal(f,'rh2'),localFormat:(v,n=1)=>Number.isFinite(v)?String(+v.toFixed(n)):'—',forecastCandidates:()=>models,forecastPeriod:(point,start,now,end,d)=>({rain:d.rain}),modelProvider:m=>m.startsWith('ICON')?'DWD':m==='IFS'?'ECMWF':'NOAA',modelAgeLimit:()=>12,HOUR_MS:hour});
 const freshStart=source.indexOf('// Fresh snowfall is an interval accumulation'),freshEnd=source.indexOf('function forecastPeriod(',freshStart);
 assert.ok(freshStart>=0&&freshEnd>freshStart);
-const snowApi=vm.runInContext(source.slice(freshStart,freshEnd)+'\n({newSnowInterval,periodNewSnow,periodNewSnowBounds,snowfallText,forecastPrecipText,hourlyNewSnowWindow,hourlySnowBoundsWindow,quantityRange})',context);
+const snowApi=vm.runInContext(source.slice(freshStart,freshEnd)+'\n({newSnowInterval,periodNewSnow,periodNewSnowBounds,snowfallText,forecastPrecipText,forecastPrecipAmounts,hourlyNewSnowWindow,hourlySnowBoundsWindow,quantityRange})',context);
 const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-8,`${a} != ${b}`);
 const snowData={},snowFrame=(i,values={})=>({d:snowData,hour:i,time:i*hour,values:{temp2:0,snowdepth:30,...values}});
 const interval=(i,before,frame,amount=1)=>({start:i*hour,end:(i+1)*hour,hours:1,before,frame,amount});
@@ -115,4 +115,23 @@ console.log('PASS: hourly wet duration, coarse/missing data, blended duration, h
  }
  assert.throws(()=>grid.validateNativeMapManifest({...m,model:'IFS'},'IFS','ifs'),/Rasterherkunft/);
  console.log('PASS: mapped ICON source validated and distinct from original, reduced and RUC products');
+}
+
+{
+ const at=source.indexOf('const forecastTempBands='),stop=source.indexOf('function dayRow(',at);
+ assert.ok(at>=0&&stop>at);
+ const api=vm.runInContext(source.slice(at,stop)+'\n({dayTemperatureRange,forecastTemperature})',context);
+ assert.match(api.dayTemperatureRange(0,0,0,0),/range-point.*--range-point:50.00%/);
+ assert.match(api.dayTemperatureRange(-.1,.4,-1,2),/range-point/);
+ assert.equal(api.dayTemperatureRange(4,1,-1,10),api.dayTemperatureRange(1,4,-1,10));
+ assert.match(api.dayTemperatureRange(4,1,-1,10),/left:20.00%;width:30.00%/);
+ assert.match(api.dayTemperatureRange(NaN,4,-1,10),/range-missing/);
+ assert.doesNotMatch(api.dayTemperatureRange(NaN,4,-1,10),/range-fill/);
+ assert.match(api.forecastTemperature(4,'low',false,'Nachtminimum'),/Nachtminimum: 4 Grad/);
+ const precip=snowApi.forecastPrecipAmounts;
+ assert.equal(precip({rain:1.4,newSnow:0,weather:{icon:'11_regen_1'}},{withSnow:true}),'<span class="forecast-water-equivalent">Gesamt: 1–2 mm</span>');
+ assert.equal(precip({rain:1.4,newSnow:.7,weather:{icon:'22_schneeregen'}},{withSnow:true}),'<span class="forecast-water-equivalent">Gesamt: 1–2 mm</span><span class="forecast-fresh-snow">Neuschnee: 0–1 cm</span>');
+ assert.match(precip({rain:NaN,newSnow:NaN,weather:{icon:'22_schneeregen'}},{withSnow:true}),/Gesamt: Menge unklar.*Neuschnee: Menge unklar/);
+ assert.doesNotMatch(precip({rain:1.4,newSnow:0,weather:{icon:'66_gefrierender_nebel'}},{withSnow:true}),/Neuschnee/);
+ console.log('PASS: identical/rounded/inverted/missing day bounds and separate equivalent vs. depth');
 }
