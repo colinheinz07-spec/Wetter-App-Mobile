@@ -346,5 +346,14 @@ if(require.main===module){
  assert.equal(radar(),'Radar lädt …');
  ctx.radarRasterJob=null;ctx.liveMinute=-1440;paint(info);
  assert.equal(radar(),'Keine Radarmessung zum Zeitpunkt');
+ const detail=()=>labels['map-interval'].textContent;
+ assert.match(detail(),/^Keine Satellitenmessung/);
+ paint({...info,waitingCloud:true});assert.match(detail(),/^Satellitenmessung wird geladen/);
+ paint({...info,available:true,mask:{time:now},source:'DWD CTH'});
+ assert.match(detail(),/^Wolkenmaske \(CTH\):/);assert.doesNotMatch(detail(),/GeoColour/);
+ assert.match(labels['map-valid'].textContent,/Satellit: 09:00/);
+ paint({...info,available:true,img:{},imageTime:now,source:'© EUMETSAT / NASA · GeoColour'});
+ assert.match(detail(),/^GeoColour:/);assert.match(labels['map-valid'].textContent,/Satellit: 09:00/);
+ console.log('PASS: archive legend distinguishes CTH, GeoColour, missing and pending without changing capture time');
  console.log('PASS: time slider exposes concluded gaps, preserves capture timestamps, and shows loading only during pending work');
 }
