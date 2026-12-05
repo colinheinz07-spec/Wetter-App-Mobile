@@ -13,7 +13,7 @@ export function previewConfig(template,subdomain,dbId,contact){
  const origin='https://'+name+'.'+subdomain+'.workers.dev';
  const cfg=structuredClone(template);
  cfg.name=name;cfg.workers_dev=true;cfg.preview_urls=false;
- cfg.vars={APP_ORIGIN:origin,APP_URL:origin+'/',VAPID_SUBJECT:'mailto:'+contact};
+ cfg.vars={PUSH_AUTOMATIC_ENABLED:'false',APP_ORIGIN:origin,APP_URL:origin+'/',VAPID_SUBJECT:'mailto:'+contact};
  cfg.d1_databases[0]={binding:'PUSH_DB',database_name:name,database_id:dbId};
  cfg.queues.producers[0].queue=queue;cfg.queues.consumers[0].queue=queue;cfg.queues.consumers[0].dead_letter_queue=dead;
  cfg.ratelimits[0].namespace_id='17291130';
