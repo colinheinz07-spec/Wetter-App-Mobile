@@ -46,9 +46,14 @@ const fresh=(d,age,t=now())=>d?.schema===1&&Number.isFinite(d.generated)&&d.gene
 function modelCoverage(packet){
  const entries=Array.isArray(packet?.models)?packet.models:[];
  const runs=entries.filter(m=>typeof m?.model==='string'&&m.model.trim()&&Number.isFinite(m.run)&&m.run>0);
- const families=new Set(runs.map(m=>m.model.trim().toUpperCase()).map(m=>m.startsWith('ICON')?'DWD':m));
+ const expected=['ICON','IFS','GFS'];
+ const modelIds=runs.map(m=>m.model.trim().toUpperCase());
+ const families=new Set(modelIds.map(id=>id==='ICON-D2'||id==='ICON-EU'?'ICON':id).filter(id=>expected.includes(id)));
+ const missing=expected.filter(id=>!families.has(id));
+ const limited=missing.length?'Im Modell-Warnpaket fehlt: '+missing.join(', ')+'.':'';
  const notice=entries.length===0||runs.length===0?'Modellherkunft nicht belegt. Keine Entwarnung.':
-  families.size<2?'Nur eine unabhängige Modellfamilie verfügbar. Keine modellbasierte Bestätigung. Keine Entwarnung.':'';
+  families.size<2?'Weniger als zwei unabhängige Modellfamilien verfügbar. Keine modellbasierte Bestätigung. '+limited+' Keine Entwarnung.':
+  missing.length?limited+' Keine Entwarnung.':'';
  return {families:families.size,runs,notice};
 }
 
