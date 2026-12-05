@@ -240,9 +240,40 @@ async function testArchiveRecency(){
  assert.equal(calls.length,10,'warm reads do not request the network');
  await load(times[2]); assert.equal(calls.filter(s=>s===stamps[2]).length,2,'oldest unread frame evicted, decoded budget unchanged');
 }
+async function testArchiveCthDecode(){
+ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),{gzipSync}=require('node:zlib');
+ const src=fs.readFileSync('assets/satellite-timeline.js','utf8');
+ const now=Date.parse('2026-12-05T13:30:00Z'),stamps=[0,1,2].map(i=>now/1000-i*600),calls=[];
+ const grid={west:-20,south:35.02,step:.03,nx:3,ny:2};
+ const make=(stamp,mode)=>({schema:1,product:'DWD-METEOSAT-CTH',time:mode===2?stamp+300:stamp,
+  grid:mode===1?{...grid,nx:1000,ny:1000}:grid,cloud:mode===1?Buffer.alloc(1000000,100).toString('base64'):Buffer.from([0,24,100,101,254,255]).toString('base64')});
+ let redraw;
+ const rendered=()=>new Promise(resolve=>{redraw=resolve});
+ const factory=vm.runInNewContext(src+'\ncreateSatelliteArchive',{
+  Date:class extends Date {static now(){return now;}}, AbortSignal,AbortController,Uint8Array,Blob,Response,DecompressionStream,atob,setTimeout,clearTimeout,
+  fetch:async url=>{
+   if(url.includes('index.json'))return {ok:true,json:async()=>({schema:1,bounds:[1,44,19,58],frames:[],radar:[],cth:stamps,phase:[]})};
+   const stamp=+url.match(/(\d+)\.cth\.json\.gz/)[1];
+   calls.push(stamp);
+   return new Response(gzipSync(JSON.stringify(make(stamp,stamps.indexOf(stamp)))));
+  },
+ });
+ const archive=factory(()=>{const done=redraw;redraw=null;done?.();},()=>assert.fail('CTH should not use the radar decoder'));
+ let changing=rendered();archive.file('cth',now);await changing;
+ for(const stamp of stamps){
+  changing=rendered();assert.equal(archive.file('cth',stamp*1000),null);await changing;
+  const decoded=archive.file('cth',stamp*1000);
+  if(stamp!==stamps[0])assert.equal(decoded,null,'reject uniform placeholder or wrong capture timestamp');
+  else{
+   assert.equal(decoded.time,now);assert.equal(decoded.source,'DWD / EUMETSAT · Meteosat CTH');
+   assert.deepEqual(Array.from(decoded.values),[0,24,100,NaN,NaN,NaN]);
+  }
+ }
+ assert.deepEqual(calls,stamps,'CTH redraws avoid duplicate successful or immediately failed fetches');
+}
 if(require.main===module){
  const timeout=setTimeout(()=>{console.error('Archive regression timed out');process.exitCode=1;},5000);
- testArchiveEdge().then(testArchiveSlots).then(testArchiveCancellation).then(testArchiveRecency).then(()=>console.log('PASS: archive clock lag, timestamp integrity, legacy compatibility, fair slots, fast scrubbing, cancellation isolation, and bounded cache recency')).catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>clearTimeout(timeout));
+ testArchiveEdge().then(testArchiveSlots).then(testArchiveCancellation).then(testArchiveRecency).then(testArchiveCthDecode).then(()=>console.log('PASS: archive clock lag, timestamp integrity, legacy compatibility, fair slots, fast scrubbing, cancellation isolation, bounded cache recency, and CTH gzip/missing/opaque integrity')).catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>clearTimeout(timeout));
 }
 
 function testCloudInputs(){
