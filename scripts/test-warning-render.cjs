@@ -70,3 +70,23 @@ for(const anchor of [t-43200,t-32400,t,t+3600,t+10800,t+14400,t+18000,t+21600,t+
 assert.equal(w.forecastWindowKey(packet,t+1,t+1,t+2),w.forecastWindowKey(packet,t+2,t+2,t+3));
 assert.notEqual(w.forecastWindowKey(packet,t-1,t-1,t),w.forecastWindowKey(packet,t,t,t+1));
 console.log('PASS: '+boundaryChecks+' warm vs. cold around exact starts, ends and lead boundaries');
+
+// Actual complete Germany rings and border-edge neighbourhoods: the
+// latitude index must select the same points as the old full crossing loop.
+require('../assets/geography.js');
+const geo=w.mapGeometry({},globalThis.WEATHER_EXTRA_GEO);
+assert.ok(geo.rings.length>0);
+let checked=0;
+for(const [i,ring] of geo.rings.entries()){
+ const [west,south,east,north]=geo.boxes[i];
+ for(let y=south;y<=north;y+=.07)for(let x=west;x<=east;x+=.07){
+  assert.equal(w.pointInRingIndexed(x,y,ring),w.pointInRing(x,y,ring));checked++;
+ }
+ for(let i=0;i<ring.length;i+=Math.max(1,Math.floor(ring.length/60))){
+  const [x,y]=ring[i];
+  for(const [a,b] of [[x,y],[x,y-1e-8],[x,y+1e-8],[x-1e-8,y],[x+1e-8,y]]){
+   assert.equal(w.pointInRingIndexed(a,b,ring),w.pointInRing(a,b,ring));checked++;
+  }
+ }
+}
+console.log('PASS: '+checked+' indexed vs. original Germany border and inclusion comparisons');

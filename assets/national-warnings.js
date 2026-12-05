@@ -77,6 +77,7 @@ const timedGridCache=new WeakMap();
 // Confidence and validity are separate; precise, independently corroborated onset can qualify earlier.
 function timedStage(code,start,end,t,early=false){const state=modelStage(code);if(!state||![start,end,t].every(Number.isFinite)||end<=t||end<=start)return null;if(state==='risk'||(!early&&start>t+LEGACY_WARNING_LEAD))return 'risk';return start<=t?'active':'upcoming'}
 function modelLevel(code){return code%10}
+const activeSeverity=Uint8Array.from({length:256},(_,c)=>modelStage(c)==='active'?modelLevel(c):0);
 // One naming scheme for map, local warnings and push. Labels do not change thresholds.
 const HAZARD_NAMES=Object.freeze({
  "storm": [
@@ -199,6 +200,31 @@ function legacyFrostCode(code,temp){
 function pointInRing(x,y,ring){let inside=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){
  const [ax,ay]=ring[i],[bx,by]=ring[j];if((ay>y)!==(by>y)&&x<(bx-ax)*(y-ay)/(by-ay)+ax)inside=!inside;
  }return inside}
+const latitudeIndex=new WeakMap();
+function pointInRingIndexed(x,y,ring){
+ // Keep the original crossing equation on precisely the same geographic
+ // edge coordinates. Latitude buckets only skip edges that cannot cross.
+ let bands=latitudeIndex.get(ring);
+ if(!bands){
+  bands=new Map();
+  for(let i=0,j=ring.length-1;i<ring.length;j=i++){
+   const [ax,ay]=ring[i],[bx,by]=ring[j];
+   if(ay===by)continue;
+   const lower=Math.floor(8*Math.min(ay,by)),upper=Math.floor(8*Math.max(ay,by));
+   if(!Number.isFinite(lower)||!Number.isFinite(upper)||upper-lower>1440)return pointInRing(x,y,ring);
+   const edge=[ax,ay,bx,by];
+   for(let band=lower;band<=upper;band++){
+    let list=bands.get(band);if(!list)bands.set(band,list=[]);
+    list.push(edge);
+   }
+  }
+  latitudeIndex.set(ring,bands);
+ }
+ const edges=bands.get(Math.floor(8*y));
+ let inside=false;
+ if(edges)for(const [ax,ay,bx,by] of edges)if((ay>y)!==(by>y)&&x<(bx-ax)*(y-ay)/(by-ay)+ax)inside=!inside;
+ return inside;
+}
 function inPolygons(p,polygons){return polygons.some(poly=>pointInRing(...p,poly[0])&&!poly.slice(1).some(r=>pointInRing(...p,r)))}
 const validPoint=p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)&&Math.abs(p[0])<=180&&Math.abs(p[1])<=90;
 function stormFresh(d,t=now()){return fresh(d,1200,t)&&Number.isFinite(d.observed)&&d.observed<=t+60&&t-d.observed<=1200&&Array.isArray(d.cells)&&d.cells.every(c=>typeof c.id==='string'&&validPoint(c.point)&&Array.isArray(c.polygons)&&c.polygons.every(r=>r.length>=3&&r.every(validPoint))&&Array.isArray(c.path)&&c.path.every(p=>validPoint(p.point)&&Number.isFinite(p.time)&&p.time>d.observed&&p.time<=d.observed+3600&&Array.isArray(p.ellipse)))}
@@ -489,7 +515,7 @@ function heightQualifier(d,event,n,stage){
 }
 function validRisk(d){const g=d?.grid;return d?.schema===1&&(!d.overview||d.tileSize===64&&Number.isFinite(d.detailEnd))&&g&&(g.nx===481&&g.ny===411&&g.step===.02||g.nx===193&&g.ny===165&&g.step===.05||g.nx===241&&g.ny===206&&g.step===.04)&&g.west===5.5&&g.south===47&&Array.isArray(d.models)&&Array.isArray(d.periods)&&d.periods.length<=(g.step===.04?25:17)&&d.periods.every(p=>Number.isFinite(p.start)&&p.end-p.start===10800&&Object.keys(TYPES).every(k=>OPTIONAL.includes(k)&&p.layers?.[k]===undefined||packedShape(p.layers?.[k],1,g.nx*g.ny)))}
 // Export side-effect-free rules for unit tests.
-if(typeof module!=='undefined'&&module.exports){module.exports={TYPES,modelCoverage,extendedLeadPacket,availableWarningEnd,displayWarningWindow,decodeRisk,timedStage,timedGrid,forecastWindowKey,radarHazards,mapRadarHazards,radarSampleAt,radarKind,radarPhaseCode,radarIceForecastIndex,eventsInWindow,alertStage,modelStage,stageMatches,groupWarnings,areaStats,modelLevel,frostLevel,legacyFrostCode,pointInRing,inPolygons,pickPeriods,cellsForPoint,validRisk,fresh,project,unproject,mapGeometry,districtAt,gridContour,contourMarkup,composeWarningAreas,complexMask,heightSteps,heightQualifier,hazardTitle,localHazardTitle,iceCauseLabels,wholeTemperature,packedValue,unpackRisk,pointPeriods,arraysInWindow,cityMarkup,officialKind,warningGlyph,markerCandidates,collectOfficialMarkers,selectMarkers,markerMarkup,mapView,screenMap,mapPoint,zoomMap,panMap,MAX_ZOOM,MAP_W,MAP_H,stormFresh,stormKinds,stormTitle,stormLevel,direction,stormCorridor,stormHit,normalizeOfficial};return}
+if(typeof module!=='undefined'&&module.exports){module.exports={TYPES,modelCoverage,extendedLeadPacket,availableWarningEnd,displayWarningWindow,decodeRisk,timedStage,timedGrid,forecastWindowKey,radarHazards,mapRadarHazards,radarSampleAt,radarKind,radarPhaseCode,radarIceForecastIndex,eventsInWindow,alertStage,modelStage,stageMatches,groupWarnings,areaStats,modelLevel,frostLevel,legacyFrostCode,pointInRing,pointInRingIndexed,inPolygons,pickPeriods,cellsForPoint,validRisk,fresh,project,unproject,mapGeometry,districtAt,gridContour,contourMarkup,composeWarningAreas,complexMask,heightSteps,heightQualifier,hazardTitle,localHazardTitle,iceCauseLabels,wholeTemperature,packedValue,unpackRisk,pointPeriods,arraysInWindow,cityMarkup,officialKind,warningGlyph,markerCandidates,collectOfficialMarkers,selectMarkers,markerMarkup,mapView,screenMap,mapPoint,zoomMap,panMap,MAX_ZOOM,MAP_W,MAP_H,stormFresh,stormKinds,stormTitle,stormLevel,direction,stormCorridor,stormHit,normalizeOfficial};return}
 const host=document.getElementById('national-warning');if(!host)return;
 let stage='active',filter='all',windowId='all',point=null,risk=null,watchRisk=null,lastRiskGenerated=0,lastWatchGenerated=0,errorWatch=false,stormData=null,selectedStorm=null,request=null,last=0,lastRiskCheck=0,errorR=false,errorStorm=false,showRadar=true;
 host.innerHTML=`<div class="nw-head"><div><h2>Warnlage Deutschland</h2></div><button type="button" id="nw-refresh" aria-label="Warnlage aktualisieren">↻</button></div>
@@ -552,7 +578,7 @@ function longRiskWindow(){return stage==='risk'&&windowId==='24-96'}
 function displayRisk(t){return longRiskWindow()?(fresh(watchRisk,5400,t)&&validRisk(watchRisk)?watchRisk:null):riskData(t)}
 function stageBounds(t){return stage==='active'?[t,t+1]:stage==='upcoming'?[t,availableWarningEnd(riskData(t),t)]:longRiskWindow()?[t+86400,t+96*3600]:windowBounds(t,windowId)}
 function modelPeriods(t){const d=displayRisk(t);if(!d)return [];const [start,end]=stageBounds(t);return d.periods.filter(p=>p.end>start&&p.start<end)}
-function inGermany(p){const g=getGeometry();return !!g&&g.rings.some((r,i)=>{const b=g.boxes[i];return p[0]>=b[0]&&p[0]<=b[2]&&p[1]>=b[1]&&p[1]<=b[3]&&pointInRing(...p,r)})}
+function inGermany(p){const g=getGeometry();return !!g&&g.rings.some((r,i)=>{const b=g.boxes[i];return p[0]>=b[0]&&p[0]<=b[2]&&p[1]>=b[1]&&p[1]<=b[3]&&pointInRingIndexed(...p,r)})}
 let mask=new Uint8Array(0);function germanCell(g,i){if(mask.length!==g.nx*g.ny)mask=new Uint8Array(g.nx*g.ny);if(!mask[i])mask[i]=inGermany([g.west+i%g.nx*g.step,g.south+Math.floor(i/g.nx)*g.step])?1:2;return mask[i]===1}
 let radarCache={key:'',rows:[]};
 function radarRows(){try{const rows=globalThis.WEATHER_APP_CONTEXT?.radarSources?.()??(typeof radarObservationSources==='function'?radarObservationSources():[]),key=rows.map(s=>s.source+' '+s.time).join('|');if(key===radarCache.key)return radarCache.rows;
@@ -581,8 +607,30 @@ function forecastWindowKey(periods,t,start,end){
  }
  return signature;
 }
+// In the instantaneous Aktive view, a valid, chronological current slot
+// already began, so its native or inherited code fully determines whether
+// a cell is active. Future/risk windows still need each event's actual onset.
+function currentForecastSlot(periods,kind,n,t){
+ if(!Number.isInteger(t))return null;
+ let current=null,last=-Infinity;
+ for(const p of periods){
+  if(!Number.isInteger(p.start)||p.end!==p.start+10800||p.start<last)return null;
+  if(p.start<=t&&t<p.end)current=p;
+  last=p.end;
+ }
+ const hazard=new Uint8Array(n),known=new Uint8Array(n),base=current?.decoded[kind];
+ if(!base)return {hazard,known};
+ const rows=hourlyRows(current,kind),raw=rows?rows[Math.floor((t-current.start)/3600)].code:null;
+ for(let i=0;i<n;i++){
+  const c=raw&&raw[i]!==254?raw[i]:base[i];
+  known[i]=c===255?0:1;hazard[i]=activeSeverity[c];
+ }
+ return {hazard,known};
+}
 function timedGrid(periods,kind,n,t,stage,start,end,policy=false,boundary=forecastWindowKey(periods,t,start,end)){
  const key=[kind,n,stage,policy,boundary].join('/');let cache=timedGridCache.get(periods);if(!cache){cache=new Map();timedGridCache.set(periods,cache)}if(cache.has(key))return cache.get(key);
+ const remember=result=>{cache.set(key,result);while(cache.size>Object.keys(TYPES).length*2)cache.delete(cache.keys().next().value);return result};
+ if(stage==='active'&&start===t&&end===t+1){const current=currentForecastSlot(periods,kind,n,t);if(current)return remember(current);}
  const hazard=new Uint8Array(n),known=new Uint8Array(n),lastCode=new Uint8Array(n),lastEarly=policy&&earlyTimingKind(kind)?new Uint8Array(n):null,onset=new Float64Array(n);
  let previousEnd=-Infinity;
  for(const p of periods){
@@ -602,7 +650,7 @@ function timedGrid(periods,kind,n,t,stage,start,end,policy=false,boundary=foreca
    previousEnd=to;
   }
  }
- const result={hazard,known};cache.set(key,result);while(cache.size>Object.keys(TYPES).length*2)cache.delete(cache.keys().next().value);return result;
+ return remember({hazard,known});
 }
 function modelArea(g,ks,collector,t=now()){
  const [start,end]=stageBounds(t),packet=displayRisk(t),allPeriods=packet.periods,policy=!longRiskWindow()&&extendedLeadPacket(packet),boundary=forecastWindowKey(allPeriods,t,start,end);
