@@ -110,7 +110,7 @@ const invalid=async()=>Response.json({run:"invalid"});
 const health=await modelFreshness(when,stagnant);
 assert.ok(health.every(x=>x.products.every(p=>p.state==="stale"&&p.maxLeadHours>=p.minLeadHours)));
 const attempt=(fetcher,runs,scheduledMs=when)=>recoverModels({now:scheduledMs,scheduledMs,
-  fetcher,status:async()=>runs,dispatch:async n=>submitted.push(n)});
+  fetcher,status:async()=>runs,reserve:async()=>true,dispatch:async n=>submitted.push(n)});
 const check=(result,name="native-points.yml")=>result.find(x=>x.value?.name===name)?.value.result;
 const unexpectedlyCalled=async()=>{throw new Error("outside tick window: no reads or dispatch allowed")};
 for(const now of [when-1,when+300000,when+86400000,NaN]){
@@ -120,7 +120,7 @@ for(const now of [when-1,when+300000,when+86400000,NaN]){
  assert.ok(result.every(x=>x.status==="fulfilled"));
 }
 const atEnd=await recoverModels({now:when+299999,scheduledMs:when,fetcher:stagnant,
-  status:async()=>[],dispatch:async n=>submitted.push(n)});
+  status:async()=>[],reserve:async()=>true,dispatch:async n=>submitted.push(n)});
 assert.equal(check(atEnd),"recovery_dispatched");
 assert.deepEqual(submitted,["native-points.yml"]);submitted=[];
 assert.equal(check(await attempt(stagnant,[])),"recovery_dispatched");

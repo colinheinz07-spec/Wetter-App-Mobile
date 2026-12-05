@@ -22,6 +22,7 @@ on:
       - 'scripts/test-civil-time-format.cjs'
       - 'scripts/test-single-location-render.cjs'
       - 'scripts/test-cloudflare-updater.mjs'
+      - 'scripts/test-model-recovery-d1.mjs'
       - 'cloudflare/**'
       - 'warning-sw.js'
       - 'manifest.webmanifest'
@@ -116,6 +117,7 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --prefix cloudflare/push --ignore-scripts --no-audit --no-fund
+      - run: node scripts/test-model-recovery-d1.mjs
       - run: node scripts/test-warning-push.mjs
       - run: node scripts/test-push-preview-config.mjs
       - run: node --check assets/warning-push.js && node --check warning-sw.js

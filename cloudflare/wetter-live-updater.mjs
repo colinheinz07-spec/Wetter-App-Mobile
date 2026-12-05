@@ -1,4 +1,5 @@
 import { auditModelStarts, modelFreshness, recoverModels } from "./model-freshness.mjs";
+import { reserveRecoverySlot } from "./model-recovery-lock.mjs";
 // Cloudflare Worker: dispatch the existing mobile weather data pipelines every 5 minutes.
 // The Python importers continue to run on GitHub Actions; the Worker does not claim to
 // compute a new analysis merely by dispatching a job.
@@ -87,6 +88,7 @@ async function executeTick(env, now = Date.now(), scheduledMs = now) {
     const model = await recoverModels({
       now, scheduledMs,
       status: modelStatus,
+      reserve: (name,slot) => reserveRecoverySlot(env.MODEL_RECOVERY_DB,name,slot),
       dispatch: name => github(env.GITHUB_TOKEN, `${encodeURIComponent(name)}/dispatches`, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ref: "main" })
       }, MODEL_REPOSITORY)
@@ -143,7 +145,7 @@ export default {
       const products = await modelFreshness();
       const available = products.every(x=>x.products.every(p=>p.state==="fresh"));
       return Response.json({status:available?"fresh":"degraded",checkedAt:new Date().toISOString(),
-        recoveryEnabled:env?.MODEL_RECOVERY_ENABLED==="true",products},
+        recoveryEnabled:env?.MODEL_RECOVERY_ENABLED==="true",recoveryLockConfigured:typeof env?.MODEL_RECOVERY_DB?.prepare==="function",products},
         {status:available?200:503,headers:{"Cache-Control":"no-store"}});
     }
     return new Response("Not found", { status: 404 });

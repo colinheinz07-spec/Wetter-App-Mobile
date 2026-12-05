@@ -86,7 +86,7 @@ export async function auditModelStarts({scheduledMs,now,status}){
   } catch {return {...row,result:'history_unavailable'};}
  }));
 }
-export async function recoverModels({now,scheduledMs,status,dispatch,fetcher=fetch}){
+export async function recoverModels({now,scheduledMs,status,dispatch,reserve,fetcher=fetch}){
  return Promise.allSettled(MODEL_WORKFLOWS.map(async w=>{
   const slot=recoverySlot(w,scheduledMs);if(slot===null)return {name:w.name,result:'not_due'};
   if(!timelyTick(scheduledMs,now))return {name:w.name,result:'outside_tick_window'};
@@ -101,6 +101,13 @@ export async function recoverModels({now,scheduledMs,status,dispatch,fetcher=fet
   if(runs.some(r=>activeStatuses.has(r.status)))return {name:w.name,result:'already_running'};
   if(runs.some(r=>Date.parse(r.created_at)>=slot))
    return {name:w.name,result:'slot_already_started'};
+  if(typeof reserve!=='function')return {name:w.name,result:'recovery_lock_unavailable'};
+  const reserved=await reserve(w.name,slot);
+  if(reserved===null)return {name:w.name,result:'recovery_lock_unavailable'};
+  if(reserved===false)return {name:w.name,result:'recovery_slot_reserved'};
+  if(reserved!==true)return {name:w.name,result:'recovery_lock_unavailable'};
+  // Keep the reservation even on an ambiguous POST error: GitHub might have
+  // accepted the dispatch before the connection failed. Never retry this slot.
   await dispatch(w.name);
   return {name:w.name,result:'recovery_dispatched',slot:new Date(slot).toISOString()};
  }));
