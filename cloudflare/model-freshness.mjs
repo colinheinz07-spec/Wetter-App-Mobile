@@ -4,6 +4,11 @@ const RAW='https://raw.githubusercontent.com/colinheinz07-spec/Wetter-App/';
 const MIN=60_000, HOUR=60*MIN;
 // The Data repo runs only the two native 0.1° IFS jobs at these slots.
 const NATIVE_IFS_LONG={name:'native-maps.yml',hours:[4,10,16,22],minute:17,scheduleLane:'ifs-long',supplemental:true};
+// EPS is produced in the mobile repository. Audit the primary schedule only:
+// a late primary and a scheduled fallback cannot be identified by timestamp alone.
+const EPS_PRIMARY={name:'mobile-eps.yml',hours:[1,7,13,19],minute:21,
+ scheduleLane:'eps-primary-window',supplemental:true,repository:'mobile'};
+
 const NATIVE_IFS_PATHS={
  'generated-native-ifs/index.json':'global-map',
  'generated-native-ifs/point-index.json':'global-points',
@@ -97,16 +102,19 @@ export async function auditModelStarts({scheduledMs,now,status}){
  });
  // The :17 schedule has until :47 to start. Audit at the first actual
  // five-minute Worker tick, :50, but keep the evidence cutoff at :47.
- const auditDelay=Math.ceil((NATIVE_IFS_LONG.minute*MIN+30*MIN)/TICK)*TICK-NATIVE_IFS_LONG.minute*MIN;
- const ifsSlot=scheduledMs-auditDelay, ifsAt=new Date(ifsSlot);
- if(ifsSlot%MIN===0&&ifsAt.getUTCMinutes()===NATIVE_IFS_LONG.minute&&NATIVE_IFS_LONG.hours.includes(ifsAt.getUTCHours()))
-  due.push({w:NATIVE_IFS_LONG,slot:ifsSlot});
+ for(const w of [NATIVE_IFS_LONG,EPS_PRIMARY]){
+  const delay=Math.ceil((w.minute*MIN+30*MIN)/TICK)*TICK-w.minute*MIN;
+  const slot=scheduledMs-delay,t=new Date(slot);
+  if(slot%MIN===0&&t.getUTCMinutes()===w.minute&&w.hours.includes(t.getUTCHours()))
+   due.push({w,slot});
+ }
  return Promise.all(due.map(async ({w,slot})=>{
   const row={workflow:w.name,expectedAt:new Date(slot).toISOString(),
    deadlineAt:new Date(slot+30*MIN).toISOString(),
-   ...(w.scheduleLane?{expectedLane:w.scheduleLane,evidence:'event_and_start_window_only'}:{})};
+   ...(w.scheduleLane?{expectedLane:w.scheduleLane,evidence:'event_and_start_window_only'}:{}),
+   ...(w.repository?{repository:w.repository}:{})};
   try {
-   const runs=w.supplemental?await status(w.name,{supplemental:true}):await status(w.name);
+   const runs=w.supplemental?await status(w.name,{supplemental:true,...(w.repository?{repository:w.repository}:{})}):await status(w.name);
    if(!Array.isArray(runs)||runs.some(r=>!r||!Number.isFinite(Date.parse(r.created_at))||
       Date.parse(r.created_at)>now||typeof r.event!=='string'))return {...row,result:'unknown_run_history'};
    const inSlot=runs.filter(r=>Date.parse(r.created_at)>=slot&&Date.parse(r.created_at)<=slot+30*MIN);
