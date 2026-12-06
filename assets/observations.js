@@ -128,6 +128,17 @@ function fogPotential(t,dew,rh,wind){return [t,dew,wind].every(finite)&&t-dew>=-
 // A visibility sensor measures range, not the cause. Only an explicit,
 // sufficiently local report confirms fog or rime.
 function stationFog(r){const v=r.values;return v.fog===1&&(!finite(v.visibility)||v.visibility<=1000);}
+// Independent present-weather reports remain at the station. A newer
+// incomplete report supersedes an older observation without implying all-clear.
+function reportedFreezingPrecipitation(packet,now=Date.now()){
+ if(packet?.product!=='DWD-SYNOP-observations'||!finite(packet.generated)||!finite(now)||packet.generated*1000>now||now-packet.generated*1000>3*H||!Array.isArray(packet.rows))return [];
+ return latestRows(packet.rows,now,60*MIN).filter(r=>r.values?.freezingPrecipitationReportMinutes===0||r.values?.freezingPrecipitationReportMinutes===10);
+}
+let freezingCache=null;
+function freezingPrecipitationStations(now=Date.now()){
+ if(freezingCache?.packet!==surface||freezingCache?.now!==now)freezingCache={packet:surface,now,rows:reportedFreezingPrecipitation(surface,now)};
+ return freezingCache.rows;
+}
 function fogStations(now=Date.now()){return surface?latestRows(surface.rows,now,60*MIN).filter(stationFog):[];}
 function fogAt(point,height,now=Date.now()){
  const candidates=surface?nearby(latestRows(surface.rows,now,60*MIN),point,height,1.5).filter(x=>heightMatches(x,height)):[];
@@ -181,6 +192,6 @@ function diagnostics(now=Date.now()){
  }));
  return {lastCheckedAt:lastCheck||null,pending:!!request,sources};
 }
-const api={refresh,diagnostics,current,snowDepthAt,phaseAt,series,localTemperatureSeries,temperatureAt,gridField,gridValue,mapField,mapValue,cloudField,sampleField,analysisPacket,satellitePacket,fogPotential,dewpointFromHumidity,fogAt,fogStations,stationFog,observedIntervals,accumulation,combineDayTemperature,interpolate,latestRows,surfacePacket,radarPacket,cellAmount,get revision(){return revision},get surface(){return surface},get radar(){return radar}};
+const api={refresh,diagnostics,current,snowDepthAt,phaseAt,series,localTemperatureSeries,temperatureAt,gridField,gridValue,mapField,mapValue,cloudField,sampleField,analysisPacket,satellitePacket,fogPotential,dewpointFromHumidity,fogAt,fogStations,reportedFreezingPrecipitation,freezingPrecipitationStations,stationFog,observedIntervals,accumulation,combineDayTemperature,interpolate,latestRows,surfacePacket,radarPacket,cellAmount,get revision(){return revision},get surface(){return surface},get radar(){return radar}};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.WeatherObservation=api;
 })(globalThis);

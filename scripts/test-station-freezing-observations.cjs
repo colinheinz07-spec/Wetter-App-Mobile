@@ -1,0 +1,52 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const obs=require('../assets/observations.js');
+const {cases,controls}=require('./fixtures/a18-station-freezing-observations.json');
+const product='DWD-SYNOP-observations';
+const pack=(made,rows)=>({schema:1,product,generated:made,rows});
+assert.equal(cases.length,13);
+assert.equal(cases.filter(c=>c.row.values.freezingPrecipitationReportMinutes===10).length,7);
+for(const {row,generated,source} of cases){
+ assert.match(source.sha256,/^[a-f0-9]{64}$/);assert.match(source.url,/^https:\/\/opendata\.dwd\.de\/weather\/weather_reports\/synoptic/);
+ const newest=(generated+1)*1000,packet=pack(generated,[row]);
+ assert.deepEqual(obs.reportedFreezingPrecipitation(packet,newest),[row]);
+ assert.deepEqual(obs.reportedFreezingPrecipitation(packet,row.time*1000-1),[]);
+ assert.deepEqual(obs.reportedFreezingPrecipitation(packet,row.time*1000+3600001),[]);
+ assert.deepEqual(obs.reportedFreezingPrecipitation({...packet,generated:row.time+3601},row.time*1000+3601000),[],'fresh delivery cannot renew an expired observation');
+ assert.deepEqual(obs.reportedFreezingPrecipitation({...packet,product:'interpolated-analysis'},newest),[]);
+ assert.deepEqual(obs.reportedFreezingPrecipitation(pack(generated,[{...row,values:{phase:4}}]),newest),[],'legacy or ambiguous untyped evidence alone may not open this layer');
+ const withoutCurrentWeather={...row,time:row.time+1,values:{temp2:-2}};
+ assert.deepEqual(obs.reportedFreezingPrecipitation(pack(generated,[row,withoutCurrentWeather]),newest),[],'a newer report with unknown weather does not revive or assert earlier active precipitation');
+}
+for(const {row,generated} of controls)assert.deepEqual(obs.reportedFreezingPrecipitation(pack(generated,[row]),(generated+1)*1000),[],'real frost/rime/nonfreezing precipitation is not freezing precipitation');
+const interval=cases.find(x=>x.row.name==='Trollenhagen'),point=[interval.row.lon,interval.row.lat];
+(async()=>{
+ const elements=new Map(),handlers=new Map();
+ const el=id=>{if(!elements.has(id))elements.set(id,{innerHTML:'',textContent:'',classList:{contains:()=>false},querySelector:el,querySelectorAll:s=>id==='national-warning'&&s==='[data-nw-stage]'?['active','upcoming','risk'].map(k=>Object.assign(el('tab-'+k),{dataset:{nwStage:k}})):[],addEventListener(e,fn){handlers.set(id+':'+e,fn)},setAttribute(k,v){this[k]=v},getBoundingClientRect:()=>({width:390,height:420,left:0,top:0}),style:{setProperty(){}}});return elements.get(id)};
+ let wall=(interval.generated+1)*1000,selected=point,bundle=pack(interval.generated,[interval.row]);
+ class Clock extends Date{static now(){return wall;}}
+ const ctx=vm.createContext({document:{getElementById:el,documentElement:{dataset:{theme:'dark'}}},setTimeout,clearTimeout,setInterval(){},Date:Clock,AbortController,AbortSignal,atob,TextDecoder,console,WEATHER_APP_CONTEXT:{getLocation:()=>({lon:selected[0],lat:selected[1]})},async fetch(url){return url.includes('surface-observations.json.gz')?{ok:true,arrayBuffer:async()=>new TextEncoder().encode(JSON.stringify(bundle)).buffer}:{ok:false,status:404};}});
+ for(const file of ['basemap.js','geography.js','observations.js'])vm.runInContext(fs.readFileSync('assets/'+file,'utf8'),ctx);
+ await ctx.WeatherObservation.refresh();
+ vm.runInContext(fs.readFileSync('assets/national-warnings.js','utf8'),ctx);
+ const svg=el('#nw-canvas'),detail=el('#nw-detail'),shown=()=>svg.innerHTML.includes('data-nw-ice-site');
+ assert.ok(shown());assert.equal(el('#nw-station-freezing-note').hidden,false);
+ assert.doesNotMatch(svg.innerHTML,/data-warning-kind="ice"/,'no area-warning marker');
+ assert.doesNotMatch(el('#nw-type-tiles').innerHTML,/data-nw-kind="ice"/,'no warning category claim');
+ const selection={dataset:{warningLon:String(point[0]),warningLat:String(point[1])}};
+ const event={target:{closest:s=>s==='[data-nw-ice-site]'?selection:null},clientX:0,clientY:0,key:'Enter',preventDefault(){}};
+ handlers.get('#nw-canvas:click')(event);
+ assert.match(detail.innerHTML,/Gefrierender Niederschlag am Messort gemeldet/);
+ assert.match(detail.innerHTML,/Trollenhagen.*im 10-Minuten-Intervall bis/);
+ assert.match(detail.innerHTML,/Keine Flächenwarnung; örtliche Straßenvereisung nicht direkt gemessen/);
+ assert.doesNotMatch(detail.innerHTML.match(/<p data-nw-station-ice-detail>.*?<\/p>/)[0],/· L[1-5]/);
+ handlers.get('#nw-close:click')();handlers.get('#nw-canvas:keydown')(event);assert.match(detail.innerHTML,/Trollenhagen/);
+ selected=[point[0]+.001,point[1]];handlers.get('#nw-my-location:click')();assert.doesNotMatch(detail.innerHTML,/data-nw-station-ice-detail/);
+ await handlers.get('tab-upcoming:click')();assert.equal(shown(),false);
+ await handlers.get('tab-risk:click')();assert.equal(shown(),false);
+ await handlers.get('tab-active:click')();assert.equal(shown(),true);
+ wall=interval.row.time*1000+3601000;
+ bundle=pack(wall/1000,[interval.row]);await ctx.WeatherObservation.refresh(null,true);
+ handlers.get('#nw-my-location:click')();assert.equal(shown(),false);assert.equal(el('#nw-station-freezing-note').hidden,true);
+ assert.match(el('#nw-map-status').textContent,/Keine Entwarnung/);
+ console.log('PASS: 13 real freezing station-time reports, exact native minute-group provenance, nonfreezing controls, expiry/supersession, station-only warning-map selection and stage isolation; no area warning or push.');
+})().catch(err=>{console.error(err);process.exitCode=1;});
