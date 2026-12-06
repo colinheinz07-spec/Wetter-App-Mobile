@@ -1902,7 +1902,8 @@ const liveAnalysisRoot='https://raw.githubusercontent.com/colinheinz07-spec/Wett
 const mobileLiveAnalysisRoot='https://raw.githubusercontent.com/colinheinz07-spec/Wetter-App-Mobile/mobile-live-data/';
 const liveAnalysisCache=new Map(),liveAnalysisRequests=new Map(),liveAnalysisChecks=new Map();
 const liveContextOrigins=new WeakMap(),liveContextValues=new WeakMap(),liveContextTasks=new WeakMap();
-let liveContextOpenKey='';
+const liveContextFallbackSamples=new Map(),liveContextFallbackTasks=new Map();
+let liveContextOpenKey='',liveContextClickLoadingKey='';
 const liveAge=90*60000;
 const lastAnalysisAge=6*3600000;
 const liveAnalysisStore='wetter-mobile-local-analysis-v1';
@@ -1996,12 +1997,38 @@ function liveCeilingAboveModelGround(ceiling,modelElevation){
  return ceiling-modelElevation;
 }
 function activeLiveContextSample(point,now){
- const s=point&&liveAnalysisCache.get(pointKey(point));
- if(!s||s.run>now||now-s.run>liveAge||!liveContextOrigins.get(s)?.root)return null;
- return s;
+ if(!point)return null;
+ const key=pointKey(point),usable=s=>s&&s.run<=now&&now-s.run<=liveAge&&liveContextOrigins.get(s)?.root;
+ const core=liveAnalysisCache.get(key),context=liveContextFallbackSamples.get(key);
+ if(usable(context)&&(!usable(core)||context.run>core.run||context.run===core.run&&context.generated>core.generated))return context;
+ return usable(core)?core:null;
+}
+// The main analysis keeps using the freshest compatible surface product.
+// A second producer may have a newer surface snapshot without VIS/CEILING.
+// Explicit detail requests can use their own independently dated model column.
+async function findLiveContextSample(point,now){
+ if(!point)return null;
+ const key=pointKey(point),cached=activeLiveContextSample(point,now);
+ if(cached)return cached;
+ if(liveContextFallbackTasks.has(key))return liveContextFallbackTasks.get(key);
+ const task=(async()=>{try{
+  const root=mobileLiveAnalysisRoot;
+  const m=validateLiveAnalysis(await pointRead(root,'index.json'),Date.now(),liveAge);
+  const tile=liveTileKey(point);
+  if(!m||!validLiveContextMeta(m.modelContext)||!m.tiles.includes(tile))return null;
+  const packet=await pointRead(root,'tile-'+tile+'.json.gz',true,m.generated);
+  const sample=decodeLiveTile(m,packet,point),origin=sample&&liveContextOrigins.get(sample);
+  if(!origin||sample.run>Date.now()||Date.now()-sample.run>liveAge)return null;
+  origin.root=root;
+  liveContextFallbackSamples.delete(key);
+  liveContextFallbackSamples.set(key,sample);
+  while(liveContextFallbackSamples.size>6)liveContextFallbackSamples.delete(liveContextFallbackSamples.keys().next().value);
+  return activeLiveContextSample(point,Date.now());
+ }catch{return null}})().finally(()=>liveContextFallbackTasks.delete(key));
+ liveContextFallbackTasks.set(key,task);return task;
 }
 async function requestLiveContext(point,now=Date.now()){
- const s=activeLiveContextSample(point,now);
+ const s=await findLiveContextSample(point,now);
  if(!s)return null;
  if(liveContextValues.has(s))return liveContextValues.get(s);
  if(liveContextTasks.has(s))return liveContextTasks.get(s);
@@ -3509,8 +3536,9 @@ function liveContextDescription(point,now){
 }
 function liveContextHTML(point,now,wasOpen){
  const optedIn=liveContextOpenKey===pointKey(point),sample=optedIn&&activeLiveContextSample(point,now),hasData=sample&&liveContextValues.has(sample);
- const note=optedIn?liveContextDescription(point,now):'Nur bei Bedarf laden. Keine Messung und keine Warnung.';
- return '<details class="hourly-info" id="ruc-context-panel" '+(optedIn&&wasOpen?'open':'')+'><summary>Modellkontext zu Sicht und Wolken</summary><p id="ruc-context-result" role="status"'+(hasData?' data-loaded="yes"':'')+'>'+liveEscape(note)+
+ const loading=pointKey(point)===liveContextClickLoadingKey;
+ const note=loading?'Aktuellen Modellkontext laden …':optedIn?liveContextDescription(point,now):'Nur bei Bedarf laden. Keine Messung und keine Warnung.';
+ return '<details class="hourly-info" id="ruc-context-panel" '+(loading||optedIn&&wasOpen?'open':'')+'><summary>Modellkontext zu Sicht und Wolken</summary><p id="ruc-context-result" role="status"'+(hasData?' data-loaded="yes"':'')+'>'+liveEscape(note)+
   '</p><button id="ruc-context-fetch" class="btn" type="button" aria-controls="ruc-context-result">ICON-D2-RUC-Modellwerte laden</button></details>';
 }
 function renderRealWeather(){
@@ -3562,9 +3590,10 @@ function renderRealWeather(){
  const expertShortcut=el('go-home-expert');if(expertShortcut)expertShortcut.onclick=()=>setPage('expert');
  const modelContextButton=el('ruc-context-fetch');
  if(modelContextButton)modelContextButton.onclick=async()=>{
-  const key=pointKey(point);liveContextOpenKey=key;modelContextButton.disabled=true;
+  const key=pointKey(point);if(liveContextClickLoadingKey===key)return;liveContextOpenKey=key;liveContextClickLoadingKey=key;modelContextButton.disabled=true;
   const result=el('ruc-context-result');delete result.dataset.loaded;result.textContent='Aktuellen Modellkontext laden …';
   const values=await requestLiveContext(point);
+  if(liveContextClickLoadingKey===key)liveContextClickLoadingKey='';
   if(activePage!=='weather'||pointKey(homeLocationPoint(location))!==key)return;
   // A normal weather refresh may have rebuilt the panel in the meantime.
   const current=el('ruc-context-result'),button=el('ruc-context-fetch');
