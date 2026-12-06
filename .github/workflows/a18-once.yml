@@ -23,6 +23,6 @@ jobs:
       - name: Publish only the pinned reviewed assets to the existing Worker
         run: python3 scripts/rollout-a18-ui.py
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.A18_PROFILE_WORKER_ONLY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.A18_RUC_WORKER_ONLY }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.A18_WORKER_ACCOUNT }}
           WRANGLER_SEND_METRICS: 'false'
