@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const source=fs.readFileSync('assets/app.js','utf8');
-const a=source.indexOf('function currentFogWeather('),b=source.indexOf('function liveEscape(',a);
+const a=source.indexOf('function rucFogEligible('),b=source.indexOf('function liveEscape(',a);
 assert.ok(a>=0&&b>a,'live fog logic must exist');
 const now=Date.parse('2026-11-23T19:00:00Z'),point=[7.85,50.55],live={cloud:{value:5,source:'Cloud analysis'}};
 const ctx=vm.createContext({
@@ -38,3 +38,75 @@ weather=api.currentCloudWeather(null,point,now,live);
 assert.equal(weather.condition,'Nebel möglich · nicht bestätigt');
 assert.match(weather.source,/gemessene Sicht 100 m/);
 assert.doesNotMatch(weather.source,/nicht gemessen/);
+ctx.liveCeilingAboveModelGround=(ceiling,terrain)=>Number.isFinite(ceiling)&&Number.isFinite(terrain)&&ceiling>=terrain?ceiling-terrain:null;
+const sample={run:now-5*60000,modelElevation:400,values:{temp2:-1,dew:-1,rh2:99,wind:40}};
+let currentSample=sample;
+ctx.activeLiveContextSample=()=>currentSample;
+ctx.liveContextValues=new WeakMap([[sample,{visibility:120,ceiling:415}]]);
+ctx.WeatherObservation.fogAt=()=>({state:'risk',time:now-5*60000,source:'lokales Potenzial'});
+weather=api.currentCloudWeather(null,point,now,live);
+assert.equal(weather.condition,'Nebel möglich · nicht bestätigt');
+assert.match(weather.source,/bodennah.*kein Nachweis/);
+assert.equal(weather.fogObserved,undefined);
+ctx.WeatherObservation.fogAt=()=>({state:'observed',time:now-5*60000,source:'SYNOP',visibility:80,rime:true});
+weather=api.currentCloudWeather(null,point,now,live);
+assert.equal(weather.condition,'Gefrierender Nebel');
+assert.doesNotMatch(weather.source,/ICON-D2-RUC/);
+ctx.WeatherObservation.fogAt=()=>null;
+assert.equal(api.currentCloudWeather(null,point,now,live).condition,'Heiter','no independent new fog state');
+ctx.WeatherObservation.fogAt=()=>({state:'risk',visibility:1000,time:now-5*60000,source:'lokales Potenzial'});
+assert.doesNotMatch(api.currentCloudWeather(null,point,now,live).source,/stützen/);
+ctx.WeatherObservation.fogAt=()=>({state:'risk',time:now-5*60000,source:'lokales Potenzial'});
+for(const values of [{visibility:150,ceiling:415},{visibility:120,ceiling:399},{visibility:120,ceiling:451},{visibility:NaN,ceiling:415},{}]){
+ ctx.liveContextValues.set(sample,values);
+ weather=api.currentCloudWeather(null,point,now,live);
+ assert.equal(weather.condition,'Nebel möglich · nicht bestätigt');
+ assert.doesNotMatch(weather.source,/stützen/);
+}
+ctx.liveContextValues.set(sample,{visibility:120,ceiling:415});
+for(const run of [now+60000,now-90*60000,now-36*60000]){
+ currentSample={...sample,run};
+ ctx.liveContextValues.set(currentSample,{visibility:120,ceiling:415});
+ assert.doesNotMatch(api.currentCloudWeather(null,point,now,live).source,/stützen/);
+}
+for(const values of [{...sample.values,rh2:93},{...sample.values,dew:-2.1},{...sample.values,rh2:undefined}]){
+ currentSample={...sample,values};
+ ctx.liveContextValues.set(currentSample,{visibility:120,ceiling:415});
+ assert.doesNotMatch(api.currentCloudWeather(null,point,now,live).source,/stützen/);
+}
+currentSample=sample;
+weather=api.livePhaseWeather(null,{rate:2,time:now,source:'Radar'},null,point,now,live);
+assert.equal(weather.condition,'Niederschlag · Art nicht bestimmt');
+assert.doesNotMatch(weather.source,/stützen/);
+console.log('PASS: same-cell RUC contextual evidence does not create, confirm, suppress or promote existing fog');
+ctx.WeatherObservation.current=()=>({visibility:{time:now-5*60000,provenance:'station',value:31940}});
+weather=api.currentCloudWeather(null,point,now,live);
+assert.equal(weather.condition,'Nebel möglich · nicht bestätigt');
+assert.doesNotMatch(weather.source,/stützen/,'direct good visibility vetoes only the new annotation');
+const begin=source.indexOf('function prefetchLiveFogContext('),end=source.indexOf('function restoreLocalAnalysis(',begin);
+assert.ok(begin>=0&&end>begin);
+const prefetch=vm.runInContext(source.slice(begin,end)+'\nprefetchLiveFogContext',ctx);
+let fetches=0,refreshes=0,selected=point,finish;
+Object.assign(ctx,{document:{hidden:true},activePage:'weather',location:{},liveFogContextAttempts:new WeakSet(),
+ pointKey:p=>p.join('/'),homeLocationPoint:()=>selected,refreshLiveHero:()=>{refreshes++},
+ requestLiveContext:()=>{fetches++;return new Promise(r=>{finish=r;});}});
+ctx.WeatherObservation.current=()=>null;
+ctx.liveContextValues=new WeakMap();
+prefetch(point,now,null);
+assert.equal(fetches,0,'hidden document');
+ctx.document.hidden=false;
+prefetch(point,now,{rate:0.1});
+assert.equal(fetches,0,'wet radar');
+ctx.activePage='warnings';
+prefetch(point,now,null);
+assert.equal(fetches,0,'warning page');
+ctx.activePage='weather';
+prefetch(point,now,null);
+prefetch(point,now,null);
+assert.equal(fetches,1,'once per sample despite repeated renders');
+selected=[8,51];
+finish({visibility:120,ceiling:415});
+setImmediate(()=>{
+ assert.equal(refreshes,0,'old location completion never refreshes the new location');
+ console.log('PASS: fog context prefetch remains current-view only, bounded per sample and race-safe');
+});
