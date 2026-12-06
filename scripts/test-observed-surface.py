@@ -85,3 +85,24 @@ annotated=api['observation_packet'](garmisch,at,None)
 assert annotated.pop('temperatureSensorHeightM')==2
 assert annotated==dict(schema=1,product='DWD-SYNOP-observations',generated=at,rows=garmisch,grid=None)
 print('PASS: SYNOP phase, units, future rejection and snow-depth decoding/retention')
+
+# These are original DWD SYNOP features from 05 Dec, not weather fixtures
+# fabricated for the UI. The 10-minute variant carries a replicated group
+# and must not silently convert its first non-null minute into an instant.
+import gzip
+station_fixture=Path(__file__).with_name('fixtures')/'a18-station-freezing-source.json.gz'
+with gzip.open(station_fixture,'rt',encoding='utf-8') as f:
+    station_cases=json.load(f)
+assert len(station_cases['cases'])==13
+for c in station_cases['cases']+station_cases['controls']:
+    expected=c['row']
+    actual=api['decode']({'features':[c['feature']]},c['generated'])[0]
+    assert actual['id']==expected['id'] and actual['time']==expected['time'],actual
+    assert actual['values'].get('freezingPrecipitationReportMinutes')==expected['values'].get('freezingPrecipitationReportMinutes'),actual
+case=next(c for c in station_cases['cases'] if c['row']['name']=='Trollenhagen')
+props=case['feature']['properties']
+for d in props.values():
+    if isinstance(d,dict) and d.get('shortname')=='timeIncrement' and d.get('value')==-10:
+        d['unit']='h'  # malformed interval must never fall back to individual present-weather descriptors
+assert 'freezingPrecipitationReportMinutes' not in api['decode']({'features':[case['feature']]},case['generated'])[0]['values']
+print('PASS: 13 original freezing station reports including explicit ten-minute groups, no blind promotion of malformed periods')

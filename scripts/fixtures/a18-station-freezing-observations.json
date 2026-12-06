@@ -1,0 +1,461 @@
+{
+  "cases": [
+    {
+      "row": {
+        "id": "10496",
+        "name": "Cottbus",
+        "lon": 14.3168,
+        "lat": 51.77594,
+        "height": 68.7,
+        "time": 1796463000,
+        "values": {
+          "temp2": -1.6,
+          "dew": -2.44,
+          "rh2": 94,
+          "wind": 4.32,
+          "winddir": 70,
+          "slp": 1040.6,
+          "cloud": 100,
+          "visibility": 6670,
+          "gust": 8.64,
+          "snowDepth": 0.0,
+          "freezingPrecipitationReportMinutes": 0,
+          "phase": 4,
+          "strong": 0
+        }
+      },
+      "generated": 1796463060,
+      "source": {
+        "url": "https://opendata.dwd.de/weather/weather_reports/synoptic/germany/geojson/Z__C_EDZW_20261205093100_bda01%2Csynop_bufr_GER_999999_999999__MW_901.geojson.gz",
+        "sha256": "b2e0a61657f8a2a74b8acd4c68ce55369947238aa9655634a918b443b006ac06"
+      }
+    },
+    {
+      "row": {
+        "id": "10282",
+        "name": "Feldberg/Mecklenburg",
+        "lon": 13.41749,
+        "lat": 53.31762,
+        "height": 115.3,
+        "time": 1796463000,
+        "values": {
+          "temp2": -1.7,
+          "dew": -1.7,
+          "rh2": 100,
+          "wind": 5.76,
+          "winddir": 120,
+          "slp": 1040.2,
+          "cloud": 100,
+          "visibility": 310,
+          "gust": 10.08,
+          "snowDepth": 0.0,
+          "freezingPrecipitationReportMinutes": 0,
+          "phase": 4,
+          "strong": 0
+        }
+      },
+      "generated": 1796463060,
+      "source": {
+        "url": "https://opendata.dwd.de/weather/weather_reports/synoptic/germany/geojson/Z__C_EDZW_20261205093100_bda01%2Csynop_bufr_GER_999999_999999__MW_901.geojson.gz",
+        "sha256": "b2e0a61657f8a2a74b8acd4c68ce55369947238aa9655634a918b443b006ac06"
+      }
+    },
+    {
+      "row": {
+        "id": "10385",
+        "name": "Berlin Brandenburg",
+        "lon": 13.53043,
+        "lat": 52.38054,
+        "height": 45.6,
+        "time": 1796463000,
+        "values": {
+          "temp2": -1.5,
+          "dew": -1.5,
+          "rh2": 100,
+          "wind": 5.76,
+          "winddir": 210,
+          "slp": 1040.3,
+          "cloud": 100,
+          "visibility": 1580,
+          "gust": 9.72,
+          "snowDepth": 0.0,
+          "freezingPrecipitationReportMinutes": 0,
+          "phase": 4,
+          "strong": 0
+        }
+      },
+      "generated": 1796463060,
+      "source": {
+        "url": "https://opendata.dwd.de/weather/weather_reports/synoptic/germany/geojson/Z__C_EDZW_20261205093100_bda01%2Csynop_bufr_GER_999999_999999__MW_901.geojson.gz",
+        "sha256": "b2e0a61657f8a2a74b8acd4c68ce55369947238aa9655634a918b443b006ac06"
+      }
+    },
+    {
+      "row": {
+        "id": "10396",
+        "name": "Manschnow",
+        "lon": 14.54525,
+        "lat": 52.54678,
+        "height": 12.0,
+        "time": 1796463000,
+        "values": {
+          "temp2": -1.3,
+          "dew": -2.49,
+          "rh2": 92,
+          "wind": 6.48,
+          "winddir": 140,
+          "slp": 1040.7,
+          "cloud": 100,
+          "visibility": 32920,
+          "gust": 10.8,
+          "snowDepth": 0.0,
+          "freezingPrecipitationReportMinutes": 0,
+          "phase": 4,
+          "strong": 0
+        }
+      },
+      "generated": 1796463060,
+      "source": {
+        "url": "https://opendata.dwd.de/weather/weather_reports/synoptic/germany/geojson/Z__C_EDZW_20261205093100_bda01%2Csynop_bufr_GER_999999_999999__MW_901.geojson.gz",
+        "sha256": "b2e0a61657f8a2a74b8acd4c68ce55369947238aa9655634a918b443b006ac06"
+      }
+    },
+    {
+      "row": {
+        "id": "10490",
+        "name": "Doberlug-Kirchhain",
+        "lon": 13.57471,
+        "lat": 51.64507,
+        "height": 96.6,
+        "time": 1796463000,
+        "values": {
+          "temp2": -1.5,
+          "dew": -2.31,
+          "rh2": 94,
+          "wind": 6.84,
+          "winddir": 160,
+          "slp": 1040.6,
+          "cloud": 100,
+          "visibility": 12440,
+          "gust": 9.72,
+          "snowDepth": 0.0,
+          "freezingPrecipitationReportMinutes": 0,
+          "phase": 4,
+          "strong": 0
+        }
+      },
+      "generated": 1796463060,
+      "source": {
+        "url": "https://opendata.dwd.de/weather/weather_reports/synoptic/germany/geojson/Z__C_EDZW_20261205093100_bda01%2Csynop_bufr_GER_999999_999999__MW_901.geojson.gz",
+        "sha256": "b2e0a61657f8a2a74b8acd4c68ce55369947238aa9655634a918b443b006ac06"
+      }
+    },
+    {
+      "row": {
+        "id": "10495",
+        "name": "Hoyerswerda",
+        "lon": 14.25327,
+        "lat": 51.44924,
+        "height": 116.0,
+        "time": 1796463000,
+        "values": {
+          "temp2": -1.8,
+          "dew": -2.64,
+          "rh2": 94,
+          "wind": 6.84,
+          "winddir": 120,
+          "slp": 1040.5,
+          "cloud": 100,
+          "visibility": 9100,
+          "gust": 11.52,
+          "snowDepth": 0.0,
+          "freezingPrecipitationReportMinutes": 0,
+          "phase": 4,
+          "strong": 0
+        }
+      },
+      "generated": 1796463060,
+      "source": {
+        "url": "https://opendata.dwd.de/weather/weather_reports/synoptic/germany/geojson/Z__C_EDZW_20261205093100_bda01%2Csynop_bufr_GER_999999_999999__MW_901.geojson.gz",
+        "sha256": "b2e0a61657f8a2a74b8acd4c68ce55369947238aa9655634a918b443b006ac06"
+      }
+    },
+    {
+      "row": {
+        "id": "10281",
+        "name": "Trollenhagen",
+        "lon": 13.29483,
+        "lat": 53.60424,
+        "height": 72.8,
+        "time": 1796462400,
+        "values": {
+          "temp2": -0.7,
+          "dew": -1.05,
+          "rh2": 97.5,
+          "wind": 3.6,
+          "winddir": 190,
+          "slp": 1040.2,
+          "cloud": 100,
+          "gust": 6.48,
+          "snowDepth": 0.0,
+          "freezingPrecipitationReportMinutes": 10,
+          "fog": 1,
+          "fogRime": 1
+        }
+      },
+      "generated": 1796463420,
+      "source": {
+        "url": "https://opendata.dwd.de/weather/weather_reports/synoptic/germany/geojson/Z__C_EDZW_20261205093700_bda01%2Csynop_bufr_GER_999999_999999__MW_902.geojson.gz",
+        "sha256": "35436bc4792b9de8c66f2f717e4f49046d3882049a05f5e89495c3462301bb2f"
+      }
+    },
+    {
+      "row": {
+        "id": "10282",
+        "name": "Feldberg/Mecklenburg",
+        "lon": 13.41749,
+        "lat": 53.31762,
+        "height": 115.3,
+        "time": 1796462400,
+        "values": {
+          "temp2": -1.7,
+          "dew": -1.7,
+          "rh2": 100.0,
+          "wind": 5.76,
+          "winddir": 120,
+          "slp": 1040.2,
+          "cloud": 100,
+          "gust": 10.08,
+          "snowDepth": 0.0,
+          "freezingPrecipitationReportMinutes": 10,
+          "phase": 6,
+          "strong": 0
+        }
+      },
+      "generated": 1796463420,
+      "source": {
+        "url": "https://opendata.dwd.de/weather/weather_reports/synoptic/germany/geojson/Z__C_EDZW_20261205093700_bda01%2Csynop_bufr_GER_999999_999999__MW_902.geojson.gz",
+        "sha256": "35436bc4792b9de8c66f2f717e4f49046d3882049a05f5e89495c3462301bb2f"
+      }
+    },
+    {
+      "row": {
+        "id": "10384",
+        "name": "Berlin-Tempelhof",
+        "lon": 13.40198,
+        "lat": 52.46755,
+        "height": 47.7,
+        "time": 1796463600,
+        "values": {
+          "temp2": -1.3,
+          "dew": -1.41,
+          "rh2": 99.2,
+          "wind": 3.6,
+          "winddir": 100,
+          "slp": 1040.3,
+          "cloud": 100,
+          "gust": 6.48,
+          "snowDepth": 0.0,
+          "freezingPrecipitationReportMinutes": 10
+        }
+      },
+      "generated": 1796464800,
+      "source": {
+        "url": "https://opendata.dwd.de/weather/weather_reports/synoptic/germany/geojson/Z__C_EDZW_20261205100000_bda01%2Csynop_bufr_GER_999999_999999__MW_905.geojson.gz",
+        "sha256": "85da947b46a45bd5fc6be839f0fcaab148fd08938fb8ca14fa4e877e55589a3c"
+      }
+    },
+    {
+      "row": {
+        "id": "10264",
+        "name": "Marnitz",
+        "lon": 11.93238,
+        "lat": 53.32209,
+        "height": 80.5,
+        "time": 1796463000,
+        "values": {
+          "temp2": -2.3,
+          "dew": -3.09,
+          "rh2": 94.3,
+          "wind": 4.32,
+          "winddir": 170,
+          "slp": 1040.0,
+          "cloud": 100,
+          "gust": 11.16,
+          "snowDepth": 0.0,
+          "freezingPrecipitationReportMinutes": 10,
+          "fog": 1,
+          "fogRime": 1
+        }
+      },
+      "generated": 1796464800,
+      "source": {
+        "url": "https://opendata.dwd.de/weather/weather_reports/synoptic/germany/geojson/Z__C_EDZW_20261205100000_bda01%2Csynop_bufr_GER_999999_999999__MW_905.geojson.gz",
+        "sha256": "85da947b46a45bd5fc6be839f0fcaab148fd08938fb8ca14fa4e877e55589a3c"
+      }
+    },
+    {
+      "row": {
+        "id": "10471",
+        "name": "Leipzig-Holzhausen",
+        "lon": 12.44623,
+        "lat": 51.31509,
+        "height": 138.0,
+        "time": 1796463000,
+        "values": {
+          "temp2": -1.8,
+          "dew": -2.23,
+          "rh2": 96.9,
+          "wind": 4.32,
+          "winddir": 150,
+          "slp": 1040.2,
+          "cloud": 100,
+          "gust": 10.08,
+          "snowDepth": 0.0,
+          "freezingPrecipitationReportMinutes": 10
+        }
+      },
+      "generated": 1796464800,
+      "source": {
+        "url": "https://opendata.dwd.de/weather/weather_reports/synoptic/germany/geojson/Z__C_EDZW_20261205100000_bda01%2Csynop_bufr_GER_999999_999999__MW_905.geojson.gz",
+        "sha256": "85da947b46a45bd5fc6be839f0fcaab148fd08938fb8ca14fa4e877e55589a3c"
+      }
+    },
+    {
+      "row": {
+        "id": "10129",
+        "name": "Bremerhaven",
+        "lon": 8.57609,
+        "lat": 53.53321,
+        "height": 6.4,
+        "time": 1796464200,
+        "values": {
+          "temp2": -1.7,
+          "dew": -2.38,
+          "rh2": 95.1,
+          "wind": 8.28,
+          "winddir": 170,
+          "slp": 1038.8,
+          "cloud": 100,
+          "gust": 12.24,
+          "snowDepth": 0.0,
+          "freezingPrecipitationReportMinutes": 10,
+          "phase": 4,
+          "strong": 0
+        }
+      },
+      "generated": 1796465100,
+      "source": {
+        "url": "https://opendata.dwd.de/weather/weather_reports/synoptic/germany/geojson/Z__C_EDZW_20261205100500_bda01%2Csynop_bufr_GER_999999_999999__MW_906.geojson.gz",
+        "sha256": "a4760344e217ac6aadd40002b29ab4d026e864fb74200c501145e06ccd939694"
+      }
+    },
+    {
+      "row": {
+        "id": "10376",
+        "name": "Baruth",
+        "lon": 13.49973,
+        "lat": 52.0613,
+        "height": 54.8,
+        "time": 1796464200,
+        "values": {
+          "temp2": -1.6,
+          "dew": -2.13,
+          "rh2": 96.2,
+          "wind": 8.64,
+          "winddir": 160,
+          "slp": 1040.4,
+          "cloud": 100,
+          "gust": 14.76,
+          "snowDepth": 0.0,
+          "freezingPrecipitationReportMinutes": 10
+        }
+      },
+      "generated": 1796465100,
+      "source": {
+        "url": "https://opendata.dwd.de/weather/weather_reports/synoptic/germany/geojson/Z__C_EDZW_20261205100500_bda01%2Csynop_bufr_GER_999999_999999__MW_906.geojson.gz",
+        "sha256": "a4760344e217ac6aadd40002b29ab4d026e864fb74200c501145e06ccd939694"
+      }
+    }
+  ],
+  "controls": [
+    {
+      "row": {
+        "id": "4748",
+        "name": "Sondershausen",
+        "lon": 10.88001,
+        "lat": 51.36912,
+        "height": 185.0,
+        "time": 1796463000,
+        "values": {
+          "temp2": -1.3,
+          "dew": -3.05,
+          "rh2": 88
+        }
+      },
+      "generated": 1796463060,
+      "source": {
+        "url": "https://opendata.dwd.de/weather/weather_reports/synoptic/germany/geojson/Z__C_EDZW_20261205093100_bda01%2Csynop_bufr_GER_999999_999999__MW_901.geojson.gz",
+        "sha256": "b2e0a61657f8a2a74b8acd4c68ce55369947238aa9655634a918b443b006ac06"
+      }
+    },
+    {
+      "row": {
+        "id": "10020",
+        "name": "List auf Sylt",
+        "lon": 8.41253,
+        "lat": 55.01099,
+        "height": 24.7,
+        "time": 1796463000,
+        "values": {
+          "temp2": -0.3,
+          "dew": -0.69,
+          "rh2": 97,
+          "wind": 24.12,
+          "winddir": 160,
+          "slp": 1037.9,
+          "cloud": 100,
+          "visibility": 470,
+          "gust": 32.4,
+          "snowDepth": 0.0,
+          "fog": 1,
+          "fogRime": 1
+        }
+      },
+      "generated": 1796463060,
+      "source": {
+        "url": "https://opendata.dwd.de/weather/weather_reports/synoptic/germany/geojson/Z__C_EDZW_20261205093100_bda01%2Csynop_bufr_GER_999999_999999__MW_901.geojson.gz",
+        "sha256": "b2e0a61657f8a2a74b8acd4c68ce55369947238aa9655634a918b443b006ac06"
+      }
+    },
+    {
+      "row": {
+        "id": "10315",
+        "name": "Muenster/Osnabrueck",
+        "lon": 7.69686,
+        "lat": 52.13438,
+        "height": 47.8,
+        "time": 1796463000,
+        "values": {
+          "temp2": 3.8,
+          "dew": 3.4,
+          "rh2": 97,
+          "wind": 4.68,
+          "winddir": 130,
+          "slp": 1037.7,
+          "cloud": 100,
+          "visibility": 4380,
+          "gust": 9.72,
+          "snowDepth": 0.0,
+          "phase": 2,
+          "strong": 0
+        }
+      },
+      "generated": 1796463060,
+      "source": {
+        "url": "https://opendata.dwd.de/weather/weather_reports/synoptic/germany/geojson/Z__C_EDZW_20261205093100_bda01%2Csynop_bufr_GER_999999_999999__MW_901.geojson.gz",
+        "sha256": "b2e0a61657f8a2a74b8acd4c68ce55369947238aa9655634a918b443b006ac06"
+      }
+    }
+  ]
+}
