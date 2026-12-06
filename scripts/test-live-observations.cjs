@@ -96,6 +96,12 @@ ev(`const contextualAnalysis=validateLiveAnalysis({...manifest,modelContext:cont
  const originHere=liveContextOrigins.get(hereWithContext),originOther=liveContextOrigins.get(otherWithContext);`);
 assert.equal(ev('decodeLiveContext(originHere,contextTile).visibility'),57);
 assert.equal(ev('decodeLiveContext(originHere,contextTile).ceiling'),828.5);
+assert.equal(ev('liveCeilingAboveModelGround(decodeLiveContext(originHere,contextTile).ceiling,815)'),13.5);
+assert.equal(ev('liveCeilingAboveModelGround(828.5,828.5)'),0,'zero distance is meaningful');
+assert.equal(ev('liveCeilingAboveModelGround(828.5,840)'),null,'MSL ceiling below terrain is not silently clamped');
+assert.equal(ev('liveCeilingAboveModelGround(828.5,null)'),null,'missing terrain is not sea level');
+assert.equal(ev('liveCeilingAboveModelGround(undefined,815)'),null);
+
 assert.equal(ev('decodeLiveContext(originOther,contextTile).visibility'),1500.25,'offset crosses Base64 quantum but remains aligned');
 assert.equal(ev('decodeLiveContext(originOther,contextTile).ceiling'),undefined,'-1 is missing, never a zero ceiling');
 assert.equal(ev('decodeLiveContext(originHere,{...contextTile,gridUuid:"wrong"})'),null);

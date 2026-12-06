@@ -1989,6 +1989,12 @@ function decodeLiveContext(origin,t){
  }
  return values;
 }
+// CEILING is relative to mean sea level; convert only against the terrain
+// of the exact native cell already selected for this analysis.
+function liveCeilingAboveModelGround(ceiling,modelElevation){
+ if(!Number.isFinite(ceiling)||ceiling<0||!validLocalHeight(modelElevation)||ceiling<modelElevation)return null;
+ return ceiling-modelElevation;
+}
 function activeLiveContextSample(point,now){
  const s=point&&liveAnalysisCache.get(pointKey(point));
  if(!s||s.run>now||now-s.run>liveAge||!liveContextOrigins.get(s)?.root)return null;
@@ -3496,7 +3502,10 @@ function liveContextDescription(point,now){
  const measurement=v=>Number.isFinite(v)?localFormat(v)+' m':'nicht verfügbar';
  return 'DWD ICON-D2-RUC · Modellanalyse (+0 h) · '+localTime(sample.run,{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+
   ' Uhr. Modell-Sichtweite: '+measurement(values.visibility)+'. Hauptwolkenuntergrenze: '+measurement(values.ceiling)+
-  (Number.isFinite(values.ceiling)?' über dem Meeresspiegel, nicht über Grund.':'.')+' Keine Messung und kein Nachweis für Nebel.';
+  (Number.isFinite(values.ceiling)?' über dem Meeresspiegel.':'.')+
+  (liveCeilingAboveModelGround(values.ceiling,sample.modelElevation)===null?' Abstand zum Modellgelände nicht belastbar.':
+   ' Abstand zum Modellgelände derselben Zelle: '+measurement(liveCeilingAboveModelGround(values.ceiling,sample.modelElevation))+'.')+
+  ' Keine Messung und kein Nachweis für Nebel.';
 }
 function liveContextHTML(point,now,wasOpen){
  const optedIn=liveContextOpenKey===pointKey(point),sample=optedIn&&activeLiveContextSample(point,now),hasData=sample&&liveContextValues.has(sample);
