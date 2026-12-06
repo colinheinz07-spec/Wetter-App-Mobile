@@ -59,7 +59,8 @@ vm.runInContext(chunk('const realModelFiles=','async function fetchRealModel')+`
  assert.equal(vm.runInContext("phaseCodeFromModel(61,1,.1,-.1,99,true)",live),7,'near-freezing liquid model cannot blindly make observed radar rain');
  assert.equal(vm.runInContext("livePhaseWeather(frame,{amount:0,rate:0,time:sampleTime},{code:0,time:sampleTime},[8,50],now,{cloud:{kind:'observation',value:99}}).condition",live),'Bedeckt');
  assert.equal(vm.runInContext("cloudWeather(.4,true).icon",live),'07_klare_nacht');
- assert.equal(vm.runInContext("currentCloudWeather(frame,[8,50],now,{cloud:{kind:'analysis',value:.4}}).icon",live),'01_sonnig');
+ assert.equal(vm.runInContext("currentCloudWeather(frame,[8,50],now,{cloud:{kind:'analysis',value:.4}}).condition",live),'Wenig Bewölkung geschätzt · örtlich nicht bestätigt');
+ assert.equal(vm.runInContext("currentCloudWeather(frame,[8,50],now,{cloud:{kind:'observation',provenance:'station',value:.4}}).icon",live),'01_sonnig');
  assert.equal(vm.runInContext("cloudWeather(44,true).icon",live),'09_nachts_wolkig');
  const modelSky=vm.createContext({frameVal:read,fogCondition:()=>null,isNightAt:()=>true});
  vm.runInContext(chunk('function cloudWeather(','function dailyWeatherFrame('),modelSky);
