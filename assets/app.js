@@ -3514,6 +3514,11 @@ function periodWetHours(p){
  return intervals.filter(r=>r.amount>=.1).length;
 }
 function periodPrecipChance(p,point,now){
+ const unavailable=(short,note)=>({short,label:'Niederschlagswahrscheinlichkeit',value:'—',note});
+ // A forecast for a completed or already started interval is not evidence of
+ // what actually fell. Do not present model agreement as retrospective data.
+ if(p.end<=now)return unavailable('','Vergangener Abschnitt: kein Prognosesignal.');
+ if(p.start<now)return unavailable('','Laufender Abschnitt: keine Wahrscheinlichkeit für den gesamten Zeitraum.');
  // Max of explicit interval probabilities is NOT a probability for the whole period.
  const intervals=p.intervals||[],pops=intervals.map(r=>frameVal(r.frame,'pop'));
  if(!p.blended&&pops.length&&Math.abs(intervals.reduce((s,r)=>s+r.hours,0)-p.duration)<1e-6&&pops.every(v=>Number.isFinite(v)&&v>=0&&v<=100))
@@ -3523,12 +3528,13 @@ function periodPrecipChance(p,point,now){
  const families=new Map();
  for(const d of forecastCandidates(p.start,p.end,now,point)){
   const family=modelProvider(d.model);
-  if(families.has(family)||now-Date.parse(d.run)>modelAgeLimit(d.model)*HOUR_MS)continue;
+  const age=now-Date.parse(d.run);
+  if(families.has(family)||!Number.isFinite(age)||age<0||age>modelAgeLimit(d.model)*HOUR_MS)continue;
   const member=forecastPeriod(point,p.start,now,p.end,d);
   if(Number.isFinite(member.rain))families.set(family,member.rain>=.1);
  }
  const n=families.size,wet=[...families.values()].filter(Boolean).length;
- return n>=2?{short:wet+'/'+n+' Modelle',label:'Niederschlagssignal (Modellfamilien)',value:wet+' von '+n+' · '+Math.round(wet/n*100)+' %',note:'Modellanteil, keine kalibrierte Niederschlagswahrscheinlichkeit.'}:{short:'Wahrsch. —',label:'Niederschlagswahrscheinlichkeit',value:'—',note:'Keine belastbare Wahrscheinlichkeitsinformation verfügbar.'};
+ return n>=2?{short:'≥ 0,1 mm: '+wet+' von '+n+' Modellfamilien',label:'Modellfamilien mit ≥ 0,1 mm Niederschlag',value:wet+' von '+n,note:'Gezählt werden Modellfamilien mit ausreichend aktuellen Daten und einer Niederschlagsmenge für den gesamten Abschnitt. Das ist keine kalibrierte Niederschlagswahrscheinlichkeit.'}:unavailable('Wahrsch. —','Keine belastbare Wahrscheinlichkeitsinformation verfügbar.');
 }
 function periodSnowfallWater(p){
  if(p.members?.length){const vals=p.members.map(periodSnowfallWater);return vals.every(Number.isFinite)?vals.reduce((s,v)=>s+v,0)/vals.length:NaN}
@@ -3646,7 +3652,7 @@ function renderRealWeather(){
  const selectedDayChances=days[openDay]?.periods.map(p=>periodPrecipChance(p,point,now))||[];
  const dayItems=days.map((d,i)=>{const coverage=i===0?(d.highIncomplete?'Temperatur-Teilwerte':d.highEstimated?'Temperatur aus Ortsanalyse/Schätzung':d.futureDaytimeCount?'Mit Temperaturprognose':''):i===LOCATION_FORECAST_DAYS-1?forecastDayCoverage(d):'';const uncertainty=[forecastDayUncertainty(i),coverage].filter(Boolean).join(' · ');const icon=coverage&&i===LOCATION_FORECAST_DAYS-1?null:summaryWeatherIcon(d.weather),dayWarnings=warnings.filter(w=>w.start<d.end&&w.end>d.start),models=[...new Set(d.periods.map(p=>p.model).filter(Boolean))];
   const chances=openDay===i?selectedDayChances:[];
-  const blocks=openDay===i?d.periods.map((p,j)=>'<button type="button" class="period period-toggle '+(openPeriod===j?'period-active':'')+'" data-period="'+j+'" aria-expanded="'+(openPeriod===j)+'"'+(openPeriod===j?' aria-controls="period-details"':'')+'><b>'+forecastPeriodNames[j]+'</b><span class="small muted">'+localIntervalLabel(p.start,p.end)+' Uhr</span>'+ (summaryWeatherIcon(p.weather)||'<span class="hour-empty">—</span>')+'<strong>'+forecastTemperature(periodTemperature(p,j,d))+'</strong><span class="small muted">'+(j===0?'Nachtminimum · 00–06 Uhr'+(d.night.source==='forecast'?' · Modell':'')+(d.night.complete?'':' (Teilwerte)'):periodTemperatureLabel(j,p))+'</span><span class="rain">'+forecastPrecipAmounts(p,{withSnow:true})+'</span><span class="small muted period-chance">'+chances[j].short+'</span>'+periodWarningBadge(dayWarnings.filter(w=>w.start<p.end&&w.end>p.start))+ui('chevron',16,'period-chevron')+'</button>').join(''):'';
+  const blocks=openDay===i?d.periods.map((p,j)=>'<button type="button" class="period period-toggle '+(openPeriod===j?'period-active':'')+'" data-period="'+j+'" aria-expanded="'+(openPeriod===j)+'"'+(openPeriod===j?' aria-controls="period-details"':'')+'><b>'+forecastPeriodNames[j]+'</b><span class="small muted">'+localIntervalLabel(p.start,p.end)+' Uhr</span>'+ (summaryWeatherIcon(p.weather)||'<span class="hour-empty">—</span>')+'<strong>'+forecastTemperature(periodTemperature(p,j,d))+'</strong><span class="small muted">'+(j===0?'Nachtminimum · 00–06 Uhr'+(d.night.source==='forecast'?' · Modell':'')+(d.night.complete?'':' (Teilwerte)'):periodTemperatureLabel(j,p))+'</span><span class="rain">'+forecastPrecipAmounts(p,{withSnow:true})+'</span>'+(chances[j].short?'<span class="small muted period-chance">'+chances[j].short+'</span>':'')+periodWarningBadge(dayWarnings.filter(w=>w.start<p.end&&w.end>p.start))+ui('chevron',16,'period-chevron')+'</button>').join(''):'';
   const periodPanel=openDay===i&&openPeriod>=0?periodDetailHTML(d.periods[openPeriod],openPeriod,chances[openPeriod],details):'';
   const dailyDetails=details([['Neuschnee ('+d.duration+' h)',snowfallRangeText(d)],['Niederschlag ('+d.duration+' h · Wasseräquivalent)',quantityRange(d.rain)],['Niederschlagsquelle',d.balance?'DWD RW / RY + RV / Modell':d.periods.some(p=>p.radarUsed)?'DWD RV + Modell':'Modell'],[d.balance?'Tagestiefstwert (00–24 Uhr)':'Nachtminimum (00–06 Uhr)',temperatureText(periodDisplay(d,'lo'))+' °C'+temperatureExtremeTime(d.minHour)+(d.balance?(d.highIncomplete?' · Teilwerte':''):(d.night.complete?'':' · Teilwerte'))],[d.balance?'Tageshöchstwert (00–24 Uhr)':'Tageshöchsttemperatur (09–18 Uhr)',temperatureText(periodDisplay(d,'hi'))+' °C'+temperatureExtremeTime(d.maxHour)+(d.balance?(d.highIncomplete?' · Teilwerte':'')+(d.highEstimated?' · örtliche Analyse/Schätzung':'')+(d.futureDaytimeCount?' · mit Restprognose':''):'')],['Wind (Mittel)',localFormat(d.wind)+' km/h'],['Böen (Maximum)',localFormat(d.gust)+' km/h'],['Luftdruck (Mittel)',localFormat(d.slp)+' hPa'],['Bewölkung (Mittel)',localFormat(d.cloud)+' %']]);
   const lo=periodDisplay(d,'lo'),hi=periodDisplay(d,'hi'),range=dayTemperatureRange(lo,hi,rangeMin,rangeSpan);
