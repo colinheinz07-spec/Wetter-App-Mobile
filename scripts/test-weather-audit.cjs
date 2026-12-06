@@ -9,7 +9,7 @@ class Clock extends Date {constructor(...args){super(...(args.length?args:[now])
 // map retains its own analysis and never substitutes mean wind for gusts.
 {
  const field={time:now-30*60000,kind:'analysis',source:'RUC +0 h',stale:false},gustField={...field,parameter:'gust'};
- const requested=[],labels={};
+ const requested=[],labels={},onscreen={visible:true};
  const context=vm.createContext({Date:Clock,Math,Number,Map,Set,HOUR_MS:hour,
   WeatherObservation:{mapField:id=>['wind','temp2'].includes(id)?field:null,mapValue:()=>12,sampleField:f=>f.parameter==='gust'?58:12},gustField,
   currentLiveImage:()=>null,realLiveTime:()=>new Clock(),radarBaseTime:()=>now-5*60000,
@@ -22,7 +22,8 @@ class Clock extends Date {constructor(...args){super(...(args.length?args:[now])
   renderOwnHomeRadar:()=>{},drawLiveBase:()=>{},drawHomeMapOutline:()=>{},
   drawObservedField:(_ctx,_bounds,id)=>{requested.push(id);return true;},
   displayValue:String,localTime:()=> '20:00',
-  el:id=>labels[id]||(labels[id]={getContext:()=>({}),textContent:''})
+  homeMapsVisible:panel=>panel===onscreen&&panel.visible,onscreen,
+  el:id=>labels[id]||(labels[id]={closest:()=>onscreen,getContext:()=>({}),textContent:''})
  });
  vm.runInContext(`let liveLayer='wind',liveTempDay=0,liveTempHour=20,liveMinute=0,mapRegion='Deutschland',mapCenter=null;const forecastPriority=['ICON-D2'],coreForecastModels=forecastPriority;`+
   chunk('const liveAreaIds=','// One geographically fixed radar frame')+
@@ -41,6 +42,7 @@ class Clock extends Date {constructor(...args){super(...(args.length?args:[now])
  get('renderRealHomeMaps([8,50])');
  assert.deepEqual(requested,['temp2','gust']);
  assert.match(labels['home-value-wind'].textContent,/58 km\/h/);
+ get('onscreen.visible=false;renderRealHomeMaps([8,50])');assert.deepEqual(requested,['temp2','gust']);
  console.log('PASS: home preview uses actual gusts, full-size wind map uses mean wind, and gust forecasts remain separate.');
 }
 
