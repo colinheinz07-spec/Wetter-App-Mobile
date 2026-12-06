@@ -5,9 +5,9 @@ const chunk=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b));
  // Actual OPERA resolution; without a usable phase model, observations stay phase-unknown.
  const nx=1601,ny=1201,amount=Buffer.alloc(nx*ny*2);
  for(let i=0;i<amount.length;i+=2)amount.writeInt16LE(100,i);
- const jobs=[],counters={paint:0,notify:0,home:0},panel={getBoundingClientRect:()=>({top:10000,bottom:11000})};
+ const jobs=[],counters={paint:0,notify:0,home:0},panel={isConnected:true,getBoundingClientRect:()=>({top:10000,bottom:11000})};
  const ctx=vm.createContext({Map,Math,Number,atob,performance,console,innerHeight:800,activePage:'weather',counters,panel,
-  document:{hidden:false,querySelector:()=>panel,createElement:()=>({getContext:()=>({createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),putImageData:im=>{counters.paint++;assert.deepEqual(Array.from(im.data.slice(0,4)),[66,217,255,224]);assert.deepEqual(Array.from(im.data.slice(-4)),[66,217,255,224])}})})},
+  document:{hidden:false,querySelectorAll:()=>[panel],createElement:()=>({getContext:()=>({createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),putImageData:im=>{counters.paint++;assert.deepEqual(Array.from(im.data.slice(0,4)),[66,217,255,224]);assert.deepEqual(Array.from(im.data.slice(-4)),[66,217,255,224])}})})},
   setTimeout:fn=>{jobs.push(fn);return jobs.length},renderHomeMaps:()=>counters.home++,scheduleMap:()=>counters.notify++,radarRevision:0,radarModelPhase:models=>models?.length?7:1,
   grid:{nx,ny,west:2,south:45,step:.01,scale:.01},amount:amount.toString('base64')});
  vm.runInContext(chunk('let homePreviewObserver=','function deferHomeMaps')+chunk('function radarAdvectedIndex(','let radarMotionState=')+chunk('function transportedRadarPhase(','function observationOnlyRadar(')+chunk('const ownRadarCache=','function ownRadarSource'),ctx);

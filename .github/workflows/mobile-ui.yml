@@ -46,6 +46,8 @@ on:
       - 'scripts/test-forecast-period-details.cjs'
       - 'scripts/test-local-profile-ground.cjs'
       - 'scripts/test-unified-hourly.cjs'
+      - 'scripts/test-home-outlook.cjs'
+      - 'scripts/test-home-overview-browser.cjs'
       - 'scripts/test-weather-audit.cjs'
       - 'scripts/test-hazard-data.cjs'
       - 'scripts/test-observed-surface.py'
@@ -126,6 +128,7 @@ jobs:
         if: success() || failure()
       - run: node scripts/test-unified-hourly.cjs
         if: success() || failure()
+      - run: node scripts/test-home-outlook.cjs
   warning-push:
     runs-on: ubuntu-latest
     timeout-minutes: 8
@@ -196,6 +199,8 @@ jobs:
       - name: Test storm tracking and live warning lifecycle
         if: success() || failure()
         run: node scripts/test-storm-browser.cjs
+      - name: Test the location overview on a phone and desktop
+        run: node scripts/test-home-overview-browser.cjs
       - name: Test model and radar availability, caching and explanations
         if: success() || failure()
         run: node scripts/test-data-performance.cjs

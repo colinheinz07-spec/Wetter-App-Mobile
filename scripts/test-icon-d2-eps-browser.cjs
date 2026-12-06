@@ -34,6 +34,7 @@ assert.equal(values(accept(gap),[7.833,50.559],run+3600000).length,1);
     return r.fulfill({body:packet,contentType:'application/octet-stream',headers:{'access-control-allow-origin':'*'}});
    });
    await page.goto(pathToFileURL(path.resolve(__dirname,'../index.html')).href,{waitUntil:'load'});
+   await page.locator('[data-page="expert"]').click();
    const panel=page.locator('#icon-eps-panel');
    await panel.locator('summary').click();
    assert.equal(requests,0);
@@ -48,7 +49,8 @@ assert.equal(values(accept(gap),[7.833,50.559],run+3600000).length,1);
     assert.match(answer,/keine kalibrierte Eintrittswahrscheinlichkeit/);
     assert.match(answer,/kein Nachweis für Straßenglätte/);
    }
-   await page.locator('[data-day="0"]').click();
+   await page.locator('[data-page="weather"]').click();
+   await page.locator('[data-page="expert"]').click();
    assert.equal(await panel.evaluate(n=>n.open),true);
    assert.equal(await result.innerText(),answer);
    assert.equal(requests,1);

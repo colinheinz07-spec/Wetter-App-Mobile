@@ -1,0 +1,26 @@
+const assert=require('node:assert/strict'), vm=require('node:vm'), fs=require('node:fs');
+const src=fs.readFileSync('assets/app.js','utf8');
+const read=(a,b)=>{const i=src.indexOf(a), j=src.indexOf(b,i);assert.ok(i>=0&&j>i);return src.slice(i,j)};
+const node={querySelector:()=>action},action={},calls=[];
+const context=vm.createContext({el:()=>node,warningDisplayName:w=>w.type,warningColor:()=>'#fff',
+ liveEscape:s=>s,localTime:()=>'Folgetag',setPage:p=>calls.push(p),HOUR_MS:3600000});
+vm.runInContext(read('function renderHomeRiskOutlook','function renderLocalWarnings')+
+ read('function shortRangeFogForecast','function applyCurrentHour'),context);
+const H=3600000,t=Date.parse('2026-12-03T08:06:00Z'),midnight=Date.parse('2026-12-03T00:00:00Z');
+const days=Array.from({length:3},(_,i)=>({start:midnight+i*24*H,end:midnight+(i+1)*24*H}));
+const risk=(type,level,start,end,state='risk')=>({type,level,start:t+start*H,end:t+end*H,state});
+context.renderHomeRiskOutlook(days,[risk('Wind',3,4,36),risk('Wind',5,4,35),risk('Nebel',1,1,24,'forecast'),risk('Nebel',1,1,12),risk('Schnee',2,48,60),risk('Glätte',6,1,14),risk('Starkregen',2,-4,-1)],t);
+assert.equal((node.innerHTML.match(/class="home-risk-day"/g)||[]).length,3);
+assert.equal((node.innerHTML.match(/>L5</g)||[]).length,2);
+assert.doesNotMatch(node.innerHTML,/>L3<|Schnee|Glätte|Starkregen/);
+assert.match(node.innerHTML,/Warnprognose/);assert.match(node.innerHTML,/Potenzial/);assert.match(node.innerHTML,/Nur teilweise abgedeckt/);
+assert.match(node.innerHTML,/Keine Entwarnung/);action.onclick();assert.deepEqual(calls,['warnings']);
+const fixture=JSON.parse(fs.readFileSync('scripts/fixtures/observed-fog-replay-20261203.json','utf8'));
+const records=(function find(o){if(!o||typeof o!=='object')return null;if(Array.isArray(o)&&o.some(r=>r?.id==='10548'))return o;for(const x of Object.values(o)){const r=find(x);if(r)return r}return null})(fixture);
+const row=records.find(r=>r.id==='10548'&&r.time*1000===Date.parse('2026-12-03T08:00:00Z'));assert.ok(row);
+const clear={icon:'01_klar'}, saturated={temp2:-.1,dew:-.35,rh2:98,wind:25}, at={end:t+H,rain:0}, actual={now:t,weather:{fogObserved:true,fogTime:row.time*1000}};
+assert.equal(context.shortRangeFogForecast(at,actual,saturated,clear).condition,'Gefrierender Nebel möglich');
+const possible={now:t,weather:{fogRisk:true,fogTime:row.time*1000}};
+assert.equal(context.shortRangeFogForecast(at,possible,saturated,clear).condition,'Nebel weiter möglich');
+for(const [hour,weather,conditions] of [[at,possible,{...saturated,rh2:72}],[{...at,rain:NaN},possible,saturated],[{...at,rain:.2},possible,saturated],[{...at,end:t+3*H},possible,saturated],[at,{now:t+H,weather:possible.weather},saturated]])assert.equal(context.shortRangeFogForecast(hour,weather,conditions,clear),clear);
+console.log('PASS: location risk levels, timing, gaps and fog remains possible only with supporting short-range conditions');
