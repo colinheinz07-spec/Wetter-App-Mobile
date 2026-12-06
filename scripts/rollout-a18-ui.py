@@ -5,14 +5,14 @@ from urllib.error import HTTPError
 
 WORKER='wetter-warning-preview'
 ORIGIN='https://wetter-warning-preview.colinheinz07-f9f.workers.dev'
-PRIOR='079d7f8e-d925-4c65-8042-78c83d0a54d9'
-PRIOR_UI_SOURCE='6290a302210c18c12a250602a0e536c143449d63'
+PRIOR='2501ab46-cdcb-4184-947b-09cadd514b68'
+PRIOR_UI_SOURCE='91520ee1e60d910afbb586a49684bb4a56d48696'
 PRIOR_SOURCE='c5b617bd3e56c07bcf3eb6d1f618bcb909600c40'
-UI='91520ee1e60d910afbb586a49684bb4a56d48696'
-UI_TREE='06c6f401afad9e6f0aca9f571fc3bab05333885e'
+UI='1ea8f15b75a4a885d20d7a81a692ab8f650d83c3'
+UI_TREE='74b486129913c1af6debd17c60f08f4ce1bdb82f'
 VERSION=re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
-LOCAL={'/':'index.html','/assets/app.js':'assets/app.js','/assets/observations.js':'assets/observations.js','/assets/national-warnings.js':'assets/national-warnings.js'}
-SAME={'/warning-sw.js':'warning-sw.js','/assets/mobile-design.css':'assets/mobile-design.css'}
+LOCAL={'/':'index.html','/assets/app.js':'assets/app.js'}
+SAME={'/warning-sw.js':'warning-sw.js','/assets/mobile-design.css':'assets/mobile-design.css','/assets/observations.js':'assets/observations.js','/assets/national-warnings.js':'assets/national-warnings.js'}
 CONFIG='/api/weather-push/config'
 
 class NoRedirect(HTTPRedirectHandler):
@@ -140,7 +140,7 @@ def main():
              'assets':{'directory':'../../../public','run_worker_first':['/api/*']}}
         config=w/'wrangler.jsonc'
         config.write_text(json.dumps(cfg)); config.chmod(0o600)
-        result=subprocess.run([str(runtime/'.bin'/'wrangler'),'versions','upload','--config',str(config),'--message','A18 RUC model context and direct station ice; pinned backend'],cwd=w,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=110)
+        result=subprocess.run([str(runtime/'.bin'/'wrangler'),'versions','upload','--config',str(config),'--message','A18 RUC model context and same-column fog evidence; pinned backend'],cwd=w,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=110)
         if result.returncode:
             # Do not publish expanded Wrangler or provider logs, which may contain configuration.
             code=re.search(r'\[code:\s*(\d+)\]',result.stdout)
