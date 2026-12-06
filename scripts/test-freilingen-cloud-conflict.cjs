@@ -55,3 +55,38 @@ vm.runInContext(observations+'\n'+read('function cloudWeather(', '// Some hourly
  assert.equal(temperatureDisplay(fresh,point,t),fresh);
  console.log('PASS: Freilingen real SYNOP '+sky.value.toFixed(2)+'% vs coherent real 9× CTH opacity means local cloudy/clear conflict, no fog claim; stale/current display states distinct.');
 })().catch(err=>{console.error(err);process.exitCode=1;});
+
+// Same-frame presentation contract. The inconsistent sample below replays actual
+// 2026-12-06 06Z+12 ICON-D2 original GRIB values. Invalid source cell 416394
+// is deliberately not rounded or repaired. Other cases only test software behavior.
+{
+ const HOUR_MS=3600000, now=Date.UTC(2026,11,6,18),run=new Date(now-12*HOUR_MS).toISOString();
+ const fields=['cloud','lowcloud','midcloud','highcloud'], point=[7.8,50.5];
+ const frame=(values,model='ICON-D2',time=now)=>({d:{model,run},hour:12,time,point,values});
+ const bad=frame([41.423828125,0,44.890625,29.361328125]);
+ const consistent=frame([100,100,0,0],'ICON-EU');
+ let alternatives={},count=0;
+ Object.assign(context,{
+  forecastPriority:['ICON-D2','ICON-EU'],
+  currentGridFrame:(_p,_t,[name])=>{count++;return alternatives[name];},
+  HOUR_MS,modelAgeLimit:()=>24,frameVal:(f,id)=>f.values[fields.indexOf(id)],
+  currentSource:f=>f.d.model+' · 18:00',liveEscape:x=>x,displayValue:(v)=>v,
+ });
+ vm.runInContext(read('const cloudDetailFields=', 'function liveDetailGroups('),context);
+ const render=vm.runInContext('coherentModelCloudDetails',context);
+ assert.ok(render(point,now,bad).every(row=>row[1]==='—'&&row[3].startsWith('Kein konsistenter vollständiger')));
+ assert.ok(render(point,now,frame([100,NaN,0,0])).every(row=>row[1]==='—'));
+ assert.ok(render(point,now,frame([10,NaN,5,0],undefined,now-7*HOUR_MS)).every(row=>row[1]==='—'));
+ assert.ok(render(point,now,frame([10,4,5,0],undefined,now+1)).every(row=>row[1]==='—'));
+ alternatives={'ICON-D2':bad,'ICON-EU':consistent};
+ const coherent=render(point,now,bad);
+ assert.deepEqual(Array.from(coherent,row=>row[1]),[100,100,0,0]);
+ assert.ok(coherent.every(row=>row[3]===coherent[0][3]&&row[3].startsWith('ICON-EU')&&row[0].endsWith(' · Modell')));
+ count=0;
+ assert.deepEqual(Array.from(render(point,now,frame([58,50,45,20])),row=>row[1]),[58,50,45,20],'overlapping cloud can legitimately sum above total');
+ assert.equal(count,0,'no alternative model loads/queries when current frame is coherent');
+ assert.deepEqual(Array.from(render(point,now,frame([0,0,0,0])),row=>row[1]),[0,0,0,0],'known clear set is not missing');
+ assert.match(app,/\['Wolkenschichten · Modell','eye',coherentModelCloudDetails\(point,now,f\)\]/);
+ assert.match(app,/observedVisibilityDetail\(point,now\),m\('Sichtweite · Modell'/);
+ console.log('PASS: local total is separate; model cloud details use one complete coherent frame; rejects an actual native 41.42% total / 44.89% mean-layer contradiction; preserves explicit station/model visibility.');
+}
