@@ -143,7 +143,16 @@ export function recoveryMode(env){
  return {only:{workflow,slot}};
 }
 
-export async function recoverModels({now,scheduledMs,status,dispatch,reserve,fetcher=fetch,only=null}){
+function recoveryHistoryBlock(runs,slot,now){
+ if(!Array.isArray(runs)||runs.some(r=>!r||(!activeStatuses.has(r.status)&&r.status!=='completed')||
+     !Number.isFinite(Date.parse(r.created_at))||Date.parse(r.created_at)>now+5*MIN))
+  return 'unknown_run_history';
+ if(runs.some(r=>activeStatuses.has(r.status)))return 'already_running';
+ if(runs.some(r=>Date.parse(r.created_at)>=slot))return 'slot_already_started';
+ return null;
+}
+
+export async function recoverModels({now,scheduledMs,status,dispatch,reserve,authorize,fetcher=fetch,only=null}){
  return Promise.allSettled(MODEL_WORKFLOWS.map(async w=>{
   const slot=recoverySlot(w,scheduledMs);if(slot===null)return {name:w.name,result:'not_due'};
   if(!timelyTick(scheduledMs,now))return {name:w.name,result:'outside_tick_window'};
@@ -152,18 +161,25 @@ export async function recoverModels({now,scheduledMs,status,dispatch,reserve,fet
   const rows=await Promise.all(w.sources.filter(s=>!s.observeOnly).map(s=>inspectModelProduct(s,now,fetcher)));
   if(rows.some(x=>x.state==='unavailable'))return {name:w.name,result:'unknown_freshness'};
   if(!rows.some(x=>x.state==='stale'))return {name:w.name,result:'already_fresh'};
-  const runs=await status(w.name);
-  if(!Array.isArray(runs)||runs.some(r=>!r||(!activeStatuses.has(r.status)&&r.status!=='completed')||
-      !Number.isFinite(Date.parse(r.created_at))||Date.parse(r.created_at)>now+5*MIN))
-   return {name:w.name,result:'unknown_run_history'};
-  if(runs.some(r=>activeStatuses.has(r.status)))return {name:w.name,result:'already_running'};
-  if(runs.some(r=>Date.parse(r.created_at)>=slot))
-   return {name:w.name,result:'slot_already_started'};
+  const block=recoveryHistoryBlock(await status(w.name),slot,now);
+  if(block)return {name:w.name,result:block};
+  if(authorize){
+   const denied=authorize(scheduledMs,w.name);
+   if(denied)return {name:w.name,result:denied};
+  }
   if(typeof reserve!=='function')return {name:w.name,result:'recovery_lock_unavailable'};
   const reserved=await reserve(w.name,slot);
   if(reserved===null)return {name:w.name,result:'recovery_lock_unavailable'};
   if(reserved===false)return {name:w.name,result:'recovery_slot_reserved'};
   if(reserved!==true)return {name:w.name,result:'recovery_lock_unavailable'};
+  // Re-read uncached workflow history after the durable claim. A regular
+  // schedule can start while D1 is acquiring the reservation.
+  if(authorize){
+   const blocked=recoveryHistoryBlock(await status(w.name,{refresh:true}),slot,now);
+   if(blocked)return {name:w.name,result:blocked};
+   const denied=authorize(scheduledMs,w.name);
+   if(denied)return {name:w.name,result:denied};
+  }
   // Keep the reservation even on an ambiguous POST error: GitHub might have
   // accepted the dispatch before the connection failed. Never retry this slot.
   await dispatch(w.name);

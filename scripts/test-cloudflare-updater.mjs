@@ -331,3 +331,52 @@ console.log("PASS native IFS monitoring: four precise UTC audits, no extra manif
  }finally{Date.now=originalNow;globalThis.fetch=originalFetch;console.log=originalLog;}
  console.log("PASS EPS primary schedule diagnostics: correct repository, window and read-only bounded access");
 }
+
+// A missed GFS schedule can qualify for recovery only with measured quota
+// headroom and a fresh second check after acquiring the D1 slot.
+{
+ const t=Date.parse("2026-12-06T22:35:00Z");
+ const gfsPath="/repos/colinheinz07-spec/Wetter-App/actions/workflows/gfs-data.yml/";
+ const log=[];
+ async function trial({first="500",second="500",lateRun=false,expire=false}={}){
+  let lock=0, reads=0, writes=0, clock=t;
+  Date.now=()=>clock;
+  console.log=(label,v)=>{if(label==="weather-pipeline-tick")log.push(JSON.parse(v));};
+  globalThis.fetch=async (url,opts)=>{
+   const u=new URL(url);
+   if(u.hostname==="raw.githubusercontent.com"){
+    assert.ok(u.pathname.endsWith("/data/gfs.meta.json"));
+    return Response.json({model:"GFS",run:"2026-12-06T06:00:00Z",generated:"2026-12-06T13:06:52Z",maxHour:240});
+   }
+   if(u.pathname.startsWith(gfsPath)){
+    if(opts.method==="POST"){writes++;return new Response(null,{status:204});}
+    reads++;
+    assert.equal(opts.cache,reads===2?"no-store":undefined);
+    assert.equal(u.searchParams.get("branch"),"main");
+    const rq=reads===1?first:second;
+    if(expire&&reads===2)clock=t+5*60_000;
+    return Response.json({workflow_runs:lateRun&&reads===2
+      ?[{status:"queued",event:"schedule",created_at:new Date(t).toISOString()}]:[]},
+      {headers:rq===null?{}:{"x-ratelimit-remaining":rq,"x-ratelimit-reset":String((t+60000)/1000)}});
+   }
+   assert.ok(u.pathname.includes("/Wetter-App-Mobile/"));
+   return Response.json({workflow_runs:[{status:"in_progress",created_at:new Date(t).toISOString()}]});
+  };
+  await worker.scheduled({scheduledTime:t},{GITHUB_TOKEN:token,MODEL_RECOVERY_ENABLED:"false",
+   MODEL_RECOVERY_TRIAL_WORKFLOW:"gfs-data.yml",MODEL_RECOVERY_TRIAL_SLOT_UTC:"2026-12-06T22:05:00Z",
+   MODEL_RECOVERY_DB:{prepare:()=>({bind:()=>({run:async()=>{lock++;return {success:true,meta:{changes:1}};}})})}});
+  return [reads,lock,writes,log.at(-1).successes.find(x=>x.name==="gfs-data.yml").result];
+ }
+ try{
+  assert.deepEqual(await trial(),[2,1,1,"recovery_dispatched"]);
+  assert.deepEqual(await trial({lateRun:true}),[2,1,0,"already_running"]);
+  assert.deepEqual(await trial({expire:true}),[2,1,0,"outside_tick_window"]);
+  assert.deepEqual(await trial({first:null}),[1,0,0,"recovery_quota_unavailable"]);
+  assert.deepEqual(await trial({second:null}),[2,1,0,"recovery_quota_unavailable"]);
+  assert.deepEqual(await trial({second:"100"}),[2,1,0,"recovery_quota_unavailable"]);
+  assert.deepEqual(await trial({first:"100"}),[1,0,0,"recovery_quota_unavailable"]);
+ }finally{
+  Date.now=savedNow;globalThis.fetch=savedFetch;console.log=savedLog;
+ }
+ console.log("PASS conservative recovery: quota before claim/POST, late regular starts after D1 claim, and expired tick");
+}
