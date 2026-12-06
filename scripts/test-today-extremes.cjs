@@ -48,3 +48,32 @@ assert.equal(boundary.hi,-1,'boundary sample belongs to the next period');
 observed.splice(0);persisted={'weather-daily-temperature-v2':JSON.stringify({['7.83,50.55/'+day0]:{samples:[{time:t('15:45'),temperature:12,kind:'observation'}],estimate:{end:t('17:00'),temperature:15}}})};clear();
 const unavailable=ext(t('23:00'));assert.ok(Number.isNaN(unavailable.hi)&&Number.isNaN(unavailable.lo),'no history and no future: unknown, not cached model or ambiguous old ledger');
 console.log('PASS: calendar temperature provenance, elapsed period boundary, current/future distinction and no model backfill');
+
+// Screenshot regression: Monday's 09:00 low (-6°C) must beat its 00–06 night low (-5°C).
+// Hour rows carry values at the end instant; midnight belongs to the new date.
+vm.runInContext(clip('function forecastCalendarLow(', 'function forecastCalendarDays('),ctx);
+const low=(start,temps,boundary=-4)=> {
+ const rows=temps.map((temperature,i)=>({start:start+i*HOUR_MS,end:start+(i+1)*HOUR_MS,temperature}));
+ const day={start,end:start+rows.length*HOUR_MS,duration:rows.length,temperatureHours:rows};
+ const previous={temperatureHours:[{start:start-HOUR_MS,end:start,temperature:boundary}]};
+ return vm.runInContext('forecastCalendarLow(day,previous)',Object.assign(ctx,{day,previous}));
+};
+const mon=t('23:00'),rows=Array(24).fill(-2);
+rows[4]=-5;rows[8]=-6;rows[14]=-1;rows[23]=-15;
+const monday=low(mon,rows);
+assert.equal(monday.lo,-6);
+assert.equal(monday.minHour.end,mon+9*HOUR_MS);
+assert.equal(monday.minHour.forecastInstant,true);
+assert.equal(monday.lowIncomplete,false);
+assert.equal(low(mon,rows,-7).lo,-7,'initial 00:00 belongs to the same calendar day');
+assert.equal(low(mon,rows,-7).minHour.end,mon);
+rows[7]=NaN;
+assert.equal(low(mon,rows).lo,-6,'use available values instead of reverting to nighttime');
+assert.equal(low(mon,rows).lowIncomplete,true,'missing hour is marked as a partial low');
+assert.ok(Number.isNaN(low(mon,Array(24).fill(NaN),NaN).lo),'all data missing is not 0°C');
+for(const n of [23,25])assert.equal(low(mon,Array(n).fill(-2)).lowIncomplete,false,'expected hours follow the civil day length');
+ctx.previous.temperatureHours[0].currentHour=true;ctx.previous.temperatureHours[0].temperature=-12;ctx.previous.temperatureHours[0].modelTemperature=-3;
+assert.equal(vm.runInContext('forecastCalendarLow(day,previous)',ctx).lo,-3,'late current observation is not the following midnight forecast');
+assert.match(source,/if\(i>0\)Object\.assign\(d,forecastCalendarLow\(d,days\[i-1\]\)\)/);
+assert.match(source,/if\(index===0\)return day\.night\.lo/);
+console.log('PASS: calendar forecast minimum vs night minimum, midnight, missing hours and DST');
