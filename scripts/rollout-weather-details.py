@@ -6,11 +6,11 @@ from urllib.error import HTTPError
 
 WORKER='wetter-warning-preview'
 ORIGIN='https://wetter-warning-preview.colinheinz07-f9f.workers.dev'
-PRIOR='9933452b-94cc-4132-b0af-8610298dbe6b'
-PRIOR_UI_SOURCE='f2dc3a2f34b2a6032470b86b2725525df6e818e0'
+PRIOR='4b42b2bf-1144-45a5-b9d5-23dbfecc84c7'
+PRIOR_UI_SOURCE='4dda63a16e4e146a96f10c2819318868912a9697'
 PRIOR_SOURCE='c5b617bd3e56c07bcf3eb6d1f618bcb909600c40'
-UI='4dda63a16e4e146a96f10c2819318868912a9697'
-UI_TREE='286328164ba244c0dd11b9c4357c4e4f8609d2f2'
+UI='138af673cc6500ff08aae1268074fa476f4039ce'
+UI_TREE='c5fb40b34839dbdd8ecd298ed534f3bbbb17fac0'
 VERSION=re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
 LOCAL={'/assets/app.js':'assets/app.js','/':'index.html'}
 NEW={}
@@ -119,7 +119,7 @@ def verify_reviewed_tree():
     require(run_git('diff','--name-only',PRIOR_UI_SOURCE,UI,'--','assets','index.html','manifest.webmanifest','warning-sw.js').decode().splitlines()==sorted(LOCAL.values()),
             'Scope exceeded: only app.js and its cache key may change')
     old=run_git('show',PRIOR_UI_SOURCE+':index.html')
-    replaced=old.replace(b'app.js?v=20261206-local-day-provenance',b'app.js?v=20261206-weather-details')
+    replaced=old.replace(b'app.js?v=20261206-weather-details',b'app.js?v=20261206-calendar-minimum')
     require(old!=replaced and run_git('show',UI+':index.html')==replaced,'HTML changed beyond app.js cache key')
 
 
@@ -178,7 +178,7 @@ def main():
              'assets':{'directory':'../../../public','run_worker_first':['/api/*']}}
         config=w/'wrangler.jsonc'
         config.write_text(json.dumps(cfg)); config.chmod(0o600)
-        result=subprocess.run([str(runtime/'.bin'/'wrangler'),'versions','upload','--config',str(config),'--message','Clarified forecast and cloud details; unchanged Push and warning backend'],cwd=w,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=110)
+        result=subprocess.run([str(runtime/'.bin'/'wrangler'),'versions','upload','--config',str(config),'--message','Calendar-day forecast minimum; unchanged Push and warning backend'],cwd=w,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=110)
         if result.returncode:
             # Do not publish expanded Wrangler or provider logs, which may contain configuration.
             code=re.search(r'\[code:\s*(\d+)\]',result.stdout)
@@ -195,13 +195,13 @@ def main():
             stage_id=stage['id']
             require(deployment()==(stage_id,PRIOR),'Zero-traffic staging not confirmed')
             matching(expected,candidate)
-            require(sha(public('/assets/app.js?v=20261206-weather-details',candidate))==expected['/assets/app.js'],'Versioned asset differs in staging')
+            require(sha(public('/assets/app.js?v=20261206-calendar-minimum',candidate))==expected['/assets/app.js'],'Versioned asset differs in staging')
             require(deployment()==(stage_id,PRIOR),'Production changed before switch')
             prod=api('/deployments',payload((candidate,100),(PRIOR,0)))
             prod_id=prod['id']
             require(deployment()==(prod_id,candidate),'Production switch not confirmed')
             matching(expected)
-            require(sha(public('/assets/app.js?v=20261206-weather-details'))==expected['/assets/app.js'],'Versioned asset differs in production')
+            require(sha(public('/assets/app.js?v=20261206-calendar-minimum'))==expected['/assets/app.js'],'Versioned asset differs in production')
             live_data_ready()
         except Exception as e:
             # Only roll back a version this run still owns; never overwrite another rollout.
