@@ -69,7 +69,8 @@ try {
        }
        return new Response(null,{status:204});
      }
-     return Response.json({workflow_runs:[]});
+     // GitHub reports the headroom needed for an eligible real dispatch.
+     return Response.json({workflow_runs:[]},{headers:{"x-ratelimit-remaining":"500"}});
    };
    await worker.scheduled({scheduledTime:scheduledMs},env);
    assert.equal(modelPosts.length,0,"fresh trial slot never writes");
