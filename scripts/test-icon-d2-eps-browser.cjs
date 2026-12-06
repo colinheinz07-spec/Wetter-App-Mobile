@@ -48,6 +48,10 @@ assert.equal(values(accept(gap),[7.833,50.559],run+3600000).length,1);
     assert.match(answer,/keine kalibrierte Eintrittswahrscheinlichkeit/);
     assert.match(answer,/kein Nachweis für Straßenglätte/);
    }
+   await page.locator('[data-day="0"]').click();
+   assert.equal(await panel.evaluate(n=>n.open),true);
+   assert.equal(await result.innerText(),answer);
+   assert.equal(requests,1);
    assert.deepEqual(errors,[]);
    console.log(engine,name,answer.replaceAll('\n',' '));
    await context.close();

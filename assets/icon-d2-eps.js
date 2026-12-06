@@ -68,27 +68,40 @@
   return request;
  }
 
+ let view=null;
+ function describe(result,data,point){
+  const rows=values(data,point,Date.now());
+  if(!rows.length){result.textContent='Für diesen Ort sind keine aktuellen vollständigen Ensemblewerte verfügbar.';return}
+  const fmt=new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',weekday:'short',hour:'2-digit',minute:'2-digit'});
+  const nodes=rows.map(({valid,frost,bins})=>{
+   const row=document.createElement('p');
+   row.textContent=fmt.format(valid)+' Uhr: '+frost+'/20 Mitglieder unter 0 °C. Unter −5 °C: '+bins[0]+'; −5 bis unter 0 °C: '+bins[1]+'; 0 bis unter 5 °C: '+bins[2]+'; ab 5 °C: '+bins[3]+'.';
+   return row;
+  });
+  const origin=document.createElement('p');origin.className='small muted';
+  origin.textContent='Lauf: '+fmt.format(data.run)+' Uhr. Modellraster, keine Messung. Modellanteile sind keine kalibrierte Eintrittswahrscheinlichkeit und kein Nachweis für Straßenglätte. Datenbasis: Deutscher Wetterdienst, eigene Auswertung.';
+  result.replaceChildren(...nodes,origin);
+ }
+
  function bind(panel,point,activePoint){
-  if(!panel||typeof activePoint!=='function')return;
+  if(!panel||!Array.isArray(point)||typeof activePoint!=='function')return;
   const button=panel.querySelector('button'), result=panel.querySelector('[data-eps-result]');
   if(!button||!result)return;
+  if(!view||!same(view.point,point))view={point:[...point],open:false,clicked:false,loading:false,draw:null};
+  const state=view;
+  panel.open=state.open;
+  panel.addEventListener('toggle',()=>{if(panel.isConnected&&view===state)state.open=panel.open});
+  state.draw=()=>{
+   if(!panel.isConnected||view!==state||!same(activePoint(),point))return;
+   button.disabled=state.loading;
+   if(state.loading)result.textContent='Aktuellen Ensemblelauf laden …';
+   else if(state.clicked)describe(result,packet,point);
+  };
+  state.draw();
   button.addEventListener('click',async()=>{
-   button.disabled=true;result.textContent='Aktuellen Ensemblelauf laden …';
-   try{
-    const data=await get();
-    if(!panel.isConnected||!same(activePoint(),point))return;
-    const rows=values(data,point,Date.now());
-    if(!rows.length){result.textContent='Für diesen Ort sind keine aktuellen vollständigen Ensemblewerte verfügbar.';return}
-    const fmt=new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',weekday:'short',hour:'2-digit',minute:'2-digit'});
-    const nodes=rows.map(({valid,frost,bins})=>{
-     const row=document.createElement('p');
-     row.textContent=fmt.format(valid)+' Uhr: '+frost+'/20 Mitglieder unter 0 °C. Unter −5 °C: '+bins[0]+'; −5 bis unter 0 °C: '+bins[1]+'; 0 bis unter 5 °C: '+bins[2]+'; ab 5 °C: '+bins[3]+'.';
-     return row;
-    });
-    const origin=document.createElement('p');origin.className='small muted';
-    origin.textContent='Lauf: '+fmt.format(data.run)+' Uhr. Modellraster, keine Messung. Modellanteile sind keine kalibrierte Eintrittswahrscheinlichkeit und kein Nachweis für Straßenglätte. Datenbasis: Deutscher Wetterdienst, eigene Auswertung.';
-    result.replaceChildren(...nodes,origin);
-   }finally{button.disabled=false}
+   if(state.loading)return;
+   state.clicked=true;state.open=panel.open;state.loading=true;state.draw();
+   try{await get()}finally{state.loading=false;state.draw?.()}
   });
  }
 

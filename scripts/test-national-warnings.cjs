@@ -45,6 +45,31 @@ assert.doesNotMatch(w.groupWarnings([amountPeriod(t,'snow',12,1)],smallGrid,'sno
 assert.match(w.groupWarnings([amountPeriod(t,'durationrain',30,1)],smallGrid,'durationrain',0,'active')[0].summary,/keine verfügbaren Modellwerte/);
 const ice=amountPeriod(t,'ice',0);ice.metricValues.iceCause=amountPeriod(t,'iceCause',3).metricValues.iceCause;
 assert.match(w.groupWarnings([ice],smallGrid,'ice',0,'active')[0].summary,/überfrierende Nässe, Schneeglätte/);
+{
+ const grid={west:10.62,south:52.12,step:.02,nx:1,ny:1};
+ const from=1796605200-7200;
+ const hourly=(start,values,codes=[11,11,11])=>({
+  start,end:start+10800,warningVersion:3,metricVersion:2,decoded:{ice:Uint8Array.of(11)},
+  hourlyDecoded:{ice:values.map((v,i)=>{const b=Buffer.alloc(2);b.writeInt16LE(v*10);return{code:Uint8Array.of(codes[i]),value:b.toString('latin1')}})}
+ });
+ const first=hourly(from,[1,1,9]),second=hourly(from+10800,[9,9,9]);
+ const [event]=w.groupWarnings([first,second],grid,'ice',0,'active',from+1);
+ assert.equal(event.code,11);assert.equal(event.start,from);assert.equal(event.end,from+21600);
+ assert.deepEqual(event.causePhases,[{start:from,end:from+7200,cause:1},{start:from+7200,end:from+21600,cause:9}]);
+ assert.match(w.renderCausePhases(event,'active'),/Warnung gilt durchgehend/);
+ assert.match(w.renderCausePhases(event,'risk'),/Modellpotenzial, keine Warnung/);
+ const [constant]=w.groupWarnings([hourly(from,[1,1,1])],grid,'ice',0,'active',from+1);
+ assert.equal(w.renderCausePhases(constant,'active'),'');
+ for(const p of [hourly(from+10800,[9,0,9]),hourly(from+10800,[9,9,9],[11,254,11])]){
+  const [unresolved]=w.groupWarnings([first,p],grid,'ice',0,'active',from+1);
+  assert.equal(unresolved.end,from+21600,'unknown cause must not truncate an existing warning');
+  assert.equal(w.renderCausePhases(unresolved,'active'),'','unknown cause or 3h fallback must not fabricate a chronology');
+ }
+ const gap=w.groupWarnings([hourly(from,[1,1,9],[11,0,11])],grid,'ice',0,'upcoming',from-1);
+ assert.equal(gap.length,2,'a genuine missing hazard hour must not be joined');
+ assert.ok(gap.every(e=>!w.renderCausePhases(e,'upcoming')));
+}
+
 const storm=amountPeriod(t,'storm',0);for(const [k,v] of [['stormwind',85],['stormrain',32],['stormhour',19],['hail',1]]){const p=amountPeriod(t,k,v);storm.metricValues[k]=p.metricValues[k];storm.decoded[k]=p.decoded[k]}
 const stormSummary=w.groupWarnings([storm],smallGrid,'storm',0,'active')[0].summary;
 assert.match(stormSummary,/85 km\/h/);assert.match(stormSummary,/Hagel möglich/);assert.match(stormSummary,/19 l\/m² in einer Stunde/);

@@ -2321,11 +2321,29 @@ function profileLevelUsable(read,p){
 }
 const localPressureDepends={tt:[850,500],ki:[850,700,500],thetae:[850],lapse:[850,500],lapse7:[700,500],s850500:[850,500],jet:[300],synoptic:[500],syn850:[850],syn500:[500]};
 function localProfileValue(frame,id,interval=0){
+ if(id==='nearGroundContrast')return NaN;
  const pressure=/^(?:t|rh|q|z|u|v|windp|winddirp)(\d+)$/.exec(id);
  const level=pressure&&Number(pressure[1]);
  const required=profileLevels.includes(level)?[level]:Object.hasOwn(localPressureDepends,id)?localPressureDepends[id]:null;
  if(required&&!required.every(p=>profileLevelUsable(k=>frameVal(frame,k),p)))return NaN;
  return frameVal(frame,id,interval);
+}
+// A short, model-relative layer diagnostic. No terrain correction or warning
+// input: a model column can have the wrong near-surface stratification.
+function nearGroundTemperatureContrast(read){
+ const ground=read('orog'),ps=read('ps'),surface=read('temp2'),target=200;
+ if(!Number.isFinite(ground)||!(ps>400&&ps<1100)||!Number.isFinite(surface))return NaN;
+ let z0=2,t0=surface;
+ for(const p of profileLevels){
+  if(p>=ps)continue;
+  const z=read('z'+p)*10-ground,t=read('t'+p);
+  // Do not skip a missing overground level and then bridge its gap.
+  if(!Number.isFinite(z)||!Number.isFinite(t)||z<=z0||z-z0>300)return NaN;
+  if(z<=10)continue; // same terrain clearance as the other profile diagnostics
+  if(z>=target)return t0+(t-t0)*(target-z0)/(z-z0)-surface;
+  z0=z;t0=t;
+ }
+ return NaN;
 }
 const profileFields=new Set(['s01','s03','s06','srh01','srh03','stormrel','lcl','lfc','el','cape','cin','li','thetae','lapse','lapse7','freezing','ehi03']);
 // Derive point diagnostics from ONE model, initialization, cell and time.
@@ -2406,6 +2424,17 @@ function currentParameterAt(id,point,now,preferred,interval=0){
  const native=pointProfile&&pointProfile.point.every((x,i)=>x===point?.[i])&&pointProfile.time<=now&&now-pointProfile.time<=6*HOUR_MS&&now-Date.parse(pointProfile.d.run)<=modelAgeLimit(pointProfile.d.model)*HOUR_MS?pointProfile:null;
  // Preserve the original time and source of every individual value.
  const frames=[native,preferred,...forecastPriority.map(model=>currentGridFrame(point,now,[model]))].filter(Boolean);
+ if(id==='nearGroundContrast'){
+  const recent=frames.filter(f=>f.time<=now&&now-f.time<=3*HOUR_MS&&(f.d.nativeMap||f.d.pointNative)).sort((a,b)=>b.time-a.time);
+  for(const frame of recent){
+   if(frame.interpolated)continue;
+   // Direct native sample; the generic 2 m accessor can substitute a
+   // different temperature product, breaking the single-column comparison.
+   const value=nearGroundTemperatureContrast(k=>realPoint(frame.d,frame.point,k,frame.hour));
+   if(Number.isFinite(value))return {frame,value,derived:true};
+  }
+  return {frame:null,value:NaN};
+ }
  for(const frame of frames){if(frame.time>now)continue;const value=localProfileValue(frame,id,interval);if(Number.isFinite(value))return {frame,value};}
  // Optional diagnostics may be provided every 3/6 h even when the base
  // products are hourly. Search valid past samples instead of inventing them.
@@ -3698,7 +3727,7 @@ function checkExpertModels(){
  for(const model of [...forecastPriority,'ICON-D2-RUC'])fetchNativeMapModel(model,false,true);
  updateExpertModelAvailability();
 }
-function realExpertGroups(point,now,f){return expertGroups.map(([title,icon,items])=>[title,icon,items.map(([name,_value,unit,desc])=>{const id=expertMapLinks[name],sample=id?currentParameterAt(id,point,now,f,fields[id]?.interval||0):{value:NaN};const method=sample.derived?(id==='lcl'?'LCL aus T/Td und Profil · Näherung':['thetae','lapse','lapse7'].includes(id)?'Berechnet aus Druckflächen':['srh01','srh03','stormrel','ehi03'].includes(id)?'Bunkers-Rechtsläufer · 0–6-km-Profil · Näherung': ['lfc','el','cape','cin','li'].includes(id)?'Bodenluftpaket · Druckflächenprofil · Näherung':'Druckflächenprofil · vertikale Näherung'+(Number.isFinite(frameVal(sample.frame,'orog'))?' · Modellgelände':' · Geländehöhe')):(profileFieldNote(sample.frame?.d,sample.frame?.hour,id)?(expertDerivedDescriptions[id]||'Druckflächenprofil')+' · Näherung':expertDerivedDescriptions[id]);return [name,sample.absent?'Keiner':(['scp','stp','ship','ehi03'].includes(id)?localFormat(sample.value,2):displayValue(sample.value,unit)),sample.absent?'':unit,sample.frame?currentSource(sample.frame)+(method?' · '+method:''):expertDerivedDescriptions[id]||desc||'Eingangsdaten fehlen',!sample.derived&&!!fields[id]];})]);}
+function realExpertGroups(point,now,f){return expertGroups.map(([title,icon,items])=>[title,icon,items.map(([name,_value,unit,desc])=>{const id=expertMapLinks[name],sample=id?currentParameterAt(id,point,now,f,fields[id]?.interval||0):{value:NaN};const method=sample.derived?(id==='nearGroundContrast'?'Modellprofil · vertikal interpoliert · keine Messung':id==='lcl'?'LCL aus T/Td und Profil · Näherung':['thetae','lapse','lapse7'].includes(id)?'Berechnet aus Druckflächen':['srh01','srh03','stormrel','ehi03'].includes(id)?'Bunkers-Rechtsläufer · 0–6-km-Profil · Näherung': ['lfc','el','cape','cin','li'].includes(id)?'Bodenluftpaket · Druckflächenprofil · Näherung':'Druckflächenprofil · vertikale Näherung'+(Number.isFinite(frameVal(sample.frame,'orog'))?' · Modellgelände':' · Geländehöhe')):(profileFieldNote(sample.frame?.d,sample.frame?.hour,id)?(expertDerivedDescriptions[id]||'Druckflächenprofil')+' · Näherung':expertDerivedDescriptions[id]);return [name,sample.absent?'Keiner':(id==='nearGroundContrast'?localFormat(sample.value,1):['scp','stp','ship','ehi03'].includes(id)?localFormat(sample.value,2):displayValue(sample.value,unit)),sample.absent||id==='nearGroundContrast'&&!Number.isFinite(sample.value)?'':unit,sample.frame?currentSource(sample.frame)+(method?' · '+method:''):expertDerivedDescriptions[id]||desc||'Eingangsdaten fehlen',!sample.derived&&!!fields[id]];})]);}
 
 // Real observation products and model forecasts, with independent clocks.
 let realLiveEnabled=false,radarRevision=0,directRadarTime=NaN,radarClockRequest=null;
@@ -5547,6 +5576,7 @@ const parameterExplanations={
  reflectivity:'Vom Modell simulierte Radarreflektivität in dBZ. Hohe Werte kennzeichnen starke Rückstreuung durch Niederschlag; dies ist keine Radarmessung und keine direkte Hagelgrößenangabe.'
 };
 function parameterExplanation(id,label=''){
+ if(id==='nearGroundContrast')return 'Modelltemperatur in 200 m Höhe minus Temperatur in 2 m, jeweils über Modellgelände. Ein positiver Wert zeigt Erwärmung mit der Höhe über diesen Bereich. Flachere Inversionen können unaufgelöst bleiben. Kein Nachweis für eine tatsächliche Inversion am Ort.';
  if(parameterExplanations[id])return parameterExplanations[id];
  if(/^rain\d+$/.test(id))return 'Modellierte Niederschlagsmenge in den letzten '+id.slice(4)+' Stunden bis zur gewählten Gültigkeitszeit. 1 mm entspricht 1 Liter pro Quadratmeter.';
  const level=id.match(/^(t|rh|q|z|windp|winddirp|u|v)(\d+)$/);
@@ -5596,7 +5626,8 @@ const expertGroups=[
 ];
 expertGroups[0][2].push(['MUCIN','—','J/kg']);
 expertGroups[1][2].push(['Scherung 850–500 hPa','—','m/s']);
-expertGroups[2][2].push(['LCL (Näherung)','—','m AGL']);
+expertGroups[2][2].push(['LCL (Näherung)','—','m AGL'],['Temperaturdifferenz 2–200 m über Modellgelände','—','K','Zusammenhängendes bodennahes Modellprofil erforderlich']);
+expertMapLinks['Temperaturdifferenz 2–200 m über Modellgelände']='nearGroundContrast';
 for(const lev of [925,850,700,500,300,250,200]){
  for(const [name,id,unit,group] of [['Wind '+lev+' hPa','windp'+lev,'m/s',1],['Windrichtung '+lev+' hPa','winddirp'+lev,'°',1],['T '+lev+' hPa','t'+lev,'°C',2],['Geopotential '+lev+' hPa','z'+lev,'dam',2],['Rel. Feuchte '+lev+' hPa','rh'+lev,'%',3],['Spezifische Feuchte '+lev+' hPa','q'+lev,'g/kg',3]]){
   expertMapLinks[name]=id;if(!expertGroups[group][2].some(x=>x[0]===name))expertGroups[group][2].push([name,'—',unit]);
