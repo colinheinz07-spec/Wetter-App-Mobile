@@ -10,7 +10,7 @@ PRIOR='070f1cf4-b668-42ec-b877-77c1af3379a0'
 PRIOR_UI_SOURCE='677135dff65b1ce0d865ae9362ddb2c64b50fdfb'
 PRIOR_SOURCE='c5b617bd3e56c07bcf3eb6d1f618bcb909600c40'
 UI='f2dc3a2f34b2a6032470b86b2725525df6e818e0'
-UI_TREE='f9a5a8fb466e3a7062446875cd886c4c028233edf2'
+UI_TREE='f9a5a8fb466e3a7062446875cd886c4c028233ed'
 VERSION=re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
 LOCAL={'/assets/national-warnings.js':'assets/national-warnings.js'}
 NEW={}
@@ -113,13 +113,17 @@ def live_data_ready():
     print('Public EPS run verified: '+run.isoformat())
 
 
+def verify_reviewed_tree():
+    require(re.fullmatch('[a-f0-9]{40}',UI_TREE),'Tree pin is not a full SHA-1')
+    require(run_git('rev-parse',UI+'^{tree}').decode().strip()==UI_TREE,'Reviewed UI tree not present')
+    require(run_git('diff','--name-only',PRIOR_UI_SOURCE,UI,'--','assets','index.html','manifest.webmanifest','warning-sw.js').decode().splitlines()==list(LOCAL.values()),
+            'Scope exceeded: only the browser warning bundle may change')
+
 def main():
     key=os.environ.get('CLOUDFLARE_API_TOKEN','')
     account=os.environ.get('CLOUDFLARE_ACCOUNT_ID','')
     require(key and re.fullmatch('[a-f0-9]{32}',account),'Worker-scoped secret or account missing')
-    require(run_git('rev-parse',UI+'^{tree}').decode().strip()==UI_TREE,'Reviewed UI tree not present')
-    require(run_git('diff','--name-only',PRIOR_UI_SOURCE,UI,'--','assets','index.html','manifest.webmanifest','warning-sw.js').decode().splitlines()==list(LOCAL.values()),
-            'Scope exceeded: only the browser warning bundle may change')
+    verify_reviewed_tree()
     live_data_ready()
     base='https://api.cloudflare.com/client/v4/accounts/'+account+'/workers/scripts/'+WORKER
     def api(path, body=None):
@@ -214,7 +218,8 @@ def selftest():
     except RuntimeError: pass
     else: raise AssertionError('Multiple live versions were accepted')
     assert len(LOCAL)==1 and len(SAME)==19 and all(p.startswith('/') for p in (*LOCAL,*NEW,*SAME,CONFIG))
-    print('Release guard self-test passed (no network)')
+    verify_reviewed_tree()
+    print('Release guard self-test passed: exact tree and one served file (no network)')
 
 if __name__=='__main__':
     try: selftest() if sys.argv[1:]==['--self-test'] else main()
