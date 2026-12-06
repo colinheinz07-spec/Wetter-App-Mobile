@@ -87,10 +87,12 @@ async function executeTick(env, now = Date.now(), scheduledMs = now) {
   // Only due model schedule checkpoints query history. In a recovery
   // window identical status calls share the result, never doubling requests.
   const history = new Map();
-  const modelStatus = (name, {supplemental=false}={}) => {
+  const modelStatus = (name, {supplemental=false,repository="data"}={}) => {
     if (supplemental && Date.now()<lowQuotaUntil) throw Error("Supplemental model history skipped to preserve GitHub API quota");
-    if (!history.has(name)) history.set(name, workflowStatus(name, env.GITHUB_TOKEN, MODEL_REPOSITORY, true).then(r=>r.runs));
-    return history.get(name);
+    const repo=repository==="mobile"?REPOSITORY:MODEL_REPOSITORY;
+    const key=repo+"/"+name;
+    if (!history.has(key)) history.set(key, workflowStatus(name, env.GITHUB_TOKEN, repo, true).then(r=>r.runs));
+    return history.get(key);
   };
   const schedules = await auditModelStarts({scheduledMs,now,status:modelStatus});
   if (schedules.length) console.log("weather-model-schedule", JSON.stringify(schedules));

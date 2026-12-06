@@ -258,7 +258,8 @@ console.log("PASS Worker due model checkpoint: one data-history GET and no model
  assert.equal(sameDayNative.length,8);
  assert.deepEqual(sameDayNative.filter(x=>x.expectedLane==="ifs-long").map(x=>x.expectedAt.slice(11,16)),["04:17","10:17","16:17","22:17"]);
  assert.deepEqual(sameDayNative.filter(x=>x.expectedLane==="other-native-products").map(x=>x.expectedAt.slice(11,16)),["01:25","07:25","13:25","19:25"]);
- assert.equal(reads.filter(r=>r.options?.supplemental===true).length,4);
+ assert.equal(reads.filter(r=>r.options?.supplemental===true).length,8);
+ assert.equal(reads.filter(r=>r.name==="mobile-eps.yml"&&r.options?.repository==="mobile").length,4);
  assert.equal(check(await recoverModels({now:t,scheduledMs:t,fetcher:unexpectedlyCalled,status:unexpectedlyCalled,dispatch:unexpectedlyCalled,reserve:unexpectedlyCalled}),"native-maps.yml"),"not_due");
  const products=[{workflow:"native-maps.yml",products:[
   {path:"generated-native-ifs/index.json",run:"2026-12-04T12:00:00Z",state:"stale",maxLeadHours:240},
@@ -291,3 +292,42 @@ console.log("PASS Worker due model checkpoint: one data-history GET and no model
  }finally{Date.now=savedNow;globalThis.fetch=savedFetch;console.log=savedLog;}
 }
 console.log("PASS native IFS monitoring: four precise UTC audits, no extra manifest probes, quota guard, read-only products and schedule/history distinction");
+
+// EPS primary :21 has until :51; audit at the :55 worker tick, without a dispatch.
+{
+ const eps=Date.parse("2026-12-06T19:55:00Z");
+ const calls=[];
+ const read=async(name,options)=>{
+   calls.push({name,options});
+   return name==="mobile-eps.yml"?[
+    {event:"schedule",created_at:"2026-12-06T19:53:00Z"},
+    {event:"workflow_dispatch",created_at:"2026-12-06T19:39:00Z"}]:[];
+ };
+ const audit=await auditModelStarts({scheduledMs:eps,now:eps,status:read});
+ const row=audit.find(x=>x.workflow==="mobile-eps.yml");
+ assert.equal(row.expectedAt,"2026-12-06T19:21:00.000Z");
+ assert.equal(row.deadlineAt,"2026-12-06T19:51:00.000Z");
+ assert.equal(row.result,"other_trigger_in_window");
+ assert.equal(row.scheduledStarts,0);
+ assert.deepEqual(calls.find(x=>x.name==="mobile-eps.yml").options,{supplemental:true,repository:"mobile"});
+ assert.equal((await auditModelStarts({scheduledMs:eps,now:eps,status:async()=>[
+  {event:"schedule",created_at:"2026-12-06T19:51:00Z"}]}))
+  .find(x=>x.workflow==="mobile-eps.yml").result,"scheduled_started");
+
+ const originalNow=Date.now,originalFetch=globalThis.fetch, originalLog=console.log;
+ const requests=[];
+ try{
+  Date.now=()=>eps;
+  console.log=()=>{};
+  globalThis.fetch=async (url,options)=>{
+   const u=new URL(url);
+   requests.push([u.pathname,u.searchParams.get("branch"),options.method??"GET"]);
+   return Response.json({workflow_runs:[{event:"workflow_dispatch",created_at:new Date(eps).toISOString(),status:"in_progress"}]});
+  };
+  await worker.scheduled({scheduledTime:eps},{GITHUB_TOKEN:token,MODEL_RECOVERY_ENABLED:"false"});
+  assert.deepEqual(requests.filter(x=>x[0].includes("mobile-eps.yml")),[
+   ["/repos/colinheinz07-spec/Wetter-App-Mobile/actions/workflows/mobile-eps.yml/runs","main","GET"]]);
+  assert.ok(requests.every(x=>x[2]==="GET"));
+ }finally{Date.now=originalNow;globalThis.fetch=originalFetch;console.log=originalLog;}
+ console.log("PASS EPS primary schedule diagnostics: correct repository, window and read-only bounded access");
+}
