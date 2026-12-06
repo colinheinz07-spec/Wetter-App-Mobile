@@ -32,6 +32,7 @@ on:
       - 'scripts/test-warning-push-runtime.mjs'
       - 'scripts/test-warning-push-isolated-runtime.mjs'
       - 'scripts/test-observations.cjs'
+      - 'scripts/test-observation-cache-order.cjs'
       - 'scripts/test-station-freezing-observations.cjs'
       - 'scripts/test-station-freezing-browser.cjs'
       - 'scripts/fixtures/a18-station-freezing-observations.json'
@@ -106,6 +107,8 @@ jobs:
       - run: node scripts/test-single-location-render.cjs
         if: success() || failure()
       - run: node scripts/test-observations.cjs
+        if: success() || failure()
+      - run: node scripts/test-observation-cache-order.cjs
         if: success() || failure()
       - run: node scripts/test-station-freezing-observations.cjs
         if: success() || failure()
