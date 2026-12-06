@@ -46,12 +46,12 @@ const {replayTime,point,height}=replay;
     await page.goto(origin+'/',{waitUntil:'load'});
     assert.equal(await page.locator('#location-name').innerText(),'Freilingen');
     if(mode==='original'){
-     await page.waitForFunction(({baseline})=>document.querySelector('.hero .condition')?.textContent?.includes(baseline?'Heiter':'Wolken im Satellitenbild'),{baseline});
+     await page.waitForFunction(({baseline})=>baseline?document.querySelector('.hero .condition')?.textContent?.includes('Heiter'):document.querySelector('.hero .weather-evidence')?.textContent?.includes('Wolken im Satellitenbild'),{baseline});
      const source=await page.locator('.hero .live-source-list').textContent();
      if(baseline)assert.doesNotMatch(source,/Meteosat CTH/);
      else{
       assert.match(source,/SYNOP.*Meteosat CTH/);
-      assert.doesNotMatch(await page.locator('.hero .condition').textContent(),/Heiter|Nebel/);
+      assert.equal(await page.locator('.hero .condition').textContent(),'Wetterzustand nicht bestätigt');
      }
     }else{
      const expected=mode==='stale'?'-2':'—';

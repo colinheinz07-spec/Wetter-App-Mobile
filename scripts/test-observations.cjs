@@ -18,6 +18,11 @@ assert.throws(()=>obs.radarPacket({...radar,intervals:[r1,{...r2,start:r1.start}
 assert.throws(()=>obs.surfacePacket({...surface,generated:t-14400},now));
 assert.ok(Number.isNaN(obs.interpolate([rows[2]],point,806,'temp2')));
 assert.ok(Number.isNaN(obs.interpolate(rows.slice(0,2),point,1800,'temp2')));
+const alias={...rows[0],id:'alternate-feed-id'};
+const betweenSites=[10.3059,47.3984];
+assert.ok(Number.isNaN(obs.interpolate([rows[0],alias],betweenSites,810,'temp2')),'an alias is not a second independent station');
+assert.equal(obs.interpolate([rows[0],alias,rows[1]],betweenSites,810,'temp2'),obs.interpolate(rows.slice(0,2),betweenSites,810,'temp2'));
+
 const oldFetch=global.fetch;global.fetch=async url=>new Response(JSON.stringify(url.includes('analysis-map')?analysis:url.includes('satellite-cloud')?satellite:url.includes('surface')?surface:radar));
 (async()=>{try{
  await obs.refresh(null,true);
@@ -56,6 +61,9 @@ const oldFetch=global.fetch;global.fetch=async url=>new Response(JSON.stringify(
  assert.equal(extrema.hi,3);assert.equal(extrema.lo,2);assert.equal(extrema.maxHour.observed,true);
 
  const status=obs.diagnostics(now);
+ assert.equal(status.sources.surface.dataTime,t*1000);
+ assert.ok(status.sources.surface.publishedAt>status.sources.surface.dataTime,'publishing later is not a newer measurement');
+ assert.equal(status.sources.radar.dataTime,t*1000);
  assert.equal(status.sources.analysis.loaded,true);
  assert.equal(status.sources.satellite.loaded,true);
  assert.equal(status.sources.analysis.error,null);
