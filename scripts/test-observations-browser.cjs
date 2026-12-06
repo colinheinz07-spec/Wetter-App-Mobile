@@ -15,7 +15,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
   await page.goto('file://'+path.join(process.cwd(),'index.html'),{waitUntil:'load'});
   await page.waitForFunction(()=>document.querySelector('.hero .condition')?.textContent.includes('Schneefall'),{},{timeout:20000});
   assert.match(await page.locator('.hero .temp').innerText(),/-2/);
-  assert.match(await page.locator('#weather-left').innerText(),/Heutige Wetterbilanz/);
+  assert.match(await page.locator('#weather-right').innerText(),/Heutige Wetterbilanz/);
   assert.match(await page.locator('.hero .live-temp-source').innerText(),/DWD SYNOP/);
   await page.locator('#navigation button[data-page="warnings"]').click();
   const frost=page.locator('#local-warning-list .warning-window-row').filter({hasText:/Leichter Frost · L1/});
