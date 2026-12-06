@@ -2321,11 +2321,29 @@ function profileLevelUsable(read,p){
 }
 const localPressureDepends={tt:[850,500],ki:[850,700,500],thetae:[850],lapse:[850,500],lapse7:[700,500],s850500:[850,500],jet:[300],synoptic:[500],syn850:[850],syn500:[500]};
 function localProfileValue(frame,id,interval=0){
+ if(id==='nearGroundContrast')return NaN;
  const pressure=/^(?:t|rh|q|z|u|v|windp|winddirp)(\d+)$/.exec(id);
  const level=pressure&&Number(pressure[1]);
  const required=profileLevels.includes(level)?[level]:Object.hasOwn(localPressureDepends,id)?localPressureDepends[id]:null;
  if(required&&!required.every(p=>profileLevelUsable(k=>frameVal(frame,k),p)))return NaN;
  return frameVal(frame,id,interval);
+}
+// A short, model-relative layer diagnostic. No terrain correction or warning
+// input: a model column can have the wrong near-surface stratification.
+function nearGroundTemperatureContrast(read){
+ const ground=read('orog'),ps=read('ps'),surface=read('temp2'),target=200;
+ if(!Number.isFinite(ground)||!(ps>400&&ps<1100)||!Number.isFinite(surface))return NaN;
+ let z0=2,t0=surface;
+ for(const p of profileLevels){
+  if(p>=ps)continue;
+  const z=read('z'+p)*10-ground,t=read('t'+p);
+  // Do not skip a missing overground level and then bridge its gap.
+  if(!Number.isFinite(z)||!Number.isFinite(t)||z<=z0||z-z0>300)return NaN;
+  if(z<=10)continue; // same terrain clearance as the other profile diagnostics
+  if(z>=target)return t0+(t-t0)*(target-z0)/(z-z0)-surface;
+  z0=z;t0=t;
+ }
+ return NaN;
 }
 const profileFields=new Set(['s01','s03','s06','srh01','srh03','stormrel','lcl','lfc','el','cape','cin','li','thetae','lapse','lapse7','freezing','ehi03']);
 // Derive point diagnostics from ONE model, initialization, cell and time.
@@ -2406,6 +2424,17 @@ function currentParameterAt(id,point,now,preferred,interval=0){
  const native=pointProfile&&pointProfile.point.every((x,i)=>x===point?.[i])&&pointProfile.time<=now&&now-pointProfile.time<=6*HOUR_MS&&now-Date.parse(pointProfile.d.run)<=modelAgeLimit(pointProfile.d.model)*HOUR_MS?pointProfile:null;
  // Preserve the original time and source of every individual value.
  const frames=[native,preferred,...forecastPriority.map(model=>currentGridFrame(point,now,[model]))].filter(Boolean);
+ if(id==='nearGroundContrast'){
+  const recent=frames.filter(f=>f.time<=now&&now-f.time<=3*HOUR_MS&&(f.d.nativeMap||f.d.pointNative)).sort((a,b)=>b.time-a.time);
+  for(const frame of recent){
+   if(frame.interpolated)continue;
+   // Direct native sample; the generic 2 m accessor can substitute a
+   // different temperature product, breaking the single-column comparison.
+   const value=nearGroundTemperatureContrast(k=>realPoint(frame.d,frame.point,k,frame.hour));
+   if(Number.isFinite(value))return {frame,value,derived:true};
+  }
+  return {frame:null,value:NaN};
+ }
  for(const frame of frames){if(frame.time>now)continue;const value=localProfileValue(frame,id,interval);if(Number.isFinite(value))return {frame,value};}
  // Optional diagnostics may be provided every 3/6 h even when the base
  // products are hourly. Search valid past samples instead of inventing them.
@@ -2466,7 +2495,7 @@ function modelComparison(point,now){
   const detail=shown&&Number.isFinite(shownAt)?(exact?' · Lauf ':' · letzter geladener Lauf ')+localTime(shownAt,{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+(exact?' · '+(shown.pointNative?'Ortskachel':'Modellraster')+' · +'+exact.hour+' h':'')+(stale?' · Archiv':''):'';
   const label='<div><b>'+model+'</b><small>'+modelProvider(model)+detail+'</small></div>';
   return '<div class="compare-row">'+label+(exact?'<span>'+temperatureText(frameVal(exact,'temp2'))+'</span><span>'+localFormat(frameVal(exact,'wind'))+'</span><span>'+localFormat(frameVal(exact,'rainrate'))+'</span>':'<span class="compare-action">'+(realModelRequests.has(model)?'Lädt …':!cached?'<button class="btn" data-load-model="'+model+'">Modell laden</button>':'Kein passender Zeitpunkt')+'</span>')+'</div>';
- }).join('')+'<p class="small muted">Niederschlagsrate: Mittel über das jeweilige Modellintervall. ENS Control ist der Kontrolllauf, kein Ensemblemittel.</p></section>';
+ }).join('')+'<p class="small muted">Niederschlagsrate: Mittel über das jeweilige Modellintervall. ENS Control ist der Kontrolllauf, kein Ensemblemittel.</p><details class="hourly-info" id="icon-eps-panel"><summary>ICON-D2-EPS: Luftfrost und Temperaturbereiche</summary><button type="button" class="btn">Anteile der 20 Mitglieder anzeigen</button><div class="small" aria-live="polite" data-eps-result></div></details></section>';
 }
 function isNightAt(time,point){
  if(!point||!Number.isFinite(time))return false;
@@ -3626,6 +3655,7 @@ function renderRealWeather(){
   return '<button class="day real-day" data-day="'+i+'" aria-expanded="'+(openDay===i)+'"><div><div class="dayname">'+(i===0?'Heute':localTime(d.start,{weekday:'long'}))+periodWarningBadge(dayWarnings,true)+'</div><div class="daydate">'+localTime(d.start,{day:'2-digit',month:'2-digit'})+forecastPrecipAmounts(d,{withSnow:true})+'</div>'+(uncertainty?'<div class="small muted">'+uncertainty+'</div>':'')+'<span class="day-model" hidden>'+(models.join(' / ')||'Keine Daten')+(d.blended?' · Modellmittel':d.temperatureMapped?' · Rasterabbildung':d.temperatureNative?' · Originalraster':' · Modellraster')+'</span></div><span class="day-icon">'+(icon||'—')+'</span><div class="tempgroup">'+forecastTemperature(lo,'low',false,'Nachtminimum')+range+forecastTemperature(hi,'high',i===0&&(d.highIncomplete||d.highEstimated),'Tageshöchstwert')+'</div>'+ui('chevron',18,'chev')+'</button>'+(openDay===i?'<div class="day-open">'+dayWarnings.map(warningLine).join('')+'<p class="day-summary forecast-precip-explainer">Gesamt in mm: Wasseräquivalent aller Niederschlagsarten. Neuschnee in cm: separate Höhenangabe.</p><div class="period-grid">'+blocks+'</div>'+periodPanel+'<details class="hourly-info"><summary>ⓘ Prognoseinformationen</summary><p class="day-summary">Zeitabschnitt antippen für Details. Nacht: Tiefstwert 00–06 Uhr; Vormittag: 09-Uhr-Modellwert; Nachmittag: Höchstwert 12–18 Uhr; Abend: 21-Uhr-Modellwert. Vergangene Modellwerte sind keine Messungen. Heute: örtlich belastbarer Höchstwert seit 00 Uhr und nur noch zukünftige Tagesstunden von 06–18 Uhr als Restprognose. Abendprognosen dürfen den bereits beobachteten Höchstwert nicht erhöhen. Fehlende Beobachtungsstunden können durch verfügbare Modellstunden ergänzt werden. Geschätzte oder unvollständige Höchstwerte werden in den Tagesdetails gekennzeichnet. Sonstige Tage: Tagesmaximum 09–18 Uhr. Die Abkühlung am Abend gehört zum Nachtminimum des nächsten Tages. Die Zeitblöcke und Niederschlagsmengen bleiben auf den jeweiligen Kalendertag bezogen. Die laufende Stunde übernimmt die frische Ortsanalyse. — = Eingangsdaten fehlen. Tatsächliche Extremwerte zwischen den Stundenwerten können abweichen. Die Millimeterangabe enthält das Wasseräquivalent aller Niederschlagsarten. Neuschnee in Zentimetern ist eine separate Höhenangabe und wird nicht addiert. Die Mengenbereiche werden für Tag und Abschnitte separat gerundet; die angezeigten Intervallgrenzen sind daher nicht addierbar.</p></details><div class="hour-detail">'+dailyDetails+'</div>'+(!Number.isFinite(d.rain)?'<p class="small muted">Tagesmenge erst bei vollständiger Datenabdeckung.</p>':'')+'</div>':'');});
  const m=(label,id,unit,desc='Modell')=>{const sample=currentParameterAt(id,point,now,f,fields[id]?.interval||0);return [label,displayValue(sample.value,unit),unit,sample.frame?currentSource(sample.frame)+' · '+(sample.derived?'Berechnet / Näherung':desc):'Nicht verfügbar']}, groups=[['Temperatur & Feuchtigkeit','sun',[['Temperatur',temperatureText(temp),'°C','Ortsraster'],['Gefühlte Temperatur (Näherung)',temperatureText(comfort.value),'°C',comfort.label],['Taupunkt',temperatureText(dew),'°C','Ortsraster'],['Taupunktdifferenz',localFormat(Number.isFinite(temp)&&Number.isFinite(dew)?Math.max(0,temp-dew):NaN),'K','T minus Taupunkt · berechnet'],['Relative Feuchtigkeit',localFormat(humidity),'%','Berechnet'],m('Oberflächentemperatur','tground','°C'),m('Temperatur (850 hPa)','t850','°C'),m('Lufttemperatur (5 cm)','ground','°C')]],['Niederschlag & Schnee','drop',[['Nächste 6 Stunden',quantityRange(upcoming6),'','Radar-Nowcast + Modell · rollierender Zeitraum'],['Nächste 24 Stunden',quantityRange(upcoming24),'','Stundensummen · nur bei vollständiger Abdeckung'],['Niederschlagsart',phaseDetail.name,'',phaseDetail.source],['Niederschlag (Radar · 5 min)',localFormat(radar?.amount,2),'mm',radar?(radar.instantaneous?'Keine gemessene 5-min-Summe · ':'')+(radar.source||'DWD RY')+' · '+localTime(radar.time,{hour:'2-digit',minute:'2-digit'}):'Nicht verfügbar'],['Niederschlagsintensität (Radar)',localFormat(radar?.rate),'mm/h',radar?(radar.source||'DWD RY')+' · '+(radar.instantaneous?'Momentanrate':'5-min-Mittel'):'Nicht verfügbar'],m('Niederschlagsrate (Modell)','rainrate','mm/h','Mittel über Modellintervall'),m('Schneefallgrenze','snowline','m'),m('Nullgradgrenze','freezing','m'),observedSnowDepthDetail(point,now),m('Schneehöhe · Modell','snowdepth','cm'),['Neuschnee heute',snowfallRangeText(days[0]),'','Modell · Tagesmenge'],m('Schneetemperatur','tsnow','°C'),m('Schneewasseräquivalent (SWE)','snowWater','mm','Wasseräquivalent der Schneedecke'),m('Schneedichte','snowDensity','kg/m³','Modellfeld, soweit vorhanden'),m('Niederschlagswahrscheinlichkeit','pop','%'),m('Konvektiver Niederschlag · 24 h','conv','mm'),m('Stratiformer Niederschlag · 24 h','strat','mm')]],['Wind & Luftdruck','wind',[['Windgeschwindigkeit',localFormat(wind),'km/h'],['Windstärke',localFormat(windBeaufort(wind),0),'Bft','Aus 10-m-Modellwind umgerechnet'],m('Windböen','gust','km/h'),m('Wind · 100 m','wind100','km/h'),['Windrichtung',localFormat(frameVal(f,'winddir')),'°','Ortsraster'],['Luftdruck (NN)',localFormat(frameVal(f,'slp')),'hPa','Ortsraster']]],['Wolken, Nebel & Sicht','eye',[m('Gesamtbewölkung','cloud','%'),m('Tiefe Bewölkung','lowcloud','%'),m('Mittelhohe Bewölkung','midcloud','%'),m('Hohe Bewölkung','highcloud','%'),observedVisibilityDetail(point,now),m('Sichtweite · Modell','visibility','km'),m('Konvektive Wolkenbasis','cloudbase','m'),m('Konvektive Wolkenobergrenze','cloudtop','m'),m('Niederschlagbares Wasser','pwat','mm')]],['Sonne & Strahlung','sun',[['Sonnenaufgang',solar?localTime(solar.rise,{hour:'2-digit',minute:'2-digit'}):'—','Uhr','Für den ausgewählten Ort astronomisch berechnet'],['Sonnenuntergang',solar?localTime(solar.set,{hour:'2-digit',minute:'2-digit'}):'—','Uhr','Für den ausgewählten Ort astronomisch berechnet'],['Tageslänge',solar?Math.floor(solar.hours)+' h '+Math.round((solar.hours%1)*60)+' min':'—','','Astronomisch berechnet'],solarDetail('sunshine',point),solarDetail('solar',point),m('Sonnenstunden (Prognose)','sunhours','h'),m('UV-Index','uv',''),m('Globalstrahlung (Prognose)','radiation','W/m²','Intervallmittel')]]]; /* Full expert catalogue remains available in the Experten tab. */
  el('weather-right').innerHTML='<section class="panel forecast"><div class="section-head"><div><h2>14-Tage-Prognose</h2><p>Tag 1–2: Kurzfristprognose · Tag 3–6: Erste Unsicherheiten · Tag 7–14: Große Unsicherheiten, nur grober Wettertrend · — = keine verfügbaren Daten</p></div></div>'+dayItems.join('')+'</section><section class="panel parameter-panel"><h2>Wetter im Detail</h2><details class="hourly-info"><summary>ⓘ Dateninformationen</summary><p>Beobachtungsanalyse aus mehreren DWD-Messorten; modellgestützte Analyse ist separat markiert. Böen und Datenzeit je Quelle. — = kein zeitnaher Wert.</p></details>'+liveDetailGroups(groups,live).map(parameterGroup).join('')+liveContextHTML(point,now,contextWasOpen)+'<button type="button" class="expert-shortcut" id="go-home-expert">Expertenanalyse öffnen <span>Alle vertikalen Profile, Scherungswerte und Gewitterparameter ›</span></button></section>'+modelComparison(point,now)+homeMapCards()+'<details class="hourly-info"><summary>ⓘ Datenquellen</summary><p class="demo-note">Quellen: DWD Open Data (SYNOP, RADOLAN RW / RY, HYMEC-NG; ICON-D2-RUC als modellgestützte Analyse; Radar-Rückfallquelle: Bright Sky / DWD RV), ECMWF IFS / AIFS Open Data (CC BY 4.0, © ECMWF), NOAA GFS; Daten gerastert und aufbereitet. Warnhinweise: automatische Basisstufen aus den Ortsprognosen, keine amtlichen Warnungen.</p></details>';
+ const epsPanel=el('icon-eps-panel');if(epsPanel){const mountEps=()=>{if(epsPanel.isConnected)globalThis.wetterNahEps?.bind(epsPanel,point,()=>activePage==='weather'?homeLocationPoint(location):null)};if(globalThis.wetterNahEps)mountEps();else document.addEventListener('DOMContentLoaded',mountEps,{once:true});}
  deferHomeMaps();fetchLocationForecast(point);cachePointWeather(point);
  const goWarn=el('go-local-warning');if(goWarn)goWarn.onclick=()=>setPage('warnings');
  const expertShortcut=el('go-home-expert');if(expertShortcut)expertShortcut.onclick=()=>setPage('expert');
@@ -3697,7 +3727,7 @@ function checkExpertModels(){
  for(const model of [...forecastPriority,'ICON-D2-RUC'])fetchNativeMapModel(model,false,true);
  updateExpertModelAvailability();
 }
-function realExpertGroups(point,now,f){return expertGroups.map(([title,icon,items])=>[title,icon,items.map(([name,_value,unit,desc])=>{const id=expertMapLinks[name],sample=id?currentParameterAt(id,point,now,f,fields[id]?.interval||0):{value:NaN};const method=sample.derived?(id==='lcl'?'LCL aus T/Td und Profil · Näherung':['thetae','lapse','lapse7'].includes(id)?'Berechnet aus Druckflächen':['srh01','srh03','stormrel','ehi03'].includes(id)?'Bunkers-Rechtsläufer · 0–6-km-Profil · Näherung': ['lfc','el','cape','cin','li'].includes(id)?'Bodenluftpaket · Druckflächenprofil · Näherung':'Druckflächenprofil · vertikale Näherung'+(Number.isFinite(frameVal(sample.frame,'orog'))?' · Modellgelände':' · Geländehöhe')):(profileFieldNote(sample.frame?.d,sample.frame?.hour,id)?(expertDerivedDescriptions[id]||'Druckflächenprofil')+' · Näherung':expertDerivedDescriptions[id]);return [name,sample.absent?'Keiner':(['scp','stp','ship','ehi03'].includes(id)?localFormat(sample.value,2):displayValue(sample.value,unit)),sample.absent?'':unit,sample.frame?currentSource(sample.frame)+(method?' · '+method:''):expertDerivedDescriptions[id]||desc||'Eingangsdaten fehlen',!sample.derived&&!!fields[id]];})]);}
+function realExpertGroups(point,now,f){return expertGroups.map(([title,icon,items])=>[title,icon,items.map(([name,_value,unit,desc])=>{const id=expertMapLinks[name],sample=id?currentParameterAt(id,point,now,f,fields[id]?.interval||0):{value:NaN};const method=sample.derived?(id==='nearGroundContrast'?'Modellprofil · vertikal interpoliert · keine Messung':id==='lcl'?'LCL aus T/Td und Profil · Näherung':['thetae','lapse','lapse7'].includes(id)?'Berechnet aus Druckflächen':['srh01','srh03','stormrel','ehi03'].includes(id)?'Bunkers-Rechtsläufer · 0–6-km-Profil · Näherung': ['lfc','el','cape','cin','li'].includes(id)?'Bodenluftpaket · Druckflächenprofil · Näherung':'Druckflächenprofil · vertikale Näherung'+(Number.isFinite(frameVal(sample.frame,'orog'))?' · Modellgelände':' · Geländehöhe')):(profileFieldNote(sample.frame?.d,sample.frame?.hour,id)?(expertDerivedDescriptions[id]||'Druckflächenprofil')+' · Näherung':expertDerivedDescriptions[id]);return [name,sample.absent?'Keiner':(id==='nearGroundContrast'?localFormat(sample.value,1):['scp','stp','ship','ehi03'].includes(id)?localFormat(sample.value,2):displayValue(sample.value,unit)),sample.absent||id==='nearGroundContrast'&&!Number.isFinite(sample.value)?'':unit,sample.frame?currentSource(sample.frame)+(method?' · '+method:''):expertDerivedDescriptions[id]||desc||'Eingangsdaten fehlen',!sample.derived&&!!fields[id]];})]);}
 
 // Real observation products and model forecasts, with independent clocks.
 let realLiveEnabled=false,radarRevision=0,directRadarTime=NaN,radarClockRequest=null;
@@ -5546,6 +5576,7 @@ const parameterExplanations={
  reflectivity:'Vom Modell simulierte Radarreflektivität in dBZ. Hohe Werte kennzeichnen starke Rückstreuung durch Niederschlag; dies ist keine Radarmessung und keine direkte Hagelgrößenangabe.'
 };
 function parameterExplanation(id,label=''){
+ if(id==='nearGroundContrast')return 'Modelltemperatur in 200 m Höhe minus Temperatur in 2 m, jeweils über Modellgelände. Ein positiver Wert zeigt Erwärmung mit der Höhe über diesen Bereich. Flachere Inversionen können unaufgelöst bleiben. Kein Nachweis für eine tatsächliche Inversion am Ort.';
  if(parameterExplanations[id])return parameterExplanations[id];
  if(/^rain\d+$/.test(id))return 'Modellierte Niederschlagsmenge in den letzten '+id.slice(4)+' Stunden bis zur gewählten Gültigkeitszeit. 1 mm entspricht 1 Liter pro Quadratmeter.';
  const level=id.match(/^(t|rh|q|z|windp|winddirp|u|v)(\d+)$/);
@@ -5595,7 +5626,8 @@ const expertGroups=[
 ];
 expertGroups[0][2].push(['MUCIN','—','J/kg']);
 expertGroups[1][2].push(['Scherung 850–500 hPa','—','m/s']);
-expertGroups[2][2].push(['LCL (Näherung)','—','m AGL']);
+expertGroups[2][2].push(['LCL (Näherung)','—','m AGL'],['Temperaturdifferenz 2–200 m über Modellgelände','—','K','Zusammenhängendes bodennahes Modellprofil erforderlich']);
+expertMapLinks['Temperaturdifferenz 2–200 m über Modellgelände']='nearGroundContrast';
 for(const lev of [925,850,700,500,300,250,200]){
  for(const [name,id,unit,group] of [['Wind '+lev+' hPa','windp'+lev,'m/s',1],['Windrichtung '+lev+' hPa','winddirp'+lev,'°',1],['T '+lev+' hPa','t'+lev,'°C',2],['Geopotential '+lev+' hPa','z'+lev,'dam',2],['Rel. Feuchte '+lev+' hPa','rh'+lev,'%',3],['Spezifische Feuchte '+lev+' hPa','q'+lev,'g/kg',3]]){
   expertMapLinks[name]=id;if(!expertGroups[group][2].some(x=>x[0]===name))expertGroups[group][2].push([name,'—',unit]);
