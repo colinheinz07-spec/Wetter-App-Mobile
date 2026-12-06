@@ -1,18 +1,18 @@
-"""One-time rollout of the CI-passed RUC weather context and adjacent risks; old backend is pinned."""
+"""One-time rollout of the CI-passed RUC weather context and direct freezing precipitation reports; old backend is pinned."""
 import hashlib, json, os, pathlib, re, secrets, shutil, subprocess, sys, tempfile, time
 from urllib.request import Request, urlopen, HTTPRedirectHandler, build_opener
 from urllib.error import HTTPError
 
 WORKER='wetter-warning-preview'
 ORIGIN='https://wetter-warning-preview.colinheinz07-f9f.workers.dev'
-PRIOR='09b4d0b3-3bd7-427b-90c3-3959572f0d4e'
-PRIOR_UI_SOURCE='a175c2aa165a5b9f75f583f25fa52ca624cd4837'
+PRIOR='079d7f8e-d925-4c65-8042-78c83d0a54d9'
+PRIOR_UI_SOURCE='6290a302210c18c12a250602a0e536c143449d63'
 PRIOR_SOURCE='c5b617bd3e56c07bcf3eb6d1f618bcb909600c40'
-UI='6290a302210c18c12a250602a0e536c143449d63'
-UI_TREE='84d22470a9e2c584d8ff17d60a9dd1f915d43436'
+UI='91520ee1e60d910afbb586a49684bb4a56d48696'
+UI_TREE='06c6f401afad9e6f0aca9f571fc3bab05333885e'
 VERSION=re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
-LOCAL={'/':'index.html','/assets/app.js':'assets/app.js','/assets/national-warnings.js':'assets/national-warnings.js'}
-SAME={'/warning-sw.js':'warning-sw.js','/assets/observations.js':'assets/observations.js','/assets/mobile-design.css':'assets/mobile-design.css'}
+LOCAL={'/':'index.html','/assets/app.js':'assets/app.js','/assets/observations.js':'assets/observations.js','/assets/national-warnings.js':'assets/national-warnings.js'}
+SAME={'/warning-sw.js':'warning-sw.js','/assets/mobile-design.css':'assets/mobile-design.css'}
 CONFIG='/api/weather-push/config'
 
 class NoRedirect(HTTPRedirectHandler):
@@ -140,7 +140,7 @@ def main():
              'assets':{'directory':'../../../public','run_worker_first':['/api/*']}}
         config=w/'wrangler.jsonc'
         config.write_text(json.dumps(cfg)); config.chmod(0o600)
-        result=subprocess.run([str(runtime/'.bin'/'wrangler'),'versions','upload','--config',str(config),'--message','A18 RUC model context and adjacent risk details; pinned backend'],cwd=w,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=110)
+        result=subprocess.run([str(runtime/'.bin'/'wrangler'),'versions','upload','--config',str(config),'--message','A18 RUC model context and direct station ice; pinned backend'],cwd=w,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=110)
         if result.returncode:
             # Do not publish expanded Wrangler or provider logs, which may contain configuration.
             code=re.search(r'\[code:\s*(\d+)\]',result.stdout)
