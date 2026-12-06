@@ -57,12 +57,25 @@ assert.equal(api.periodWindDirection({...p,rows:[],wind:1}),'Sehr schwacher Wind
 assert.equal(api.periodWindDirection({...p,rows:[],wind:20}),'Nicht verfügbar');
 assert.equal(api.periodSnowfallWater(p),3);
 assert.ok(Number.isNaN(api.periodSnowfallWater({...p,rows:[rows[0],{...rows[6],d:{}}]})));
-assert.equal(api.periodPrecipChance(p,null,Date.parse(run)).value,'50 %');
-const noPop={...p,intervals:p.intervals.map(r=>({...r,frame:{values:{}}}))};
+const now=Date.parse(run), future={...p,start:now,end:now+6*hour};
+assert.equal(api.periodPrecipChance(future,null,now).value,'50 %');
+const noPop={...future,intervals:p.intervals.map(r=>({...r,frame:{values:{}}}))};
 const agreement=api.periodPrecipChance(noPop,null,Date.parse(run));
-assert.equal(agreement.value,'2 von 3 · 67 %');
+assert.equal(agreement.value,'2 von 3');
+assert.equal(agreement.short,'≥ 0,1 mm: 2 von 3 Modellfamilien');
 assert.match(agreement.note,/keine kalibrierte/);
-assert.equal(api.periodPrecipChance(noPop,null,Date.parse(run)+24*hour).value,'—');
+assert.equal(api.periodPrecipChance(noPop,null,now+24*hour).value,'—');
+assert.equal(api.periodPrecipChance(future,null,now+hour).short,''); // already started; cannot imply observed coverage
+assert.equal(api.periodPrecipChance(future,null,now+6*hour).short,''); // already ended
+for(const m of models)m.rain=0;
+assert.equal(api.periodPrecipChance(noPop,null,now).short,'≥ 0,1 mm: 0 von 3 Modellfamilien');
+models[2].rain=NaN;
+assert.equal(api.periodPrecipChance(noPop,null,now).short,'≥ 0,1 mm: 0 von 2 Modellfamilien');
+models[3].run=new Date(now+hour).toISOString();
+assert.equal(api.periodPrecipChance(noPop,null,now).value,'—'); // incomplete coverage / future initialization
+const next={...noPop,start:now+25*hour,end:now+31*hour};
+assert.equal(api.periodPrecipChance(next,null,now+24*hour).value,'—'); // stale families
+
 console.log('PASS: hourly wet duration, coarse/missing data, blended duration, humidity/dew, circular wind direction, snow water, new snow hourly/6 h/day and rain/mixed phase, true probability vs. model agreement');
 
 {
