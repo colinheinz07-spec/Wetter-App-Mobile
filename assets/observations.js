@@ -117,6 +117,21 @@ function cloudField(now=Date.now()){
  if(!satellite||now-satellite.time*1000>45*MIN||now<satellite.time*1000)return null;
  if(!cloudGrid){const g=satellite.grid,b=atob(satellite.cloud),a=new Float32Array(g.nx*g.ny);for(let i=0;i<a.length;i++){const v=b.charCodeAt(i);a[i]=v<=100?v:NaN;}cloudGrid={grid:g,values:a,time:satellite.time*1000,kind:'satellite',source:'DWD / EUMETSAT · Meteosat CTH'};}return cloudGrid;
 }
+// A compact point check of the actual CTH opacity values. The mask can show
+// opaque clouds aloft, but cannot prove surface fog or a low cloud base.
+function opaqueSatelliteCloudAt(point,now=Date.now()){
+ if(!satellite||!Array.isArray(point)||point.length<2||!point.every(finite)||!finite(now))return null;
+ const time=satellite.time*1000;if(!finite(time)||time>now||now-time>45*MIN)return null;
+ const {grid:g,cloud}=satellite,x=Math.round((point[0]-g.west)/g.step),y=Math.round((point[1]-g.south)/g.step);
+ if(x<1||x>=g.nx-1||y<1||y>=g.ny-1)return null;
+ try{
+  for(let j=y-1;j<=y+1;j++)for(let i=x-1;i<=x+1;i++){
+   const n=j*g.nx+i,start=Math.floor(n/3)*4,v=atob(cloud.slice(start,start+4)).charCodeAt(n%3);
+   if(!finite(v)||v<90||v>100)return null;
+  }
+ }catch{return null;}
+ return {time,source:'DWD / EUMETSAT · Meteosat CTH · zusammenhängende Wolken im Satellitenbild'};
+}
 function sampleField(f,point){if(!f)return NaN;const g=f.grid,x=Math.round((point[0]-g.west)/g.step),y=Math.round((point[1]-g.south)/g.step);return x>=0&&x<g.nx&&y>=0&&y<g.ny?f.values[y*g.nx+x]:NaN;}
 function mapValue(id,point,now=Date.now()){return sampleField(mapField(id,now),point);}
 function dewpointFromHumidity(t,rh){
@@ -199,6 +214,6 @@ function diagnostics(now=Date.now()){
  }));
  return {lastCheckedAt:lastCheck||null,pending:!!request,sources};
 }
-const api={refresh,diagnostics,current,snowDepthAt,phaseAt,series,localTemperatureSeries,temperatureAt,gridField,gridValue,mapField,mapValue,cloudField,sampleField,analysisPacket,satellitePacket,fogPotential,dewpointFromHumidity,fogAt,fogStations,reportedFreezingPrecipitation,freezingPrecipitationStations,stationFog,observedIntervals,accumulation,combineDayTemperature,interpolate,latestRows,surfacePacket,radarPacket,cellAmount,get revision(){return revision},get surface(){return surface},get radar(){return radar}};
+const api={refresh,diagnostics,current,snowDepthAt,phaseAt,series,localTemperatureSeries,temperatureAt,gridField,gridValue,mapField,mapValue,cloudField,opaqueSatelliteCloudAt,sampleField,analysisPacket,satellitePacket,fogPotential,dewpointFromHumidity,fogAt,fogStations,reportedFreezingPrecipitation,freezingPrecipitationStations,stationFog,observedIntervals,accumulation,combineDayTemperature,interpolate,latestRows,surfacePacket,radarPacket,cellAmount,get revision(){return revision},get surface(){return surface},get radar(){return radar}};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.WeatherObservation=api;
 })(globalThis);
