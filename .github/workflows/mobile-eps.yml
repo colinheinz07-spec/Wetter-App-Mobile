@@ -1,0 +1,51 @@
+name: WetterNah ICON-D2-EPS temperature
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '21 1,7,13,19 * * *'
+permissions:
+  contents: write
+concurrency:
+  group: mobile-eps-temperature-data
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    timeout-minutes: 8
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install 'eccodes==2.50.1' 'numpy==2.5.5' 'scipy==1.18.1'
+      - name: Publish one complete bounded ensemble snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/eps-temperature"
+          mkdir "$dir"
+          git -C "$dir" init -q
+          git -C "$dir" remote add origin "https://github.com/${{ github.repository }}.git"
+          gh auth setup-git
+          ref=refs/heads/mobile-eps-data
+          previous=$(git -C "$dir" ls-remote origin "$ref" | cut -f1)
+          run=$(python -c 'from datetime import datetime, timedelta, timezone; n=datetime.now(timezone.utc)-timedelta(minutes=70); print(n.replace(hour=n.hour//6*6,minute=0,second=0,microsecond=0).isoformat())')
+          if [ -n "$previous" ]; then
+            git -C "$dir" fetch --no-tags --depth=1 origin "$ref"
+            test "$(git -C "$dir" show -s --format=%s FETCH_HEAD)" = 'Generated ICON-D2-EPS temperature snapshot'
+            test "$(git -C "$dir" show -s --format=%ae FETCH_HEAD)" = '41898282+github-actions[bot]@users.noreply.github.com'
+            test -z "$(git -C "$dir" cat-file -p FETCH_HEAD | sed -n '/^parent /p')"
+            old=$(git -C "$dir" show FETCH_HEAD:temperature.json.gz | zcat | python -c 'import json,sys; print(json.load(sys.stdin)["run"])')
+            if [[ "$old" > "$run" || "$old" == "$run" ]]; then exit 0; fi
+          fi
+          python scripts/ingest-icon-d2-eps-grid.py --run "$run" --output "$dir/temperature.json.gz"
+          git -C "$dir" config user.name 'github-actions[bot]'
+          git -C "$dir" config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git -C "$dir" add temperature.json.gz
+          git -C "$dir" commit -qm 'Generated ICON-D2-EPS temperature snapshot'
+          git -C "$dir" push --force-with-lease="$ref:$previous" origin "HEAD:$ref"
