@@ -291,3 +291,19 @@ assert.deepEqual([-7.3,7.3,-.3,-7.5,7.5].map(w.wholeTemperature),['-7','7','0','
  assert.equal(w.timedStage(12,a+43201,a+50000,a),'risk');
  console.log('PASS: repeated German hour is unambiguous and 12-hour lead is elapsed time');
 }
+{
+ const onset=t;
+ const grid={west:7.8,south:50.5,nx:2,ny:1,step:.05};
+ const make=(offset,hours,a,b)=>({start:onset+offset*3600,end:onset+(offset+hours)*3600,warningVersion:3,decoded:{frost:Uint8Array.of(a,b)}});
+ const periods=[make(-1,4,11,11),make(3,3,1,0),make(6,3,0,1),make(9,3,1,1)];
+ const active=n=>w.groupWarnings(periods,grid,'frost',n,'active',onset);
+ const risk=n=>w.groupWarnings(periods,grid,'frost',n,'risk',onset);
+ const result=w.attachAdjacentRisk(active(0),risk(0));
+ assert.equal(result.length,1);
+ assert.deepEqual([result[0].start,result[0].end,result[0].code],[onset-3600,onset+10800,11]);
+ assert.deepEqual([result[0].nextRisk.start,result[0].nextRisk.end,result[0].nextRisk.code],[onset+10800,onset+21600,1]);
+ assert.equal(w.attachAdjacentRisk(active(1),risk(1))[0].nextRisk,undefined,'Neighbor and later same-point gap must not supply continuation');
+ assert.equal(w.attachAdjacentRisk(active(0),[{start:onset+10800,end:onset+21600,kind:'snow',code:1}])[0].nextRisk,undefined);
+ assert.ok(!active(0)[0].nextRisk,'Original warning has not changed');
+ console.log('PASS: point-only adjacent risk, same hazard, active time/level immutable, actual gap not filled');
+}
