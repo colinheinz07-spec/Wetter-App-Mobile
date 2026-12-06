@@ -885,7 +885,7 @@ async function refreshPoint(p){
  homeTileKey=key;homeTileChecked=t;const [x,y]=key.split('-').map(Number);
  const task=fetchData('mobile-warning-data','details/risk-'+key+'.json.gz',MOBILE_ROOT).then(d=>{
   const g=d?.grid;if(homeTileKey!==key||!fresh(d,5400)||d.mode!=='risk'||!g||g.step!==.02||Math.abs(g.west-(5.5+x*64*.02))>1e-7||Math.abs(g.south-(47+y*64*.02))>1e-7||g.nx!==Math.min(64,481-x*64)||g.ny!==Math.min(64,411-y*64)||!Array.isArray(d.periods)||d.periods.length>17||!d.periods.every(p=>Number.isFinite(p.start)&&p.end-p.start===10800&&Object.keys(TYPES).every(k=>OPTIONAL.includes(k)&&p.layers?.[k]===undefined||packedShape(p.layers?.[k],1,g.nx*g.ny))))throw Error('invalid point warning tile');
-  if(homeTile?.generated===d.generated&&homeTile?.grid?.west===g.west&&homeTile?.grid?.south===g.south)return;decodeRisk(d);homeTile=d;globalThis.WEATHER_APP_CONTEXT?.refreshHomeWarnings?.();
+  if(fresh(homeTile,5400)&&homeTile.generated>=d.generated&&homeTile.grid?.west===g.west&&homeTile.grid?.south===g.south)return;decodeRisk(d);homeTile=d;globalThis.WEATHER_APP_CONTEXT?.refreshHomeWarnings?.();
  }).catch(()=>{if(homeTileKey===key&&!fresh(homeTile,5400))homeTile=null;}).finally(()=>{if(homeTileRequest===task)homeTileRequest=null;});homeTileRequest=task;return task;
 }
 globalThis.WeatherWarningSystem=Object.freeze({pointWarnings,refreshPoint,hazardTitle,localHazardTitle,liveChanged(){if(liveRenderTimer!==null||!page.classList.contains('active')||document.hidden)return;liveRenderTimer=setTimeout(()=>{liveRenderTimer=null;render()},100);}});

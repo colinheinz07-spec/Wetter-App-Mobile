@@ -332,3 +332,6 @@ assert.deepEqual([-7.3,7.3,-.3,-7.5,7.5].map(w.wholeTemperature),['-7','7','0','
  assert.ok(!active(0)[0].nextRisk,'Original warning has not changed');
  console.log('PASS: point-only adjacent risk, same hazard, active time/level immutable, actual gap not filled');
 }
+
+// Use the same CI job for the home tile response-order regression.
+require("./test-home-warning-generation.cjs");
