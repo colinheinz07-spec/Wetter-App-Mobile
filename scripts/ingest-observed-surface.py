@@ -123,6 +123,23 @@ def decode(doc, now):
         except (KeyError,TypeError,ValueError,OverflowError):continue
     return list(rows.values())
 
+def current_field_sites(rows, now, field):
+    """Treat exact coordinate/elevation aliases as one observation site."""
+    by_id = {}
+    for row in rows:
+        if now - 75*60 <= row['time'] <= now and field in row['values']:
+            old = by_id.get(row['id'])
+            if old is None or row['time'] > old['time']:
+                by_id[row['id']] = row
+    by_site = {}
+    for row in by_id.values():
+        key = (row['lon'], row['lat'], row['height'])
+        old = by_site.get(key)
+        if old is None or row['time'] > old['time']:
+            by_site[key] = row
+    return list(by_site.values())
+
+
 def spatial_grid(rows, now):
     import numpy as np
     from scipy.spatial import cKDTree
@@ -135,10 +152,7 @@ def spatial_grid(rows, now):
     height=z[iy,ix].ravel();pts=np.column_stack((x.ravel()*70,y.ravel()*111))
     fields={};times={}
     for key,limit in [('temp2',45),('wind',45),('cloud',65)]:
-        sites={}
-        for r in rows:
-            if now-75*60<=r['time']<=now and key in r['values'] and (r['id'] not in sites or sites[r['id']]['time']<r['time']):sites[r['id']]=r
-        a=list(sites.values());out=np.full(len(pts),-32768,dtype='<i2')
+        a=current_field_sites(rows, now, key);out=np.full(len(pts),-32768,dtype='<i2')
         if len(a)>=2:
             d,i=cKDTree([(r['lon']*70,r['lat']*111) for r in a]).query(pts,k=min(12,len(a)))
             vals=np.array([r['values'][key] for r in a])[i];dh=np.abs(np.array([r['height'] for r in a])[i]-height[:,None]);valid=(d<=limit)

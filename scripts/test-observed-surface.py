@@ -106,3 +106,14 @@ for d in props.values():
         d['unit']='h'  # malformed interval must never fall back to individual present-weather descriptors
 assert 'freezingPrecipitationReportMinutes' not in api['decode']({'features':[case['feature']]},case['generated'])[0]['values']
 print('PASS: 13 original freezing station reports including explicit ten-minute groups, no blind promotion of malformed periods')
+
+# Use the original DWD Garmisch measurement and a simulated duplicate delivery
+# of that measurement; it must not create another independent site.
+g = garmisch[0]
+sites = api['current_field_sites']
+alias = dict(g, id='alternate-source-id')
+assert sites([g, alias], at, 'temp2') == [g]
+assert sites([g, dict(alias, time=g['time']+60)], at, 'temp2')[0]['id'] == 'alternate-source-id'
+assert len(sites([g, dict(alias, height=g['height']+35)], at, 'temp2')) == 2
+assert not sites([g, alias], at+90*60, 'temp2')
+print('PASS: identical physical station aliases do not increase effective German station coverage')

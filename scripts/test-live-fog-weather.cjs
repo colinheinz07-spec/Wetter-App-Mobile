@@ -110,3 +110,16 @@ setImmediate(()=>{
  assert.equal(refreshes,0,'old location completion never refreshes the new location');
  console.log('PASS: fog context prefetch remains current-view only, bounded per sample and race-safe');
 });
+
+// Presentation must never promote uncertain sensor evidence to a weather class.
+{
+ const start=source.indexOf('function currentWeatherDisplay('),end=source.indexOf('function liveEscape(',start);
+ const display=vm.runInNewContext(source.slice(start,end)+'currentWeatherDisplay');
+ const potential=display({condition:'Nebel möglich',icon:'43_nebel',fogRisk:true});
+ assert.equal(potential.condition,'Wetterzustand nicht bestätigt');
+ assert.equal(potential.icon,null);assert.match(potential.evidence,/Nebel möglich/);
+ const confirmed={condition:'Gefrierender Nebel',icon:'66_gefrierender_nebel',fogObserved:true};
+ assert.equal(display(confirmed),confirmed);
+ const echo=display({condition:'Niederschlag · Art nicht bestimmt',baseCondition:'Niederschlag',evidence:'Art nicht bestimmt'});
+ assert.equal(echo.condition,'Niederschlag');assert.equal(echo.evidence,'Art nicht bestimmt');
+}

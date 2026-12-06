@@ -10,17 +10,17 @@ const root=path.resolve(__dirname,'..');
 const choose=(id,t)=>source.rows.find(r=>r.id===id&&r.time*1000===t);
 const utc=s=>Date.parse('2026-12-03T'+s+':00Z');
 const cases=[
- {site:choose('10856',utc('08:00')),time:utc('08:06'),hero:'Nebel möglich · nicht bestätigt',visibility:100,local:/Nebelpotenzial · nicht bestätigt/,reject:/Dichter Nebel.*Aktuell beobachtet/s},
- {site:choose('10238',utc('09:00')),time:utc('09:06')+10000,hero:'Nebel möglich · nicht bestätigt',visibility:1000,local:/Nebelpotenzial · nicht bestätigt/},
+ {site:choose('10856',utc('08:00')),time:utc('08:06'),hero:'Wetterzustand nicht bestätigt',evidence:'Nebel möglich · nicht bestätigt',visibility:100,local:/Nebelpotenzial · nicht bestätigt/,reject:/Dichter Nebel.*Aktuell beobachtet/s},
+ {site:choose('10238',utc('09:00')),time:utc('09:06')+10000,hero:'Wetterzustand nicht bestätigt',evidence:'Nebel möglich · nicht bestätigt',visibility:1000,local:/Nebelpotenzial · nicht bestätigt/},
  {site:choose('10548',utc('08:00')),time:utc('08:06'),hero:'Gefrierender Nebel',visibility:120,local:/Gefrierender Nebel · L2.*Aktuell beobachtet/s},
- {site:choose('10548',utc('09:00')),time:utc('09:06')+10000,hero:'Nebel möglich · nicht bestätigt',visibility:1540,local:/Nebelpotenzial · nicht bestätigt/,reject:/Gefrierender Nebel.*Aktuell beobachtet/s},
+ {site:choose('10548',utc('09:00')),time:utc('09:06')+10000,hero:'Wetterzustand nicht bestätigt',evidence:'Nebel möglich · nicht bestätigt',visibility:1540,local:/Nebelpotenzial · nicht bestätigt/,reject:/Gefrierender Nebel.*Aktuell beobachtet/s},
  {site:choose('10582',utc('09:00')),time:utc('09:06')+10000,hero:'Dichter Nebel',visibility:110,local:/Nebel.*L2.*Aktuell beobachtet/s},
 ];
 (async()=>{
  const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
  try{
   for(const test of cases){
-   const {site,time,hero,visibility,local,reject}=test,c=await browser.newContext({viewport:{width:390,height:844},timezoneId:'Europe/Berlin',serviceWorkers:'block'}),page=await c.newPage(),errors=[];
+   const {site,time,hero,evidence,visibility,local,reject}=test,c=await browser.newContext({viewport:{width:390,height:844},timezoneId:'Europe/Berlin',serviceWorkers:'block'}),page=await c.newPage(),errors=[];
    try{
     page.on('pageerror',e=>errors.push(e.message));
     await page.clock.setFixedTime(new Date(time));
@@ -32,8 +32,10 @@ const cases=[
     await page.goto(pathToFileURL(path.join(root,'index.html')).href,{waitUntil:'load'});
     await page.waitForFunction(()=>WeatherObservation.surface?.rows?.length>0,{},{timeout:20000});
     assert.equal(await page.locator('#location-name').innerText(),site.name);
-    await page.waitForFunction(()=>document.querySelector('.hero .condition')?.textContent?.includes('Nebel'),{},{timeout:20000});
+    await page.waitForFunction(({main,note})=>document.querySelector('.hero .condition')?.textContent===main&&(!note||document.querySelector('.hero .weather-evidence')?.textContent===note),{main:hero,note:evidence},{timeout:20000});
     assert.equal(await page.locator('.hero .condition').innerText(),hero);
+    if(evidence)assert.equal(await page.locator('.hero .weather-evidence').innerText(),evidence);
+    assert.match(await page.locator('.hour[data-hour="0"]').innerText(),new RegExp(hero));
     const group=page.locator('details.parameter-group').filter({hasText:'Wolken, Nebel & Sicht'});
     await group.locator('summary').click();
     const station=group.locator('.parameter-value').filter({hasText:'Sichtweite · Stationsmessung'});

@@ -27,8 +27,20 @@ function nearby(rows,point,height,max=45){
  if(!point||!point.every(finite))return [];
  return rows.map(r=>({r,d:distance(r,point),dh:finite(height)?Math.abs(r.height-height):0})).filter(x=>x.d<=max&&heightMatches(x,height,250)).sort((a,b)=>a.d-b.d);
 }
+// Aliases with identical station coordinates/elevation cannot supply a
+// second independent observation. Do not merge distinct nearby stations.
+function fieldSites(candidates,id){
+ const recent=candidates.filter(x=>finite(x.r.values[id])).sort((a,b)=>b.r.time-a.r.time);
+ const ids=new Set(),places=new Set(),sites=[];
+ for(const x of recent){
+  const r=x.r,key=[r.lon,r.lat,r.height].join('/');
+  if(ids.has(r.id)||places.has(key))continue;
+  ids.add(r.id);places.add(key);sites.push(x);
+ }
+ return sites.sort((a,b)=>a.d-b.d);
+}
 function interpolate(rows,point,height,id){
- const a=nearby(rows,point,height,id==='cloud'?65:45).filter(x=>finite(x.r.values[id])&&x.r.values[id]!==null).slice(0,8);
+ const a=fieldSites(nearby(rows,point,height,id==='cloud'?65:45),id).slice(0,8);
  // At least two independent sites; no extrapolation from a single station.
  if(a.length<2||a[0].d>25||(!finite(height)&&a.some(x=>Math.abs(x.r.height-a[0].r.height)>250)))return NaN;
  const w=x=>1/(4+x.d*x.d+(finite(height)?(x.dh/35)**2:0));
@@ -47,7 +59,7 @@ function current(point,height,now=Date.now()){
   const value=interpolate(near.map(x=>x.r),point,height,id);if(!finite(value))continue;
   // Observation timestamps are not model valid times. Use the oldest of the
   // contributing sites as conservative source age for this estimate.
-  const used=nearby(rows,point,height,id==='cloud'?65:45).filter(x=>finite(x.r.values[id])).slice(0,8),time=Math.min(...used.map(x=>x.r.time*1000));
+  const used=fieldSites(nearby(rows,point,height,id==='cloud'?65:45),id).slice(0,8),time=Math.min(...used.map(x=>x.r.time*1000));
   result[id]={value,kind:'observation',provenance:'spatial',time,cell:point,analysisId:'synop/'+surface.generated,source:'DWD SYNOP · räumliche Beobachtungsanalyse · '+used.length+' Messorte'+(id==='gust'?' · beobachtetes Böenintervall':'')};
  }
  memo.set(key,result);if(memo.size>24)memo.delete(memo.keys().next().value);return result;
@@ -88,7 +100,7 @@ function localTemperatureSeries(point,height,start,end){
  return [...bins].sort((a,b)=>a[0]-b[0]).flatMap(([time,rows])=>{
   const direct=rows.find(q=>q.d<=1.5&&heightMatches(q,height));
   if(direct)return [{time,temperature:direct.r.values.temp2,kind:'direct',source:'DWD SYNOP · örtliche Station '+direct.r.name}];
-  const close=rows.filter(q=>q.d<=10&&heightMatches(q,height)).sort((a,b)=>a.d-b.d);
+  const close=fieldSites(rows.filter(q=>q.d<=10&&heightMatches(q,height)),'temp2');
   if(close.length<2||close[0].d>5||Math.max(...close.slice(0,4).map(q=>q.r.values.temp2))-Math.min(...close.slice(0,4).map(q=>q.r.values.temp2))>2.5)return [];
   const temperature=interpolate(close.map(q=>q.r),point,height,'temp2');
   return finite(temperature)?[{time,temperature,kind:'estimate',source:'DWD SYNOP · eng begrenzte lokale Schätzung'}]:[];
@@ -222,10 +234,12 @@ function refresh(onChange,force=false){
  request=Promise.allSettled([fetchPacket('mobile-observed-surface','surface-observations.json.gz',surfacePacket).then(d=>accept('surface',d)),fetchPacket('mobile-radar-history','radar-history.json.gz',radarPacket).then(d=>accept('radar',d)),fetchPacket('mobile-live-data','analysis-map.json.gz',analysisPacket).then(d=>accept('analysis',d)),fetchPacket('mobile-satellite-cloud','satellite-cloud.json.gz',satellitePacket).then(d=>accept('satellite',d))]).then(results=>{for(let i=0;i<results.length;i++){const r=results[i],name=sourceNames[i];if(r.status==='fulfilled')delete loadErrors[name];else loadErrors[name]={at:Date.now(),message:String(r.reason?.message||r.reason).slice(0,180)};}}).finally(()=>{request=null});return request;
 }
 function diagnostics(now=Date.now()){
- const packets={surface,radar,analysis,satellite},time={surface:surface?.generated,radar:radar?.generated,analysis:analysis?.run,satellite:satellite?.time};
+ const packets={surface,radar,analysis,satellite};
+ const newestSurface=surface?.rows.reduce((t,r)=>Object.values(r.values).some(finite)?Math.max(t,r.time):t,-Infinity);
+ const time={surface:newestSurface,radar:radar?.intervals.at(-1)?.end,analysis:analysis?.run,satellite:satellite?.time};
  const sources=Object.fromEntries(sourceNames.map(name=>{
   const t=Number.isFinite(time[name])?time[name]*1000:null;
-  return [name,{loaded:!!packets[name],dataTime:t,ageMinutes:t===null?null:Math.max(0,Math.round((now-t)/60000)),error:loadErrors[name]||null}];
+  return [name,{loaded:!!packets[name],dataTime:t,publishedAt:finite(packets[name]?.generated)?packets[name].generated*1000:null,ageMinutes:t===null?null:Math.max(0,Math.round((now-t)/60000)),error:loadErrors[name]||null}];
  }));
  return {lastCheckedAt:lastCheck||null,pending:!!request,sources};
 }
