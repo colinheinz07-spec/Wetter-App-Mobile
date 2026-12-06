@@ -201,9 +201,24 @@ function combineDayTemperature(observed,future,now){
  const valid=samples.filter(x=>finite(x.temperature));return {hi:valid.length?Math.max(...valid.map(x=>x.temperature)):NaN,lo:valid.length?Math.min(...valid.map(x=>x.temperature)):NaN,maxHour:valid.reduce((a,b)=>!a||b.temperature>a.temperature?b:a,null),minHour:valid.reduce((a,b)=>!a||b.temperature<a.temperature?b:a,null),observedCount:observed.length};
 }
 async function fetchPacket(branch,file,decode){const r=await fetch(URL+branch+'/'+file+'?t='+Math.floor(Date.now()/MIN),{signal:AbortSignal.timeout(18000),cache:'default'});if(!r.ok)throw Error('HTTP '+r.status);const a=await r.arrayBuffer(),b=new Uint8Array(a),d=b[0]===31&&b[1]===139?await new Response(new Blob([a]).stream().pipeThrough(new DecompressionStream('gzip'))).json():JSON.parse(new TextDecoder().decode(a));return decode(d,Date.now());}
+// Compare identical products by observation/run time before arrival time.
+// Ordered RADOLAN intervals are validated before the newest end is used.
+function observationSnapshotTime(kind,d){
+ if(kind==='satellite')return d.time;
+ if(kind==='analysis')return d.run;
+ if(kind==='radar')return d.intervals.at(-1)?.end;
+ return d.generated; // SYNOP is a rolling multi-station packet.
+}
+function acceptSnapshot(kind,next,previous){
+ const time=observationSnapshotTime(kind,next);
+ if(!finite(time)||time>next.generated)throw Error('invalid observation snapshot time');
+ if(!previous)return true;
+ const previousTime=observationSnapshotTime(kind,previous);
+ return time>previousTime||time===previousTime&&next.generated>previous.generated;
+}
 function refresh(onChange,force=false){
  if(request)return request;if(!force&&Date.now()-lastCheck<2*MIN)return;lastCheck=Date.now();
- const accept=(kind,d)=>{const old={surface,radar,analysis,satellite}[kind];if(old&&old.generated>=d.generated)return;if(kind==='surface'){surface=d;grids.clear();}else if(kind==='radar')radar=d;else if(kind==='analysis'){analysis=d;mapGrids.clear();}else{satellite=d;cloudGrid=null;}revision++;memo.clear();onChange?.();};
+ const accept=(kind,d)=>{const old={surface,radar,analysis,satellite}[kind];if(!acceptSnapshot(kind,d,old))return;if(kind==='surface'){surface=d;grids.clear();}else if(kind==='radar')radar=d;else if(kind==='analysis'){analysis=d;mapGrids.clear();}else{satellite=d;cloudGrid=null;}revision++;memo.clear();onChange?.();};
  request=Promise.allSettled([fetchPacket('mobile-observed-surface','surface-observations.json.gz',surfacePacket).then(d=>accept('surface',d)),fetchPacket('mobile-radar-history','radar-history.json.gz',radarPacket).then(d=>accept('radar',d)),fetchPacket('mobile-live-data','analysis-map.json.gz',analysisPacket).then(d=>accept('analysis',d)),fetchPacket('mobile-satellite-cloud','satellite-cloud.json.gz',satellitePacket).then(d=>accept('satellite',d))]).then(results=>{for(let i=0;i<results.length;i++){const r=results[i],name=sourceNames[i];if(r.status==='fulfilled')delete loadErrors[name];else loadErrors[name]={at:Date.now(),message:String(r.reason?.message||r.reason).slice(0,180)};}}).finally(()=>{request=null});return request;
 }
 function diagnostics(now=Date.now()){
