@@ -32,13 +32,14 @@ function observeGithubQuota(response){
   if (remaining!==null && Number(remaining)<=100)
     lowQuotaUntil=Math.max(lowQuotaUntil,Date.now()+60_000,(Number(reset)||0)*1000);
 }
-async function github(token, path, options = {}, repository = REPOSITORY) {
+async function github(token, path, options = {}, repository = REPOSITORY, onQuota) {
   const response = await fetch(`https://api.github.com/repos/${repository}/actions/workflows/` + path, {
     ...options,
     headers: { ...headers(token), ...options.headers },
     signal: AbortSignal.timeout(12000)
   });
   observeGithubQuota(response);
+  onQuota?.(response.headers.get("x-ratelimit-remaining"));
   if (!response.ok) {
     // Never log authorization headers or the secret, including on failure.
     throw new Error(`GitHub API ${response.status} for ${path.split("?")[0]}`);
@@ -47,8 +48,8 @@ async function github(token, path, options = {}, repository = REPOSITORY) {
   return response.json();
 }
 
-async function workflowStatus(name, token, repository = REPOSITORY, mainOnly = false) {
-  const response = await github(token, `${encodeURIComponent(name)}/runs?per_page=15${mainOnly ? "&branch=main" : ""}`, {}, repository);
+async function workflowStatus(name, token, repository = REPOSITORY, mainOnly = false, onQuota, refresh = false) {
+  const response = await github(token, `${encodeURIComponent(name)}/runs?per_page=15${mainOnly ? "&branch=main" : ""}`, refresh ? {cache:"no-store"} : {}, repository, onQuota);
   if (mainOnly && !Array.isArray(response?.workflow_runs)) {
     throw new Error(`Invalid GitHub run history for ${name}`);
   }
@@ -86,12 +87,14 @@ async function executeTick(env, now = Date.now(), scheduledMs = now) {
   });
   // Only due model schedule checkpoints query history. In a recovery
   // window identical status calls share the result, never doubling requests.
-  const history = new Map();
-  const modelStatus = (name, {supplemental=false,repository="data"}={}) => {
+  const history = new Map(), modelQuota = new Map();
+  const modelStatus = (name, {supplemental=false,repository="data",refresh=false}={}) => {
     if (supplemental && Date.now()<lowQuotaUntil) throw Error("Supplemental model history skipped to preserve GitHub API quota");
     const repo=repository==="mobile"?REPOSITORY:MODEL_REPOSITORY;
     const key=repo+"/"+name;
-    if (!history.has(key)) history.set(key, workflowStatus(name, env.GITHUB_TOKEN, repo, true).then(r=>r.runs));
+    if (refresh || !history.has(key)) history.set(key, workflowStatus(name, env.GITHUB_TOKEN, repo, true, value => {
+      modelQuota.set(key,value!==null && /^\d+$/.test(value) ? Number(value) : null);
+    },refresh).then(r=>r.runs));
     return history.get(key);
   };
   const schedules = await auditModelStarts({scheduledMs,now,status:modelStatus});
@@ -101,6 +104,11 @@ async function executeTick(env, now = Date.now(), scheduledMs = now) {
     const model = await recoverModels({
       now, scheduledMs, only: mode.only,
       status: modelStatus,
+      authorize: (tick,name) => {
+        if (Date.now() < tick || Date.now() - tick >= 5*60_000) return "outside_tick_window";
+        if (Date.now() < lowQuotaUntil || !(modelQuota.get(MODEL_REPOSITORY+"/"+name)>100)) return "recovery_quota_unavailable";
+        return null;
+      },
       reserve: (name,slot) => reserveRecoverySlot(env.MODEL_RECOVERY_DB,name,slot),
       dispatch: name => github(env.GITHUB_TOKEN, `${encodeURIComponent(name)}/dispatches`, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ref: "main" })
