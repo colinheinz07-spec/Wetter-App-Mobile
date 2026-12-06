@@ -1,19 +1,22 @@
-"""One-time rollout of the CI-passed RUC weather context and direct freezing precipitation reports; old backend is pinned."""
-import hashlib, json, os, pathlib, re, secrets, shutil, subprocess, sys, tempfile, time
+"""One-time rollout of reviewed EPS, profile and ice-phase presentation; old push backend is pinned."""
+import gzip, hashlib, io, json, os, pathlib, re, secrets, shutil, subprocess, sys, tempfile, time
+from datetime import datetime, timezone
 from urllib.request import Request, urlopen, HTTPRedirectHandler, build_opener
 from urllib.error import HTTPError
 
 WORKER='wetter-warning-preview'
 ORIGIN='https://wetter-warning-preview.colinheinz07-f9f.workers.dev'
-PRIOR='2501ab46-cdcb-4184-947b-09cadd514b68'
-PRIOR_UI_SOURCE='91520ee1e60d910afbb586a49684bb4a56d48696'
+PRIOR='64159db0-9f0d-413d-9fbf-47f79dcd2286'
+PRIOR_UI_SOURCE='1ea8f15b75a4a885d20d7a81a692ab8f650d83c3'
 PRIOR_SOURCE='c5b617bd3e56c07bcf3eb6d1f618bcb909600c40'
-UI='1ea8f15b75a4a885d20d7a81a692ab8f650d83c3'
-UI_TREE='74b486129913c1af6debd17c60f08f4ce1bdb82f'
+UI='ccfbdb9ab73d6bd7722539b12e36db7f4f2925d5'
+UI_TREE='599acb91b6cf2587c4fa3e3159f168895bb7c311'
 VERSION=re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
-LOCAL={'/':'index.html','/assets/app.js':'assets/app.js'}
-SAME={'/warning-sw.js':'warning-sw.js','/assets/mobile-design.css':'assets/mobile-design.css','/assets/observations.js':'assets/observations.js','/assets/national-warnings.js':'assets/national-warnings.js'}
+LOCAL={'/':'index.html','/assets/app.js':'assets/app.js','/assets/national-warnings.js':'assets/national-warnings.js'}
+NEW={'/assets/icon-d2-eps.js':'assets/icon-d2-eps.js'}
+SAME={'/warning-sw.js':'warning-sw.js','/assets/mobile-design.css':'assets/mobile-design.css','/assets/observations.js':'assets/observations.js'}
 CONFIG='/api/weather-push/config'
+EPS='https://raw.githubusercontent.com/colinheinz07-spec/Wetter-App-Mobile/mobile-eps-data/temperature.json.gz'
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs): return None
@@ -87,11 +90,32 @@ def matching(expected, version=None):
 
 def payload(*pairs): return {'strategy':'percentage','versions':[{'version_id':v,'percentage':p} for v,p in pairs]}
 
+def live_data_ready():
+    with provider.open(Request(EPS,headers={'Accept-Encoding':'identity'}),timeout=15) as response:
+        require(response.status==200 and response.url==EPS,'EPS producer URL not ready')
+        packet=response.read(220001)
+    require(len(packet)<=220000,'EPS packet exceeds bandwidth cap')
+    with gzip.GzipFile(fileobj=io.BytesIO(packet)) as stream:
+        raw=stream.read(2100001)
+    require(len(raw)<=2100000,'EPS packet exceeds decoder cap')
+    d=json.loads(raw)
+    require(d['schema']==1 and d['model']=='ICON-D2-EPS' and d['members']==list(range(1,21)),
+            'Unexpected model product or ensemble members')
+    now=datetime.now(timezone.utc)
+    run=datetime.fromisoformat(d['run'])
+    frames=d['frames']
+    require(0<=(now-run).total_seconds()<11*3600 and [f['lead'] for f in frames]==[6,12]
+            and any(datetime.fromisoformat(f['valid'])>now for f in frames),'EPS packet is stale/incomplete')
+    require(all(f['validCells']>0 and len(set(f['memberSha256']))==20 for f in frames),'EPS lacks data provenance')
+    print('Public EPS run verified: '+run.isoformat())
+
+
 def main():
     key=os.environ.get('CLOUDFLARE_API_TOKEN','')
     account=os.environ.get('CLOUDFLARE_ACCOUNT_ID','')
     require(key and re.fullmatch('[a-f0-9]{32}',account),'Worker-scoped secret or account missing')
     require(run_git('rev-parse',UI+'^{tree}').decode().strip()==UI_TREE,'Reviewed UI tree not present')
+    live_data_ready()
     base='https://api.cloudflare.com/client/v4/accounts/'+account+'/workers/scripts/'+WORKER
     def api(path, body=None):
         data=json.dumps(body).encode() if body is not None else None
@@ -140,7 +164,7 @@ def main():
              'assets':{'directory':'../../../public','run_worker_first':['/api/*']}}
         config=w/'wrangler.jsonc'
         config.write_text(json.dumps(cfg)); config.chmod(0o600)
-        result=subprocess.run([str(runtime/'.bin'/'wrangler'),'versions','upload','--config',str(config),'--message','A18 RUC model context and same-column fog evidence; pinned backend'],cwd=w,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=110)
+        result=subprocess.run([str(runtime/'.bin'/'wrangler'),'versions','upload','--config',str(config),'--message','A18 EPS temperature bands, local profile and ice phases; pinned backend'],cwd=w,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=110)
         if result.returncode:
             # Do not publish expanded Wrangler or provider logs, which may contain configuration.
             code=re.search(r'\[code:\s*(\d+)\]',result.stdout)
@@ -149,7 +173,7 @@ def main():
         require(m,'Unable to verify uploaded version ID')
         candidate=m[1]
         assert_same_bindings(old,api('/versions/'+candidate))
-        expected={p:sha((pub/f).read_bytes()) for p,f in LOCAL.items()}
+        expected={p:sha((pub/f).read_bytes()) for p,f in (LOCAL|NEW).items()}
         expected.update({p:current[p] for p in (*SAME,CONFIG)})
         require(deployment()==start,'Production changed before staging')
         try:
@@ -162,6 +186,7 @@ def main():
             prod_id=prod['id']
             require(deployment()==(prod_id,candidate),'Production switch not confirmed')
             matching(expected)
+            live_data_ready()
         except Exception as e:
             # Only roll back a version this run still owns; never overwrite another rollout.
             owner=deployment()
@@ -183,7 +208,7 @@ def selftest():
     try: active(test)
     except RuntimeError: pass
     else: raise AssertionError('Multiple live versions were accepted')
-    assert all(p.startswith('/') for p in (*LOCAL,*SAME,CONFIG))
+    assert all(p.startswith('/') for p in (*LOCAL,*NEW,*SAME,CONFIG))
     print('Release guard self-test passed (no network)')
 
 if __name__=='__main__':
