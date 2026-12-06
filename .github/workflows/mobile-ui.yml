@@ -30,6 +30,9 @@ on:
       - 'scripts/test-warning-push-runtime.mjs'
       - 'scripts/test-warning-push-isolated-runtime.mjs'
       - 'scripts/test-observations.cjs'
+      - 'scripts/test-station-freezing-observations.cjs'
+      - 'scripts/fixtures/a18-station-freezing-observations.json'
+      - 'scripts/fixtures/a18-station-freezing-source.json.gz'
       - 'scripts/test-observations-browser.cjs'
       - 'scripts/test-observed-fog-browser.cjs'
       - 'scripts/fixtures/observed-fog-replay-20261203.json'
@@ -98,6 +101,8 @@ jobs:
       - run: node scripts/test-single-location-render.cjs
         if: success() || failure()
       - run: node scripts/test-observations.cjs
+        if: success() || failure()
+      - run: node scripts/test-station-freezing-observations.cjs
         if: success() || failure()
       - run: node scripts/test-radar-phase.cjs
         if: success() || failure()

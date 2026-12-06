@@ -43,6 +43,25 @@ def phase(value):
     if 'RAIN' in s:return 3
     return None
 
+def freezing_report_period(properties):
+    # A single SYNOP present-weather descriptor is a station report. The
+    # automatic 10-minute variant exposes ten one-minute weather descriptors
+    # under an explicit -10 min group, not ten observations at the report time.
+    vals=[v for _,v in properties if isinstance(v,dict)]
+    marks=[i for i,v in enumerate(vals) if v.get('shortname')=='presentWeather']
+    is_freezing=lambda v:phase(v.get('value')) in (4,5)
+    rule=lambda v,name,x: v.get('shortname')==name and v.get('unit')=='min' and v.get('value')==x
+    if len(marks)==1:
+        i=marks[0]
+        if is_freezing(vals[i]):return 10 if i>0 and rule(vals[i-1],'timePeriod',-10) else 0
+        return None
+    if len(marks)!=11:return None
+    i=marks[0]
+    if i<=0 or marks[1:]!=list(range(i+4,i+14)):return None
+    if not (rule(vals[i-1],'timePeriod',-10) and rule(vals[i+1],'timeIncrement',-10) and
+            rule(vals[i+2],'timePeriod',-1) and rule(vals[i+3],'timeIncrement',1)):return None
+    return 10 if any(is_freezing(vals[j]) for j in marks) else None
+
 def decode(doc, now):
     rows={}
     screen_fields={'airTemperature','dewpointTemperature','relativeHumidity'}
@@ -85,6 +104,8 @@ def decode(doc, now):
                 'gust':number(fields,'maximumWindGustSpeed','m/s',lambda v:v*3.6,(0,300)),
                 'snowDepth':number(fields,'totalSnowDepth','m',lambda v:v*100,(0,1500)),
             }
+            report_period=freezing_report_period(properties)
+            if report_period is not None:values['freezingPrecipitationReportMinutes']=report_period
             ph=phase(field('presentWeather'))
             if ph is not None:values['phase']=ph;values['strong']=int('HEAVY' in str(field('presentWeather')).upper())
             # BUFR symbolic present weather, not past weather or nearby fog.
