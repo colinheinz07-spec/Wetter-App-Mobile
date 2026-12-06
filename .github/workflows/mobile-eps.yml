@@ -3,6 +3,8 @@ on:
   workflow_dispatch:
   schedule:
     - cron: '21 1,7,13,19 * * *'
+    # One same-cycle fallback, away from the top of the hour. Already published cycles are skipped.
+    - cron: '53 1,7,13,19 * * *'
 permissions:
   contents: write
 concurrency:
@@ -18,11 +20,8 @@ jobs:
         with:
           sparse-checkout: scripts
           persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - run: pip install 'eccodes==2.50.1' 'numpy==2.5.5' 'scipy==1.18.1'
-      - name: Publish one complete bounded ensemble snapshot
+      - name: Check published cycle before installing ingest dependencies
+        id: cycle
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -41,8 +40,30 @@ jobs:
             test "$(git -C "$dir" show -s --format=%ae FETCH_HEAD)" = '41898282+github-actions[bot]@users.noreply.github.com'
             test -z "$(git -C "$dir" cat-file -p FETCH_HEAD | sed -n '/^parent /p')"
             old=$(git -C "$dir" show FETCH_HEAD:temperature.json.gz | zcat | python -c 'import json,sys; print(json.load(sys.stdin)["run"])')
-            if [[ "$old" > "$run" || "$old" == "$run" ]]; then exit 0; fi
+            if [[ "$old" > "$run" || "$old" == "$run" ]]; then
+              echo "EPS import skipped: published $old already covers target $run"
+              exit 0
+            fi
           fi
+          printf 'run=%s\nprevious=%s\n' "$run" "$previous" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v5
+        if: steps.cycle.outputs.run != ''
+        with:
+          python-version: '3.12'
+      - if: steps.cycle.outputs.run != ''
+        run: pip install 'eccodes==2.50.1' 'numpy==2.5.5' 'scipy==1.18.1'
+      - name: Publish one complete bounded ensemble snapshot
+        if: steps.cycle.outputs.run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EPS_RUN: ${{ steps.cycle.outputs.run }}
+          EPS_PREVIOUS: ${{ steps.cycle.outputs.previous }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/eps-temperature"
+          ref=refs/heads/mobile-eps-data
+          previous="$EPS_PREVIOUS"
+          run="$EPS_RUN"
           python scripts/ingest-icon-d2-eps-grid.py --run "$run" --output "$dir/temperature.json.gz"
           git -C "$dir" config user.name 'github-actions[bot]'
           git -C "$dir" config user.email '41898282+github-actions[bot]@users.noreply.github.com'
