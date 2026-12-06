@@ -1904,6 +1904,7 @@ const liveAnalysisCache=new Map(),liveAnalysisRequests=new Map(),liveAnalysisChe
 const liveContextOrigins=new WeakMap(),liveContextValues=new WeakMap(),liveContextTasks=new WeakMap();
 const liveContextFallbackSamples=new Map(),liveContextFallbackTasks=new Map();
 let liveContextOpenKey='',liveContextClickLoadingKey='';
+const liveFogContextAttempts=new WeakSet();
 const liveAge=90*60000;
 const lastAnalysisAge=6*3600000;
 const liveAnalysisStore='wetter-mobile-local-analysis-v1';
@@ -2042,6 +2043,19 @@ async function requestLiveContext(point,now=Date.now()){
  }catch{return null}finally{liveContextTasks.delete(s)}})();
  liveContextTasks.set(s,task);
  return task;
+}
+// One background request per active native sample, only where local analysis
+// already identified a potential. A failed request never changes that analysis.
+function prefetchLiveFogContext(point,now,radar){
+ if(!point||radar?.rate>0||document.hidden||activePage!=='weather')return;
+ const s=activeLiveContextSample(point,now)||liveAnalysisCache.get(pointKey(point));
+ if(!s||now-s.run>60*60000||liveFogContextAttempts.has(s)||liveContextValues.has(s))return;
+ const fog=globalThis.WeatherObservation?.fogAt?.(point,observationHeight(point),now);
+ if(!rucFogEligible(fog,s,now,point))return;
+ liveFogContextAttempts.add(s);
+ requestLiveContext(point,now).then(values=>{
+  if(values&&activePage==='weather'&&pointKey(homeLocationPoint(location))===pointKey(point))refreshLiveHero();
+ });
 }
 function restoreLocalAnalysis(point,now){
  const key=pointKey(point);if(!point||liveAnalysisCache.has(key))return;
@@ -3292,6 +3306,26 @@ function renderLocalWarnings(days=null,ws=null){refreshObservations();const poin
 // alone cannot identify precipitation type at the ground.
 // Fog is a near-ground visibility phenomenon: a clear cloud field does not
 // disprove it. Direct visibility observations and model risk are distinct.
+// RUC visibility, cloud base and near-saturation are co-dependent evidence
+// from one model, not several independent confirmations. No wind-speed veto.
+function rucFogEligible(fog,sample,now,point){
+ if(fog?.state!=='risk'||!Number.isFinite(fog.time)||fog.time>now||now-fog.time>60*60000||
+    !Number.isFinite(sample?.run)||sample.run>now||now-sample.run>60*60000||
+    Math.abs(fog.time-sample.run)>30*60000||
+    (Number.isFinite(fog.visibility)&&fog.visibility>=1000))return false;
+ const {temp2,dew,rh2}=sample.values||{};
+ if(![temp2,dew,rh2].every(Number.isFinite)||temp2-dew<-.5||temp2-dew>1||rh2<94||rh2>100)return false;
+ const measured=globalThis.WeatherObservation?.current?.(point,observationHeight(point),now)?.visibility;
+ // A same-site/nearby, height-compatible visibility observation disagrees.
+ // This blocks only our annotation, never the existing fog potential.
+ return !(measured?.provenance==='station'&&Number.isFinite(measured.time)&&measured.time<=now&&
+  now-measured.time<=60*60000&&Math.abs(measured.time-sample.run)<=30*60000&&measured.value>=1000);
+}
+function rucFogSupport(fog,sample,values,now,point){
+ if(!rucFogEligible(fog,sample,now,point))return false;
+ const vis=values?.visibility,base=liveCeilingAboveModelGround(values?.ceiling,sample.modelElevation);
+ return Number.isFinite(vis)&&vis>=0&&vis<150&&base!==null&&base<=50;
+}
 function currentFogWeather(point,now){
  const fog=point&&typeof WeatherObservation!=='undefined'?WeatherObservation.fogAt(point,observationHeight(point),now):null;
  if(!fog||!Number.isFinite(fog.time)||fog.time>now||now-fog.time>60*60000)return null;
@@ -3299,7 +3333,14 @@ function currentFogWeather(point,now){
   const dense=Number.isFinite(fog.visibility)&&fog.visibility<200;
   return {icon:fog.rime?'66_gefrierender_nebel':dense?'44_dichter_nebel':'43_nebel',condition:fog.rime?'Gefrierender Nebel':dense?'Dichter Nebel':'Nebel',fogObserved:true,fogTime:fog.time,source:fog.source+(Number.isFinite(fog.visibility)?' · Sicht '+Math.round(fog.visibility)+' m':'')+' · bodennah beobachtet'};
  }
- if(fog.state==='risk')return {icon:'43_nebel',condition:'Nebel möglich · nicht bestätigt',source:fog.source+(Number.isFinite(fog.visibility)?' · gemessene Sicht '+Math.round(fog.visibility)+' m':' · Sichtweite nicht gemessen')};
+ if(fog.state==='risk'){
+  const sample=typeof activeLiveContextSample==='function'&&activeLiveContextSample(point,now),
+   values=sample&&liveContextValues.get(sample);
+  const contextual=rucFogSupport(fog,sample,values,now,point);
+  return {icon:'43_nebel',condition:'Nebel möglich · nicht bestätigt',source:fog.source+
+   (Number.isFinite(fog.visibility)?' · gemessene Sicht '+Math.round(fog.visibility)+' m':' · Sichtweite nicht gemessen')+
+   (contextual?' · ICON-D2-RUC (+0 h): geringe Modellsicht und bodennahe Wolken stützen das Potenzial; kein Nachweis':'')};
+ }
  return null;
 }
 function currentCloudWeather(f,point,now,live=null){
@@ -3391,7 +3432,7 @@ function refreshLiveHero(){
  if(activePage!=='weather')return;
  const node=document.querySelector('#weather-left .hero-weather');if(!node)return;
  const p=homeLocationPoint(location),now=Date.now(),f=currentGridFrame(p,now),radar=pointRadarAt(p,now);
- const live=liveLocalWeather(f,p,now);
+ const live=liveLocalWeather(f,p,now);prefetchLiveFogContext(p,now,radar);
  // Refresh the whole forecast atomically when the shared current value changes.
  if(currentHourSignature(currentHourState(f,radar,p,now,live))!==renderedHourSignature){refreshPointUI();return;}
  node.innerHTML=liveHeroWeatherHTML(f,radar,p,now,live);
@@ -3547,7 +3588,7 @@ function renderRealWeather(){
  const openGroups=[...document.querySelectorAll('#weather-right details.parameter-group')].map(d=>d.open),contextWasOpen=el('ruc-context-panel')?.open;
  const point=homeLocationPoint(location);restorePointWeather(point);restoreQuickWeather(point);
  const now=Date.now(),f=currentGridFrame(point,now),radar=pointRadarAt(point,now),phaseDetail=localRadarPhaseDetail(f,radar,point,now);
- const live=liveLocalWeather(f,point,now),current=currentHourState(f,radar,point,now,live);
+ const live=liveLocalWeather(f,point,now),current=currentHourState(f,radar,point,now,live);prefetchLiveFogContext(point,now,radar);
  renderedHourSignature=currentHourSignature(current);
  const days=forecastCalendarDays(point,now,current,LOCATION_FORECAST_DAYS);
  // Preserve the existing warning horizon; distant forecast rows are trends.
