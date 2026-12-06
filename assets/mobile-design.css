@@ -365,3 +365,21 @@ a{color:var(--accent2)}
 .real-day .range-missing{visibility:hidden}
 .real-day .range-point{width:4px;left:clamp(0px,calc(var(--range-point) - 2px),calc(100% - 4px))}
 .real-day .forecast-water-equivalent,.real-day .forecast-fresh-snow,.period .forecast-water-equivalent,.period .forecast-fresh-snow{display:block;white-space:normal}
+
+/* Location overview: one reading order, with a larger radar preview. */
+#page-weather .main-grid.weather-overview{grid-template-columns:minmax(0,1fr);max-width:820px;margin-inline:auto;gap:14px}
+.weather-overview .home-live-radar .home-map-grid{grid-template-columns:minmax(0,1fr)}
+.weather-overview .home-live-radar .home-map-card canvas{max-height:none;object-fit:contain}
+.weather-overview .home-map-foot>span{white-space:normal;overflow-wrap:anywhere}
+.weather-overview .home-map-foot>b{white-space:nowrap;align-self:start}
+.home-cloud-time{padding:0 12px 10px;color:var(--muted);font-size:.77rem}
+.home-risk{padding:17px}
+.home-risk-days,.home-risk-events{list-style:none;padding:0;margin:0}
+.home-risk-days{display:grid;gap:8px;margin:12px 0}
+.home-risk-day{min-width:0;display:grid;gap:5px;border:1px solid var(--line);border-radius:13px;padding:10px;background:var(--surface2)}
+.home-risk-events{display:grid;gap:6px}
+.home-risk-events li{font-size:.88rem;overflow-wrap:anywhere}
+.home-risk-events small{color:var(--muted)}
+.home-risk-level{white-space:nowrap;font-weight:750}
+.home-risk .btn{min-height:44px;margin-top:8px}
+@media(min-width:650px){.home-risk-days{grid-template-columns:repeat(3,minmax(0,1fr));align-items:start}.weather-overview .home-other-maps .home-map-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
