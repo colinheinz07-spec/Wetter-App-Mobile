@@ -12,6 +12,7 @@ import json
 import runpy
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
+from urllib.request import Request, urlopen
 
 import numpy as np
 
@@ -22,16 +23,37 @@ CORE = {'temp2', 'dew', 'wind', 'winddir', 'rh2', 'slp', 'cloud'}
 INPUTS = ('T_2M', 'TD_2M', 'U_10M', 'V_10M', 'PMSL', 'RELHUM_2M', 'CLCT')
 MISSING = -32768
 HALO = .10
+CONTEXT_FIELDS = {'VIS': ('visibility', 'vis'), 'CEILING': ('ceiling', 'ceil')}
+CONTEXT_MISSING = -1
+CONTEXT_MAX_BYTES = 8 * 1024 * 1024
 
 
 def stamp(run):
     return dt.datetime.fromisoformat(run).replace(tzinfo=UTC).isoformat()
 
 
-def decode(blob, run, hour=0, maximum=False):
+def decode(blob, run, hour=0, maximum=False, parameter=None):
+    if parameter is not None and (len(blob)<20 or blob[:4]!=b'GRIB' or blob[7]!=2 or
+            int.from_bytes(blob[8:16],'big')!=len(blob) or blob[-4:]!=b'7777'):
+        raise ValueError('Optional RUC context is not one complete GRIB2 message')
     import eccodes as ec
+    if parameter is not None:
+        try:
+            return decode_message(ec,blob,run,hour,maximum,parameter)
+        except ec.GribInternalError as e:
+            raise ValueError('Invalid optional RUC context GRIB: '+str(e)) from e
+    return decode_message(ec,blob,run,hour,maximum,parameter)
+
+
+def decode_message(ec, blob, run, hour, maximum, parameter):
     handle = ec.codes_new_from_message(blob)
     try:
+        if parameter is not None and (parameter not in CONTEXT_FIELDS or
+                ec.codes_get(handle, 'shortName') != CONTEXT_FIELDS[parameter][1] or
+                ec.codes_get(handle, 'units') != 'm' or
+                ec.codes_get_long(handle, 'typeOfFirstFixedSurface') != (1 if parameter=='VIS' else 2) or
+                hour != 0 or maximum):
+            raise ValueError('Unexpected optional RUC context parameter, unit or lead')
         if ec.codes_get(handle, 'gridType') != 'unstructured_grid':
             raise ValueError('Not the native triangular RUC grid')
         identity = ec.codes_get_string(handle, 'uuidOfHGrid')
@@ -48,7 +70,15 @@ def decode(blob, run, hour=0, maximum=False):
             raise ValueError('RUC field run, valid time or interval mismatch')
         a = ec.codes_get_values(handle).astype(float)
         missing = ec.codes_get_double(handle, 'missingValue')
-        a[(a == missing) | ~np.isfinite(a)] = np.nan
+        if parameter is not None and ec.codes_get_long(handle, 'bitmapPresent'):
+            # Values equal to the decoder's missingValue can also occur in valid
+            # parts of a visibility field. Use the actual source bitmap here.
+            bitmap=ec.codes_get_array(handle,'bitmap')
+            if bitmap.size!=a.size:raise ValueError('RUC context bitmap length mismatch')
+            a[bitmap==0]=np.nan
+        else:
+            a[a==missing]=np.nan
+        a[~np.isfinite(a)]=np.nan
         if not 100000 <= len(a) <= 2000000:
             raise ValueError('Unexpected RUC cell count')
         return identity, a
@@ -98,7 +128,33 @@ def build_analysis_map(out, lon, lat, fields, run, generated, grid=None):
     return packet
 
 
-def build_snapshot(out, lon, lat, fields, run, generated, gust=None, terrain=None):
+def get_context(url):
+    with urlopen(Request(url,headers={'User-Agent':'WetterApp/1.0'}),timeout=15) as stream:
+        blob=stream.read(CONTEXT_MAX_BYTES+1)
+    if not blob or len(blob)>CONTEXT_MAX_BYTES:raise ValueError('RUC context payload is outside size limit')
+    return blob
+
+
+def optional_context(run, identity, n, folder, filename, download=get_context):
+    def read(parameter):
+        try:
+            gi,a=decode(download(folder(parameter,run)+filename(0)),run,parameter=parameter)
+            if gi!=identity or a.size!=n:raise ValueError('RUC context grid mismatch')
+            # DWD CEILING is metres above mean sea level (not above ground).
+            # Actual files also contain encoded values near -10 m. Keep
+            # negative ceilings unavailable until their semantics are validated;
+            # never turn them into a zero-metre ceiling.
+            valid=np.isfinite(a)&(a>=0)&(a<=np.finfo(np.float32).max)
+            if not np.any(valid):raise ValueError('Empty optional context field')
+            return CONTEXT_FIELDS[parameter][0],np.where(valid,a,CONTEXT_MISSING).astype('<f4')
+        except (OSError,ValueError,RuntimeError) as e:
+            print('RUC optional context unavailable:',parameter,run,e,flush=True)
+            return CONTEXT_FIELDS[parameter][0],None
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        return {key:a for key,a in pool.map(read,CONTEXT_FIELDS) if a is not None}
+
+
+def build_snapshot(out, lon, lat, fields, run, generated, gust=None, terrain=None, context=None, grid_uuid=None):
     out = Path(out); out.mkdir(parents=True, exist_ok=True)
     if not CORE <= fields.keys() or ('gust' in fields) != (gust is not None):
         raise ValueError('Incomplete product')
@@ -107,6 +163,12 @@ def build_snapshot(out, lon, lat, fields, run, generated, gust=None, terrain=Non
     if not np.all(np.isfinite(lon)) or not np.all(np.isfinite(lat)) or np.any(np.abs(lon)>180) or np.any(np.abs(lat)>90):
         raise ValueError('Invalid coordinates')
     encoded = {k: encode_field(k,a) for k,a in fields.items()}
+    context=context or {}
+    if context and (not isinstance(grid_uuid,str) or len(grid_uuid)!=32 or
+            not context.keys()<={value[0] for value in CONTEXT_FIELDS.values()} or
+            any(a.shape!=lon.shape or not np.all(np.isfinite(a)) or np.any((a<0)&(a!=CONTEXT_MISSING))
+                or not np.any(a>=0) for a in context.values())):
+        raise ValueError('Invalid native RUC context')
     if terrain is not None:
         if terrain.shape != lon.shape:raise ValueError('RUC terrain grid differs')
         terrain=np.where(np.isfinite(terrain)&(terrain>=-500)&(terrain<=9000),np.rint(terrain),MISSING).astype('<i2')
@@ -133,12 +195,26 @@ def build_snapshot(out, lon, lat, fields, run, generated, gust=None, terrain=Non
         if terrain is not None:packet['terrain']=pack(terrain[ids],'<i2')
         with gzip.open(out/f'tile-{key}.json.gz','wt',compresslevel=5) as stream:
             json.dump(packet,stream,separators=(',',':'))
+        # Keep the optional data out of the default location response; a future
+        # context panel can fetch only its matching native tile on demand.
+        if context:
+            sidecar=dict(schema=1,run=run,generated=generated,key=key,count=len(ids),
+                         gridUuid=grid_uuid,modelContext={k:pack(a[ids],'<f4') for k,a in context.items()})
+            with gzip.open(out/f'context-{key}.json.gz','wt',compresslevel=5) as stream:
+                json.dump(sidecar,stream,separators=(',',':'))
         tiles.append(key)
     manifest = dict(schema=1,product='ruc-surface-analysis',model=MODEL,gridMapping='native-triangular-cells',
                     run=run,generated=generated,coordScale=.00001,scale=.1,missing=MISSING,tileStep=1,
                     tiles=tiles,fields=sorted(fields),source='DWD ICON-D2-RUC')
     if gust: manifest['gust'] = gust
     if terrain is not None:manifest['terrainScale']=1
+    if context:
+        manifest['modelContext']=dict(edition=1,kind='model-analysis',unit='m',leadMinutes=0,
+                                      encoding='float32-le',missing=CONTEXT_MISSING,gridUuid=grid_uuid,
+                                      tilePrefix='context-',
+                                      fields=sorted(context),verticalReference={
+                                          k:('mean-sea-level' if k=='ceiling' else 'surface')
+                                          for k in sorted(context)})
     (out/'index.json').write_text(json.dumps(manifest,separators=(',',':')))
     return manifest
 
@@ -187,7 +263,8 @@ def main():
                         terrain=np.where(usable,ta,np.nan);break
                     print('HSURF mismatch:',candidate,ti==identity,len(ta),float(np.mean(usable)),flush=True)
                 except (OSError,ValueError,RuntimeError) as e:print('HSURF unavailable:',candidate,e,flush=True)
-            manifest=build_snapshot(args.output,lon,lat,fields,at.isoformat(),dt.datetime.now(UTC).isoformat(),gust,terrain)
+            context=optional_context(run,identity,len(first),folder,filename)
+            manifest=build_snapshot(args.output,lon,lat,fields,at.isoformat(),dt.datetime.now(UTC).isoformat(),gust,terrain,context,identity)
             build_analysis_map(args.output,lon,lat,fields,manifest['run'],manifest['generated'])
             i=np.argmin(((lon-10.2761)*np.cos(np.radians(47.4084)))**2+(lat-47.4084)**2)
             print('Oberstdorf native analysis',at.isoformat(),'temperature',round(float(fields['temp2'][i]),2),'model elevation',round(float(terrain[i])) if terrain is not None else 'unavailable',flush=True)
