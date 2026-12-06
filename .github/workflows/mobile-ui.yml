@@ -21,6 +21,7 @@ on:
       - 'scripts/test-local-warning-signals.cjs'
       - 'scripts/test-national-warnings.cjs'
       - 'scripts/test-today-extremes.cjs'
+      - 'scripts/test-weather-provenance-contract.cjs'
       - 'scripts/test-civil-time-format.cjs'
       - 'scripts/test-single-location-render.cjs'
       - 'scripts/test-cloudflare-updater.mjs'
@@ -101,6 +102,8 @@ jobs:
       - run: node scripts/test-national-warnings.cjs
         if: success() || failure()
       - run: node scripts/test-today-extremes.cjs
+        if: success() || failure()
+      - run: node scripts/test-weather-provenance-contract.cjs
         if: success() || failure()
       - run: node scripts/test-civil-time-format.cjs
         if: success() || failure()
