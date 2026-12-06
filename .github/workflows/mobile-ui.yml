@@ -16,6 +16,8 @@ on:
       - 'scripts/test-data-performance*.cjs'
       - 'scripts/test-live-observations.cjs'
       - 'scripts/test-live-fog-weather.cjs'
+      - 'scripts/test-freilingen-*.cjs'
+      - 'scripts/fixtures/freilingen-cloud-conflict-20261206.json'
       - 'scripts/test-local-warning-signals.cjs'
       - 'scripts/test-national-warnings.cjs'
       - 'scripts/test-today-extremes.cjs'
@@ -90,6 +92,8 @@ jobs:
       - run: node scripts/test-live-observations.cjs
         if: success() || failure()
       - run: node scripts/test-live-fog-weather.cjs
+        if: success() || failure()
+      - run: node scripts/test-freilingen-cloud-conflict.cjs
         if: success() || failure()
       - run: node scripts/test-local-warning-signals.cjs
         if: success() || failure()
@@ -179,6 +183,8 @@ jobs:
       - name: Replay measured low visibility and explicit freezing fog
         if: success() || failure()
         run: node scripts/test-observed-fog-browser.cjs
+      - name: Replay Freilingen satellite conflict and current-hour consistency
+        run: node scripts/test-freilingen-consistency-browser.cjs
       - name: Replay authentic freezing precipitation at the station in Chromium
         run: node scripts/test-station-freezing-browser.cjs
       - name: Test storm tracking and live warning lifecycle
