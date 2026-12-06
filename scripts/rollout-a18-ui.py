@@ -1,14 +1,15 @@
-"""One-time rollout of the CI-passed A18 UI only; old backend is pinned."""
+"""One-time rollout of the CI-passed A18 local profile UI; old backend is pinned."""
 import hashlib, json, os, pathlib, re, secrets, shutil, subprocess, sys, tempfile, time
 from urllib.request import Request, urlopen, HTTPRedirectHandler, build_opener
 from urllib.error import HTTPError
 
 WORKER='wetter-warning-preview'
 ORIGIN='https://wetter-warning-preview.colinheinz07-f9f.workers.dev'
-PRIOR='57aa7aa8-232e-4d57-a23d-5d57eb2d8ee6'
+PRIOR='fd89a695-a7c6-471d-88c2-c9b1ee565b9b'
+PRIOR_UI_SOURCE='215fc9ece027b0513391f009cad604ade11ca010'
 PRIOR_SOURCE='c5b617bd3e56c07bcf3eb6d1f618bcb909600c40'
-UI='215fc9ece027b0513391f009cad604ade11ca010'
-UI_TREE='ad6c967323fccc63f96c7ed9fcf3cd1002669299'
+UI='aebbfe195ba96b71c02ead9d751f1c388ee21c8c'
+UI_TREE='ae866848e988124a0e13e020dbde8709e3b274e1'
 VERSION=re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
 LOCAL={'/':'index.html','/assets/app.js':'assets/app.js','/assets/observations.js':'assets/observations.js','/assets/mobile-design.css':'assets/mobile-design.css'}
 SAME={'/warning-sw.js':'warning-sw.js','/assets/national-warnings.js':'assets/national-warnings.js'}
@@ -109,7 +110,7 @@ def main():
     old=api('/versions/'+PRIOR)
     b,vars_=get_config(old)
     current={p:sha(public(p)) for p in (*LOCAL,*SAME,CONFIG)}
-    require(sha(run_git('show',PRIOR_SOURCE+':index.html'))==current['/'],'Public HTML is not the expected old build')
+    require(sha(run_git('show',PRIOR_UI_SOURCE+':index.html'))==current['/'],'Public HTML is not the expected old build')
     for p,f in SAME.items(): require(sha(run_git('show',UI+':'+f))==current[p],'Preserved asset differs: '+p)
     candidate=PRIOR
     stage_id=None
@@ -138,7 +139,7 @@ def main():
              'assets':{'directory':'../../../public','run_worker_first':['/api/*']}}
         config=w/'wrangler.jsonc'
         config.write_text(json.dumps(cfg)); config.chmod(0o600)
-        result=subprocess.run([str(runtime/'.bin'/'wrangler'),'versions','upload','--config',str(config),'--message','A18 reviewed UI only'],cwd=w,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=110)
+        result=subprocess.run([str(runtime/'.bin'/'wrangler'),'versions','upload','--config',str(config),'--message','A18 profile-ground fix; pinned backend'],cwd=w,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=110)
         if result.returncode:
             # Do not publish expanded Wrangler or provider logs, which may contain configuration.
             code=re.search(r'\[code:\s*(\d+)\]',result.stdout)
