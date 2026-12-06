@@ -3,11 +3,15 @@
 let dataset=null,loading=null,checked=0;
 function valid(d){
  const g=d?.grid;if(d?.schema!==1||d.product!=='RV'||d.intervalMinutes!==5||!Number.isFinite(Date.parse(d.time))||!g||!Number.isInteger(g.nx)||!Number.isInteger(g.ny)||g.nx<2||g.ny<2||g.nx*g.ny>3000000||g.scale!==.01||g.missing!==-32768||!Number.isFinite(g.west)||!Number.isFinite(g.south)||!(g.step>0))return false;
- const len=4*Math.ceil(g.nx*g.ny*2/3);let count=0;for(let h=5;h<=120;h+=5)if(typeof d.frames?.[h]==='string'&&d.frames[h].length===len)count++;return count>0;
+ // The split publisher and main-thread decoder both require all 24 slots.
+ // A partial compatibility mirror must not hide a complete subsequent source.
+ const len=4*Math.ceil(g.nx*g.ny*2/3);
+ for(let h=5;h<=120;h+=5)if(typeof d.frames?.[h]!=='string'||d.frames[h].length!==len)return false;
+ return true;
 }
 const fresh=(d,now)=>d&&Date.parse(d.time)<=now&&now-Date.parse(d.time)<=25*60000;
 async function load(urls,now){
- if(loading)return loading;
+ if(loading){const d=await loading;return fresh(d,now)?d:null;}
  if(now-checked<60000)return fresh(dataset,now)?dataset:null;
  checked=now;
  loading=(async()=>{for(const url of urls)try{
@@ -45,7 +49,7 @@ function validSplitIndex(d,now){
  return d?.schema===1&&d.product==='RV-split'&&d.intervalMinutes===5&&fresh(d,now)&&g&&Number.isInteger(g.nx)&&Number.isInteger(g.ny)&&g.nx>=2&&g.ny>=2&&g.nx*g.ny<=3000000&&g.scale===.01&&g.missing===-32768&&Number.isFinite(g.west)&&Number.isFinite(g.south)&&g.step>0&&Array.isArray(d.leads)&&d.leads.length===24&&d.leads.every((n,i)=>n===(i+1)*5);
 }
 async function loadSplitIndex(root,now){
- if(splitIndexPending)return splitIndexPending;
+ if(splitIndexPending){const d=await splitIndexPending;return validSplitIndex(d,now)?d:null;}
  if(now-splitChecked<30000)return validSplitIndex(splitIndex,now)?splitIndex:null;
  splitChecked=now;
  splitIndexPending=(async()=>{

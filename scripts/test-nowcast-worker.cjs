@@ -24,5 +24,34 @@ const source=fs.readFileSync('assets/nowcast-worker.js','utf8');
  await req(4,'frame',{time:base+16*60000});assert.equal(sent.at(-1).result,null);
  await req(5,'point',{point:[0,0]});assert.equal(sent.at(-1).result,null);
  assert.equal(reads,1,'map frames reuse worker dataset');
+ // An incomplete first mirror must neither replace the compatibility dataset
+ // nor hide the +120-minute frame of a complete second mirror.
+ const partial={...fixture,frames:{...fixture.frames}};delete partial.frames[120];
+ const mirrorReads=[];
+ ctx.fetch=async url=>{
+  mirrorReads.push(url);
+  const d=url.endsWith('/partial')?partial:fixture;
+  return {ok:true,arrayBuffer:async()=>new TextEncoder().encode(JSON.stringify(d)).buffer};
+ };
+ vm.runInContext("checked=0;dataset=null",ctx);
+ await req(6,'frame',{time:base+120*60000,urls:['https://example.invalid/partial','https://example.invalid/complete']});
+ assert.deepEqual(mirrorReads,['https://example.invalid/partial','https://example.invalid/complete']);
+ assert.equal(sent.at(-1).result.amount,frames[120],'last slot must come from the complete source');
+ await req(7,'point',{point:[7,50]});
+ assert.equal(Object.keys(sent.at(-1).result.frames).length,24);
+
+ let release;
+ const held=new Promise(resolve=>{release=resolve});
+ ctx.fetch=async()=>{
+  await held;
+  return {ok:true,arrayBuffer:async()=>new TextEncoder().encode(JSON.stringify(fixture)).buffer};
+ };
+ vm.runInContext("checked=0;dataset=null",ctx);
+ const freshReq=req(8,'frame',{time:base+120*60000,now:base+25*60000-1});
+ const staleReq=req(9,'frame',{time:base+120*60000,now:base+25*60000+1});
+ release();
+ await Promise.all([freshReq,staleReq]);
+ assert.equal(sent.find(m=>m.id===8).result.amount,frames[120]);
+ assert.equal(sent.find(m=>m.id===9).result,null,'coalescing does not extend the validity of the shared cycle');
  console.log('Nowcast worker: 24 exact point samples, missing values, one fetch, on-demand exact map frame: OK');
 })().catch(e=>{console.error(e);process.exitCode=1});

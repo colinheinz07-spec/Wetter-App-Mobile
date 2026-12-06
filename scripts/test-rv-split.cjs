@@ -33,6 +33,21 @@ async function verify(){
  const a=sent.find(x=>x.id===6).result,b=sent.find(x=>x.id===7).result;
  assert.equal(a.pointOnly,true);assert.equal(a.grid.nx,1);assert.equal(a.frames[5], 'ZAA=');assert.equal(b.frames[120], 'AIA=');
  await point(8,[7,50]);assert.equal(calls.length,4,'cached point tile');
+ // A shared index request may cross the 25-minute cutoff between callers.
+ let release;
+ const held=new Promise(resolve=>{release=resolve});
+ const previousFetch=ctx.fetch;
+ ctx.fetch=async url=>{
+  if(url.includes('index.json'))await held;
+  return previousFetch(url);
+ };
+ vm.runInContext("splitChecked=0;splitIndex=null",ctx);
+ const cutoffRequest=(id,offset)=>ctx.self.onmessage({data:{id,type:'frame',now:run+25*60000+offset,urls:[],frameRoot:'https://example.invalid/',time:valid}});
+ const freshRequest=cutoffRequest(9,-1),staleRequest=cutoffRequest(10,1);
+ release();
+ await Promise.all([freshRequest,staleRequest]);
+ assert.equal(sent.find(x=>x.id===9).result.amount,amount);
+ assert.equal(sent.find(x=>x.id===10).result,null,'shared manifest does not extend an expired run');
  console.log('PASS: split RV exact values, timing, cache, concurrent requests and stale run rejection');
 }
 verify().catch(e=>{console.error(e);process.exitCode=1});
