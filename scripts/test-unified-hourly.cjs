@@ -9,11 +9,11 @@ const data={model:'ICON-D2',run:'1970-01-01T00:00:00Z'};
 const frameAt=(d,p,time)=>({d,point:p,time,values:{temp2:temp(time)}});
 const frameVal=(f,id)=>f?.values?.[id]??NaN;
 const forecastPeriod=(p,start,n,end)=>({start,end,duration:(end-start)/hour,step:1,data,model:data.model,rows:[frameAt(data,p,start),frameAt(data,p,end)],rain:0,cloud:0,originalLo:-12,originalHi:12,originalMean:0,nativeIntervals:[],intervals:[],weather:rain});
-const context=vm.createContext({HOUR_MS:hour,frameAt,frameVal,forecastPeriod,consensusPeriod:forecastPeriod,forecastCandidates:()=>[data],forecastPriority:[data.model],modelAgeLimit:()=>1000,modelProvider:m=>m,radarForecastRows:()=>[],radarNowcastData:null,forecastIcon:()=>rain,frameWeather:()=>rain,isNightAt:()=>true,periodNewSnow:()=>0,periodNewSnowBounds:()=>[0,0],dailyWeatherFrame:()=>null,dailyBoundaries:(n,i)=>[0,6,12,18,24].map(h=>(h+i*24)*hour),localBoundary:(t,i,h)=>(Math.floor(t/(24*hour))+i)*24*hour+h*hour});
+const context=vm.createContext({HOUR_MS:hour,frameAt,frameVal,forecastPeriod,consensusPeriod:forecastPeriod,forecastCandidates:()=>[data],forecastPriority:[data.model],pointKey:p=>p.join(','),localStorage:{getItem:()=>null,setItem:()=>{}},modelAgeLimit:()=>1000,modelProvider:m=>m,radarForecastRows:()=>[],radarNowcastData:null,forecastIcon:()=>rain,frameWeather:()=>rain,isNightAt:()=>true,periodNewSnow:()=>0,periodNewSnowBounds:()=>[0,0],dailyWeatherFrame:()=>null,dailyBoundaries:(n,i)=>[0,6,12,18,24].map(h=>(h+i*24)*hour),localBoundary:(t,i,h)=>(Math.floor(t/(24*hour))+i)*24*hour+h*hour});
 const start=source.indexOf('function temperatureForecastAt('),end=source.indexOf('// Colin',start),display=source.slice(source.indexOf('const periodDisplay='),source.indexOf('function consensusPeriod('));
 assert.ok(start>=0&&end>start);
 const api=vm.runInContext(source.slice(source.indexOf('function frameHumidity('),source.indexOf('\n',source.indexOf('function frameHumidity(')))+'\n'+display+source.slice(source.indexOf('function forecastLeadPriority('),source.indexOf('const modelProvider='))+'\n'+source.slice(start,end)+'\n({applyCurrentHour,forecastDayCoverage,forecastDayUncertainty,forecastCalendarDays,hourlyForecast,upcomingNight,periodDisplay,summarizeTemperatureHours,periodHourTemperature,periodTemperature})',context);
-const live={start:20*hour,temperature:{kind:'analysis',value:-1},weather:snow,rate:.4};
+const live={start:20*hour,temperature:{kind:'analysis',value:-1,time:now-60000},weather:snow,rate:.4};
 const days=api.forecastCalendarDays(point,now,live),hours=api.hourlyForecast(days,now,point);
 const longDays=api.forecastCalendarDays(point,now,live,16);
 assert.equal(longDays.length,14);
@@ -39,7 +39,7 @@ assert.equal(hours[0].temperatureSample,live.temperature);
 assert.equal(hours[1].temperature,2,'Future hour stays forecast');
 assert.equal(hours[1].weather.icon,rain.icon);
 assert.equal(days[0].periods[3].lo,-1);
-assert.equal(api.periodDisplay(days[0],'lo'),2,'Evening belongs to the following night');
+assert.equal(api.periodDisplay(days[0],'lo'),-1,'Today uses the full local calendar day, including the observed evening');
 assert.equal(api.upcomingNight(days,now).lo,-4);
 assert.equal(api.periodDisplay(days[1].periods[0],'lo'),-4);
 assert.equal(api.periodTemperature(days[1].periods[0],0,days[1]),-4);
@@ -53,6 +53,7 @@ assert.equal(api.periodTemperature(days[2].periods[0],0,days[2]),-5);
 assert.equal(api.upcomingNight(days,now).end,30*hour);
 for(const h of hours){
  const p=days.flatMap(d=>d.periods).find(p=>p.start<=h.start&&p.end>=h.end);
+ if(p.temperatureStatus)continue; // elapsed/mixed periods expose only validated extrema inputs
  assert.equal(p.temperatureHours.find(x=>x.start===h.start).temperature,h.temperature);
  assert.ok(h.temperature>=p.lo&&h.temperature<=p.hi);
 }

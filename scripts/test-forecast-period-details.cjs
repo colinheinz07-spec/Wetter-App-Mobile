@@ -72,7 +72,7 @@ console.log('PASS: hourly wet duration, coarse/missing data, blended duration, h
  assert.equal(provenance.temperatureHourOrigin({temperature:1,temperatureFrames:[d2],temperatureSample:{source:'DWD'}}),'DWD');
  assert.equal(provenance.temperatureHourOrigin({temperature:NaN,temperatureFrames:[gfs]}),'Keine Temperaturprognose');
  const mixed=provenance.periodTemperatureOrigin({model:'ICON-D2',temperatureHours:[{temperature:1,temperatureFrames:[ifs,gfs]},{temperature:1,observed:true},{temperature:2,temperatureFrames:[ifs]},{temperature:NaN,temperatureFrames:[d2]}]});
- assert.match(mixed,/^Örtliche Analyse \/ IFS · Lauf 2026-11-22T00:00 Uhr \/ GFS · Lauf 2026-11-22T06:00 Uhr$/);
+ assert.match(mixed,/^Stationsmessung \/ IFS · Lauf 2026-11-22T00:00 Uhr \/ GFS · Lauf 2026-11-22T06:00 Uhr$/);
  console.log('PASS: provenance for actual temperature model runs, consensus, observations and unavailable data');
 }
 

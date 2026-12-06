@@ -1,51 +1,50 @@
 'use strict';
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
-const observations=require('../assets/observations.js');
 const source=fs.readFileSync('assets/app.js','utf8');
-const start=source.indexOf('const dailyTemperatureLedger='),end=source.indexOf('function forecastCalendarDays(',start);
-assert.ok(start>=0&&end>start,'daytime extrema routine is present');
+const clip=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b,source.indexOf(a)));
+const t=s=>Date.parse('2026-12-06T'+s+':00Z'), HOUR_MS=3600000;
+const day0=Date.parse('2026-12-05T23:00:00Z'),end=t('23:00');
+const hour=(s,e,temperature)=>({start:t(s),end:t(e),temperature});
 const observed=[
- {time:Date.parse('2026-11-23T06:45:00Z'),temperature:-5},
- {time:Date.parse('2026-11-23T12:30:00Z'),temperature:-2},
- {time:Date.parse('2026-11-23T09:15:00Z'),temperature:-3},
- {time:Date.parse('2026-11-23T13:45:00Z'),temperature:-1},
- {time:Date.parse('2026-11-23T18:15:00Z'),temperature:-4}
+ {time:t('06:45'),temperature:-5,kind:'direct'},
+ {time:t('09:15'),temperature:-3,kind:'direct'},
+ {time:t('12:30'),temperature:-2.1,kind:'estimate'},
+ {time:t('15:45'),temperature:-1.04,kind:'direct'},
+ {time:t('18:15'),temperature:-4,kind:'direct'}
 ];
+let persisted={};
 const ctx=vm.createContext({WeatherObservation:{
- series:(p,height,a,b)=>observed.filter(r=>r.time>=a&&r.time<=b),
- localTemperatureSeries:(p,height,a,b)=>observed.filter(r=>r.time>=a&&r.time<=b),
- combineDayTemperature:observations.combineDayTemperature
-},HOUR_MS:3600000,Math,Number,pointKey:p=>p.join(','),localStorage:{getItem:()=>null,setItem:()=>{}}});
-vm.runInContext(source.slice(start,end),ctx);
-const startDay=Date.parse('2026-11-23T08:00:00Z'),endDay=Date.parse('2026-11-23T17:00:00Z');
-const hours=[
- {start:Date.parse('2026-11-23T12:00:00Z'),end:Date.parse('2026-11-23T13:00:00Z'),temperature:2},
- {start:Date.parse('2026-11-23T16:00:00Z'),end:endDay,temperature:1},
- {start:endDay,end:Date.parse('2026-11-23T18:00:00Z'),temperature:3},
- {start:Date.parse('2026-11-23T19:00:00Z'),end:Date.parse('2026-11-23T20:00:00Z'),temperature:5}
-];
-const day={start:Date.parse('2026-11-22T23:00:00Z'),end:Date.parse('2026-11-23T23:00:00Z'),periods:[{}, {start:startDay}, {end:endDay}, {}],temperatureHours:hours};
-const ext=(now,current=null)=>vm.runInContext('todayDaytimeExtremes(day,[7.83,50.55],400,now,current)',Object.assign(ctx,{day,now,current}));
-const evening=Date.parse('2026-11-23T19:14:00Z');
-const finished=ext(evening,{temperature:{kind:'model',value:12,time:Date.parse('2026-11-23T19:00:00Z')}});
-assert.equal(finished.hi,-1,'evening forecast and non-analysis model cannot increase observed calendar-day maximum');
-assert.equal(finished.futureCount,0,'no daytime forecast remains after 18:00 local');
-assert.equal(finished.maxHour?.start,Date.parse('2026-11-23T13:45:00Z'),'observed maximum retains its observed timestamp');
-const afternoon=ext(Date.parse('2026-11-23T14:30:00Z'));
-assert.equal(afternoon.hi,1,"only remaining 09-18 forecast can influence today\'s provisional maximum");
-assert.equal(afternoon.futureCount,1);
-const withLive=ext(Date.parse('2026-11-23T14:30:00Z'),{temperature:{kind:'analysis',value:1.5,time:Date.parse('2026-11-23T14:15:00Z'),source:'DWD ICON-D2-RUC · Originalzelle'}});
-assert.equal(withLive.hi,1.5,'a verified ongoing daytime +0h analysis can update maximum');
-// An observed maximum from the earlier part of the calendar day still counts,
-// even if the daytime period from 09 to 18 was colder.
-assert.equal(ext(evening).hi,1.5,'the earlier actual analysis remains in the same-day ledger');
-vm.runInContext('dailyTemperatureLedger.clear()',ctx);
-observed.push({time:Date.parse('2026-11-23T00:45:00Z'),temperature:-.5});
-assert.equal(ext(evening).hi,-.5,"real midnight-to-09 observation participates in the calendar-day high");
-observed.splice(0);
-const retained=ext(evening);assert.ok(Number.isFinite(retained.hi),'retain the last available daytime estimate if the feed is temporarily absent');
-vm.runInContext('dailyTemperatureLedger.clear()',ctx);day.temperatureHours=[];
-const unavailable=ext(evening);
-assert.ok(Number.isNaN(unavailable.hi),'no fabricated observed maximum when neither history nor model nor retained estimate exists');
-assert.equal(unavailable.futureCount,0);
-console.log('PASS: past daytime, future daytime, evening exclusions, and missing-data honesty');
+ localTemperatureSeries:(p,height,a,b)=>observed.filter(r=>r.time>=a&&r.time<=b)
+},HOUR_MS,Math,Number,pointKey:p=>p.join(','),localStorage:{getItem:k=>persisted[k]??null,setItem:(k,v)=>{persisted[k]=v}}});
+vm.runInContext(clip('function summarizeTemperatureHours(','function harmonizeLocalPeriod(')+clip('const dailyTemperatureLedger=','const LOCATION_FORECAST_DAYS'),ctx);
+const day={start:day0,end,temperatureHours:[hour('12:00','13:00',0.15),hour('16:00','17:00',0.25),hour('17:00','18:00',-3),hour('19:00','20:00',-6),hour('22:00','23:00',9)]};
+const ext=(now,current=null)=>vm.runInContext('todayDaytimeExtremes(day,[7.83,50.55],440,now,current)',Object.assign(ctx,{day,now,current}));
+const clear=()=>vm.runInContext('dailyTemperatureLedger.clear()',ctx);
+const done=ext(t('22:30'),{temperature:{kind:'model',value:8,time:t('20:00')}});
+assert.equal(done.hi,-1.04,'old model values no longer raise the observed daily high');
+assert.equal(done.lo,-5,'night sample can be the calendar minimum');
+assert.equal(done.maxHour.start,t('15:45'),'keep exact original measurement timestamp');
+assert.equal(done.futureCount,0,'next day midnight is not part of this calendar day');
+assert.equal(done.incomplete,true,'sparse and incomplete series is explicitly flagged');
+assert.equal(done.estimated,true,'spatial estimates keep their label');
+const ongoing=ext(t('18:30'));
+assert.equal(ongoing.hi,-1.04);
+assert.equal(ongoing.lo,-6,'future evening may affect the provisional calendar low');
+assert.equal(ongoing.minHour.forecast,true);
+const currentSlot={...hour('18:00','19:00',-3),currentHour:true,modelTemperature:0.25};
+day.temperatureHours.push(currentSlot);
+assert.equal(ext(t('18:30')).hi,.25,'future endpoint uses its own forecast, not the current-slot display');
+assert.equal(ext(t('19:00')).hi,-1.04,'the same forecast stops participating at its valid time');
+day.temperatureHours.pop();
+
+const withSpatial=ext(t('18:30'),{temperature:{kind:'observation',provenance:'spatial',value:-.2083509,time:t('18:25')}});
+assert.equal(withSpatial.hi,-.2083509,'full precision before display');
+assert.equal(withSpatial.maxHour.estimated,true);
+assert.equal(withSpatial.maxHour.observed,false,'interpolated temperature is not a thermometer reading');
+const afternoon=vm.runInContext('calendarTemperatureExtrema(t0,t1,day.temperatureHours,withSpatial.history,now)',Object.assign(ctx,{t0:t('11:00'),t1:t('17:00'),withSpatial,now:t('19:00')}));
+assert.equal(afternoon.hi,-1.04);assert.equal(afternoon.futureCount,0);assert.equal(afternoon.incomplete,true);
+const boundary=vm.runInContext('calendarTemperatureExtrema(t0,t1,[],history,now)',Object.assign(ctx,{history:[{time:t('17:00'),temperature:9,kind:'direct'},{time:t('16:59'),temperature:-1,kind:'direct'}]}));
+assert.equal(boundary.hi,-1,'boundary sample belongs to the next period');
+observed.splice(0);persisted={'weather-daily-temperature-v2':JSON.stringify({['7.83,50.55/'+day0]:{samples:[{time:t('15:45'),temperature:12,kind:'observation'}],estimate:{end:t('17:00'),temperature:15}}})};clear();
+const unavailable=ext(t('23:00'));assert.ok(Number.isNaN(unavailable.hi)&&Number.isNaN(unavailable.lo),'no history and no future: unknown, not cached model or ambiguous old ledger');
+console.log('PASS: calendar temperature provenance, elapsed period boundary, current/future distinction and no model backfill');
