@@ -13,7 +13,8 @@ UI='c0d87b47548d21fe6ab11dd1786c433187bf13b0'
 UI_TREE='c64ebd31731b6a20e4db76695a9a6c3976d52a16'
 VERSION=re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
 LOCAL={'/assets/app.js':'assets/app.js','/assets/observations.js':'assets/observations.js','/':'index.html'}
-NEW={}
+FINGERPRINTED={'assets/app.js':'assets/app-5580290a8930.js',
+               'assets/observations.js':'assets/observations-09f783863692.js'}
 SAME={'/manifest.webmanifest':'manifest.webmanifest','/warning-sw.js':'warning-sw.js'}
 for name in 'app-icon.svg base.css basemap.js geography.js hazards.js icon-d2-eps.js mobile-design.css national-map.svg national-warnings.js national-warnings.css nowcast-worker.js satellite-timeline.js warning-push.js warning-terrain.js weather-icons.js'.split():
     f='assets/'+name
@@ -81,15 +82,19 @@ def public(path, version=None):
         msg='; site challenge' if 'cf-mitigated' in e.headers or 'just a moment' in body else ''
         raise RuntimeError('Public smoke GET '+path+' returned HTTP '+str(e.code)+msg) from None
 
-def matching(expected, version=None):
-    for attempt in range(3):
-        path=''
-        try:
-            for path,digest in expected.items(): require(sha(public(path,version))==digest,'Byte mismatch: '+path)
-            return
-        except (RuntimeError,OSError) as exc:
-            if attempt==2: raise RuntimeError('Smoke verification failed: '+path) from None
-            time.sleep(2)
+def matching(expected, version=None, phase='live'):
+    for path,digest in expected.items():
+        for attempt in range(3):
+            try:
+                want=sha(public(path,version))
+                require(want==digest,'digest '+want[:12]+' != '+digest[:12])
+                break
+            except (RuntimeError,OSError) as exc:
+                if attempt==2:
+                    detail=str(exc) if isinstance(exc,RuntimeError) else type(exc).__name__
+                    raise RuntimeError(phase+' smoke failed for '+path+': '+detail) from None
+                time.sleep(2)
+
 
 def payload(*pairs): return {'strategy':'percentage','versions':[{'version_id':v,'percentage':p} for v,p in pairs]}
 
@@ -140,6 +145,21 @@ def verify_reviewed_tree():
     require(old!=replaced and run_git('show',UI+':index.html')==replaced,'HTML changed beyond the two asset cache keys')
 
 
+def fingerprint_bundle(read):
+    html=read(UI,'index.html')
+    old_assets={}
+    new_assets={}
+    for original,target in FINGERPRINTED.items():
+        content=read(UI,original)
+        require(target.endswith('-'+sha(content)[:12]+'.js'),'Asset fingerprint changed')
+        ref=(original+'?v=20261207-nebelverlauf').encode()
+        require(html.count(ref)==1,'Expected precisely one reviewed asset reference')
+        html=html.replace(ref,target.encode())
+        old_assets[original]=read(PRIOR_UI_SOURCE,original)
+        new_assets[target]=content
+    return {'index.html':html,**old_assets,**new_assets}
+
+
 def main():
     key=os.environ.get('CLOUDFLARE_API_TOKEN','')
     account=os.environ.get('CLOUDFLARE_ACCOUNT_ID','')
@@ -185,6 +205,8 @@ def main():
         for f in git_files:
             path=pub/f;path.parent.mkdir(parents=True,exist_ok=True)
             path.write_bytes(run_git('show',UI+':'+f))
+        for f,body in fingerprint_bundle(lambda ref,f:run_git('show',ref+':'+f)).items():
+            (pub/f).write_bytes(body)
         (pub/'_headers').write_text('/*\n  X-Robots-Tag: noindex, nofollow\n')
         s=old['resources']['script_runtime']
         cfg={'name':WORKER,'main':'worker.mjs','compatibility_date':s['compatibility_date'],'compatibility_flags':s['compatibility_flags'],
@@ -204,21 +226,22 @@ def main():
         require(m,'Unable to verify uploaded version ID')
         candidate=m[1]
         assert_same_bindings(old,api('/versions/'+candidate))
-        expected={p:sha((pub/f).read_bytes()) for p,f in (LOCAL|NEW).items()}
+        expected={p:sha((pub/f).read_bytes()) for p,f in LOCAL.items()}
+        expected.update({'/'+f:sha((pub/f).read_bytes()) for f in FINGERPRINTED.values()})
         expected.update({p:current[p] for p in (*SAME,CONFIG)})
         require(deployment()==start,'Production changed before staging')
         try:
             stage=api('/deployments',payload((PRIOR,100),(candidate,0)))
             stage_id=stage['id']
             require(deployment()==(stage_id,PRIOR),'Zero-traffic staging not confirmed')
-            matching(expected,candidate)
-            require(sha(public('/assets/app.js?v=20261207-nebelverlauf',candidate))==expected['/assets/app.js'],'Versioned asset differs in staging')
+            print('Checking parked version '+candidate+' at zero traffic',flush=True)
+            matching(expected,candidate,phase='zero-traffic')
             require(deployment()==(stage_id,PRIOR),'Production changed before switch')
             prod=api('/deployments',payload((candidate,100),(PRIOR,0)))
             prod_id=prod['id']
             require(deployment()==(prod_id,candidate),'Production switch not confirmed')
-            matching(expected)
-            require(sha(public('/assets/app.js?v=20261207-nebelverlauf'))==expected['/assets/app.js'],'Versioned asset differs in production')
+            print('Checking public deployment '+prod_id,flush=True)
+            matching(expected,phase='public')
             live_data_ready()
         except Exception as e:
             # Only roll back a version this run still owns; never overwrite another rollout.
@@ -226,7 +249,7 @@ def main():
             if owner in [(stage_id,PRIOR),(prod_id,candidate)]:
                 restored=api('/deployments',payload((PRIOR,100)))
                 require(deployment()==(restored['id'],PRIOR),'Rollback could not be verified')
-                matching(current)
+                matching(current,phase='rollback')
                 print('Restored reviewed previous version '+PRIOR)
             elif owner[1]==candidate:
                 print('Deployment state uncertain: manual rollback verification required')
@@ -241,9 +264,15 @@ def selftest():
     try: active(test)
     except RuntimeError: pass
     else: raise AssertionError('Multiple live versions were accepted')
-    assert len(LOCAL)==3 and len(SAME)==17 and all(p.startswith('/') for p in (*LOCAL,*NEW,*SAME,CONFIG))
+    assert len(LOCAL)==3 and len(SAME)==17 and all(p.startswith('/') for p in (*LOCAL,*SAME,CONFIG))
     verify_reviewed_tree()
-    print('Release guard self-test passed: exact tree and three served files (no network)')
+    bundle=fingerprint_bundle(lambda ref,f:run_git('show',ref+':'+f))
+    for f,target in FINGERPRINTED.items():
+        assert target.encode() in bundle['index.html']
+        assert bundle[target]==run_git('show',UI+':'+f)
+        assert bundle[f]==run_git('show',PRIOR_UI_SOURCE+':'+f)
+        assert bundle[f]!=bundle[target]
+    print('Release guard self-test passed: exact tree, fingerprinted assets, old page compatibility')
 
 if __name__=='__main__':
     try: selftest() if sys.argv[1:]==['--self-test'] else main()
