@@ -97,3 +97,7 @@ assert.equal(risks([{periods:[]},{periods:[]},{periods:[block(60,4,9,null)]}]).l
 assert.equal(risks([{periods:[]},{periods:[]},{periods:[block(60,4,9,rb),block(67,4,9,rb)]}]).length,2,'do not bridge missing interval');
 assert.equal(risks([{periods:[]},{periods:[]},{periods:[block(60,4,9,new Date(now-25*hour).toISOString())]}]).length,0,'no long-range event from a stale run');
 console.log('PASS: loaded-day snowfall risk, explicit evidence gate, coherent contiguous sums, uncertain phase and gaps');
+const longSnow=risks([{periods:[]},{periods:[]},{periods:Array.from({length:9},(_,i)=>block(54+6*i,15,20))}]);
+assert.equal(longSnow.length,1);
+assert.deepEqual(Array.from(longSnow[0].range),[135,180]);
+assert.equal(longSnow[0].level,2,'a 54-hour total is not evaluated against shorter 48-hour thresholds');
