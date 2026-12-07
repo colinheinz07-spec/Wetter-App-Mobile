@@ -1,0 +1,201 @@
+{
+  "source": "DWD SYNOP, observed surface packet generated 2026-12-07 16:26:05 UTC",
+  "cases": {
+    "stable": [
+      {
+        "id": "10020",
+        "name": "List auf Sylt",
+        "lon": 8.41253,
+        "lat": 55.01099,
+        "height": 24.7,
+        "time": 1796612400,
+        "values": {
+          "temp2": 3.0,
+          "dew": 2.74,
+          "rh2": 98,
+          "wind": 5.4,
+          "winddir": 250,
+          "slp": 1039.4,
+          "cloud": 75,
+          "visibility": 810,
+          "gust": 6.12,
+          "fog": 1,
+          "snowDepth": 0.0
+        }
+      },
+      {
+        "id": "10020",
+        "name": "List auf Sylt",
+        "lon": 8.41253,
+        "lat": 55.01099,
+        "height": 24.7,
+        "time": 1796616000,
+        "values": {
+          "temp2": 2.3,
+          "dew": 1.99,
+          "rh2": 98,
+          "wind": 3.6,
+          "winddir": 210,
+          "slp": 1039.3,
+          "cloud": 88,
+          "visibility": 450,
+          "gust": 5.04,
+          "fog": 1,
+          "snowDepth": 0.0
+        }
+      },
+      {
+        "id": "10020",
+        "name": "List auf Sylt",
+        "lon": 8.41253,
+        "lat": 55.01099,
+        "height": 24.7,
+        "time": 1796619600,
+        "values": {
+          "temp2": 1.9,
+          "dew": 1.59,
+          "rh2": 98,
+          "wind": 7.92,
+          "winddir": 170,
+          "slp": 1038.9,
+          "cloud": 88,
+          "visibility": 350,
+          "gust": 10.8,
+          "fog": 1,
+          "snowDepth": 0.0
+        }
+      }
+    ],
+    "strongwind": [
+      {
+        "id": "10091",
+        "name": "Arkona",
+        "lon": 13.43442,
+        "lat": 54.67911,
+        "height": 42.0,
+        "time": 1796554800,
+        "values": {
+          "temp2": 1.9,
+          "dew": 1.86,
+          "rh2": 100,
+          "wind": 25.2,
+          "winddir": 250,
+          "slp": 1038.3,
+          "cloud": 100,
+          "visibility": 560,
+          "gust": 32.76,
+          "fog": 1,
+          "snowDepth": 0.0
+        }
+      },
+      {
+        "id": "10091",
+        "name": "Arkona",
+        "lon": 13.43442,
+        "lat": 54.67911,
+        "height": 42.0,
+        "time": 1796558400,
+        "values": {
+          "temp2": 1.8,
+          "dew": 1.76,
+          "rh2": 100,
+          "wind": 21.96,
+          "winddir": 250,
+          "slp": 1038.3,
+          "cloud": 100,
+          "visibility": 430,
+          "gust": 29.88,
+          "snowDepth": 0.0,
+          "fog": 1
+        }
+      },
+      {
+        "id": "10091",
+        "name": "Arkona",
+        "lon": 13.43442,
+        "lat": 54.67911,
+        "height": 42.0,
+        "time": 1796562000,
+        "values": {
+          "temp2": 2.2,
+          "dew": 2.13,
+          "rh2": 100,
+          "wind": 21.96,
+          "winddir": 250,
+          "slp": 1038.1,
+          "cloud": 100,
+          "visibility": 320,
+          "gust": 27.72,
+          "fog": 1,
+          "snowDepth": 0.0
+        }
+      }
+    ],
+    "lifting": [
+      {
+        "id": "10091",
+        "name": "Arkona",
+        "lon": 13.43442,
+        "lat": 54.67911,
+        "height": 42.0,
+        "time": 1796572800,
+        "values": {
+          "temp2": 4.5,
+          "dew": 4.5,
+          "rh2": 100,
+          "wind": 16.56,
+          "winddir": 270,
+          "slp": 1038.4,
+          "cloud": 100,
+          "visibility": 200,
+          "gust": 20.88,
+          "fog": 1,
+          "snowDepth": 0.0
+        }
+      },
+      {
+        "id": "10091",
+        "name": "Arkona",
+        "lon": 13.43442,
+        "lat": 54.67911,
+        "height": 42.0,
+        "time": 1796576400,
+        "values": {
+          "temp2": 5.0,
+          "dew": 5.0,
+          "rh2": 100,
+          "wind": 14.04,
+          "winddir": 290,
+          "slp": 1038.6,
+          "cloud": 100,
+          "visibility": 640,
+          "gust": 21.6,
+          "fog": 1,
+          "snowDepth": 0.0
+        }
+      },
+      {
+        "id": "10091",
+        "name": "Arkona",
+        "lon": 13.43442,
+        "lat": 54.67911,
+        "height": 42.0,
+        "time": 1796580000,
+        "values": {
+          "temp2": 5.4,
+          "dew": 5.26,
+          "rh2": 99,
+          "wind": 14.04,
+          "winddir": 310,
+          "slp": 1038.6,
+          "cloud": 88,
+          "visibility": 3120,
+          "gust": 19.08,
+          "snowDepth": 0.0,
+          "phase": 2,
+          "strong": 0
+        }
+      }
+    ]
+  }
+}

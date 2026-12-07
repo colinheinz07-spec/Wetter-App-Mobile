@@ -177,7 +177,19 @@ function fogStations(now=Date.now()){return surface?latestRows(surface.rows,now,
 function fogAt(point,height,now=Date.now()){
  const candidates=surface?nearby(latestRows(surface.rows,now,60*MIN),point,height,1.5).filter(x=>heightMatches(x,height)):[];
  const direct=candidates.find(x=>stationFog(x.r));
- if(direct){const r=direct.r,rime=r.values.fogRime===1;return {state:'observed',time:r.time*1000,visibility:r.values.visibility,rime,source:'DWD SYNOP · '+r.name+' · '+(rime?'Nebel mit Reifbildung gemeldet':'lokale Nebelmeldung')};}
+ if(direct){const r=direct.r,rime=r.values.fogRime===1;
+  let previous=null;
+  for(const sample of surface.rows)if(sample.id===r.id&&sample.lon===r.lon&&sample.lat===r.lat&&sample.height===r.height&&
+   sample.time<=r.time-15*60&&sample.time>=r.time-75*60&&finite(sample.values.visibility)&&sample.values.visibility>=0&&(!previous||sample.time>previous.time))previous=sample;
+  const vis=r.values.visibility,before=previous?.values.visibility;
+  // Only repeated, station-confirmed fog with finite local visibility
+  // supports persistence. A substantial visibility recovery or drying
+  // leaves the ordinary forecast intact; wind speed alone is not a veto.
+  const spread=v=>finite(v.temp2)&&finite(v.dew)?v.temp2-v.dew:NaN;
+  const ttd=spread(r.values),oldTtd=previous?spread(previous.values):NaN;
+  const liftTrend=previous&&stationFog(previous)&&finite(vis)&&vis>=0?
+   vis>=Math.max(before+100,2*before)||finite(ttd)&&finite(oldTtd)&&ttd>=1.2&&ttd-oldTtd>=.7:null;
+  return {state:'observed',time:r.time*1000,visibility:vis,rime,liftTrend,source:'DWD SYNOP · '+r.name+' · '+(rime?'Nebel mit Reifbildung gemeldet':'lokale Nebelmeldung')};}
  const reported=candidates.find(x=>x.r.values.fog===1&&x.r.values.visibility>1000);
  if(reported){const r=reported.r;return {state:'risk',time:r.time*1000,visibility:r.values.visibility,source:'DWD SYNOP · '+r.name+' · Nebel gemeldet, Sicht über 1000 m; örtliche Nebelbänke möglich'};}
  const reduced=candidates.find(({r:{values:v}})=>finite(v.visibility)&&v.visibility<=1000&&!(v.phase>=2)&&finite(v.temp2)&&finite(v.dew)&&v.temp2-v.dew<=1&&v.temp2-v.dew>=-.5);
