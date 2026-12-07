@@ -19,6 +19,14 @@ assert np.isclose(fields['temp2'][0],-1)
 assert fields['wind'][0]==0 and fields['wind'][1]==18
 assert fields['slp'][0]==1013
 assert m['encode_field']('gust',fields['gust']).tolist()==[0,220,350,-32768]
+# Archived Dec 7 RUC +0 had zeros in every available cell, including
+# non-calm cells. Drop a degenerate field and try the previous-run maximum.
+quality=m['gust_field']
+assert quality(np.zeros(4),np.array([0,4,10,20]),0) is None
+np.testing.assert_equal(quality(np.array([0,0,2,np.nan]),np.array([0,4,5,20]),0),[0,np.nan,7.2,np.nan])
+np.testing.assert_equal(quality(np.array([0,0,2,np.nan]),np.array([0,4,5,20]),1),[0,0,7.2,np.nan])
+np.testing.assert_equal(quality(np.zeros(2),np.zeros(2),0),[0,0])
+
 native_uuid='c6b12daa91ad64045b26c1b6452a2a20'
 try:
     m['decode'](b'not a grib','2026-12-05T22:00',parameter='VIS')
