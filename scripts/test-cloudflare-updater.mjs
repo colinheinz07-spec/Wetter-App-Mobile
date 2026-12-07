@@ -380,3 +380,42 @@ console.log("PASS native IFS monitoring: four precise UTC audits, no extra manif
  }
  console.log("PASS conservative recovery: quota before claim/POST, late regular starts after D1 claim, and expired tick");
 }
+
+// An old Actions record without any job must not hold live weather indefinitely.
+const dbSlots = new Map(), queuePosts = [], ownedRepo = "colinheinz07-spec/Wetter-App-Mobile";
+const queueDb = { prepare() { return { bind(key,slot) { return { async run() {
+  const changes = slot > (dbSlots.get(key) ?? -1) ? 1 : 0;
+  if (changes) dbSlots.set(key,slot);
+  return {success:true,meta:{changes}};
+} }; } }; } };
+const queueNow = Date.now();
+const isoAgo = m => new Date(queueNow - m * 60000).toISOString();
+let queueJobs = 0, queueState = "queued", newSuccess = false;
+try {
+  console.log = () => {};
+  globalThis.fetch = async (input, options={}) => {
+    const url = new URL(input);
+    if (!url.pathname.includes("/Wetter-App-Mobile/")) return Response.json({workflow_runs:[]});
+    if (/[/]runs[/]42[/]jobs$/.test(url.pathname))
+      return Response.json({total_count:queueJobs,jobs:queueJobs?[{}]:[]});
+    const name=expected.find(n=>url.pathname.includes("/"+n+"/"));
+    assert.ok(name);
+    if (options.method==="POST") { queuePosts.push(name); return new Response(null,{status:204}); }
+    assert.equal(url.searchParams.get("branch"),"main");
+    const result={id:43,status:"completed",conclusion:"success",created_at:isoAgo(newSuccess?5:12)};
+    const stale={id:42,status:queueState,event:"workflow_dispatch",head_branch:"main",
+      run_attempt:1,created_at:isoAgo(40),repository:{full_name:ownedRepo},head_repository:{full_name:ownedRepo}};
+    return Response.json({workflow_runs:name==="mobile-live.yml"?[result,stale]:[{...result,created_at:isoAgo(1)}]});
+  };
+  const repeat = () => worker.scheduled({scheduledTime:ordinaryTick},{GITHUB_TOKEN:token,MODEL_RECOVERY_DB:queueDb});
+  queueJobs=1; await repeat(); assert.equal(queuePosts.length,0);
+  queueJobs=0; queueState="in_progress"; await repeat(); assert.equal(queuePosts.length,0);
+  queueState="queued"; await Promise.all(Array.from({length:12},repeat));
+  assert.deepEqual(queuePosts,["mobile-live.yml"]);
+  await repeat(); assert.equal(queuePosts.length,1);
+  newSuccess=true; await repeat(); assert.equal(queuePosts.length,2);
+} finally {
+  globalThis.fetch = originalFetch;
+  console.log = originalLog;
+}
+console.log("Stale weather queue regression passed");
