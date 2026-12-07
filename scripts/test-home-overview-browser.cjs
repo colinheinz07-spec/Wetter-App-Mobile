@@ -23,7 +23,7 @@ const {pathToFileURL}=require('node:url');
    assert.equal(await page.locator('#home-map-radar').getAttribute('width'),'720');
    assert.equal(await page.locator('.forecast [data-day]').count(),14);
    assert.equal(await page.locator('.home-risk-day').count(),3);
-   assert.match(await page.locator('.home-risk').innerText(),/48 h.*Keine Entwarnung/s);
+   assert.match(await page.locator('.home-risk').innerText(),/Datenabdeckung je Gefahr unterschiedlich. Keine Entwarnung./);
    assert.equal(await page.locator('#page-weather .model-comparison').count(),0);
    assert.equal(await page.locator('#home-map-temperature').count(),1);
    assert.equal(await page.locator('#home-map-wind').count(),1);
