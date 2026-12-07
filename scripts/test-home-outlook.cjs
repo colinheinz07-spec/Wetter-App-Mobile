@@ -49,3 +49,14 @@ for(const [kind,[before,site,later]] of Object.entries(replay.cases)){
  assert.equal(context.shortRangeFogForecast(row,{...nowcast,now:asof+31*60000},dryModel,clear),clear,'old observations do not anchor forecast');
 }
 console.log('PASS: independent hour-ahead station replay, stable fog at List/Arkona and visibility recovery at Arkona');
+
+// The third calendar day can show evidenced snowfall after 48 elapsed hours.
+const e=midnight+2*24*H+16*H;
+context.renderHomeRiskOutlook(days,[
+ {type:'Schneefall',state:'risk',snowEvidence:true,level:2,start:e,end:e+H},
+ {type:'Sturm / Orkan',state:'risk',level:2,start:e,end:e+H},
+ {type:'Schneefall ohne Nachweis',state:'risk',level:2,start:e,end:e+H}
+],t);
+assert.match(node.innerHTML,/Schneefall/);
+assert.doesNotMatch(node.innerHTML,/Sturm \/ Orkan|Schneefall ohne Nachweis/);
+console.log('PASS: third day surfaces evidenced snowfall under a separate hazard-specific horizon');
