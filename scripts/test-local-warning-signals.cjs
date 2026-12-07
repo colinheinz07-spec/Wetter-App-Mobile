@@ -54,3 +54,28 @@ console.log('PASS: local fog potential/observed visibility, freezing wet road ri
 assert.deepEqual(Array.from(vm.runInContext('[0,-0.1,-9.9,-10,-20,-20.1,NaN].map(frostLevel)',ctx)),[0,1,1,2,2,3,0]);
 
 assert.equal(vm.runInContext('snowReferenceLevel(20,5,300)',ctx),3);
+
+const srcBegin=source.indexOf('function snowReferenceLevel('), srcEnd=source.indexOf('async function fetchHourlyModel(',srcBegin);
+// Scope the helper test to the snowfall generator; caller owns visibility gates.
+const isolated=source.slice(srcBegin,srcEnd).replace('e.start<=now+(e.state===\'risk\'?48:12)*HOUR_MS','true');
+const replay=vm.createContext({...ctx,newSnowInterval:r=>r.regressionSnow??NaN});
+vm.runInContext(isolated,replay);
+const rb='2026-12-07T06:00:00Z', rb2='2026-12-07T09:00:00Z';
+const block=(lead,lo,hi,run=rb,icon='20_schnee_1',testSnow=lo)=>({
+ start:now+lead*hour,end:now+(lead+6)*hour,duration:6,model:'ICON-EU',
+ data:{model:'ICON-EU',run},
+ nativeIntervals:[{start:now+lead*hour,end:now+(lead+6)*hour,estimated:true,regressionSnow:testSnow}],
+ weather:{icon},snowBounds:[lo,hi]
+});
+const full=[{periods:[]},{periods:[]},{periods:[block(55,6,9),block(61,5,10),block(67,0,20,rb,'20_schnee_1',0),block(80,0,18,rb,'11_regen_1',0)]},{periods:[block(105,17,20),block(111,4,10,rb2)]}];
+const risks=(days)=>replay.localWarnings(days,now,1034,null).filter(x=>x.type==='Schneefall');
+let found=risks(full);
+assert.equal(found.length,2,'convincing late snow periods retained, uncertain phase suppressed');
+assert.ok(found.every(x=>x.state==='risk'&&x.snowEvidence),'extended snow never promoted to warning');
+const first=found.find(x=>x.start===now+55*hour), second=found.find(x=>x.start===now+105*hour);
+assert.equal(first.end,now+67*hour);
+assert.equal(Array.from(first.range).join(','),'11,19','same model run accumulated without rounding first');
+assert.equal(second.range,null,'do not add incompatible runs into one apparent event accumulation');
+assert.equal(risks([{periods:[]},{periods:[]},{periods:[block(60,4,9,null)]}]).length,0,'no long-range event from unavailable provenance');
+assert.equal(risks([{periods:[]},{periods:[]},{periods:[block(60,4,9,rb),block(67,4,9,rb)]}]).length,2,'do not bridge missing interval');
+console.log('PASS: loaded-day snowfall risk, explicit evidence gate, coherent contiguous sums, uncertain phase and gaps');
