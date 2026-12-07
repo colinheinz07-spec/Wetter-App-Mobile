@@ -60,7 +60,7 @@ const path=require('node:path');
   assert.equal(await page.locator('#nw-popup').isVisible(),false);
   await page.locator('[data-nw-stage="upcoming"]').click();
   assert.equal(await page.locator('#nw-canvas [data-storm-id]').count(),0,'Live cells are not shown as future observations');
-  assert.match(await page.locator('#nw-explain').innerText(),/maximal 12 h/);
+  assert.match(await page.locator('#nw-explain').innerText(),/hinreichend bestätigte Modellgefahren/);
   await page.locator('[data-nw-kind="frost"]').click();
   assert.equal(await page.locator('#nw-canvas [data-storm-id]').count(),0);
   await page.locator('#nw-canvas [data-warning-kind="frost"]').first().click();

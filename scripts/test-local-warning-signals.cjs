@@ -54,3 +54,50 @@ console.log('PASS: local fog potential/observed visibility, freezing wet road ri
 assert.deepEqual(Array.from(vm.runInContext('[0,-0.1,-9.9,-10,-20,-20.1,NaN].map(frostLevel)',ctx)),[0,1,1,2,2,3,0]);
 
 assert.equal(vm.runInContext('snowReferenceLevel(20,5,300)',ctx),3);
+
+// A concrete event admitted by the authoritative packet is not discarded
+// by the local UI's former 12-hour gate. No Push or trigger rule is involved.
+ctx.days=[{periods:[]}];
+ctx.WeatherWarningSystem={pointWarnings:()=>[
+ {type:'Schneefall',state:'forecast',level:2,start:now+18*hour,end:now+30*hour,models:['DWD','ECMWF']},
+ {type:'Sturm / Orkan',state:'risk',level:2,start:now+60*hour,end:now+65*hour,models:['DWD']},
+ {type:'Schneefall',state:'risk',snowEvidence:true,level:2,start:now+68*hour,end:now+81*hour,models:['DWD']},
+ {type:'Schneefall',state:'risk',level:2,start:now+69*hour,end:now+80*hour,models:['DWD']},
+ {type:'Glättegefahr',state:'analysis',level:2,start:now-5*hour,end:now-1,models:['SYNOP']}
+]};
+warnings=run();
+assert.deepEqual(Array.from(warnings.map(w=>[w.type,w.state,w.start])),[
+ ['Schneefall','risk',now+68*hour],
+ ['Schneefall','forecast',now+18*hour]
+]);
+delete ctx.WeatherWarningSystem;
+console.log('PASS: packet-admitted 18h warning, extended evidenced snow risk and stale/unqualified controls');
+
+const srcBegin=source.indexOf('function snowReferenceLevel('), srcEnd=source.indexOf('async function fetchHourlyModel(',srcBegin);
+const isolated=source.slice(srcBegin,srcEnd);
+const replay=vm.createContext({...ctx,newSnowInterval:r=>r.regressionSnow??NaN});
+vm.runInContext(isolated,replay);
+const rb=new Date(now-6*hour).toISOString(), rb2=new Date(now-3*hour).toISOString();
+const block=(lead,lo,hi,run=rb,icon='20_schnee_1',testSnow=lo)=>({
+ start:now+lead*hour,end:now+(lead+6)*hour,duration:6,model:'ICON-EU',
+ data:{model:'ICON-EU',run},
+ nativeIntervals:[{start:now+lead*hour,end:now+(lead+6)*hour,estimated:true,regressionSnow:testSnow}],
+ weather:{icon},snowBounds:[lo,hi]
+});
+const full=[{periods:[]},{periods:[]},{periods:[block(55,6,9),block(61,5,10),block(67,0,20,rb,'20_schnee_1',0),block(80,0,18,rb,'11_regen_1',0)]},{periods:[block(105,17,20),block(111,4,10,rb2)]}];
+const risks=(days)=>replay.localWarnings(days,now,1034,null).filter(x=>x.type==='Schneefall');
+let found=risks(full);
+assert.equal(found.length,2,'convincing late snow periods retained, uncertain phase suppressed');
+assert.ok(found.every(x=>x.state==='risk'&&x.snowEvidence),'extended snow never promoted to warning');
+const first=found.find(x=>x.start===now+55*hour), second=found.find(x=>x.start===now+105*hour);
+assert.equal(first.end,now+67*hour);
+assert.equal(Array.from(first.range).join(','),'11,19','same model run accumulated without rounding first');
+assert.equal(second.range,null,'do not add incompatible runs into one apparent event accumulation');
+assert.equal(risks([{periods:[]},{periods:[]},{periods:[block(60,4,9,null)]}]).length,0,'no long-range event from unavailable provenance');
+assert.equal(risks([{periods:[]},{periods:[]},{periods:[block(60,4,9,rb),block(67,4,9,rb)]}]).length,2,'do not bridge missing interval');
+assert.equal(risks([{periods:[]},{periods:[]},{periods:[block(60,4,9,new Date(now-25*hour).toISOString())]}]).length,0,'no long-range event from a stale run');
+console.log('PASS: loaded-day snowfall risk, explicit evidence gate, coherent contiguous sums, uncertain phase and gaps');
+const longSnow=risks([{periods:[]},{periods:[]},{periods:Array.from({length:9},(_,i)=>block(54+6*i,15,20))}]);
+assert.equal(longSnow.length,1);
+assert.deepEqual(Array.from(longSnow[0].range),[135,180]);
+assert.equal(longSnow[0].level,2,'a 54-hour total is not evaluated against shorter 48-hour thresholds');

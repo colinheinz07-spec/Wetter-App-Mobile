@@ -12,14 +12,16 @@ assert.equal(w.modelStage(11),'active');assert.equal(w.modelStage(14),'active');
 assert.equal(w.modelStage(22),'risk');assert.equal(w.modelStage(1),'risk');
 assert.equal(w.modelStage(255),null);assert.equal(w.modelStage(0),null);
 assert.equal(w.timedStage(12,t+43200,t+50000,t),'upcoming');
-assert.equal(w.timedStage(12,t+43201,t+50000,t),'risk');
+assert.equal(w.timedStage(12,t+43201,t+50000,t),'upcoming');
+assert.equal(w.timedStage(12,t+43201,t+50000,t,true),'risk');
+assert.deepEqual(w.upcomingPacketBounds({periods:[{end:t+64800}]},t),[t,t+64800]);
 assert.equal(w.timedStage(2,t+3600,t+7200,t),'risk');
 assert.equal(w.timedStage(12,t-1,t+1,t),'active');
 assert.equal(w.timedStage(12,t-100,t,t),null);
 assert.deepEqual(w.radarHazards(.1,4),[{kind:'ice',level:2}]);
 assert.deepEqual(w.radarHazards(.1,255),[]);
 assert.deepEqual(w.radarHazards(0,4),[]);
-{const p=(start,c)=>({start,end:start+3600,decoded:{freezing:Uint8Array.from(c)},warningVersion:3});const ps=[p(t-1800,[12,0,0]),p(t+1800,[12,12,1]),p(t+5400,[0,12,1]),p(t+46800,[12,0,12])];assert.deepEqual([...w.timedGrid(ps,'freezing',3,t,'active',t,t+1).hazard],[2,0,0]);assert.deepEqual([...w.timedGrid(ps,'freezing',3,t,'upcoming',t,t+43201).hazard],[0,2,0]);assert.deepEqual([...w.timedGrid(ps,'freezing',3,t,'risk',t,t+86400).hazard],[2,0,2]);}
+{const p=(start,c)=>({start,end:start+3600,decoded:{freezing:Uint8Array.from(c)},warningVersion:3});const ps=[p(t-1800,[12,0,0]),p(t+1800,[12,12,1]),p(t+5400,[0,12,1]),p(t+46800,[12,0,12])];assert.deepEqual([...w.timedGrid(ps,'freezing',3,t,'active',t,t+1).hazard],[2,0,0]);assert.deepEqual([...w.timedGrid(ps,'freezing',3,t,'upcoming',t,t+86400).hazard],[2,2,2]);assert.deepEqual([...w.timedGrid(ps,'freezing',3,t,'risk',t,t+86400).hazard],[0,0,1]);assert.deepEqual([...w.timedGrid(ps,'freezing',3,t,'risk',t+43200,t+86400,undefined,true).hazard],[2,0,2]);}
 const smallGrid={west:7,south:50,step:.02,nx:3,ny:2};
 const smallPeriod=(start,code,temp)=>{const b=Buffer.alloc(12);for(let i=0;i<6;i++)b.writeInt16LE(temp*10,i*2);return {start,end:start+10800,decoded:{frost:Uint8Array.from([code,code,0,code,0,0])},metricValues:{frost:b.toString('latin1')}}};
 const merged=w.groupWarnings([smallPeriod(t,11,-1),smallPeriod(t+10800,12,-6),smallPeriod(t+21600,0,2),smallPeriod(t+32400,11,-3)],smallGrid,'frost',0,'active');
@@ -272,11 +274,13 @@ assert.deepEqual([-7.3,7.3,-.3,-7.5,7.5].map(w.wholeTemperature),['-7','7','0','
   p.warningVersion=3;
   const forecast=w.groupWarnings([p],smallGrid,kind,0,'active')[0];
   assert.match(forecast.summary,/werden erwartet/);
-  const risk=w.groupWarnings([p],smallGrid,kind,0,'risk',t-43201)[0];
+  assert.equal(w.groupWarnings([p],smallGrid,kind,0,'upcoming',t-43201).length,1);
+  assert.equal(w.groupWarnings([p],smallGrid,kind,0,'risk',t-43201).length,0);
+  const risk=w.groupWarnings([p],smallGrid,kind,0,'risk',t-43201,true)[0];
   assert.match(risk.summary,/möglich/);
   assert.doesNotMatch(risk.summary,/werden erwartet|Warnzeitraum/);
  }
- console.log('PASS: model risks are not worded like concrete warnings beyond 12 hours');
+ console.log('PASS: extended outlook remains risk-only and distinct from corroborated near-packet warnings');
 }
 {
  const metric=n=>Buffer.from(Int16Array.from({length:6},()=>10*n).buffer).toString('latin1');
@@ -312,9 +316,9 @@ assert.deepEqual([-7.3,7.3,-.3,-7.5,7.5].map(w.wholeTemperature),['-7','7','0','
  assert.match(w.displayWarningWindow(a,b),/02:45 (?:MESZ|GMT\+2) – .*02:15 (?:MEZ|GMT\+1)/);
  assert.match(w.displayWarningWindow(a,b,'mindestens '),/ – mindestens /);
  assert.doesNotMatch(w.displayWarningWindow(utc('2026-12-02T18:00:00Z'),utc('2026-12-02T19:00:00Z')),/MEZ|GMT/);
- assert.equal(w.timedStage(12,a+43200,a+50000,a),'upcoming','the 12 hours remain elapsed, not clock hours at the DST boundary');
- assert.equal(w.timedStage(12,a+43201,a+50000,a),'risk');
- console.log('PASS: repeated German hour is unambiguous and 12-hour lead is elapsed time');
+ assert.equal(w.timedStage(12,b,b+1,a),'upcoming','actual onset still follows UTC order at the DST boundary');
+ assert.equal(w.timedStage(12,b,b+1,b),'active');
+ console.log('PASS: repeated German hour is unambiguous and onset follows UTC order');
 }
 {
  const onset=t;
