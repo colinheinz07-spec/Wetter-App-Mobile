@@ -43,7 +43,7 @@ warnings=run();
 const ice=warnings.find(w=>w.type==='Glättepotenzial');
 assert.ok(ice&&ice.state==='risk'&&ice.note.includes('Überfrierende Nässe möglich'));
 const snow=warnings.find(w=>w.type==='Schneefall');
-assert.ok(snow&&snow.range[0]===1&&snow.range[1]===5&&snow.note.includes('1–5 cm'));
+assert.ok(snow&&snow.range[0]===1&&snow.range[1]===5&&snow.note.includes('gesamte angegebene Zeitfenster'));
 assert.equal(warnings.filter(w=>w.type==='Schneefall').length,1,'rain uncertainty must never produce a snow warning');
 snowPeriod.snowBounds=[0,0];
 warnings=run();
@@ -101,3 +101,18 @@ const longSnow=risks([{periods:[]},{periods:[]},{periods:Array.from({length:9},(
 assert.equal(longSnow.length,1);
 assert.deepEqual(Array.from(longSnow[0].range),[135,180]);
 assert.equal(longSnow[0].level,2,'a 54-hour total is not evaluated against shorter 48-hour thresholds');
+const renderStart=source.indexOf('function warningLine(');
+const renderEnd=source.indexOf('function homeWarnings(',renderStart);
+const presentation=vm.createContext({
+ Number,ui:()=>'',warningColor:()=>'#000',warningDisplayName:w=>w.type,
+ warningNames:['','L1','L2','L3','L4','L5'],snowfallText:r=>r.join('–')+' cm',
+ warningTime:(a,b)=>a+'–'+b,displayValue:String,
+});
+vm.runInContext(source.slice(renderStart,renderEnd),presentation);
+const oneEvent=presentation.warningLine(first),incompatible=presentation.warningLine(second);
+assert.match(oneEvent,/Möglicher Neuschnee: 11–19 cm/);
+assert.match(oneEvent,/gesamte angegebene Zeitfenster/);
+assert.doesNotMatch(oneEvent,/Restzeitfenster|6–9 cm|5–10 cm/);
+assert.match(incompatible,/Neuschneemenge unklar/);
+assert.doesNotMatch(incompatible,/17–20 cm|4–10 cm/);
+console.log('PASS: merged warning shows unrounded accumulated bounds, never a stale phase quantity; incompatible runs remain unquantified');
