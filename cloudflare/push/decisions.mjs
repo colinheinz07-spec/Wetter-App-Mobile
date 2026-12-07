@@ -52,8 +52,8 @@ export function modelEvents(d,p,t){
  if(!d.periods[0]?.decoded)decodeRisk(d);
  const events=[];
  for(const kind of Object.keys(TYPES))for(const stage of ['active','upcoming'])for(const e of groupWarnings(d.periods,d.grid,kind,n,stage,t)){
-  if(e.code<11||e.code>15||e.end<=t||e.start>t+43200)continue;
-  events.push({kind,level:modelLevel(e.code),start:e.start,end:e.end,source:'Regionale Modellwarnung',summary:e.summary,details:modelDetails(kind,e.stats),detailType:'Prognose'});
+  if(e.code<11||e.code>15||e.end<=t)continue;
+  events.push({kind,level:modelLevel(e.code),start:e.start,end:e.end,source:'Regionale Modellwarnung',summary:e.summary,details:modelDetails(kind,e.stats),detailType:'Prognose',validatedFuture:true});
  }
  return events;
 }
@@ -84,13 +84,15 @@ export function stormEvents(d,p,t){
   const hail=c.hailFlag>0||c.hailArea>0?(c.largeHailArea>0?'Signal für großen Hagel':'Hagelsignal; Korngröße unbekannt'):'';
   const all=[c.lightning>0?'Blitzgefahr':'',rain,gust,hail].filter(Boolean).join(' · ');
   const flags={storm:level,stormrain:c.rainFlag,rain:c.rainFlag,hail:c.hailFlag,stormwind:c.gustFlag,wind:c.gustFlag};
-  return stormKinds(c).filter(kind=>Number.isInteger(flags[kind])&&flags[kind]>=2&&flags[kind]<=3).map(kind=>({kind,level:flags[kind],start:hit.current?d.observed:hit.time,end:Math.max(t+300,hit.current?t+600:hit.time+900),source:'Radar-Zellanalyse',summary:hit.current?'Aktuelle Gefahrenzelle.':'Gefahrenzelle nähert sich; Zugbahn kann sich ändern.',detailType:hit.current?'Radar-Zellschätzung':'Zellprognose, Zugbahn unsicher',details:kind==='storm'?all:['rain','stormrain'].includes(kind)?rain:kind==='hail'?hail:gust,estimatedWindow:true}));
+  return stormKinds(c).filter(kind=>Number.isInteger(flags[kind])&&flags[kind]>=2&&flags[kind]<=3).map(kind=>({kind,level:flags[kind],start:hit.current?d.observed:hit.time,end:Math.max(t+300,hit.current?t+600:hit.time+900),source:'Radar-Zellanalyse',summary:hit.current?'Aktuelle Gefahrenzelle.':'Gefahrenzelle nähert sich; Zugbahn kann sich ändern.',detailType:hit.current?'Radar-Zellschätzung':'Zellprognose, Zugbahn unsicher',details:kind==='storm'?all:['rain','stormrain'].includes(kind)?rain:kind==='hail'?hail:gust,estimatedWindow:true,validatedFuture:true}));
  });
 }
 const canonicalKind=kind=>kind==='freezing'?'ice':kind;
 const canonicalEvent=e=>e.kind==='freezing'?{...e,kind:canonicalKind(e.kind)}:e;
 export function selectEvents(events,t,min=2){
- const accepted=events.filter(e=>Number.isInteger(e.level)&&e.level>=Math.max(MIN_LEVEL,min)&&e.level<=5&&Number.isFinite(e.start)&&Number.isFinite(e.end)&&e.end>Math.max(t,e.start)&&e.start<=t+43200).map(canonicalEvent);
+ // Only the fresh corroborated forecast packet or a short-lead confirmed
+ // radar cell can authorize a future notice; an unverified outlook cannot.
+ const accepted=events.filter(e=>Number.isInteger(e.level)&&e.level>=Math.max(MIN_LEVEL,min)&&e.level<=5&&Number.isFinite(e.start)&&Number.isFinite(e.end)&&e.end>Math.max(t,e.start)&&(e.start<=t||e.validatedFuture===true)).map(canonicalEvent);
  const merged=[];
  for(const e of accepted.sort((a,b)=>String(a.placeId??'').localeCompare(String(b.placeId??''))||a.kind.localeCompare(b.kind)||a.start-b.start)){
   const last=merged.at(-1);
