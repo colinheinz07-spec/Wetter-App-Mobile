@@ -1,6 +1,11 @@
-name: WetterNah geprüfte Nebelfortschreibung veröffentlichen
+name: WetterNah geprüfte Wetter- und Warnanzeige veröffentlichen
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: "After all read-only checks, publish the reviewed UI"
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -19,9 +24,10 @@ jobs:
           persist-credentials: false
       - run: |
           python3 scripts/rollout-observed-fog.py --self-test
-          npm install --prefix cloudflare/push --no-audit --no-fund --ignore-scripts --no-save --package-lock=false wrangler@4.170.0
+      - if: inputs.publish
+        run: npm install --prefix cloudflare/push --no-audit --no-fund --ignore-scripts --no-save --package-lock=false wrangler@4.170.0
       - name: Publish only the pinned reviewed assets to the existing Worker
-        run: python3 scripts/rollout-observed-fog.py
+        run: python3 scripts/rollout-observed-fog.py "${{ inputs.publish && '--publish' || '--check-access' }}"
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.A22_FOG_RELEASE_ONLY }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.A18_WORKER_ACCOUNT }}
