@@ -24,3 +24,28 @@ const possible={now:t,weather:{fogRisk:true,fogTime:row.time*1000}};
 assert.equal(context.shortRangeFogForecast(at,possible,saturated,clear).condition,'Nebel weiter möglich');
 for(const [hour,weather,conditions] of [[at,possible,{...saturated,rh2:72}],[{...at,rain:NaN},possible,saturated],[{...at,rain:.2},possible,saturated],[{...at,end:t+3*H},possible,saturated],[at,{now:t+H,weather:possible.weather},saturated]])assert.equal(context.shortRangeFogForecast(hour,weather,conditions,clear),clear);
 console.log('PASS: location risk levels, timing, gaps and fog remains possible only with supporting short-range conditions');
+
+// Real station transitions: use only reports through the analysis cutoff.
+// Clear sky is an adversarial forecast stub, not a meteorological feed.
+const observations=fs.readFileSync('assets/observations.js','utf8');
+const replay=require('./fixtures/fog-continuity-station-replay.json');
+const simulate=(past,site,asof)=>{
+ const c=vm.createContext({packet:{rows:past}});
+ return vm.runInContext(observations.replace('const api={refresh,','surface=packet;const api={refresh,')+
+  '\nWeatherObservation.fogAt('+JSON.stringify([site.lon,site.lat])+','+site.height+','+asof+')',c);
+};
+for(const [kind,[before,site,later]] of Object.entries(replay.cases)){
+ const asof=site.time*1000+6*60000, start=site.time*1000+H, end=start+H;
+ const state=simulate([before,site],site,asof);
+ assert.equal(state.state,'observed');
+ assert.equal(state.liftTrend,kind==='lifting',site.name);
+ const nowcast={now:asof,weather:{fogObserved:true,fogTime:state.time,fogLiftTrend:state.liftTrend}};
+ const row={start,end,rain:0},dryModel={temp2:5,dew:0,rh2:70};
+ const got=context.shortRangeFogForecast(row,nowcast,dryModel,clear);
+ assert.equal(later.values.visibility<=1000,kind!=='lifting','held-back observation: '+site.name);
+ assert.equal(got.fogPersistence===true,kind!=='lifting',site.name);
+ assert.equal(context.shortRangeFogForecast({...row,rain:.2},nowcast,dryModel,clear),clear,'does not hide precipitation');
+ assert.equal(context.shortRangeFogForecast({...row,start:start+H,end:end+H},nowcast,dryModel,clear),clear,'no indefinite persistence');
+ assert.equal(context.shortRangeFogForecast(row,{...nowcast,now:asof+31*60000},dryModel,clear),clear,'old observations do not anchor forecast');
+}
+console.log('PASS: independent hour-ahead station replay, stable fog at List/Arkona and visibility recovery at Arkona');
