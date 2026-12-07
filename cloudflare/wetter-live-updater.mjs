@@ -57,14 +57,35 @@ async function workflowStatus(name, token, repository = REPOSITORY, mainOnly = f
   return { name, runs };
 }
 
-async function dispatchOne(name, token, now) {
-  const { runs } = await workflowStatus(name, token);
-  const running = runs.some(run => ACTIVE.has(run.status));
-  if (running) return { name, result: "already_running" };
-  const latest = runs.reduce((a, b) =>
-    Date.parse(a?.created_at || 0) > Date.parse(b?.created_at || 0) ? a : b, null);
-  if (latest && Number.isFinite(Date.parse(latest.created_at)) &&
-      now - Date.parse(latest.created_at) < MIN_DISPATCH_GAP_MS) {
+async function dispatchOne(name, token, now, queueDb) {
+  const readMain = async () => {
+    const result = await github(token, `${encodeURIComponent(name)}/runs?per_page=15&branch=main`, {cache:"no-store"});
+    if (!Array.isArray(result?.workflow_runs)) throw Error("Invalid GitHub run history");
+    return result.workflow_runs;
+  };
+  const time = r => Date.parse(r?.created_at || "");
+  const isRecent = runs => runs.some(r => !Number.isFinite(time(r)) || now - time(r) < MIN_DISPATCH_GAP_MS);
+  const isGhost = r => r.status === "queued" && r.event === "workflow_dispatch" && r.head_branch === "main" &&
+    r.repository?.full_name === REPOSITORY && r.head_repository?.full_name === REPOSITORY &&
+    r.run_attempt === 1 && Number.isSafeInteger(r.id) && r.id > 0 && now - time(r) >= 30*60*1000;
+  let runs = await readMain();
+  const active = runs.filter(r => ACTIVE.has(r.status));
+  if (active.length) {
+    if (active.length !== 1 || !isGhost(active[0])) return { name, result: "already_running" };
+    if (isRecent(runs)) return { name, result: "recently_started" };
+    const id = active[0].id;
+    const jobs = await github(token, `../runs/${id}/jobs?per_page=1`, {cache:"no-store"});
+    if (jobs?.total_count !== 0 || !Array.isArray(jobs.jobs) || jobs.jobs.length) return { name, result: "already_running" };
+    runs = await readMain();
+    const rechecked = runs.filter(r => ACTIVE.has(r.status));
+    if (rechecked.length !== 1 || rechecked[0].id !== id || !isGhost(rechecked[0])) return { name, result: "queue_changed" };
+    if (isRecent(runs)) return { name, result: "recently_started" };
+    // Only one replacement after each successful run. Failure or an unknown POST
+    // stays reserved; an actual new success permits the next normal cycle.
+    const checkpoint = Math.max(...runs.filter(r => r.status === "completed" && r.conclusion === "success").map(time));
+    const reserved = Number.isSafeInteger(checkpoint) && await reserveRecoverySlot(queueDb, "weather-queue-v2/" + name, checkpoint);
+    if (!reserved) return { name, result: "stale_queue_unresolved" };
+  } else if (isRecent(runs)) {
     return { name, result: "recently_started" };
   }
   await github(token, `${encodeURIComponent(name)}/dispatches`, {
@@ -72,13 +93,13 @@ async function dispatchOne(name, token, now) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ref: "main" })
   });
-  return { name, result: "dispatched" };
+  return { name, result: active.length ? "dispatched_past_stale_queue" : "dispatched" };
 }
 
 async function executeTick(env, now = Date.now(), scheduledMs = now) {
   if (!env?.GITHUB_TOKEN) throw new Error("GITHUB_TOKEN secret is missing");
   const results = await Promise.allSettled(
-    WORKFLOWS.map(name => dispatchOne(name, env.GITHUB_TOKEN, now))
+    WORKFLOWS.map(name => dispatchOne(name, env.GITHUB_TOKEN, now, env.MODEL_RECOVERY_DB))
   );
   const successes = [], errors = [];
   results.forEach((r, i) => {
