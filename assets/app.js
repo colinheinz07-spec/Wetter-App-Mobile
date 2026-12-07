@@ -3198,7 +3198,7 @@ function localWarnings(days,now,elevation=NaN,point=null){
  const merged=[];for(const e of events.sort((a,b)=>a.type.localeCompare(b.type)||a.state.localeCompare(b.state)||a.start-b.start||b.level-a.level)){
   const p=merged.at(-1);if(p&&p.type===e.type&&p.state===e.state&&(e.type!=='Luftfrost'||p.level===e.level)&&e.start<=p.end){const contiguous=p.end===e.start;p.end=Math.max(p.end,e.end);if(e.type==='Schneefall'){if(contiguous&&p.snowBasis&&p.snowBasis===e.snowBasis&&p.range&&e.range)p.range=[p.range[0]+e.range[0],p.range[1]+e.range[1]];else p.range=null;p.snowEvidence||=e.snowEvidence;}if(e.level>p.level||(e.level===p.level&&Number.isFinite(e.value)&&(!Number.isFinite(p.value)||(['Luftfrost','Nebel','Glättepotenzial'].includes(e.type)?e.value<p.value:e.value>p.value)))||(e.type==='Gewitterpotenzial'&&e.models.length>p.models.length)){Object.assign(p,{level:e.level,value:e.value,unit:e.unit,period:e.period,models:e.models,note:e.note,exceptionalCandidate:e.exceptionalCandidate,peakStart:e.start,peakEnd:e.end})}}
   else merged.push({...e,peakStart:e.start,peakEnd:e.end});
- }for(const e of merged)if(e.type==='Schneefall'&&e.range)e.level=Math.max(e.level,snowReferenceLevel(e.range[0],(e.end-e.start)/HOUR_MS,elevation));
+ }for(const e of merged)if(e.type==='Schneefall'&&e.range&&e.end-e.start<=48*HOUR_MS)e.level=Math.max(e.level,snowReferenceLevel(e.range[0],(e.end-e.start)/HOUR_MS,elevation));
  const national=point?globalThis.WeatherWarningSystem?.pointWarnings?.(point,now):null;
  for(const e of merged)if(e.state==='forecast')e.state='risk';
  if(national)merged.push(...national);
