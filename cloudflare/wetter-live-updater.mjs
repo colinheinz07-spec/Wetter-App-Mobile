@@ -14,6 +14,48 @@ const WORKFLOWS = Object.freeze([
 const MODEL_REPOSITORY = "colinheinz07-spec/Wetter-App";
 const ACTIVE = new Set(["queued", "in_progress", "waiting", "pending", "requested"]);
 const MIN_DISPATCH_GAP_MS = 4 * 60 * 1000;
+const STALE_QUEUE_MS = 30 * 60 * 1000;
+
+function staleDispatchOnly(runs, now, owner) {
+  const active = runs.filter(r => ACTIVE.has(r.status));
+  if (active.length !== 1 || typeof owner !== "string" || !owner) return null;
+  const r = active[0];
+  return r.status === "queued" && r.event === "workflow_dispatch" && r.head_branch === "main" &&
+    r.actor?.login === owner && Number.isSafeInteger(r.id) && r.id > 0 &&
+    r.run_attempt === 1 && now - Date.parse(r.created_at) >= STALE_QUEUE_MS ? r : null;
+}
+
+async function githubRun(token, id, suffix="", post=false) {
+  const r = await fetch("https://api.github.com/repos/"+REPOSITORY+"/actions/runs/"+id+suffix,{
+    method:post?"POST":"GET",headers:headers(token),cache:"no-store",signal:AbortSignal.timeout(12000)
+  });
+  observeGithubQuota(r);
+  if (!r.ok) throw new Error("GitHub run "+(post?"cancel":"check")+" HTTP "+r.status);
+  if (post) {
+    if(r.status !== 202) throw new Error("GitHub workflow cancellation was not accepted");
+    return;
+  }
+  return r.json();
+}
+
+async function recoverQueued(name, token, now, env, run){
+  if (Date.now() < lowQuotaUntil) return {name,result:"stalled_queue_quota_hold",id:run.id};
+  const {runs}=await workflowStatus(name,token,REPOSITORY,true,undefined,true);
+  if(staleDispatchOnly(runs,now,env.LIVE_DISPATCH_ACTOR)?.id!==run.id)
+    return {name,result:"stalled_queue_changed",id:run.id};
+  const jobs=await githubRun(token,run.id,"/jobs?per_page=1");
+  if(jobs?.total_count!==0||!Array.isArray(jobs.jobs)||jobs.jobs.length!==0)
+    return {name,result:"stalled_queue_has_jobs",id:run.id};
+  // Separate keys from model recovery. Claim by creation time once per run.
+  // Never start a replacement until a later tick sees terminal cancellation.
+  const allowed=await reserveRecoverySlot(env.MODEL_RECOVERY_DB,"weather-queue/"+name,Date.parse(run.created_at));
+  if(allowed!==true) return {name,result:"stalled_queue_unclaimed",id:run.id};
+  const final=await githubRun(token,run.id);
+  if(staleDispatchOnly([final],now,env.LIVE_DISPATCH_ACTOR)?.id!==run.id)
+    return {name,result:"stalled_queue_changed",id:run.id};
+  await githubRun(token,run.id,"/cancel",true);
+  return {name,result:"stalled_queue_cancellation_requested",id:run.id};
+}
 
 function headers(token) {
   return {
@@ -57,10 +99,14 @@ async function workflowStatus(name, token, repository = REPOSITORY, mainOnly = f
   return { name, runs };
 }
 
-async function dispatchOne(name, token, now) {
-  const { runs } = await workflowStatus(name, token);
+async function dispatchOne(name, token, now, env) {
+  const { runs } = await workflowStatus(name, token, REPOSITORY, true, undefined, true);
   const running = runs.some(run => ACTIVE.has(run.status));
-  if (running) return { name, result: "already_running" };
+  if (running) {
+    const stuck=staleDispatchOnly(runs,now,env.LIVE_DISPATCH_ACTOR);
+    if(stuck) return recoverQueued(name,token,now,env,stuck);
+    return { name, result: "already_running" };
+  }
   const latest = runs.reduce((a, b) =>
     Date.parse(a?.created_at || 0) > Date.parse(b?.created_at || 0) ? a : b, null);
   if (latest && Number.isFinite(Date.parse(latest.created_at)) &&
@@ -78,7 +124,7 @@ async function dispatchOne(name, token, now) {
 async function executeTick(env, now = Date.now(), scheduledMs = now) {
   if (!env?.GITHUB_TOKEN) throw new Error("GITHUB_TOKEN secret is missing");
   const results = await Promise.allSettled(
-    WORKFLOWS.map(name => dispatchOne(name, env.GITHUB_TOKEN, now))
+    WORKFLOWS.map(name => dispatchOne(name, env.GITHUB_TOKEN, now, env))
   );
   const successes = [], errors = [];
   results.forEach((r, i) => {
@@ -147,14 +193,17 @@ async function health(env) {
       lastSuccessfulAt: latestSuccessful?.created_at || null
     };
   });
+  const stalled=checks.flatMap((r,i)=>r.status==="fulfilled"?r.value.runs.filter(run =>
+    run.status==="queued" && Date.now()-Date.parse(run.created_at)>=STALE_QUEUE_MS
+  ).map(run=>({name:WORKFLOWS[i],runId:run.id,queuedSince:run.created_at})):[]);
   const bad = workflows.some(x => x.error);
   return Response.json({
-    status: bad ? "github_error" : "connected",
+    status: bad ? "github_error" : stalled.length ? "dispatch_stalled" : "connected",
     githubConfigured: true,
     cron: "*/5 * * * *",
     note: "A successful dispatch is not proof that fresh data was published.",
-    workflows
-  }, { status: bad ? 502 : 200, headers: { "Cache-Control": "no-store" } });
+    workflows, stalled
+  }, { status: bad ? 502 : stalled.length ? 503 : 200, headers: { "Cache-Control": "no-store" } });
 }
 
 export default {

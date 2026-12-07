@@ -380,3 +380,56 @@ console.log("PASS native IFS monitoring: four precise UTC audits, no extra manif
  }
  console.log("PASS conservative recovery: quota before claim/POST, late regular starts after D1 claim, and expired tick");
 }
+
+// A GitHub infrastructure backlog must not cause duplicate imports or an eternal block.
+{
+ const old={id:47899814993,status:"queued",event:"workflow_dispatch",head_branch:"main",
+  actor:{login:"weather-dispatch-fixture"},run_attempt:1,created_at:new Date(Date.now()-100*60000).toISOString()};
+ const original=globalThis.fetch, savedLog=console.log;
+ async function replay({runs=[old],owner="weather-dispatch-fixture",storage=true,jobs=0,cancelStatus=202,final=old}={}){
+  const events=[],claim={called:false};
+  const env={GITHUB_TOKEN:"fixture-not-real",LIVE_DISPATCH_ACTOR:owner,
+   MODEL_RECOVERY_DB:storage?{prepare:()=>({bind:(name,slot)=>({run:async()=>{
+    assert.equal(name,"weather-queue/mobile-live.yml");
+    assert.equal(slot,Date.parse(old.created_at));
+    const changes=claim.called?0:1;claim.called=true;
+    return {success:true,meta:{changes}};
+   }})})}:undefined};
+  globalThis.fetch=async(u,o={})=>{
+   const path=new URL(u).pathname;
+   if(path.endsWith("/mobile-live.yml/runs"))return Response.json({workflow_runs:runs});
+   if(path.endsWith("/"+old.id+"/jobs")) return Response.json({total_count:jobs,jobs:jobs?[{status:"in_progress"}]:[]});
+   if(path.endsWith("/"+old.id))return Response.json(final);
+   if(o.method==="POST"){events.push(path.split("/").slice(-2).join("/"));return new Response(null,{status:path.endsWith("/cancel")?cancelStatus:204});}
+   if(path.endsWith("/runs"))return Response.json({workflow_runs:[]});
+   throw Error("Unexpected test path "+path);
+  };
+  return {events,env};
+ }
+ try {
+  console.log=()=>{};
+  const ready=await replay();
+  await worker.scheduled({scheduledTime:ordinaryTick},ready.env);
+  await worker.scheduled({scheduledTime:ordinaryTick},ready.env);
+  assert.equal(ready.events.filter(x=>x.endsWith("/cancel")).length,1);
+  assert.ok(!ready.events.includes("mobile-live.yml/dispatches"));
+  // Report the blockage without mistaking API connectivity for working data.
+  const health=await worker.fetch(new Request("https://example.test/health"),ready.env);
+  assert.equal(health.status,503);assert.equal((await health.json()).stalled[0].runId,old.id);
+  for(const opts of [{owner:""},{storage:false},{jobs:1},{runs:[{...old,status:"in_progress"}]},
+   {runs:[{...old,event:"push"}]},{runs:[{...old,head_branch:"other"}]},
+   {runs:[{...old,actor:{login:"someone-else"}}]},{runs:[old,{...old,id:47899814994}]},
+   {final:{...old,status:"in_progress"}},{runs:[{...old,created_at:new Date(Date.now()-4*60000).toISOString()}]}]){
+   const fixture=await replay(opts);
+   await worker.scheduled({scheduledTime:ordinaryTick},fixture.env);
+   assert.ok(!fixture.events.some(x=>x.endsWith("/cancel")||x==="mobile-live.yml/dispatches"));
+  }
+  const rejected=await replay({cancelStatus:409});
+  await assert.rejects(worker.scheduled({scheduledTime:ordinaryTick},rejected.env),/dispatch errors/);
+  assert.ok(!rejected.events.includes("mobile-live.yml/dispatches"));
+  const cleared=await replay({runs:[{...old,status:"completed",conclusion:"cancelled"}]});
+  await worker.scheduled({scheduledTime:ordinaryTick},cleared.env);
+  assert.equal(cleared.events.filter(x=>x==="mobile-live.yml/dispatches").length,1);
+ } finally {globalThis.fetch=original;console.log=savedLog;}
+ console.log("PASS stale GitHub queue: no cancellation of another actor/branch or an executing job; atomic single cancellation; terminal state required for replacement");
+}
