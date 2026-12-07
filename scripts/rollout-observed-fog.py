@@ -9,11 +9,11 @@ ORIGIN='https://wetter-warning-preview.colinheinz07-f9f.workers.dev'
 PRIOR='bb05d093-6487-4e8c-99c7-09d418a0115d'
 PRIOR_UI_SOURCE='d685a576069a8ddcf56411e25b7b8a0f45ab9e8d'
 PRIOR_SOURCE='c5b617bd3e56c07bcf3eb6d1f618bcb909600c40'
-UI='df600134c933b29899a698d5259abf994426389d'
-UI_TREE='5cf0749ec000d7f72ad8b6dedcab1780f80ff1a3'
+UI='52b6e534f45b4cbcf1262c4c1e0e2e42c2b8423a'
+UI_TREE='3b75bbc91666a77bf56e8a1d9cb7950cd4925268'
 VERSION=re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
 LOCAL={'/assets/app.js':'assets/app.js','/assets/observations.js':'assets/observations.js','/assets/national-warnings.js':'assets/national-warnings.js','/':'index.html'}
-FINGERPRINTED={'assets/app.js': ('assets/app.js?v=20261207-vorwarnzeiten', 'assets/app-81549ef991c9.js'), 'assets/observations.js': ('assets/observations.js?v=20261207-nebelverlauf', 'assets/observations-09f783863692.js'), 'assets/national-warnings.js': ('assets/national-warnings.js?v=20261207-vorwarnzeiten', 'assets/national-warnings-c24c1525aa23.js')}
+FINGERPRINTED={'assets/app.js': ('assets/app.js?v=20261207-vorwarnzeiten', 'assets/app-ce48bf78514f.js'), 'assets/observations.js': ('assets/observations.js?v=20261207-nebelverlauf', 'assets/observations-09f783863692.js'), 'assets/national-warnings.js': ('assets/national-warnings.js?v=20261207-vorwarnzeiten', 'assets/national-warnings-c24c1525aa23.js')}
 SAME={'/manifest.webmanifest':'manifest.webmanifest','/warning-sw.js':'warning-sw.js'}
 for name in 'app-icon.svg base.css basemap.js geography.js hazards.js icon-d2-eps.js mobile-design.css national-map.svg national-warnings.css nowcast-worker.js satellite-timeline.js warning-push.js warning-terrain.js weather-icons.js'.split():
     f='assets/'+name
