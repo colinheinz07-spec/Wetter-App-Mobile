@@ -15,12 +15,17 @@ const pack=v=>Buffer.from([v]).toString('base64');
 const period=(start,code)=>({start,end:start+10800,layers:{ice:pack(code)},frostThresholdVersion:2,warningVersion:3});
 const tile={schema:1,warningPolicyVersion:2,mode:'risk',generated:t,grid,periods:[period(t+3600,12),period(t+14400,12),period(t+43201,13)]};
 let events=modelEvents(tile,p,t);
-assert.equal(events.length,1);assert.equal(events[0].level,2);assert.equal(events[0].start,t+3600);
+assert.equal(events.length,2);assert.equal(events[0].level,2);assert.equal(events[0].start,t+3600);
 assert.deepEqual(modelEvents({...tile,generated:t-5401},p,t),[]);
 assert.deepEqual(modelEvents({...tile,warningPolicyVersion:1},p,t),[]);
 assert.deepEqual(modelEvents({...tile,periods:[period(t+3600,2)]},p,t),[]);
 assert.equal(modelEvents({...tile,periods:[period(t+43200,12)]},p,t).length,1);
-assert.equal(modelEvents({...tile,periods:[period(t+43201,12)]},p,t).length,0);
+const future=modelEvents({...tile,periods:[period(t+18*3600,12)]},p,t);
+assert.equal(future.length,1);
+assert.equal(selectEvents(future,t).length,1);
+assert.equal(selectEvents(future.map(({validatedFuture,...other})=>other),t).length,0,'only admitted data can source a future push');
+assert.deepEqual(modelEvents({...tile,mode:'watch',periods:[period(t+18*3600,12)]},p,t),[]);
+assert.equal(selectEvents(modelEvents({...tile,periods:[period(t+18*3600,11)]},p,t),t).length,0);
 const rate={schema:1,product:'RY',intervalMinutes:5,time:new Date(t*1000).toISOString(),grid:{...grid,scale:.01},amount:Buffer.from([1,0]).toString('base64')},phase={schema:1,product:'HymecNG',grid,time:rate.time,classes:pack(4)};
 assert.deepEqual(radarEvents(rate,phase,p,t).map(e=>e.kind),['ice']);
 assert.deepEqual(radarEvents(rate,{...phase,time:new Date((t-360)*1000).toISOString()},p,t),[]);
@@ -102,7 +107,7 @@ assert.equal(shown[1].options.tag,'weather-push-test','a test must not replace a
 assert.equal(shown[1].options.body,simulated.body,'the service worker forwards all parts of the test warning to the OS');
 assert.equal((await worker.fetch(new Request('https://example.test/api/weather-push/config'),{})).status,503);
 assert.equal((await worker.fetch(new Request('https://example.test/api/weather-push/config',{headers:{Origin:'https://evil.test'}}),{APP_ORIGIN:'https://example.test'})).status,403);
-console.log('PASS: shared warning tiles, exact 12h gate, freezing drizzle, place isolation, deduplication, escalation, encrypted Web Push request and expiry handling.');
+console.log('PASS: shared warning tiles, confidence-based future eligibility, freezing drizzle, place isolation, deduplication, escalation, encrypted Web Push request and expiry handling.');
 
  // Real SQLite schema with a minimal D1 adapter; no real provider calls.
  const sqlite=new DatabaseSync(':memory:');
