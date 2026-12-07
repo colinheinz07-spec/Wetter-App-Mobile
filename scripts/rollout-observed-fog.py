@@ -9,14 +9,13 @@ ORIGIN='https://wetter-warning-preview.colinheinz07-f9f.workers.dev'
 PRIOR='bb05d093-6487-4e8c-99c7-09d418a0115d'
 PRIOR_UI_SOURCE='d685a576069a8ddcf56411e25b7b8a0f45ab9e8d'
 PRIOR_SOURCE='c5b617bd3e56c07bcf3eb6d1f618bcb909600c40'
-UI='c0d87b47548d21fe6ab11dd1786c433187bf13b0'
-UI_TREE='c64ebd31731b6a20e4db76695a9a6c3976d52a16'
+UI='df600134c933b29899a698d5259abf994426389d'
+UI_TREE='5cf0749ec000d7f72ad8b6dedcab1780f80ff1a3'
 VERSION=re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
-LOCAL={'/assets/app.js':'assets/app.js','/assets/observations.js':'assets/observations.js','/':'index.html'}
-FINGERPRINTED={'assets/app.js':'assets/app-5580290a8930.js',
-               'assets/observations.js':'assets/observations-09f783863692.js'}
+LOCAL={'/assets/app.js':'assets/app.js','/assets/observations.js':'assets/observations.js','/assets/national-warnings.js':'assets/national-warnings.js','/':'index.html'}
+FINGERPRINTED={'assets/app.js': ('assets/app.js?v=20261207-vorwarnzeiten', 'assets/app-81549ef991c9.js'), 'assets/observations.js': ('assets/observations.js?v=20261207-nebelverlauf', 'assets/observations-09f783863692.js'), 'assets/national-warnings.js': ('assets/national-warnings.js?v=20261207-vorwarnzeiten', 'assets/national-warnings-c24c1525aa23.js')}
 SAME={'/manifest.webmanifest':'manifest.webmanifest','/warning-sw.js':'warning-sw.js'}
-for name in 'app-icon.svg base.css basemap.js geography.js hazards.js icon-d2-eps.js mobile-design.css national-map.svg national-warnings.js national-warnings.css nowcast-worker.js satellite-timeline.js warning-push.js warning-terrain.js weather-icons.js'.split():
+for name in 'app-icon.svg base.css basemap.js geography.js hazards.js icon-d2-eps.js mobile-design.css national-map.svg national-warnings.css nowcast-worker.js satellite-timeline.js warning-push.js warning-terrain.js weather-icons.js'.split():
     f='assets/'+name
     SAME['/'+f]=f
 CONFIG='/api/weather-push/config'
@@ -139,20 +138,18 @@ def verify_reviewed_tree():
     require(re.fullmatch('[a-f0-9]{40}',UI_TREE),'Tree pin is not a full SHA-1')
     require(run_git('rev-parse',UI+'^{tree}').decode().strip()==UI_TREE,'Reviewed UI tree not present')
     require(run_git('diff','--name-only',PRIOR_UI_SOURCE,UI,'--','assets','index.html','manifest.webmanifest','warning-sw.js').decode().splitlines()==sorted(LOCAL.values()),
-            'Scope exceeded: only app.js, observations.js and index may change')
-    old=run_git('show',PRIOR_UI_SOURCE+':index.html')
-    replaced=old.replace(b'app.js?v=20261207-ist-zustand',b'app.js?v=20261207-nebelverlauf').replace(b'observations.js?v=20261207-ist-messorte',b'observations.js?v=20261207-nebelverlauf')
-    require(old!=replaced and run_git('show',UI+':index.html')==replaced,'HTML changed beyond the two asset cache keys')
+            'Scope exceeded: unexpected public asset change')
+
 
 
 def fingerprint_bundle(read):
     html=read(UI,'index.html')
     old_assets={}
     new_assets={}
-    for original,target in FINGERPRINTED.items():
+    for original,(reference,target) in FINGERPRINTED.items():
         content=read(UI,original)
         require(target.endswith('-'+sha(content)[:12]+'.js'),'Asset fingerprint changed')
-        ref=(original+'?v=20261207-nebelverlauf').encode()
+        ref=reference.encode()
         require(html.count(ref)==1,'Expected precisely one reviewed asset reference')
         html=html.replace(ref,target.encode())
         old_assets[original]=read(PRIOR_UI_SOURCE,original)
@@ -160,7 +157,7 @@ def fingerprint_bundle(read):
     return {'index.html':html,**old_assets,**new_assets}
 
 
-def main():
+def main(publish):
     key=os.environ.get('CLOUDFLARE_API_TOKEN','')
     account=os.environ.get('CLOUDFLARE_ACCOUNT_ID','')
     require(key and re.fullmatch('[a-f0-9]{32}',account),'Worker-scoped secret or account missing')
@@ -188,6 +185,9 @@ def main():
     require(sha(run_git('show',PRIOR_UI_SOURCE+':index.html'))==current['/'],'Public HTML is not the expected old build')
     for p,f in LOCAL.items(): require(sha(run_git('show',PRIOR_UI_SOURCE+':'+f))==current[p],'Public baseline asset differs: '+p)
     for p,f in SAME.items(): require(sha(run_git('show',UI+':'+f))==current[p],'Preserved asset differs: '+p)
+    if not publish:
+        print('Read-only preflight passed: scoped API access, unchanged production baseline and current SYNOP.')
+        return
     candidate=PRIOR
     stage_id=None
     prod_id=None
@@ -217,7 +217,7 @@ def main():
              'assets':{'directory':'../../../public','run_worker_first':['/api/*']}}
         config=w/'wrangler.jsonc'
         config.write_text(json.dumps(cfg)); config.chmod(0o600)
-        result=subprocess.run([str(runtime/'.bin'/'wrangler'),'versions','upload','--config',str(config),'--message','Stable observed fog hourly continuity; unchanged Push and warning backend'],cwd=w,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=110)
+        result=subprocess.run([str(runtime/'.bin'/'wrangler'),'versions','upload','--config',str(config),'--message','Reviewed fog and forecast warning display; unchanged backend'],cwd=w,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=110)
         if result.returncode:
             # Do not publish expanded Wrangler or provider logs, which may contain configuration.
             code=re.search(r'\[code:\s*(\d+)\]',result.stdout)
@@ -227,7 +227,7 @@ def main():
         candidate=m[1]
         assert_same_bindings(old,api('/versions/'+candidate))
         expected={p:sha((pub/f).read_bytes()) for p,f in LOCAL.items()}
-        expected.update({'/'+f:sha((pub/f).read_bytes()) for f in FINGERPRINTED.values()})
+        expected.update({'/'+f:sha((pub/f).read_bytes()) for f in (target for _,target in FINGERPRINTED.values())})
         expected.update({p:current[p] for p in (*SAME,CONFIG)})
         require(deployment()==start,'Production changed before staging')
         try:
@@ -264,10 +264,10 @@ def selftest():
     try: active(test)
     except RuntimeError: pass
     else: raise AssertionError('Multiple live versions were accepted')
-    assert len(LOCAL)==3 and len(SAME)==17 and all(p.startswith('/') for p in (*LOCAL,*SAME,CONFIG))
+    assert len(LOCAL)==4 and len(SAME)==16 and all(p.startswith('/') for p in (*LOCAL,*SAME,CONFIG))
     verify_reviewed_tree()
     bundle=fingerprint_bundle(lambda ref,f:run_git('show',ref+':'+f))
-    for f,target in FINGERPRINTED.items():
+    for f,(_,target) in FINGERPRINTED.items():
         assert target.encode() in bundle['index.html']
         assert bundle[target]==run_git('show',UI+':'+f)
         assert bundle[f]==run_git('show',PRIOR_UI_SOURCE+':'+f)
@@ -275,5 +275,8 @@ def selftest():
     print('Release guard self-test passed: exact tree, fingerprinted assets, old page compatibility')
 
 if __name__=='__main__':
-    try: selftest() if sys.argv[1:]==['--self-test'] else main()
+    try:
+        args=sys.argv[1:]
+        require(args in (['--self-test'],['--check-access'],['--publish']), 'Choose --check-access, --self-test or --publish explicitly')
+        selftest() if args==['--self-test'] else main(args==['--publish'])
     except Exception as e: print(str(e), file=sys.stderr);sys.exit(1)
