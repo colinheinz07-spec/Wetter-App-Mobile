@@ -1,5 +1,5 @@
 """Roll out only the reviewed IST weather assets; keep the existing backend."""
-import gzip, hashlib, io, json, os, pathlib, re, secrets, shutil, subprocess, sys, tempfile, time
+import gzip, hashlib, io, json, math, os, pathlib, re, secrets, shutil, subprocess, sys, tempfile, time
 from datetime import datetime, timezone
 from urllib.request import Request, urlopen, HTTPRedirectHandler, build_opener
 from urllib.error import HTTPError
@@ -19,7 +19,7 @@ for name in 'app-icon.svg base.css basemap.js geography.js hazards.js icon-d2-ep
     f='assets/'+name
     SAME['/'+f]=f
 CONFIG='/api/weather-push/config'
-EPS='https://raw.githubusercontent.com/colinheinz07-spec/Wetter-App-Mobile/mobile-eps-data/temperature.json.gz'
+SYNOP='https://raw.githubusercontent.com/colinheinz07-spec/Wetter-App-Mobile/mobile-observed-surface/surface-observations.json.gz'
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs): return None
@@ -93,24 +93,41 @@ def matching(expected, version=None):
 
 def payload(*pairs): return {'strategy':'percentage','versions':[{'version_id':v,'percentage':p} for v,p in pairs]}
 
-def live_data_ready():
-    with provider.open(Request(EPS,headers={'Accept-Encoding':'identity'}),timeout=15) as response:
-        require(response.status==200 and response.url==EPS,'EPS producer URL not ready')
-        packet=response.read(220001)
-    require(len(packet)<=220000,'EPS packet exceeds bandwidth cap')
+def validated_synop(packet, now):
     with gzip.GzipFile(fileobj=io.BytesIO(packet)) as stream:
-        raw=stream.read(2100001)
-    require(len(raw)<=2100000,'EPS packet exceeds decoder cap')
+        raw=stream.read(16_000_001)
+    require(len(raw)<=16_000_000,'DWD SYNOP exceeds decoder cap')
     d=json.loads(raw)
-    require(d['schema']==1 and d['model']=='ICON-D2-EPS' and d['members']==list(range(1,21)),
-            'Unexpected model product or ensemble members')
-    now=datetime.now(timezone.utc)
-    run=datetime.fromisoformat(d['run'])
-    frames=d['frames']
-    require(0<=(now-run).total_seconds()<11*3600 and [f['lead'] for f in frames]==[6,12]
-            and any(datetime.fromisoformat(f['valid'])>now for f in frames),'EPS packet is stale/incomplete')
-    require(all(f['validCells']>0 and len(set(f['memberSha256']))==20 for f in frames),'EPS lacks data provenance')
-    print('Public EPS run verified: '+run.isoformat())
+    require(d['schema']==1 and d['product']=='DWD-SYNOP-observations'
+            and type(d['generated']) is int and 0<=now-d['generated']<=3*3600
+            and isinstance(d['rows'],list) and 0<len(d['rows'])<=80_000,
+            'Invalid or stale DWD SYNOP packet')
+    stations={}
+    for row in d['rows']:
+        vals=row.get('values',{})
+        valid=row.get('time')
+        point=tuple(row.get(k) for k in ('lon','lat','height'))
+        vis=vals.get('visibility')
+        if (type(valid) is not int or not 0<=now-valid<=90*60 or valid>d['generated']
+            or not isinstance(row.get('id'),str) or not all(type(v) in (float,int) and math.isfinite(v) for v in point)
+            or not (4<=point[0]<=17 and 46<=point[1]<=56)
+            or type(vis) not in (float,int) or not math.isfinite(vis) or not 0<=vis<=100_000):
+            continue
+        stations[point]=max(valid,stations.get(point,0))
+    require(len(stations)>=20,'DWD SYNOP has too few fresh independent visibility sites')
+    return max(stations.values()),len(stations)
+
+
+def live_data_ready():
+    # The release consumes SYNOP visibility and does not change EPS code.
+    # Exact asset checks still preserve the EPS client, warning and Push code.
+    with provider.open(Request(SYNOP,headers={'Accept-Encoding':'identity'}),timeout=15) as response:
+        require(response.status==200 and response.url==SYNOP,'SYNOP producer URL not ready')
+        packet=response.read(2_500_001)
+    require(len(packet)<=2_500_000,'DWD SYNOP packet exceeds bandwidth cap')
+    valid,count=validated_synop(packet,int(time.time()))
+    print('Public SYNOP data verified: '+datetime.fromtimestamp(valid,timezone.utc).isoformat()
+          +'; '+str(count)+' distinct recent visibility sites')
 
 
 def verify_reviewed_tree():
