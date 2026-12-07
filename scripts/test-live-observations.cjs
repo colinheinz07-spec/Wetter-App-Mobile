@@ -85,6 +85,14 @@ assert.equal(ev('liveLocalWeather(future,p,evening).temp2.kind'),'analysis');
 ev('sample.gust={run:"2026-11-22T09:00:00Z",valid:m.run,intervalMinutes:60}');
 assert.equal(ev('liveSample("gust",frame,point,now).kind'),'interval');
 assert.match(ev('liveSample("gust",frame,point,now).source'),/letzte Stunde/);
+ev(`const gus=sample.gust,wind=sample.values.wind,beforeGust=sample.values.gust;
+ sample.gust=m.gust;sample.values.wind=3.6;sample.values.gust=0;`);
+assert.equal(ev('liveLocalWeather(frame,point,now).gust.kind'),'missing','do not show known +0 placeholder beside positive model wind');
+assert.equal(ev('liveLocalWeather(frame,point,now).wind.value'),3.6,'valid wind stays unchanged');
+assert.equal(ev('lastLocalAnalysis(point,now+46*60000,"gust")'),null,'no stale placeholder fallback');
+ev('sample.values.wind=0');
+assert.equal(ev('liveLocalWeather(frame,point,now).gust.value'),0,'genuine calm remains representable');
+ev('sample.gust=gus;sample.values.wind=wind;sample.values.gust=beforeGust');
 const floatPack=arr=>{const b=Buffer.alloc(arr.length*4);arr.forEach((v,i)=>b.writeFloatLE(v,4*i));return b.toString('base64')};
 ctx.contextMeta={edition:1,kind:'model-analysis',unit:'m',leadMinutes:0,encoding:'float32-le',missing:-1,
  tilePrefix:'context-',gridUuid:'c6b12daa91ad64045b26c1b6452a2a20',fields:['ceiling','visibility'],verticalReference:{ceiling:'mean-sea-level',visibility:'surface'}};

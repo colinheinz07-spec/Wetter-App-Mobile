@@ -93,6 +93,19 @@ def surface_fields(raw):
             'rh2': raw['RELHUM_2M'], 'slp': raw['PMSL']/100, 'cloud': raw['CLCT']}
 
 
+def gust_field(values, wind, hour):
+    """Reject the all-zero VMAX field observed at +0, not genuine calm."""
+    gust = values * 3.6
+    usable = np.isfinite(gust) & (gust >= 0) & (gust <= 300)
+    # A previous-run hour is a completed historical interval. Never compare
+    # individual maxima from that interval to a newer wind analysis.
+    if not np.any(usable & (gust > 0)) and np.any(np.isfinite(wind) & (wind >= .5)):
+        return None
+    if hour == 0:
+        usable &= ~((gust < .05) & np.isfinite(wind) & (wind >= .5))
+    return np.where(usable, gust, np.nan) if np.any(usable) else None
+
+
 def pack(a, dtype):
     return base64.b64encode(np.asarray(a, dtype=dtype).tobytes()).decode('ascii')
 
@@ -238,15 +251,17 @@ def main():
             lon=coords('CLON',run,identity,len(first));lat=coords('CLAT',run,identity,len(first))
             if not (35<lat.min()<52 and 52<lat.max()<65 and -15<lon.min()<5 and 10<lon.max()<35): raise ValueError('Unexpected RUC coverage')
             fields=surface_fields({k:a for k,(_,a) in raw.items()});gust=None
-            # DWD documents VMAX_10M at t=0 as the instantaneous diagnosed
-            # gust. Prefer that analysis-time estimate. Only if unavailable
-            # accept the previous run's completed +1h model interval.
+            # Use a valid +0 estimate only; the upstream zero-duration
+            # maximum can be a field of placeholders. Otherwise try the
+            # previous run's completed +1h model interval.
             previous=(at-dt.timedelta(hours=1)).strftime('%Y-%m-%dT%H:%M')
             for gust_run,hour in ((run,0),(previous,1)):
                 try:
                     gi,ga=decode(get(folder('VMAX_10M',gust_run)+filename(hour)),gust_run,hour,True)
-                    if gi==identity and len(ga)==len(first) and np.any(np.isfinite(ga)):
-                        fields['gust']=ga*3.6;gust=dict(run=stamp(gust_run),valid=at.isoformat(),intervalMinutes=hour*60);break
+                    candidate=gust_field(ga,fields['wind'],hour) if gi==identity and len(ga)==len(first) else None
+                    if candidate is not None:
+                        fields['gust']=candidate;gust=dict(run=stamp(gust_run),valid=at.isoformat(),intervalMinutes=hour*60);break
+                    print('Unusable gust field:',gust_run,hour,flush=True)
                 except (OSError,ValueError,RuntimeError) as e: print('No gust field:',gust_run,hour,e,flush=True)
             terrain=None
             # Model orography may have masked lateral boundary cells, unlike

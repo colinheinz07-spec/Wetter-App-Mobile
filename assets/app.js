@@ -2085,9 +2085,15 @@ async function fetchLiveAnalysis(point,force=false){
  }catch{}};
  const task=Promise.allSettled([load(mobileLiveAnalysisRoot),load(liveAnalysisRoot)]).finally(()=>liveAnalysisRequests.delete(key));liveAnalysisRequests.set(key,task);return task;
 }
+// DWD's +0 VMAX can contain a zero placeholder despite positive mean
+// wind in the same model cell. Never present it as a valid gust or fill it
+// from mean wind. A previous-run maximum has a different time reference.
+function usableRucGust(a){
+ return validLiveValue('gust',a.values.gust)&&!(a.gust?.intervalMinutes===0&&a.values.gust===0&&a.values.wind>=.5);
+}
 function lastLocalAnalysis(point,now,id='temp2'){
  const a=point&&liveAnalysisCache.get(pointKey(point));
- return a&&a.run<=now&&now-a.run>liveAge&&now-a.run<=lastAnalysisAge&&validLiveValue(id,a.values[id])?{value:a.values[id],time:a.run}:null;
+ return a&&a.run<=now&&now-a.run>liveAge&&now-a.run<=lastAnalysisAge&&(id==='gust'?usableRucGust(a):validLiveValue(id,a.values[id]))?{value:a.values[id],time:a.run}:null;
 }
 // A regional model's explicitly published hour-zero initial state is an
 // analysis fallback, but any positive forecast lead is forbidden here.
@@ -2113,7 +2119,7 @@ function liveAreaAnalysisFallback(id,point,now){
 function liveSample(id,f,point,now,initial=liveInitialState(f,point,now)){
  const a=point&&liveAnalysisCache.get(pointKey(point)),fresh=a&&a.run<=now&&now-a.run<=liveAge;
  const iv=initial&&id!=='gust'?(id==='rh2'?frameHumidity(initial):frameVal(initial,id)):NaN;
- const nativeValid=fresh&&validLiveValue(id,a.values[id]);
+ const nativeValid=fresh&&(id==='gust'?usableRucGust(a):validLiveValue(id,a.values[id]));
  if(validLiveValue(id,iv)&&(!nativeValid||initial.time>a.run))return {value:iv,kind:'analysis',time:initial.time,cell:point,analysisId:initial.d.model+'/'+initial.d.run,source:initial.d.model+' · '+localTime(initial.time,{hour:'2-digit',minute:'2-digit'})+' Uhr · '+(initial.d.sourceGrid?.mapping==='nearest-cell-center'?'ICON-Dreiecksraster · Rasterabbildung':'Originalraster')+' · Anfangszustand (+0 h)'};
  if(nativeValid){
   const time=localTime(a.run,{hour:'2-digit',minute:'2-digit'}),source='ICON-D2-RUC · '+time+' Uhr · 2,2-km-Originalzelle';
@@ -3490,7 +3496,7 @@ function liveMetricHTML(icon,label,s,unit,point,now,id){
  const old=s.kind==='missing'?lastLocalAnalysis(point,now,id):null,value=old?old.value:s.value;
  const kind=old?'Letzter Wert · nicht aktuell':liveKind(s);
  const source=old?'Stand '+localTime(old.time,{hour:'2-digit',minute:'2-digit'})+' Uhr · vor '+Math.floor((now-old.time)/60000)+' min · neue Analyse ausstehend':s.source;
- const status=old?'Veraltet':s.kind==='missing'?'Keine Daten':s.kind==='estimate'?'Geschätzt':s.kind==='analysis'?'Modell':s.kind==='observation'?'Beobachtung':'';
+ const status=old?'Veraltet':s.kind==='missing'?'Keine Daten':s.kind==='estimate'?'Geschätzt':s.kind==='analysis'?'Modell':s.kind==='interval'?'Letzte Std. · Modell':s.kind==='observation'?'Beobachtung':'';
  return '<div class="metric"><div class="metric-label">'+ui(icon,13)+label+'</div><strong>'+displayValue(value,unit)+' <span>'+unit+'</span></strong><div class="live-metric-source">'+liveEscape(status)+'</div></div>';
 }
 function liveMetricsHTML(live,point,now){return liveMetricHTML('wind','Wind',live.wind,'km/h',point,now,'wind')+liveMetricHTML('wind','Böen',live.gust,'km/h',point,now,'gust')+liveMetricHTML('drop','Feuchte',live.rh2,'%',point,now,'rh2')}
