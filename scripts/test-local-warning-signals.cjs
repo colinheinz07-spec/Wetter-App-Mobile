@@ -79,3 +79,10 @@ assert.equal(second.range,null,'do not add incompatible runs into one apparent e
 assert.equal(risks([{periods:[]},{periods:[]},{periods:[block(60,4,9,null)]}]).length,0,'no long-range event from unavailable provenance');
 assert.equal(risks([{periods:[]},{periods:[]},{periods:[block(60,4,9,rb),block(67,4,9,rb)]}]).length,2,'do not bridge missing interval');
 console.log('PASS: loaded-day snowfall risk, explicit evidence gate, coherent contiguous sums, uncertain phase and gaps');
+
+const long=risks([{periods:[]},{periods:[]},...Array.from({length:3},(_,i)=>({periods:Array.from({length:3},(_,j)=>block(54+6*(3*i+j),6,9))}))]);
+assert.equal(long.length,1);
+assert.equal(long[0].end-long[0].start,54*hour);
+assert.equal(long[0].range[0],54,'long event total remains a model estimate');
+assert.equal(long[0].level,1,'never use 48-hour thresholds on a longer accumulation');
+console.log('PASS: 54-hour total does not misuse the 48-hour severity thresholds');
