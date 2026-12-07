@@ -2869,7 +2869,15 @@ function shortRangeFrameValue(f,id){
 function shortRangeFogForecast(h,current,values,weather){
  const fog=current.weather,lead=(h.end-current.now)/HOUR_MS;
  if((!fog?.fogObserved&&!fog?.fogRisk)||!Number.isFinite(fog.fogTime)||current.now-fog.fogTime>30*60000||fog.fogTime>current.now||lead<=0||lead>2)return weather;
- if(!Number.isFinite(h.rain)||h.rain>=.1||!(/^(0[1-9]|10)_/.test(weather?.icon||'')))return weather;
+ const sky=/^(0[1-9]|10)_/.test(weather?.icon||'');
+ if(!sky||Number.isFinite(h.rain)&&h.rain>=.1)return weather;
+ // This row describes an interval, not just its end. Preserve fresh,
+ // observed fog at the next hour boundary unless local observations show
+ // improving visibility. Unrelated model humidity cannot clear it.
+ const boundaryLead=(h.start-current.now)/HOUR_MS;
+ if(fog.fogObserved&&boundaryLead>0&&boundaryLead<=1&&fog.fogLiftTrend===false)
+  return {icon:'43_nebel',condition:'Nebel',source:'Kurzfristprognose · örtlich beobachteter Nebel fortgeschrieben',fogPersistence:true};
+ if(!Number.isFinite(h.rain))return weather;
  const t=values.temp2,td=values.dew,rh=values.rh2;
  if(![t,td,rh].every(Number.isFinite)||t-td<-.2||t-td>1.2||rh<93||rh>100)return weather;
  if(fog.fogRisk)return {icon:'43_nebel',condition:'Nebel weiter möglich',source:'Kurzfristprognose · lokales Nebelpotenzial + fortbestehende bodennahe Sättigung; keine Bestätigung'};
@@ -3380,7 +3388,7 @@ function currentFogWeather(point,now){
  if(!fog||!Number.isFinite(fog.time)||fog.time>now||now-fog.time>60*60000)return null;
  if(fog.state==='observed'){
   const dense=Number.isFinite(fog.visibility)&&fog.visibility<200;
-  return {icon:fog.rime?'66_gefrierender_nebel':dense?'44_dichter_nebel':'43_nebel',condition:fog.rime?'Gefrierender Nebel':dense?'Dichter Nebel':'Nebel',fogObserved:true,fogTime:fog.time,source:fog.source+(Number.isFinite(fog.visibility)?' · Sicht '+Math.round(fog.visibility)+' m':'')+' · bodennah beobachtet'};
+  return {icon:fog.rime?'66_gefrierender_nebel':dense?'44_dichter_nebel':'43_nebel',condition:fog.rime?'Gefrierender Nebel':dense?'Dichter Nebel':'Nebel',fogObserved:true,fogTime:fog.time,fogLiftTrend:fog.liftTrend,source:fog.source+(Number.isFinite(fog.visibility)?' · Sicht '+Math.round(fog.visibility)+' m':'')+' · bodennah beobachtet'};
  }
  if(fog.state==='risk'){
   const sample=typeof activeLiveContextSample==='function'&&activeLiveContextSample(point,now),
