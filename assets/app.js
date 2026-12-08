@@ -3431,8 +3431,23 @@ function currentFogWeather(point,now){
 }
 function currentCloudWeather(f,point,now,live=null){
  const fog=currentFogWeather(point,now);
- if(fog)return fog;
+ if(fog?.fogObserved)return fog;
  const sample=live?.cloud,cloud=sample?.value,night=isNightAt(now,point);
+ if(fog?.fogRisk){
+  // Fog potential is an independent note, not a veto on corroborated sky cover.
+  // CTH sees clouds aloft; it can neither confirm nor rule out ground fog.
+  const cth=globalThis.WeatherObservation?.opaqueSatelliteCloudAt?.(point,now);
+  const cthCurrent=Number.isFinite(cth?.time)&&cth.time<=now&&now-cth.time<=45*60000&&Math.abs(cth.time-fog.fogTime)<=30*60000;
+  const observedCloud=sample?.kind==='observation'&&Number.isFinite(sample.time)&&sample.time<=now&&now-sample.time<=60*60000&&
+   Number.isFinite(cloud)&&cloud>=85&&cloud<=100.000001;
+  if(observedCloud||cthCurrent){
+   const sky=observedCloud?cloudWeather(Math.min(cloud,100),night):{icon:night?'10_nachts_bedeckt':'05_stark_bewoelkt',rank:0};
+   const condition=observedCloud?sky.condition:'Dichte Bewölkung';
+   const source=[observedCloud?(sample.source||'Beobachtungsanalyse'):null,cthCurrent?cth.source:null,fog.source].filter(Boolean).join(' · ');
+   return {...fog,...sky,condition,baseCondition:condition,evidence:fog.condition,skyWithFogRisk:true,source};
+  }
+  return fog;
+ }
  if(!Number.isFinite(cloud))return {icon:null,condition:'Bewölkung nicht verfügbar',source:'Keine aktuelle Beobachtungsanalyse'};
  // The point's SYNOP interpolation or model estimate can be clear while the
  // place itself lies under low stratus. A dry radar cannot corroborate sky cover.
@@ -3460,10 +3475,14 @@ function livePhaseWeather(f,radar,phase,point,now,live=null){
  }
  if(radar&&!wet){const sky=currentCloudWeather(f,point,now,live);return {...sky,source:sky.source+' · '+(radar.source||'DWD RY')+' · kein Niederschlag im Radar'};}
  if(!wet){
-  const fog=currentFogWeather(point,now);if(fog)return fog;
+  const skyWithFog=currentCloudWeather(f,point,now,live);
+  if(skyWithFog.fogObserved||skyWithFog.fogRisk) {
+   if(!skyWithFog.skyWithFogRisk)return skyWithFog;
+   return {...skyWithFog,evidence:skyWithFog.evidence+' · Niederschlag nicht bestätigt'};
+  }
   const cloud=live?.cloud;
   if(cloud&&['observation','analysis','estimate'].includes(cloud.kind)&&Number.isFinite(cloud.value)&&cloud.value>=0&&cloud.value<=100&&Number.isFinite(cloud.time)&&cloud.time<=now&&now-cloud.time<=liveAge){
-   const sky=currentCloudWeather(f,point,now,live);
+   const sky=skyWithFog;
    return {...sky,condition:sky.condition+' · Niederschlag nicht bestätigt',baseCondition:sky.condition,evidence:[sky.evidence,'Niederschlag nicht bestätigt'].filter(Boolean).join(' · '),source:sky.source+' · keine aktuelle Radar- oder Bodenbestätigung für Niederschlag'};
   }
   return make(null,'Wetterzustand nicht aktuell bestätigt','Keine aktuelle Radar- oder Bodenbestätigung');
@@ -3475,7 +3494,7 @@ function livePhaseWeather(f,radar,phase,point,now,live=null){
 // Keep the meteorological state and its evidence distinct. An uncertainty
 // note is not a class, and removing it from the headline cannot clear fog.
 function currentWeatherDisplay(state){
- if(state?.fogRisk)return {...state,icon:null,condition:'Wetterzustand nicht bestätigt',evidence:'Nebel möglich · nicht bestätigt'};
+ if(state?.fogRisk&&!state.skyWithFogRisk)return {...state,icon:null,condition:'Wetterzustand nicht bestätigt',evidence:'Nebel möglich · nicht bestätigt'};
  if(state?.uncertainSky)return {...state,icon:null,condition:'Wetterzustand nicht bestätigt'};
  return state?.baseCondition?{...state,condition:state.baseCondition}:state;
 }

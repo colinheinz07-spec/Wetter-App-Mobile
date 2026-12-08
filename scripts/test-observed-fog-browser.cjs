@@ -11,9 +11,9 @@ const choose=(id,t)=>source.rows.find(r=>r.id===id&&r.time*1000===t);
 const utc=s=>Date.parse('2026-12-03T'+s+':00Z');
 const cases=[
  {site:choose('10856',utc('08:00')),time:utc('08:06'),hero:'Wetterzustand nicht bestätigt',evidence:'Nebel möglich · nicht bestätigt',visibility:100,local:/Nebelpotenzial · nicht bestätigt/,reject:/Dichter Nebel.*Aktuell beobachtet/s},
- {site:choose('10238',utc('09:00')),time:utc('09:06')+10000,hero:'Wetterzustand nicht bestätigt',evidence:'Nebel möglich · nicht bestätigt',visibility:1000,local:/Nebelpotenzial · nicht bestätigt/},
+ {site:choose('10238',utc('09:00')),time:utc('09:06')+10000,hero:'Bedeckt',evidence:'Nebel möglich · nicht bestätigt · Niederschlag nicht bestätigt',visibility:1000,local:/Nebelpotenzial · nicht bestätigt/,reject:/Dichter Nebel.*Aktuell beobachtet/s},
  {site:choose('10548',utc('08:00')),time:utc('08:06'),hero:'Gefrierender Nebel',visibility:120,local:/Gefrierender Nebel · L2.*Aktuell beobachtet/s},
- {site:choose('10548',utc('09:00')),time:utc('09:06')+10000,hero:'Wetterzustand nicht bestätigt',evidence:'Nebel möglich · nicht bestätigt',visibility:1540,local:/Nebelpotenzial · nicht bestätigt/,reject:/Gefrierender Nebel.*Aktuell beobachtet/s},
+ {site:choose('10548',utc('09:00')),time:utc('09:06')+10000,hero:'Bedeckt',evidence:'Nebel möglich · nicht bestätigt · Niederschlag nicht bestätigt',visibility:1540,local:/Nebelpotenzial · nicht bestätigt/,reject:/Gefrierender Nebel.*Aktuell beobachtet/s},
  {site:choose('10582',utc('09:00')),time:utc('09:06')+10000,hero:'Dichter Nebel',visibility:110,local:/Nebel.*L2.*Aktuell beobachtet/s},
 ];
 (async()=>{
