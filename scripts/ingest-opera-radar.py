@@ -18,7 +18,8 @@ import numpy as np
 from pyproj import CRS, Transformer
 
 BUCKETS = (
-    'https://s3.waw3-1.cloudferro.com/openradar-24h',
+    # EUMETNET ORD primary since 2026-12-08; keep the independent ECMWF fallback.
+    'https://s3.r1.cloud.eumetsat.int/openradar-24h',
     'https://object-store.os-api.cci1.ecmwf.int/openradar-24h-backup',
 )
 GRID = dict(west=2., south=45., step=.01, nx=1601, ny=1201, scale=.01, missing=-32768)
