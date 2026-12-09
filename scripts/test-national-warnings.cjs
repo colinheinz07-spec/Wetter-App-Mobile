@@ -339,3 +339,37 @@ assert.deepEqual([-7.3,7.3,-.3,-7.5,7.5].map(w.wholeTemperature),['-7','7','0','
 
 // Use the same CI job for the home tile response-order regression.
 require("./test-home-warning-generation.cjs");
+
+// An event across midnight is one local warning, never three cards just
+// because severity changes. Existing confidence and frost rules are separate.
+{
+ const start=Date.parse('2026-12-09T15:00:00Z')/1000; // 16:00 MEZ
+ const snow=(i,code,lo,hi)=>{const p=modelSnow(start+i*10800,lo,hi);p.decoded.snow[0]=code;p.warningVersion=3;return p};
+ const rows=[snow(0,11,1,2),snow(1,13,3,5),snow(2,12,2,4)];
+ let es=w.groupWarnings(rows,smallGrid,'snow',0,'upcoming',start-1);
+ assert.equal(es.length,1); assert.equal(es[0].start,start); assert.equal(es[0].end,start+32400);
+ assert.equal(w.modelLevel(es[0].code),3);assert.equal(es[0].variableSeverity,true);
+ assert.match(es[0].summary,/6 bis 11 cm/);
+ assert.equal(w.groupWarnings(rows,smallGrid,'snow',0,'active',start+11000).length,1);
+ assert.equal(w.groupWarnings(rows,smallGrid,'snow',0,'upcoming',start+11000).length,0);
+ assert.equal(w.groupWarnings([rows[0],snow(1,0,0,0),rows[2]],smallGrid,'snow',0,'upcoming',start-1).length,2);
+ assert.equal(w.groupWarnings([rows[0],snow(1,3,3,5),rows[2]],smallGrid,'snow',0,'upcoming',start-1).length,2);
+ for(const [kind,v] of [['durationrain',21],['wind',90],['fog',.1],['ice',1],['rain',20]]){
+  const ps=[11,13,12].map((c,i)=>{const p=amountPeriod(start+i*10800,kind,v+i);p.decoded[kind][0]=c;p.warningVersion=3;return p});
+  const [e,...duplicates]=w.groupWarnings(ps,smallGrid,kind,0,'active',start+1);
+  assert.deepEqual(duplicates,[],kind);assert.equal(e.end,start+32400,kind);
+  if(kind==='durationrain')assert.match(e.summary,/66 l\/m²/);
+  if(kind==='wind')assert.match(e.summary,/92 km\/h/);
+ }
+ const frost=[11,12,11].map((c,i)=>({...smallPeriod(start+i*10800,c,-5),warningVersion:3}));
+ assert.deepEqual(w.groupWarnings(frost,smallGrid,'frost',0,'upcoming',start-1).map(e=>w.modelLevel(e.code)),[1,2,1]);
+ assert.doesNotMatch(require('fs').readFileSync('assets/national-warnings.js','utf8'),/\$\{renderCausePhases\(x,stage\)\}/);
+}
+{
+ const start=Date.parse('2026-12-09T15:00:00Z')/1000,now=start+3600;
+ const ps=[11,13,12].map((c,i)=>({start:start+i*10800,end:start+(i+1)*10800,
+  warningVersion:3,decoded:{snow:Uint8Array.of(c),frost:Uint8Array.of(c)}}));
+ assert.equal(w.timedGrid(ps,'snow',1,now,'upcoming',now,start+32400).hazard[0],0);
+ assert.equal(w.timedGrid(ps,'snow',1,now,'active',now,now+1).hazard[0],1);
+ assert.equal(w.timedGrid(ps,'frost',1,now,'upcoming',now,start+32400).hazard[0],3);
+}
