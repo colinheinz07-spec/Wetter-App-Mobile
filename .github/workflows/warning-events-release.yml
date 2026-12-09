@@ -1,0 +1,31 @@
+name: WetterNah geprüfte Warnzusammenführung veröffentlichen
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/workflows/warning-events-release.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: a18-verified-ui-rollout
+  cancel-in-progress: false
+jobs:
+  rollout:
+    if: github.ref == 'refs/heads/main'
+    environment: wetternah-a18-one-time
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: |
+          python3 scripts/rollout-warning-events.py --self-test
+          npm install --prefix cloudflare/push --no-audit --no-fund --ignore-scripts --no-save --package-lock=false wrangler@4.170.0
+      - name: Publish only the pinned reviewed assets to the existing Worker
+        run: python3 scripts/rollout-warning-events.py
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.A18_RUC_WORKER_ONLY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.A18_WORKER_ACCOUNT }}
+          WRANGLER_SEND_METRICS: 'false'
