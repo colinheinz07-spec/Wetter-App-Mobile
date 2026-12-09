@@ -365,3 +365,11 @@ require("./test-home-warning-generation.cjs");
  assert.deepEqual(w.groupWarnings(frost,smallGrid,'frost',0,'upcoming',start-1).map(e=>w.modelLevel(e.code)),[1,2,1]);
  assert.doesNotMatch(require('fs').readFileSync('assets/national-warnings.js','utf8'),/\$\{renderCausePhases\(x,stage\)\}/);
 }
+{
+ const start=Date.parse('2026-12-09T15:00:00Z')/1000,now=start+3600;
+ const ps=[11,13,12].map((c,i)=>({start:start+i*10800,end:start+(i+1)*10800,
+  warningVersion:3,decoded:{snow:Uint8Array.of(c),frost:Uint8Array.of(c)}}));
+ assert.equal(w.timedGrid(ps,'snow',1,now,'upcoming',now,start+32400).hazard[0],0);
+ assert.equal(w.timedGrid(ps,'snow',1,now,'active',now,now+1).hazard[0],1);
+ assert.equal(w.timedGrid(ps,'frost',1,now,'upcoming',now,start+32400).hazard[0],3);
+}

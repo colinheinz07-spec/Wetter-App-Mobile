@@ -654,7 +654,7 @@ function timedGrid(periods,kind,n,t,stage,start,end,boundary=forecastWindowKey(p
    const contiguous=from===previousEnd,overlaps=to>start;
    for(let i=0;i<n;i++){
     const code=a[i],previousCode=lastCode[i];
-    if(!contiguous||code!==previousCode&&(modelStage(code)!==modelStage(previousCode)||modern&&modelLevel(code)!==modelLevel(previousCode)))onset[i]=from;
+    if(!contiguous||code!==previousCode&&(modelStage(code)!==modelStage(previousCode)||kind==='frost'&&modern&&modelLevel(code)!==modelLevel(previousCode)))onset[i]=from;
     lastCode[i]=code;
     if(overlaps){
      if(code!==255)known[i]=1;
@@ -755,8 +755,8 @@ function requestLocalDetail(d,n){
 function selectedModels(t){
  const d=displayRisk(t);if(!point||!d||!inGermany(point))return [];const n=cellsForPoint(d.grid,point);if(n<0)return [];
  let source=d,cell=n;if(d.overview){const key=detailKey(d,n);if(localDetailKey!==key||!localDetail){requestLocalDetail(d,n);return []}source=localDetail;cell=cellsForPoint(source.grid,point);if(cell<0)return []}
- const full=source.periods.filter(p=>p.end>t),[start,end]=stageBounds(t);
- return (filter==='all'?Object.keys(TYPES):TYPES[filter]?[filter]:[]).flatMap(k=>{const events=eventsInWindow(groupWarnings(full,source.grid,k,cell,stage,t,longRiskWindow()),[{start,end}]);return stage!=='risk'&&events.length?attachAdjacentRisk(events,groupWarnings(full,source.grid,k,cell,'risk',t)):events}).map(e=>{const h=heightQualifier(d,e,n,stage);return h&&e.modern?{...e,summary:eventSummary(e.kind,e.stats,stage,modelLevel(e.code),h,true,e.daily)}:e})
+ const [start,end]=stageBounds(t);
+ return (filter==='all'?Object.keys(TYPES):TYPES[filter]?[filter]:[]).flatMap(k=>{const full=k==='frost'?source.periods.filter(p=>p.end>t):source.periods;const events=eventsInWindow(groupWarnings(full,source.grid,k,cell,stage,t,longRiskWindow()),[{start,end}]);return stage!=='risk'&&events.length?attachAdjacentRisk(events,groupWarnings(full,source.grid,k,cell,'risk',t)):events}).map(e=>{const h=heightQualifier(d,e,n,stage);return h&&e.modern?{...e,summary:eventSummary(e.kind,e.stats,stage,modelLevel(e.code),h,true,e.daily)}:e})
 }
 const stormNumber=(v,unit='')=>Number.isFinite(v)?Math.round(v).toLocaleString('de-DE')+(unit?' '+unit:''):'Nicht verfügbar';
 function stormDirection(c){const d=direction(c);return d===null?'Keine sichere Zugrichtung':`${['N','NO','O','SO','S','SW','W','NW'][Math.round(d/45)%8]} · ${Math.round(d)}°`}
