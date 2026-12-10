@@ -221,3 +221,27 @@ assert base64.b64decode(ice_hour['code'])[0]==14
 assert np.frombuffer(base64.b64decode(ice_hour['iceAmount']),dtype='<i2')[0]==80
 assert np.frombuffer(base64.b64decode(ice_hour['iceHours']),dtype='<i2')[0]==40
 print('PASS: confirmed Level 4 hourly ice warnings carry the native 8 l/m² / 4h episode')
+
+# Alpine 6h event: 36 cm meets L4 above 800 m. Its initial 4.5 cm/3h
+# and 1.5 cm/1h are true increments, but not the basis for L4.
+alpine={}
+snow_sum=0
+for hour,cm in enumerate([0,1.5,1.5,1.5,10.5,10.5,10.5,0,1.5,0]):
+    snow_sum+=cm
+    alpine.update(field(hour*3600,temp2=-2.5,orog=1000,ww=71,
+                        snowWaterTotal=snow_sum,rainTotal=snow_sum))
+alpine_models=[dict(model=name,run=0,step=.02,fields=alpine) for name in ('ICON-D2','GFS')]
+alpine_packet=r.build(0,alpine_models,[10800,21600,32400])
+def raw_metric(x):return np.frombuffer(base64.b64decode(x),dtype='<i2')[0]
+def raw_code(x):return base64.b64decode(x)[0]
+first,second,gap=alpine_packet['periods']
+assert raw_code(first['layers']['snow'])==14
+assert all(raw_metric(first['metrics'][k])==-32768 for k in ('snow','snowMin','snowMax'))
+assert all(raw_code(row['code'])==14 for row in first['hourly']['snow'])
+assert all(raw_metric(row[key])==-32768 for row in first['hourly']['snow'] for key in ('value','lo','hi'))
+assert raw_code(second['layers']['snow'])==14 and raw_metric(second['metrics']['snow'])==315
+assert raw_code(gap['hourly']['snow'][0]['code'])==0 and raw_code(gap['hourly']['snow'][1]['code'])==11
+assert raw_metric(gap['hourly']['snow'][1]['value'])==15
+assert r.local_snow_metric(fill(25),3,fill(1000),np.full(r.N,14,np.uint8))[0]
+assert not r.local_snow_metric(fill(4.5),3,fill(1000),np.full(r.N,14,np.uint8))[0]
+print('PASS: alpine L4 accumulation cannot be mislabeled with a short partial amount; ordinary separate snow retained')
