@@ -41,6 +41,19 @@ def reference_level(amount,hours,matrix):
 def snow_reference(amount,hours,orog):
     return np.where(orog>=800,reference_level(amount,hours,SNOW_HIGH),reference_level(amount,hours,SNOW_LOW)).astype(np.uint8)
 
+
+def local_snow_metric(amount, hours, orog, warning_code):
+    """Only show a local interval as the amount for its own severity.
+
+    The decision may legitimately derive from a larger accumulation window.
+    The old detail transport only knows the local interval, not that window.
+    Keep the warning, but don't publish a short-interval amount as its basis.
+    """
+    target=warning_code%10
+    local=snow_reference(amount,hours,orog)
+    return np.isfinite(amount)&((target<=1)|((local!=255)&(local>=target)))
+
+
 def event_totals(blocks,ends):
     # Per cell, contiguous wet periods only; missing and dry data terminate events.
     ahead=[];elapsed=[];total=np.zeros(N,np.float32);hours=np.zeros(N,np.float32)
@@ -136,7 +149,7 @@ def prepare_events(model,ends):
                 short=np.where((rain[i]>=.1)&(rain[j]>=.1)&(rain[j+1]>=.1)&(six<255),np.maximum(np.where(short==255,0,short),six),short)
         long=reference_level(ra,rh,LONG_RAIN)
         long=np.where(np.isfinite(ra)&(rh>=12),long,np.where(np.isfinite(rain[i]),0,255)).astype(np.uint8)
-        result.append(dict(snow=np.where(np.isfinite(a)&(a>=.1),np.maximum(1,snow_level),np.where(np.isfinite(a),0,255)).astype(np.uint8),snowAmount=a,snowStart=start,snowEnd=finish,durationrain=long,rain=short,rainStau=stau_signal(f,e,ra,long)))
+        result.append(dict(snow=np.where(np.isfinite(a)&(a>=.1),np.maximum(1,snow_level),np.where(np.isfinite(a),0,255)).astype(np.uint8),snowAmount=a,snowDuration=d,snowStart=start,snowEnd=finish,durationrain=long,rain=short,rainStau=stau_signal(f,e,ra,long)))
     return result
 
 # Native hourly event analysis, independent from the 3-hour transport blocks.
@@ -219,6 +232,7 @@ def hourly_block(models,hourly,end,codes,pack):
     result={}
     times=[end-7200,end-3600,end]
     hourly_by_model={id(m):h for m,h in zip(models,hourly)}
+    snow_terrain={id(m):next((v for (_,k),v in m['fields'].items() if k=='orog'),np.full(N,np.nan,np.float32)) for m in models}
     for k in HOURLY_KINDS:
         usable=[]
         for m,h in zip(models,hourly):
@@ -252,15 +266,18 @@ def hourly_block(models,hourly,end,codes,pack):
             values=np.full(N,np.nan,np.float32);lo=np.full(N,np.inf,np.float32);hi=np.full(N,-np.inf,np.float32)
             for m,rows,ok in sorted(usable,key=lambda u:u[0]['step']):
                 a,v=rows[j];match=ok&(a>0)&(a<255)&np.isfinite(v)&(a>=chosen%10)
-                values=np.where(match&~np.isfinite(values),v,values)
                 if k=='snow':
                     lo=np.where(match,np.minimum(lo,v),lo);hi=np.where(match,np.maximum(hi,v),hi)
-                elif k=='ice':
+                    match=match&local_snow_metric(v,1,snow_terrain[id(m)],chosen)
+                values=np.where(match&~np.isfinite(values),v,values)
+                if k=='ice':
                     episode=hourly_by_model[id(m)][times[j]].get('iceEpisode')
                     if episode is not None:
                         lev,amount,hours=episode
                         valid=match&((v.astype(np.uint8)&4)>0)&(chosen%10>=3)&(lev>=chosen%10)&np.isfinite(amount)&np.isfinite(hours)&~np.isfinite(lo)
                         lo=np.where(valid,amount,lo);hi=np.where(valid,hours,hi)
+            if k=='snow':
+                lo=np.where(np.isfinite(values),lo,np.nan);hi=np.where(np.isfinite(values),hi,np.nan)
             blocks.append((chosen,values,lo,hi))
         any_hit=np.logical_or.reduce([(a>0)&(a<255) for a,v,l,h in blocks])
         parent_hit=(codes[k]>0)&(codes[k]<255)
@@ -655,6 +672,7 @@ def build(now,models,ends,watch=False,hail=None,prepared=None,hourly=None,near_h
                 frost_max[frost_match]=np.where(np.isfinite(vmax),vmax,np.nan)[frost_match]
             stau=np.maximum(stau,np.where((row['durationrain']==codes['durationrain']%10)&(row['durationrain']<255),ev['rainStau'],0).astype(np.uint8))
         if hail_size is not None:metrics['hail']=pack(np.where(np.isfinite(hail_size)&(hail_size>=0)&(hail_size<3276),np.rint(hail_size*10),-32768).astype('<i2'))
+        snow_metric_available=np.zeros(N,bool)
         for kind,field in {'frost':'temp2','heat':'temp2','wind':'gust','fog':'visibility','snow':'snowCm','rain':'rainTotal','freezing':'rainTotal','durationrain':'rainTotal','stormrain':'rainTotal','stormwind':'gust','stormhour':'hourRain','rainHour':'hourRain','iceCause':'iceCause'}.items():
             chosen=np.full(N,np.nan,dtype=np.float32)
             for model,row in priority:
@@ -671,8 +689,13 @@ def build(now,models,ends,watch=False,hail=None,prepared=None,hourly=None,near_h
                     target=codes['frost']%10
                     valid&=row[hazard]==target
                 if kind=='iceCause':valid&=row[hazard]>=codes['ice']%10
+                if kind=='snow':
+                    ev=prepared_by_model[id(model)]
+                    valid&=local_snow_metric(values,ev['snowDuration'],field_value(f,end,'orog'),codes['snow'])
                 chosen[valid]=values[valid]
-            packed=np.where(np.isfinite(chosen)&(np.abs(chosen)<3276),np.rint(chosen*10),-32768).astype('<i2')
+            available=np.isfinite(chosen)&(np.abs(chosen)<3276)
+            if kind=='snow':snow_metric_available=available
+            packed=np.where(available,np.rint(chosen*10),-32768).astype('<i2')
             metrics[kind]=pack(packed)
         # Peak qualifying episode amount and duration from a model supporting the agreed severity.
         ice_amount=np.full(N,np.nan,np.float32);ice_hours=np.full(N,np.nan,np.float32)
@@ -694,10 +717,13 @@ def build(now,models,ends,watch=False,hail=None,prepared=None,hourly=None,near_h
             qualified=(row['snow']>0)&(row['snow']<255)&np.isfinite(snow_cm)&(snow_cm>=0)
             snow_members.append(np.where(qualified,snow_cm,np.nan))
         snow_stack=np.stack(snow_members) if snow_members else np.empty((0,N))
+        # Keep the model spread once the interval contains at least one
+        # supporting amount. No range is attributed to a short slice whose
+        # severity is only possible on a longer accumulation window.
         snow_valid=np.isfinite(snow_stack)
         count=snow_valid.sum(axis=0) if len(snow_stack) else np.zeros(N,dtype=int)
-        snow_lower=np.where(count>0,np.min(np.where(snow_valid,snow_stack,np.inf),axis=0),np.nan) if len(snow_stack) else np.full(N,np.nan)
-        snow_upper=np.where(count>0,np.max(np.where(snow_valid,snow_stack,-np.inf),axis=0),np.nan) if len(snow_stack) else np.full(N,np.nan)
+        snow_lower=np.where((count>0)&snow_metric_available,np.min(np.where(snow_valid,snow_stack,np.inf),axis=0),np.nan) if len(snow_stack) else np.full(N,np.nan)
+        snow_upper=np.where((count>0)&snow_metric_available,np.max(np.where(snow_valid,snow_stack,-np.inf),axis=0),np.nan) if len(snow_stack) else np.full(N,np.nan)
         for key,values in [('snowMin',snow_lower),('snowMax',snow_upper)]:
             packed=np.where(np.isfinite(values)&(values>=0)&(values<3276),np.rint(values*10),-32768).astype('<i2')
             metrics[key]=pack(packed)

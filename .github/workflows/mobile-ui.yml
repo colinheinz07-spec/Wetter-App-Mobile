@@ -20,6 +20,8 @@ on:
       - 'scripts/fixtures/freilingen-cloud-conflict-20261206.json'
       - 'scripts/test-local-warning-signals.cjs'
       - 'scripts/test-national-warnings.cjs'
+      - 'scripts/warning-event-spans.py'
+      - 'scripts/test-warning-event-spans.py'
       - 'scripts/test-today-extremes.cjs'
       - 'scripts/test-weather-provenance-contract.cjs'
       - 'scripts/test-civil-time-format.cjs'
@@ -162,6 +164,7 @@ jobs:
           python-version: '3.12'
       - run: pip install numpy
       - run: python scripts/test-mobile-warning-ingest.py
+      - run: python scripts/test-warning-event-spans.py
   satellite-ingest:
     runs-on: ubuntu-latest
     timeout-minutes: 8
