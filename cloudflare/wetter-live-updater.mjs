@@ -1,4 +1,4 @@
-import { auditModelStarts, modelFreshness, nativeIfsLongHealth, recoverModels, recoveryMode } from "./model-freshness.mjs";
+import { auditModelStarts, modelFreshness, nativeIfsLongHealth, recoverModels, recoverNativeIfsGermany, recoveryMode } from "./model-freshness.mjs";
 import { reserveRecoverySlot } from "./model-recovery-lock.mjs";
 // Cloudflare Worker: dispatch the existing mobile weather data pipelines every 5 minutes.
 // The Python importers continue to run on GitHub Actions; the Worker does not claim to
@@ -120,6 +120,27 @@ async function executeTick(env, now = Date.now(), scheduledMs = now) {
   };
   const schedules = await auditModelStarts({scheduledMs,now,status:modelStatus});
   if (schedules.length) console.log("weather-model-schedule", JSON.stringify(schedules));
+  // Independent, default-off opt-in: it cannot enable any other model recovery.
+  if (env.MODEL_RECOVERY_NATIVE_IFS_DE_ENABLED==="true" && typeof env?.MODEL_RECOVERY_DB?.prepare==="function" && Date.now()>=lowQuotaUntil) {
+    try {
+      const result=await recoverNativeIfsGermany({
+        now, scheduledMs, status:modelStatus,
+        authorize:(tick,name)=>{
+          if(Date.now()<tick||Date.now()-tick>=5*60_000)return "outside_tick_window";
+          if(Date.now()<lowQuotaUntil||!(modelQuota.get(MODEL_REPOSITORY+"/"+name)>100))return "recovery_quota_unavailable";
+          return null;
+        },
+        reserve:(name,slot)=>reserveRecoverySlot(env.MODEL_RECOVERY_DB,name,slot),
+        dispatch:(name,product)=>github(env.GITHUB_TOKEN,`${encodeURIComponent(name)}/dispatches`,{
+          method:"POST",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({ref:"main",inputs:{product}})
+        },MODEL_REPOSITORY)
+      });
+      if(result.result!=="not_due")successes.push(result);
+    } catch (error) {
+      errors.push({workflow:"native-ifs-de",error:String(error?.message||error)});
+    }
+  }
   const mode=recoveryMode(env);
   if (mode) {
     const model = await recoverModels({

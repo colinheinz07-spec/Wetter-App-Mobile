@@ -419,3 +419,42 @@ try {
   console.log = originalLog;
 }
 console.log("Stale weather queue regression passed");
+
+// Native IFS recovery is independent of compact and wide native imports.
+{
+const {nativeIfsRecoveryWindow,recoverNativeIfsGermany}=await import('../cloudflare/model-freshness.mjs');
+const t=h=>Date.parse('2026-12-10T'+h+':00Z'), w=h=>nativeIfsRecoveryWindow(t(h));
+assert.deepEqual(w('10:50'),{slot:t('10:17'),cycle:t('00:00')});
+assert.deepEqual(w('11:20'),w('10:50'));
+assert.deepEqual(w('16:50'),{slot:t('16:17'),cycle:t('00:00')});
+assert.equal(w('04:50').cycle,Date.parse('2026-12-09T12:00Z'));
+assert.equal(w('22:50').cycle,t('12:00'));
+for(const time of ['00:20','10:45','11:25','13:50','21:20'])assert.equal(w(time),null);
+let calls=[], code=200, age='2026-12-09T12:00:00Z', runStatus='completed', guard=null, claimed=true, late=false;
+let fetcher=async (url,options)=>{
+ calls.push(url.includes('ecmwf')?['head',url]:['manifest',url]);
+ return url.includes('ecmwf')?{status:code}:{ok:true,json:async()=>({run:age,generated:'2026-12-10T00:55:00Z',model:'IFS',hours:[0,3,360]})};
+};
+let statuses=async (name,{refresh})=>{calls.push(['history',name,refresh]);return [{status:late&&refresh?'queued':runStatus,created_at:'2026-12-10T10:00Z'}]};
+let reserve=async (...args)=>{calls.push(['reserve',...args]);return claimed};
+let dispatch=async (...args)=>calls.push(['post',...args]);
+let run=(time='10:50',skip=0)=>recoverNativeIfsGermany({now:t(time)+skip,scheduledMs:t(time),fetcher,status:statuses,reserve,dispatch,authorize:()=>guard});
+const test=async (expect,time,skip)=>{calls=[];assert.equal((await run(time,skip)).result,expect);assert.equal(calls.filter(x=>x[0]==='post').length,expect==='recovery_dispatched'?1:0);return calls;};
+await test('not_due','10:45'); assert.equal(calls.length,0);
+await test('not_due','10:50',300000); assert.equal(calls.length,0);
+await test('recovery_dispatched'); assert.deepEqual(calls.at(-1),['post','native-maps.yml','ifs-de']);assert.deepEqual(calls.at(-4),['reserve','native-maps.yml/ifs-de',t('10:17')]);assert.equal(calls.filter(x=>x[0]==='head').length,4);
+age='2026-12-10T00:00:00Z';await test('already_published');assert.equal(calls.length,1);age='2026-12-09T12:00:00Z';
+code=404;await test('source_endpoints_not_ready');assert.equal(calls.length,5);code=200;
+runStatus='queued';await test('already_running');runStatus='completed';
+guard='recovery_quota_unavailable';await test(guard);guard=null;
+claimed=null;await test('recovery_lock_unavailable');claimed=false;await test('recovery_slot_reserved');claimed=true;
+late=true;await test('already_running','11:20');late=false;
+let durable=new Set(), sent=0;reserve=async (name,k)=>{let key=name+k;if(durable.has(key))return false;durable.add(key);return true};dispatch=async()=>{sent++};
+let race=await Promise.all(Array.from({length:16},()=>run())); assert.equal(sent,1);assert.equal(race.filter(x=>x.result==='recovery_slot_reserved').length,15);
+let manifestReads=0; sent=0; durable.clear();
+const previousFetcher=fetcher;
+fetcher=async (...args)=>{if(!args[0].includes('ecmwf')&&++manifestReads===2){age='2026-12-10T00:00:00Z';}return previousFetcher(...args);};
+assert.equal((await run()).result,'already_published');assert.equal(sent,0);
+console.log("IFS-DE scoped recovery regression passed");
+
+}

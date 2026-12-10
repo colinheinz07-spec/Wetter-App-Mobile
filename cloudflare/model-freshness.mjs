@@ -186,3 +186,65 @@ export async function recoverModels({now,scheduledMs,status,dispatch,reserve,aut
   return {name:w.name,result:'recovery_dispatched',slot:new Date(slot).toISOString()};
  }));
 }
+
+// The scheduled workflow appears late or can fail before source completion.
+// A short polling window per existing slot can recover only the German product.
+export function nativeIfsRecoveryWindow(scheduledMs){
+ if(!Number.isFinite(scheduledMs)||scheduledMs%TICK!==0)return null;
+ const t=new Date(scheduledMs),m=t.getUTCMinutes(),h=t.getUTCHours();
+ if(m!==20&&m!==50)return null;
+ const hour=m===50?h:(h+23)%24;
+ if(!NATIVE_IFS_LONG.hours.includes(hour))return null;
+ const slot=scheduledMs-(m===50?33:63)*MIN,cycle=new Date(slot);
+ cycle.setUTCHours(hour===10||hour===16?0:12,0,0,0);
+ if(hour===4)cycle.setUTCDate(cycle.getUTCDate()-1);
+ return {slot,cycle:cycle.getTime()};
+}
+
+const NATIVE_IFS_DE=native('ifs',19,360);
+const NATIVE_IFS_WORKFLOW='native-maps.yml',NATIVE_IFS_PRODUCT='ifs-de';
+export async function recoverNativeIfsGermany({now,scheduledMs,status,dispatch,reserve,authorize,fetcher=fetch}){
+ const result=(value)=>({name:'native-ifs-de',result:value});
+ const window=nativeIfsRecoveryWindow(scheduledMs);
+ if(!window||!timelyTick(scheduledMs,now))return result('not_due');
+ if(now-window.cycle>=18*HOUR)return result('too_close_to_native_freshness_limit');
+ if(typeof reserve!=='function'||typeof authorize!=='function')return result('recovery_guards_unavailable');
+ const row=await inspectModelProduct(NATIVE_IFS_DE,now,fetcher);
+ if(row.state==='unavailable')return result('unknown_freshness');
+ if(Date.parse(row.run)>=window.cycle)return result('already_published');
+ // Only four cheap preliminary index checks. The unchanged native importer
+ // requires every full-horizon inventory and independently rejects stale cycles.
+ const date=new Date(window.cycle).toISOString(),day=date.slice(0,10).replaceAll('-',''),h=date.slice(11,13);
+ const base='https://data.ecmwf.int/forecasts/'+day+'/'+h+'z/ifs/0p1/oper/'+day+h+'0000';
+ const probes=await Promise.all([0,360].flatMap(lead=>['sfc','pl'].map(async part=>{
+  try {
+   const r=await fetcher(base+'-'+lead+'h-oper-fc-'+part+'.index',{method:'HEAD',cache:'no-store',signal:timeout()});
+   return r.status===200;
+  } catch {return false;}
+ })));
+ if(!probes.every(Boolean))return result('source_endpoints_not_ready');
+ // Never interrupt the wide matrix, a scheduled long run, or a manual import.
+ // A completed failed run intentionally does not inhibit recovery.
+ const blocked=async refresh=>{
+  const runs=await status(NATIVE_IFS_WORKFLOW,{supplemental:true,refresh});
+  if(!Array.isArray(runs)||runs.some(r=>!r||(!activeStatuses.has(r.status)&&r.status!=='completed')||
+    !Number.isFinite(Date.parse(r.created_at))||Date.parse(r.created_at)>now+5*MIN))return 'unknown_run_history';
+  return runs.some(r=>activeStatuses.has(r.status))?'already_running':null;
+ };
+ const denial=denied=>denied?result(denied):null;
+ let stop=denial(await blocked(false))??denial(authorize(scheduledMs,NATIVE_IFS_WORKFLOW));
+ if(stop)return stop;
+ const reserved=await reserve('native-maps.yml/ifs-de',window.slot);
+ if(reserved!==true)return result(reserved===false?'recovery_slot_reserved':'recovery_lock_unavailable');
+ stop=denial(await blocked(true))??denial(authorize(scheduledMs,NATIVE_IFS_WORKFLOW));
+ if(stop)return stop;
+ const latest=await inspectModelProduct(NATIVE_IFS_DE,now,fetcher);
+ if(latest.state==='unavailable')return result('unknown_freshness');
+ if(Date.parse(latest.run)>=window.cycle)return result('already_published');
+ stop=denial(authorize(scheduledMs,NATIVE_IFS_WORKFLOW));
+ if(stop)return stop;
+ // The regular workflow still serializes publication, and already-imported
+ // cycles no-op. Keep this reservation after an ambiguous delivery error.
+ await dispatch(NATIVE_IFS_WORKFLOW,NATIVE_IFS_PRODUCT);
+ return {...result('recovery_dispatched'),expectedRun:new Date(window.cycle).toISOString()};
+}
