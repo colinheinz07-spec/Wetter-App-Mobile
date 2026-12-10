@@ -1,6 +1,7 @@
 // Keep the nationwide, 24-frame RV JSON (roughly 83 MB uncompressed) off
 // the UI thread. Return only a point series or an explicitly requested scan.
-let dataset=null,loading=null,checked=0;
+let dataset=null,loading=null,checked=0,expiryTimer=null;
+const maxScanAge=25*60000;
 function valid(d){
  const g=d?.grid;if(d?.schema!==1||d.product!=='RV'||d.intervalMinutes!==5||!Number.isFinite(Date.parse(d.time))||!g||!Number.isInteger(g.nx)||!Number.isInteger(g.ny)||g.nx<2||g.ny<2||g.nx*g.ny>3000000||g.scale!==.01||g.missing!==-32768||!Number.isFinite(g.west)||!Number.isFinite(g.south)||!(g.step>0))return false;
  // The split publisher and main-thread decoder both require all 24 slots.
@@ -9,7 +10,23 @@ function valid(d){
  for(let h=5;h<=120;h+=5)if(typeof d.frames?.[h]!=='string'||d.frames[h].length!==len)return false;
  return true;
 }
-const fresh=(d,now)=>d&&Date.parse(d.time)<=now&&now-Date.parse(d.time)<=25*60000;
+const fresh=(d,now)=>d&&Date.parse(d.time)<=now&&now-Date.parse(d.time)<=maxScanAge;
+function discardExpiredDataset(now){
+ if(!dataset||now-Date.parse(dataset.time)<=maxScanAge)return;
+ dataset=null;
+ if(expiryTimer!==null){clearTimeout(expiryTimer);expiryTimer=null;}
+}
+function retainDataset(d){
+ dataset=d;
+ if(expiryTimer!==null)clearTimeout(expiryTimer);
+ // No captured raster: the timer must not keep an old packet alive.
+ const expire=()=>{
+  expiryTimer=null;
+  discardExpiredDataset(Date.now());
+  if(dataset)expiryTimer=setTimeout(expire,Math.max(1,Date.parse(dataset.time)+maxScanAge-Date.now()+1));
+ };
+ expire();
+}
 async function load(urls,now){
  if(loading){const d=await loading;return fresh(d,now)?d:null;}
  if(now-checked<60000)return fresh(dataset,now)?dataset:null;
@@ -18,7 +35,7 @@ async function load(urls,now){
   const r=await fetch(url,{signal:AbortSignal.timeout(30000),cache:'default',credentials:'omit'});if(!r.ok)continue;
   const raw=await r.arrayBuffer(),b=new Uint8Array(raw);
   const d=b[0]===31&&b[1]===139?await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).json():JSON.parse(new TextDecoder().decode(raw));
-  if(valid(d)&&fresh(d,now)){dataset=d;return d}
+  if(valid(d)&&fresh(d,now)){retainDataset(d);return d}
  }catch{}return fresh(dataset,now)?dataset:null})().finally(()=>{loading=null});
  return loading;
 }
@@ -110,6 +127,7 @@ async function splitPoint(root,now,p){
 
 self.onmessage=async({data:m})=>{
  try{
+  discardExpiredDataset(Date.now());
   if(typeof m.frameRoot==='string'){
    const result=m.type==='frame'?await splitFrame(m.frameRoot,m.now,m.time):m.type==='point'?await splitPoint(m.frameRoot,m.now,m.point):null;
    if(result){self.postMessage({id:m.id,result});return;}

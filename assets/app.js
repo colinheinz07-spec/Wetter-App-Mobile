@@ -135,7 +135,7 @@ function dayRow(d,i){
  const warningNote=i===1?'<div class="day-warning">'+ui('alert',17)+'<span>Glätte · 05–09 Uhr und 17–20 Uhr<br>Besonders auf Nebenstrecken und Brücken.</span></div>':'';
  return '<button class="day" data-day="'+i+'" aria-expanded="'+(openDay===i)+'"><div><div class="dayname">'+d[0]+warning+'</div><div class="daydate">'+d[1]+'</div></div>'+weather(d[4],d[5])+'<div class="tempgroup">'+forecastTemperature(d[2]+location.offset,'low')+'<div class="range"><div class="range-fill" style="left:'+left+'%;width:'+width+'%;'+forecastTempGradient(d[2]+location.offset,d[3]+location.offset)+'"></div></div>'+forecastTemperature(d[3]+location.offset,'high')+'</div>'+ui('chevron',18,'chev')+'</button>'+(openDay===i?'<div class="day-open"><p class="day-summary">'+d[5]+'</p>'+warningNote+'<div class="period-grid">'+d[6].map((p,j)=>'<div class="period"><span>'+p[0]+'</span>'+weather(p[2])+'<b>'+forecastTemperature(p[1]+location.offset)+'</b><span class="rain">'+p[3]+' %</span><span class="rain">'+fmt(extra.prec[j])+' mm</span>'+((i===1&&(j===0||j===2))?'<span class="period-risk">Glätte</span>':'')+'</div>').join('')+'</div><p class="section-label">Tageswerte</p><div class="day-values">'+daysValues.map(parameterValue).join('')+'</div></div>':'')
 }
-function setPage(page){if(page!=='map')stopPlay();if(activePage==='map'&&page!=='map')releaseMapGraphics();activePage=page;document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id==='page-'+page));document.querySelectorAll('[data-page]').forEach(b=>{b.classList.toggle('active',b.dataset.page===page);if(b.dataset.page===page)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});window.scrollTo(0,0);if(weatherRealEnabled&&page==='weather')renderWeather();if(weatherRealEnabled&&page==='warnings')renderLocalWarnings();if(weatherRealEnabled&&page==='expert')renderRealExpert();if(page==='map'){renderMap();if(mapSource==='model'&&modelDataMode==='real')fetchMapAvailability(mapModel);else{fetchLiveImagery();if(liveLayer==='doppler')fetchDoppler();if(solarLayers.has(liveLayer))fetchSolar();}}if(page==='hazards')window.WeatherHazards?.open()}
+function setPage(page){if(page!=='map')stopPlay();if(activePage==='map'&&page!=='map')releaseMapGraphics();activePage=page;document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id==='page-'+page));document.querySelectorAll('[data-page]').forEach(b=>{b.classList.toggle('active',b.dataset.page===page);if(b.dataset.page===page)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});window.scrollTo(0,0);if(weatherRealEnabled&&page==='weather')renderWeather();if(weatherRealEnabled&&page==='warnings')renderLocalWarnings();if(weatherRealEnabled&&page==='expert')renderRealExpert();if(page==='map'){loadMapGeographyDetails();renderMap();if(mapSource==='model'&&modelDataMode==='real')fetchMapAvailability(mapModel);else{fetchLiveImagery();if(liveLayer==='doppler')fetchDoppler();if(solarLayers.has(liveLayer))fetchSolar();}}if(page==='hazards')window.WeatherHazards?.open()}
 window.WEATHER_APP_CONTEXT={getLocation:()=>{
  const point=homeLocationPoint(location);
  return point?{...location,lon:point[0],lat:point[1]}:null;
@@ -228,7 +228,15 @@ function districtAt(lon,lat){
 
 // Natural Earth public-domain context layers (generalized at 1:10m).
 // These polygons describe named ranges, not a digital elevation model.
-let geoCache=null;
+let geoCache=null,geographyDetailRequest=null;
+function loadMapGeographyDetails(){
+ if(globalThis.WEATHER_GEOGRAPHY_DETAILS||EXTRA_GEO.rivers||geographyDetailRequest)return;
+ const script=geographyDetailRequest=document.createElement('script');
+ script.src='assets/geography-details.js?v=20261210-map-details';
+ script.onload=()=>{geographyDetailRequest=null;if(activePage==='map')drawMap();};
+ script.onerror=()=>{geographyDetailRequest=null;script.remove();};
+ document.head.append(script);
+}
 function lineBounds(coords){
  let a=Infinity,b=Infinity,c=-Infinity,d=-Infinity;
  for(const [x,y] of coords){a=Math.min(a,x);b=Math.min(b,y);c=Math.max(c,x);d=Math.max(d,y)}
@@ -236,12 +244,14 @@ function lineBounds(coords){
 }
 function contextGeo(){
  if(geoCache)return geoCache;
+ const detail=globalThis.WEATHER_GEOGRAPHY_DETAILS||EXTRA_GEO;
+ if(!Array.isArray(detail.rivers)||!Array.isArray(detail.lakes)||!Array.isArray(detail.region))return {rivers:[],lakes:[],ranges:[]};
  const decodeLine=([name,rank,s])=>{const coords=decodeRing(s);return {name,rank,coords,box:lineBounds(coords)}};
  const decodePolygon=([name,rank,rings])=>{
   const paths=rings.map(decodeRing),largest=paths.reduce((a,b)=>ringAreaCenter(a).area>ringAreaCenter(b).area?a:b);
   return {name,rank,paths,box:lineBounds(paths.flat()),center:ringAreaCenter(largest).center};
  };
- return geoCache={rivers:EXTRA_GEO.rivers.map(decodeLine),lakes:EXTRA_GEO.lakes.map(decodePolygon),ranges:EXTRA_GEO.region.map(decodePolygon)};
+ return geoCache={rivers:detail.rivers.map(decodeLine),lakes:detail.lakes.map(decodePolygon),ranges:detail.region.map(decodePolygon)};
 }
 function pathLine(ctx,coords,b){
  if(!coords.length)return;
@@ -1804,6 +1814,15 @@ function refreshPointUI(){if(pointRefreshTimer!==null)return;pointRefreshTimer=s
 function cachePointWeather(p){if(savePointTimer!==null||!p)return;savePointTimer=setTimeout(()=>{savePointTimer=null;if(pointKey(homeLocationPoint(location))!==pointKey(p))return;try{const runs=forecastPriority.flatMap(model=>locationRuns(model,p).filter(d=>Date.parse(d.run)+d.hours.at(-1)*3600000>=Date.now()-DAY_MS).slice(0,4).map(d=>compactLocationRun(d,p)).filter(Boolean));if(runs.length)localStorage.setItem(pointStoreKey,JSON.stringify({key:pointKey(p),runs}));}catch{}},500)}
 // Fast current-only point packets are isolated from full forecast runs.
 const quickCurrentCache=new Map(),quickCurrentRequests=new Map(),quickCurrentChecks=new Map();
+const quickCheckCooldown=60000,pointCheckCooldown=120000,pointCheckRetry=15000;
+let lastPointCheckSweep=-Infinity;
+function sweepPointChecks(now){
+ // Expiration affects only retry bookkeeping, never in-flight reads or weather data.
+ if(now>=lastPointCheckSweep&&now-lastPointCheckSweep<30000)return;
+ lastPointCheckSweep=now;
+ for(const [key,checkedAt] of quickCurrentChecks)if(now-checkedAt>=quickCheckCooldown)quickCurrentChecks.delete(key);
+ for(const [key,checkedAt] of pointWeatherChecks)if(now-checkedAt>=pointCheckCooldown)pointWeatherChecks.delete(key);
+}
 const quickStoreKey='wetterapp-live-point-v1';let quickRestoredPoint=null;
 function quickRuns(model,p){const d=quickCurrentCache.get(model+'/'+pointKey(p));return d?[d]:[]}
 function restoreQuickWeather(p){
@@ -1815,8 +1834,9 @@ function restoreQuickWeather(p){
 }
 async function fetchQuickWeather(p,model,root){
  const key=model+'/'+pointKey(p);if(quickCurrentRequests.has(key))return quickCurrentRequests.get(key);
- if(Date.now()-(quickCurrentChecks.get(key)||0)<60000)return false;
- quickCurrentChecks.set(key,Date.now());
+ const now=Date.now();sweepPointChecks(now);
+ if(now-(quickCurrentChecks.get(key)||0)<quickCheckCooldown)return false;
+ quickCurrentChecks.set(key,now);
  const task=(async()=>{try{
   const m=validatePointManifest(await pointRead(root,'point-index.json'),model),cell=pointCell(m,p);
   if(!m.quick||m.hours.length>13||!cell||Date.parse(m.run)>Date.now()||Date.parse(m.run)+m.hours.at(-1)*3600000<Date.now()-3600000)return false;
@@ -1833,14 +1853,16 @@ async function pointRead(root,path,zip=false,version=''){
  const task=(async()=>{try{const r=await fetch(url,{credentials:'omit',cache:version?'default':'no-cache',priority:root.includes('/quick/')||liveRoot?'high':'low',signal:AbortSignal.timeout(zip?20000:7000)});if(!r.ok)return null;if(!zip)return await r.json();const a=await r.arrayBuffer(),b=new Uint8Array(a);return b[0]===31&&b[1]===139?await new Response(new Blob([a]).stream().pipeThrough(new DecompressionStream('gzip'))).json():JSON.parse(new TextDecoder().decode(a));}catch{return null}})().finally(()=>pointReads.delete(url));pointReads.set(url,task);return task;
 }
 async function fetchLocationTile(p,model,root){
- const key=pointKey(p)+'/'+root;if(pointWeatherRequests.has(key))return pointWeatherRequests.get(key);if(Date.now()-(pointWeatherChecks.get(key)||0)<120000)return false;
- pointWeatherChecks.set(key,Date.now());const task=(async()=>{
+ const key=pointKey(p)+'/'+root;if(pointWeatherRequests.has(key))return pointWeatherRequests.get(key);
+ const now=Date.now();sweepPointChecks(now);
+ if(now-(pointWeatherChecks.get(key)||0)<pointCheckCooldown)return false;
+ pointWeatherChecks.set(key,now);const task=(async()=>{
   try{const m=validatePointManifest(await pointRead(root,'point-index.json'),model),cell=pointCell(m,p);if(!cell||Date.parse(m.run)>Date.now())return false;
    if(pointRuns(model,p).some(d=>d.pointNative&&d.run===m.run&&d.generated===m.generated&&d.hours[1]===m.hours[1]))return true;
    const t=await pointRead(root,'point-'+cell.key+'.json.gz',true,m.generated),d=pointDataset(m,t,p,cell);
    if(putPointRun(p,d)&&pointKey(homeLocationPoint(location))===pointKey(p)){refreshPointUI();cachePointWeather(p)}return true;
   }catch{return false}
- })().then(ok=>{if(!ok)pointWeatherChecks.set(key,Date.now()-105000);return ok}).finally(()=>pointWeatherRequests.delete(key));pointWeatherRequests.set(key,task);return task;
+ })().then(ok=>{if(!ok)pointWeatherChecks.set(key,Date.now()-pointCheckCooldown+pointCheckRetry);return ok}).finally(()=>pointWeatherRequests.delete(key));pointWeatherRequests.set(key,task);return task;
 }
 let locationRefreshKey='',locationRefreshTime=0;
 function fetchLocationForecast(p,force=false){
@@ -2272,7 +2294,7 @@ function workerNowcast(type,details){
  if(typeof Worker!=='function')return Promise.resolve(null);
  try{
   if(!nowcastWorker){
-   nowcastWorker=new Worker('assets/nowcast-worker.js?v=20261206-a18-complete-cycle');
+   nowcastWorker=new Worker('assets/nowcast-worker.js?v=20261210-rv-cache-expiry');
    nowcastWorker.onmessage=({data})=>{const entry=nowcastMessages.get(data.id);if(entry){nowcastMessages.delete(data.id);clearTimeout(entry.timer);entry.resolve(data.result)}};
    nowcastWorker.onerror=()=>{nowcastWorker?.terminate();nowcastWorker=null;for(const e of nowcastMessages.values()){clearTimeout(e.timer);e.resolve(null)}nowcastMessages.clear()};
   }

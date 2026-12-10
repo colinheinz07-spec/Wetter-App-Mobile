@@ -6,8 +6,9 @@ const source=fs.readFileSync('assets/nowcast-worker.js','utf8');
  const pack=v=>{const b=Buffer.alloc(8);v.forEach((n,i)=>b.writeInt16LE(n,i*2));return b.toString('base64')};
  const frames=Object.fromEntries(Array.from({length:24},(_,i)=>[(i+1)*5,pack([i+1,100+i,-32768,0])]));
  const fixture={schema:1,product:'RV',time:new Date(base).toISOString(),grid,intervalMinutes:5,frames};
- const sent=[];let reads=0;
- const ctx=vm.createContext({Date,atob,btoa,TextDecoder,AbortSignal,Uint8Array,Math,Number,
+ const sent=[];let reads=0,clock=now,timer;
+ class FakeDate extends Date {static now(){return clock}}
+ const ctx=vm.createContext({Date:FakeDate,setTimeout:(fn,delay)=>{timer={fn,delay};return 1},clearTimeout:()=>{timer=null},atob,btoa,TextDecoder,AbortSignal,Uint8Array,Math,Number,
   fetch:async()=>{reads++;return {ok:true,arrayBuffer:async()=>new TextEncoder().encode(JSON.stringify(fixture)).buffer}},
   self:{postMessage:m=>sent.push(m)}});
  vm.runInContext(source,ctx);
@@ -53,5 +54,24 @@ const source=fs.readFileSync('assets/nowcast-worker.js','utf8');
  await Promise.all([freshReq,staleReq]);
  assert.equal(sent.find(m=>m.id===8).result.amount,frames[120]);
  assert.equal(sent.find(m=>m.id===9).result,null,'coalescing does not extend the validity of the shared cycle');
+ assert.equal(timer.delay,base+25*60000-now+1);
+ clock=base+25*60000;
+ timer.fn();
+ assert.ok(vm.runInContext('dataset',ctx),'fallback remains valid at the inclusive age boundary');
+ assert.equal(timer.delay,1);
+ clock++;
+ timer.fn();
+ assert.equal(vm.runInContext('dataset',ctx),null,'legacy packet is released while idle');
+ assert.equal(vm.runInContext('expiryTimer',ctx),null);
+ // If a background timer was throttled, the next request also clears the
+ // expired raster before checking split data, without losing the fallback.
+ clock=now;
+ vm.runInContext("checked=0",ctx);
+ await req(10,'point',{point:[7,50]});
+ assert.ok(vm.runInContext('dataset',ctx));
+ clock=base+25*60000+2;
+ await req(11,'frame',{now:clock,time:base+120*60000,urls:[]});
+ assert.equal(sent.at(-1).result,null);
+ assert.equal(vm.runInContext('dataset',ctx),null);
  console.log('Nowcast worker: 24 exact point samples, missing values, one fetch, on-demand exact map frame: OK');
 })().catch(e=>{console.error(e);process.exitCode=1});
