@@ -14,6 +14,8 @@ on:
       - 'scripts/check-mobile.cjs'
       - 'scripts/check-mobile-browser.cjs'
       - 'scripts/test-data-performance*.cjs'
+      - 'scripts/test-storage-cache.cjs'
+      - 'scripts/test-geography-loading.cjs'
       - 'scripts/test-live-observations.cjs'
       - 'scripts/test-live-fog-weather.cjs'
       - 'scripts/test-freilingen-*.cjs'
@@ -78,6 +80,8 @@ jobs:
       - run: node scripts/check-mobile.cjs
         if: success() || failure()
       - run: node scripts/test-cloudflare-updater.mjs
+        if: success() || failure()
+      - run: node scripts/test-storage-cache.cjs
         if: success() || failure()
       - run: node scripts/test-data-performance-unit.cjs
         if: success() || failure()
@@ -204,6 +208,9 @@ jobs:
       - name: Test model and radar availability, caching and explanations
         if: success() || failure()
         run: node scripts/test-data-performance.cjs
+      - name: Check that detailed geography loads only on the map
+        if: success() || failure()
+        run: node scripts/test-geography-loading.cjs
       - name: Upload screenshots for review
         if: always()
         uses: actions/upload-artifact@v4
