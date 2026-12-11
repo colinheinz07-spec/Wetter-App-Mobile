@@ -245,3 +245,35 @@ assert raw_metric(gap['hourly']['snow'][1]['value'])==15
 assert r.local_snow_metric(fill(25),3,fill(1000),np.full(r.N,14,np.uint8))[0]
 assert not r.local_snow_metric(fill(4.5),3,fill(1000),np.full(r.N,14,np.uint8))[0]
 print('PASS: alpine L4 accumulation cannot be mislabeled with a short partial amount; ordinary separate snow retained')
+
+# Handoff diagnostics: no admission policy or decoded value changes.
+import io, contextlib, datetime as dt, json
+w=r
+n=1760000000; end=n+3600
+stamp=lambda t:dt.datetime.fromtimestamp(t,dt.timezone.utc).isoformat()
+def test(mode, expected, count=None):
+  meta=dict(schema=2,model='IFS',run=stamp(n-1 if mode in ('stale','at_limit') else n),generated=stamp(n),grid=dict(west=5.5,south=47.,step=.02,nx=481,ny=411,missing=-32768),hours=[1],frames={'1':['temp2','gust']},scales={'temp2':.1,'gust':.1})
+  now=n
+  if mode=='at_limit':meta['run']=stamp(n-86400);meta['hours']=[25];meta['frames']['25']=meta['frames'].pop('1')
+  if mode=='stale':meta['run']=stamp(n-86401)
+  if mode=='future':meta['run']=stamp(n+1)
+  if mode=='invalid':meta['schema']=9
+  if mode=='empty':meta['frames']['1']=[]
+  def read(url):
+    if url.endswith('index.json'):
+      if mode=='unreadable':raise OSError()
+      return meta
+    field='gust' if '-gust.json' in url else 'temp2'
+    if mode=='failed' or mode=='partial' and field=='gust':raise OSError()
+    return dict(schema=2,run=meta['run'],generated=meta['generated'],hour=meta['hours'][0],field=field,values=w.base64.b64encode(np.full(w.N,2,dtype='<i2').tobytes()).decode())
+  w.read=read
+  lines=io.StringIO()
+  with contextlib.redirect_stdout(lines):
+    try:o=w.load_model('IFS','ifs-de',24,now,[end])
+    except (OSError,ValueError):o=None
+  record=[json.loads(line.split(' ',1)[1]) for line in lines.getvalue().splitlines() if line.startswith('warning-model-handoff ')]
+  assert len(record)==1 and record[0]['state']==expected,(mode,record)
+  if count is not None:assert record[0]['loadedFields']==count
+  if o:assert len(o['fields'])==count and all(np.allclose(x,.2) for x in o['fields'].values())
+for case in [('unreadable','manifest_unreadable'),('invalid','manifest_invalid'),('future','manifest_invalid'),('stale','model_stale'),('at_limit','loaded_manifest_fields',2),('empty','no_eligible_fields',0),('failed','field_processing_failed',0),('partial','partial_field_processing',1),('success','loaded_manifest_fields',2)]:test(*case)
+print('9 model-handoff regressions passed, including unchanged exact 24h boundary and decoded values')
