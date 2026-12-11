@@ -325,10 +325,25 @@ def grid_indices(g):
     valid=(ix>=0)&(ix<g['nx'])&(iy>=0)&(iy<g['ny'])
     return np.clip(iy,0,g['ny']-1)*g['nx']+np.clip(ix,0,g['nx']-1),valid
 
+def model_handoff_log(model,state,**facts):
+    print('warning-model-handoff',json.dumps(dict(model=model,state=state,**facts),separators=(',',':')),flush=True)
+
 def load_model(name,branch,max_age,now,ends):
     root=ROOT+branch+'/'
-    m=read(root+'index.json');run=timestamp(m['run']);g=m['grid']
-    if m['schema']!=2 or m['model']!=name or not 0<=now-run<=max_age*3600:raise ValueError('stale or invalid run')
+    try:
+        m=read(root+'index.json')
+    except Exception:
+        model_handoff_log(name,'manifest_unreadable')
+        raise
+    try:
+        run=timestamp(m['run']);g=m['grid']
+        valid_manifest=m['schema']==2 and m['model']==name and run<=now
+    except Exception:
+        model_handoff_log(name,'manifest_invalid')
+        raise
+    if not valid_manifest or now-run>max_age*3600:
+        model_handoff_log(name,'model_stale' if valid_manifest else 'manifest_invalid',run=run,ageSeconds=now-run,limitSeconds=max_age*3600)
+        raise ValueError('stale or invalid run')
     idx,valid=grid_indices(g); targets=set(ends)|{e-shift for e in ends for shift in (10800,21600,32400,43200)}
     hourly_rain={e-shift for e in ends if e<=now+48*3600 for shift in (3600,7200)}
     hours={h for h in m['hours'] if run+h*3600 in targets|hourly_rain}
@@ -345,6 +360,9 @@ def load_model(name,branch,max_age,now,ends):
             print(name,h,k,str(e)[:100],flush=True);return (run+h*3600,k),None
     jobs=[(h,k) for h in hours for k in FIELDS if k in m['frames'][str(h)] and (run+h*3600 in ends or run+h*3600 in targets and k in ('rainTotal','convTotal','temp2','ww','ptype','tground','rh2','snowWaterTotal','snowGspTotal','snowConTotal') or run+h*3600 in hourly_rain and k in ('rainTotal','temp2','gust','ww','ptype','tground','rh2','snowWaterTotal','snowGspTotal','snowConTotal'))]
     with ThreadPoolExecutor(max_workers=10) as pool:fields={k:v for k,v in pool.map(load,jobs) if v is not None}
+    state=('no_eligible_fields' if not jobs else 'field_processing_failed' if not fields else
+           'partial_field_processing' if len(fields)!=len(jobs) else 'loaded_manifest_fields')
+    model_handoff_log(name,state,run=run,requestedFields=len(jobs),loadedFields=len(fields))
     if not fields:raise ValueError('no valid fields')
     return dict(model=name,run=run,fields=fields,step=g['step'])
 
@@ -794,6 +812,8 @@ def main():
     del data
     write_split_snapshot(build(now,models,ends,watch=True,hail=hail,prepared=prepared,compact=True),path.with_name('national-watches.json.gz'),'watch')
     print('Regional forecast',[(m['model'],len(m['fields'])) for m in models],len(ends),'windows',path.stat().st_size,flush=True)
+    for model in models:
+        model_handoff_log(model['model'],'warning_snapshot_built',run=model['run'],snapshotGenerated=now)
 
 if __name__=='__main__':main()
 
