@@ -114,7 +114,7 @@ require('./test-unified-hourly.cjs');
 const balanceStart=source.indexOf('function actualAmount('),balanceEnd=source.indexOf('\n',source.indexOf('function balancePanel(',balanceStart));
 assert.ok(balanceStart>0&&balanceEnd>balanceStart);
 const balanceRender=vm.runInNewContext(source.slice(balanceStart,balanceEnd)+'\n(balancePanel)',{
- temperatureText:v=>String(v),quantityRange:()=> '—',localTime:()=> '14:00'
+ temperatureText:v=>String(v),forecastAmountText:()=> '—',localTime:()=> '14:00'
 });
 const balanceWithValues=balanceRender({actualHi:{temperature:2.1,kind:'direct'},actualLo:{temperature:-1.59,kind:'estimate'}});
 assert.match(balanceWithValues,/Höchster verfügbarer Ortswert<b>2\.1 °C · Stationsmessung/);
