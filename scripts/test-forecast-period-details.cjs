@@ -6,10 +6,10 @@ assert.ok(start>=0&&end>start);
 const run='2026-11-22T00:00:00Z',hour=3600000;
 const models=[{model:'ICON-D2',run,rain:1},{model:'ICON-EU',run,rain:0},{model:'IFS',run,rain:0},{model:'GFS',run,rain:2}];
 const frameVal=(f,id)=>f?.values?.[id]??NaN;
-const context=vm.createContext({frameVal,frameHumidity:f=>frameVal(f,'rh2'),localFormat:(v,n=1)=>Number.isFinite(v)?String(+v.toFixed(n)):'—',forecastCandidates:()=>models,forecastPeriod:(point,start,now,end,d)=>({rain:d.rain}),modelProvider:m=>m.startsWith('ICON')?'DWD':m==='IFS'?'ECMWF':'NOAA',modelAgeLimit:()=>12,HOUR_MS:hour});
+const context=vm.createContext({frameVal,frameHumidity:f=>frameVal(f,'rh2'),localFormat:vm.runInNewContext(source.match(/^const localFormat=(.+);$/m)[1]),forecastCandidates:()=>models,forecastPeriod:(point,start,now,end,d)=>({rain:d.rain}),modelProvider:m=>m.startsWith('ICON')?'DWD':m==='IFS'?'ECMWF':'NOAA',modelAgeLimit:()=>12,HOUR_MS:hour});
 const freshStart=source.indexOf('// Fresh snowfall is an interval accumulation'),freshEnd=source.indexOf('function forecastPeriod(',freshStart);
 assert.ok(freshStart>=0&&freshEnd>freshStart);
-const snowApi=vm.runInContext(source.slice(freshStart,freshEnd)+'\n({newSnowInterval,periodNewSnow,periodNewSnowBounds,snowfallText,forecastPrecipText,forecastPrecipAmounts,hourlyNewSnowWindow,hourlySnowBoundsWindow,quantityRange})',context);
+const snowApi=vm.runInContext(source.slice(freshStart,freshEnd)+'\n({newSnowInterval,periodNewSnow,periodNewSnowBounds,snowfallText,forecastPrecipText,forecastPrecipAmounts,hourlyNewSnowWindow,hourlySnowBoundsWindow,quantityRange,forecastAmountText,forecastSnowAmountText})',context);
 const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-8,`${a} != ${b}`);
 const snowData={},snowFrame=(i,values={})=>({d:snowData,hour:i,time:i*hour,values:{temp2:0,snowdepth:30,...values}});
 const interval=(i,before,frame,amount=1)=>({start:i*hour,end:(i+1)*hour,hours:1,before,frame,amount});
@@ -31,11 +31,21 @@ assert.ok(Number.isNaN(snowApi.newSnowInterval(interval(0,snowFrame(0),snowFrame
 close(snowApi.newSnowInterval(interval(0,snowFrame(0,{snowGspTotal:0,snowConTotal:0}),snowFrame(1,{snowGspTotal:1,snowConTotal:1,ww:68}),3)),1.4);
 const coarse={start:0,end:3*hour,hours:3,before:snowFrame(0,{snowWaterTotal:0}),frame:snowFrame(3,{snowWaterTotal:3}),amount:3};
 close(snowApi.periodNewSnow({start:hour,end:2*hour,nativeIntervals:[coarse]}),.7);
-assert.match(snowApi.forecastPrecipText({rain:1,newSnow:.7,weather:{icon:'21_schnee_2'}},'',true),/0–1 cm.*Neuschnee/);
+assert.match(snowApi.forecastPrecipText({rain:1,newSnow:.7,weather:{icon:'21_schnee_2'}},'',true),/0,5–1 cm.*Neuschnee/);
 assert.equal(snowApi.forecastPrecipText({rain:1,newSnow:0,weather:{icon:'11_regen_1'}}),'1–2 mm');
-assert.equal(snowApi.forecastPrecipText({rain:1,newSnow:NaN,weather:{icon:'21_schnee_2'}}),'0–2 cm Neuschnee');
+assert.equal(snowApi.forecastPrecipText({rain:1,newSnow:NaN,weather:{icon:'21_schnee_2'}}),'Menge unsicher Neuschnee');
 assert.equal(snowApi.forecastPrecipText({rain:NaN,newSnow:NaN,weather:{icon:'21_schnee_2'}}),'Menge unklar Neuschnee');
 for(const [v,text] of [[0,'0 mm'],[.2,'0–1 mm'],[1.4,'1–2 mm'],[4.1,'2–5 mm'],[9.4,'5–10 mm'],[12,'10–20 mm'],[28,'20–50 mm'],[72,'50–100 mm']])assert.equal(snowApi.quantityRange(v),text);
+const displayCases=[[0,'0'],[.0001,'0–0,5'],[.49999,'0–0,5'],[.5,'0,5–1'],[.99999,'0,5–1'],[1,'1–2'],[2,'2–5'],[5,'5–10'],[10,'10–20'],[20,'20–50'],[50,'50–100'],[100,'100–200'],[150,'100–200'],[200,'200–500'],[300,'200–500'],[500,'200–500'],[500.0001,'&gt;500']];
+for(const [v,display] of displayCases){
+ assert.equal(snowApi.forecastAmountText(v),display+' mm');
+ assert.equal(snowApi.forecastSnowAmountText([v,v]),display+' cm');
+}
+for(const v of [NaN,-.001,Infinity,null,'2'])assert.equal(snowApi.forecastAmountText(v),'Menge unklar');
+assert.equal(snowApi.forecastSnowAmountText([2,20]),'Menge unsicher');
+assert.equal(snowApi.forecastSnowAmountText([5.1,9.9]),'5–10 cm · unsicher');
+assert.equal(snowApi.forecastSnowAmountText([0,.1]),'0–0,5 cm · unsicher');
+assert.equal(snowApi.forecastSnowAmountText([2,1]),'Menge unklar');
 const mixedInterval=interval(0,snowFrame(0),snowFrame(1,{ww:68}),1);
 const uncertain={start:0,end:hour,rain:1,nativeIntervals:[mixedInterval]};
 assert.deepEqual(Array.from(snowApi.periodNewSnowBounds(uncertain)),[0,1.6]);
@@ -143,7 +153,7 @@ console.log('PASS: hourly wet duration, coarse/missing data, blended duration, h
  assert.match(api.forecastTemperature(4,'low',false,'Nachtminimum'),/Nachtminimum: 4 Grad/);
  const precip=snowApi.forecastPrecipAmounts;
  assert.equal(precip({rain:1.4,newSnow:0,weather:{icon:'11_regen_1'}},{withSnow:true}),'<span class="forecast-water-equivalent">Gesamt: 1–2 mm</span>');
- assert.equal(precip({rain:1.4,newSnow:.7,weather:{icon:'22_schneeregen'}},{withSnow:true}),'<span class="forecast-water-equivalent">Gesamt: 1–2 mm</span><span class="forecast-fresh-snow">Neuschnee: 0–1 cm</span>');
+ assert.equal(precip({rain:1.4,newSnow:.7,weather:{icon:'22_schneeregen'}},{withSnow:true}),'<span class="forecast-water-equivalent">Gesamt: 1–2 mm</span><span class="forecast-fresh-snow">Neuschnee: 0,5–1 cm</span>');
  assert.match(precip({rain:NaN,newSnow:NaN,weather:{icon:'22_schneeregen'}},{withSnow:true}),/Gesamt: Menge unklar.*Neuschnee: Menge unklar/);
  assert.doesNotMatch(precip({rain:1.4,newSnow:0,weather:{icon:'66_gefrierender_nebel'}},{withSnow:true}),/Neuschnee/);
  console.log('PASS: identical/rounded/inverted/missing day bounds and separate equivalent vs. depth');
