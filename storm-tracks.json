@@ -1,1 +1,1 @@
-{"schema":1,"generated":1797127260,"observed":1797126900,"source":"DWD KONRAD3D","cells":[],"radarSites":17,"missingRadarSites":[]}
+{"schema":1,"generated":1797127553,"observed":1797127200,"source":"DWD KONRAD3D","cells":[],"radarSites":17,"missingRadarSites":["fbg"]}
