@@ -1319,6 +1319,12 @@ const coreForecastModels=['ICON-D2','ICON-EU','IFS','GFS'];
 const forecastPriority=[...coreForecastModels,'AIFS','AIFS-ENS Control'];
 const longForecastPriority=['IFS','AIFS','AIFS-ENS Control','GFS','ICON-EU','ICON-D2'];
 function forecastLeadPriority(model,at,now){return (at-now>=120*HOUR_MS?longForecastPriority:forecastPriority).indexOf(model);}
+// This is an Ortsprognose selection rule, not a change to the warning-model blend
+// or the observation and radar overrides. Existing admission limits still apply.
+function localPrimaryD2(d,end,now){
+ const run=Date.parse(d.run);
+ return d.model==='ICON-D2'&&end<=now+48*HOUR_MS&&run<=now&&now-run<=modelAgeLimit(d.model)*HOUR_MS;
+}
 const modelProvider=model=>model==='IFS'||model.startsWith('AIFS')?'ECMWF':model==='GFS'?'NOAA':'DWD';
 const modelMax=model=>model==='ICON-D2'?48:model==='ICON-D2-RUC'?27:model==='ICON-EU'?120:model.startsWith('AIFS')?360:240;
 const modelAgeLimit=model=>model==='ICON-D2-RUC'?6:modelProvider(model)==='DWD'?18:36;
@@ -2771,9 +2777,10 @@ function forecastPeriod(point,start,now,end=start+6*HOUR_MS,preferred=null,exact
  const nativeCoverage=d=>{const run=Date.parse(d.run),step=d.hours[1],lo=Math.floor((start-run)/HOUR_MS/step)*step,hi=Math.ceil((end-run)/HOUR_MS/step)*step;return (end<=now||now-run<=modelAgeLimit(d.model)*HOUR_MS)&&d.hours.filter(h=>h>=lo&&h<=hi).every(h=>Number.isFinite(nativeTemperatureValue(d,point,h,'temp2'))&&nativeTemperatureValue(d,point,h,'temp2')!==null);};
  // Keep the local model hierarchy ahead of global resolution. Only fresh
  // forecast cycles may outrank an archive; D2/EU are preferred for 0–48 h.
- candidates.sort((a,b)=>{const fresh=d=>end<=now||now-Date.parse(d.run)<=(d.model==='ICON-D2'?6:d.model==='ICON-EU'?12:modelAgeLimit(d.model))*HOUR_MS;return Number(fresh(b))-Number(fresh(a))||forecastLeadPriority(a.model,start,now)-forecastLeadPriority(b.model,start,now)||Number(nativeCoverage(b))-Number(nativeCoverage(a))||Date.parse(b.run)-Date.parse(a.run)||a.hours[1]-b.hours[1]});
+ candidates.sort((a,b)=>{const fresh=d=>end<=now||now-Date.parse(d.run)<=(d.model==='ICON-D2'?6:d.model==='ICON-EU'?12:modelAgeLimit(d.model))*HOUR_MS;return Number(localPrimaryD2(b,end,now))-Number(localPrimaryD2(a,end,now))||Number(fresh(b))-Number(fresh(a))||forecastLeadPriority(a.model,start,now)-forecastLeadPriority(b.model,start,now)||Number(nativeCoverage(b))-Number(nativeCoverage(a))||Date.parse(b.run)-Date.parse(a.run)||a.hours[1]-b.hours[1]});
  let fallback=null;
  for(const d of candidates){
+  if(fallback&&localPrimaryD2(fallback.data,end,now)&&d.model!=='ICON-D2')return fallback;
   const run=Date.parse(d.run),a=(start-run)/HOUR_MS,b=(end-run)/HOUR_MS,step=d.hours[1];
   const first=frameAt(d,point,start),last=frameAt(d,point,end);
   if(!first||!last)continue;
@@ -2804,8 +2811,11 @@ function forecastPeriod(point,start,now,end=start+6*HOUR_MS,preferred=null,exact
   const result={start,end,duration,rows,intervals,nativeIntervals,step,model:d.model,data:d,raster:temperatureRaster(d,point),temperatureNative:nativeComplete,originalLo,originalHi,originalMean,rainEstimated:intervals.some(r=>r.estimated),temperatureEstimated:step>1,extremaComplete,rain:intervals.length&&Math.abs(intervals.reduce((s,r)=>s+r.hours,0)-duration)<1e-6&&rain.every(Number.isFinite)?rain.reduce((a,b)=>a+b,0):NaN,mean:mean('temp2'),lo:Math.min(...minimum),hi:Math.max(...maximum),wind:mean('wind'),gust:extreme('gust',Math.max),slp:mean('slp'),cloud:mean('cloud'),snow:extreme('snowdepth',Math.max),representative:dailyWeatherFrame(native.slice(1))};
   result.weather=forecastIcon(intervals,result.rain,duration,result.cloud,isNightAt((start+end)/2,point));
   if(Number.isFinite(result.rain))return result;
+  // Try a second D2 run for missing rain, but do not replace valid D2
+  // temperature/phase with another family merely because that field is absent.
   fallback??=result;
  }
+ if(fallback&&localPrimaryD2(fallback.data,end,now))return fallback;
  // When a period crosses a model initialization, sum nonoverlapping amounts
  // from complete hourly intervals, never subtract totals from different runs.
  if(!preferred&&!exactHourly&&duration>1&&Number.isInteger(duration)){
@@ -2830,7 +2840,7 @@ function temperatureForecastAt(point,target,now){
  if(!point||!Number.isFinite(target)||!Number.isFinite(now))return {value:NaN,frame:null,source:'Keine Temperaturprognose'};
  const lead=target-now,candidates=forecastCandidates(target,target,now,point),members=[],families=new Set();
  const fresh=d=>now-Date.parse(d.run)<=(d.model==='ICON-D2'?6:d.model==='ICON-EU'?12:modelAgeLimit(d.model))*HOUR_MS;
- candidates.sort((a,b)=>Number(fresh(b))-Number(fresh(a))||forecastLeadPriority(a.model,target,now)-forecastLeadPriority(b.model,target,now)||Date.parse(b.run)-Date.parse(a.run)||Number(!!b.pointNative)-Number(!!a.pointNative)||a.hours[1]-b.hours[1]);
+ candidates.sort((a,b)=>Number(localPrimaryD2(b,target,now))-Number(localPrimaryD2(a,target,now))||Number(fresh(b))-Number(fresh(a))||forecastLeadPriority(a.model,target,now)-forecastLeadPriority(b.model,target,now)||Date.parse(b.run)-Date.parse(a.run)||Number(!!b.pointNative)-Number(!!a.pointNative)||a.hours[1]-b.hours[1]);
  // A regional run that is still within its accepted age limit is preferable
  // to a coarse fallback when fresh regional input exists. Never average
  // different runs of the same model family as independent evidence.
@@ -2845,7 +2855,9 @@ function temperatureForecastAt(point,target,now){
  return {value:members.reduce((sum,m)=>sum+m.value,0)/members.length,frame:members[0].frame,frames:members.map(m=>m.frame),source:members.map(m=>m.source).join(' + '),blended:true};
 }
 function localPrecipitationHour(point,start,now,block=null,current=null){
- const end=start+HOUR_MS,exact=point?forecastPeriod(point,start,now,end,null,true):null,p=Number.isFinite(exact?.rain)?exact:point?forecastPeriod(point,start,now,end):block;
+ const end=start+HOUR_MS,exact=point?forecastPeriod(point,start,now,end,null,true):null;
+ const regional=point&&end<=now+48*HOUR_MS&&exact?.model!=='ICON-D2'?forecastPeriod(point,start,now,end):null;
+ const p=regional?.model==='ICON-D2'?regional:exact?.model==='ICON-D2'||Number.isFinite(exact?.rain)?exact:regional||(point?forecastPeriod(point,start,now,end):block);
  const f=p?.data?frameAt(p.data,point,end):p?.rows?.at(-1)||null,modelRain=p?.step===1&&Number.isFinite(p.rain)?p.rain:NaN;
  const coarse=p?.nativeIntervals?.find(r=>start>=r.start&&end<=r.end),model=Number.isFinite(modelRain)?modelRain:NaN;
  const rv=radarForecastRows(radarNowcastData,point,now),segments=[];let cursor=start;
