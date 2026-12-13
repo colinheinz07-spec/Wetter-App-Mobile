@@ -77,3 +77,34 @@ assert.equal(vm.runInContext('forecastCalendarLow(day,previous)',ctx).lo,-3,'lat
 assert.match(source,/if\(i>0\)Object\.assign\(d,forecastCalendarLow\(d,days\[i-1\]\)\)/);
 assert.match(source,/if\(index===0\)return day\.night\.lo/);
 console.log('PASS: calendar forecast minimum vs night minimum, midnight, missing hours and DST');
+
+// A later source packet with no previous rows cannot erase already
+// assimilated, same-local-day observations. A direct sample can refine a
+// spatial estimate, not the other way around.
+vm.runInContext(clip('function displayedSectionTemperature(', 'function hourlyForecast('),ctx);
+const near={start:t('05:00'),end:t('11:00'),temperatureHours:[
+ {end:t('08:01'),temperature:-9,forecast:true},
+ {end:t('08:04'),temperature:-3,observed:true},
+ {end:t('08:05'),temperature:-2.999,observed:true}
+]};
+const target=t('08:00');
+const display=p=>vm.runInContext('displayedSectionTemperature(p,target)',Object.assign(ctx,{p,target}));
+assert.equal(display(near).temperature,-3);
+assert.equal(display(near).nearby,true);
+assert.equal(display({...near,temperatureHours:[near.temperatureHours[0]]}),null,'no nearby forecast as a past value');
+assert.equal(display({...near,temperatureHours:[{end:target,temperature:-2.1,forecast:true}]}).temperature,-2.1,'exact future forecast retained');
+assert.equal(display({...near,temperatureHours:[{end:target+360000,temperature:-3,observed:true}]}),null,'no stale 09:00 proxy');
+observed.push({time:t('08:04'),temperature:-3,kind:'estimate'},{time:t('15:55'),temperature:2.99,kind:'direct'});
+clear();persisted={};assert.equal(ext(t('22:30')).hi,2.99);
+observed.splice(0);clear();assert.equal(ext(t('22:31')).hi,2.99,'reload after absent station data keeps persisted same-day record');
+observed.push({time:t('08:04'),temperature:-2.125,kind:'direct'});
+assert.equal(ext(t('22:32')).lo,-2.125,'late direct station data refine same-time spatial estimates');
+observed.splice(0);observed.push({time:t('08:04'),temperature:-15,kind:'estimate'});
+assert.equal(ext(t('22:33')).lo,-2.125,'new estimate cannot replace retained same-time station data');
+day.start=end;day.end=end+24*HOUR_MS;clear();
+assert.equal(ext(end+180000).observedCount,0,'records are partitioned by local day and location');
+console.log('PASS: day section temperatures preserve observed history across reload, accept better evidence, mark off-clock proxies');
+const bracket={...near,temperatureHours:[{end:target-12*60000,temperature:-4,observed:true},{end:target+18*60000,temperature:-1,estimated:true}]};
+assert.equal(display(bracket).interpolated,true);
+assert.equal(display(bracket).temperature,-2.8);
+assert.equal(display({...bracket,temperatureHours:[bracket.temperatureHours[0],{...bracket.temperatureHours[1],forecast:true,estimated:false}]}),null);
