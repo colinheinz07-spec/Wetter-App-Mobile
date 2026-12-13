@@ -115,3 +115,4 @@ assert.equal(eveningResult(evening,[{end:t('20:00'),temperature:-9}]),-4,'closed
 assert.equal(eveningResult({...evening,temperatureStatus:null},[{end:t('16:00'),temperature:-11},{end:t('17:00'),temperature:-5},{end:t('20:00'),temperature:1},{end:t('22:00'),temperature:-3},{end:end,temperature:-20}]),-5,'forecast uses evening minimum including 18:00 but excluding next midnight');
 assert.ok(Number.isNaN(eveningResult({...evening,lo:NaN},[])),'missing evening remains unknown');
 assert.match(source,/Abendminimum/);
+assert.ok(Object.keys(JSON.parse(persisted['weather-daily-temperature-v3'])).every(k=>k.endsWith('/'+end)),'old local day is pruned from storage');

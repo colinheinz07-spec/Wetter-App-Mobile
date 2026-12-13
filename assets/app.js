@@ -3014,8 +3014,9 @@ function retainsRadarQuality(next,previous){
 function retainClosedRadarAmounts(day,point,now){
  const storage='weather-daily-radar-sections-v2',key=pointKey(point)+'/'+day.start;
  let saved={};try{saved=JSON.parse(localStorage.getItem(storage)||'{}')||{};}catch{}
+ const previousKeys=Object.keys(saved).length;
  saved=Object.fromEntries(Object.entries(saved).filter(([k,v])=>k.endsWith('/'+day.start)&&Array.isArray(v)).slice(-15));
- const records=saved[key]||[];let changed=false;
+ const records=saved[key]||[];let changed=Object.keys(saved).length!==previousKeys;
  const revision=globalThis.WeatherObservation?.radar?.generated;
  for(const [index,p] of day.periods.entries()){
   if(p.end>now)continue;
@@ -3031,7 +3032,7 @@ function retainClosedRadarAmounts(day,point,now){
   }else if(valid)p.rain=previous.rain;
   else p.rain=NaN;
  }
- if(changed)try{localStorage.setItem(storage,JSON.stringify({...saved,[key]:records}));}catch{}
+ if(changed)try{localStorage.setItem(storage,JSON.stringify(records.length?{...saved,[key]:records}:saved));}catch{}
  day.rain=day.periods.every(p=>Number.isFinite(p.rain))?day.periods.reduce((sum,p)=>sum+p.rain,0):NaN;
 }
 function forecastDay(point,start,now,boundaries=[0,6,12,18,24].map(h=>start+h*HOUR_MS),current=null){
@@ -3049,7 +3050,8 @@ const dailyTemperatureLedger=new Map();
 const temperatureHistoryKinds=new Set(['direct','observation','analysis','estimate']);
 const validTemperatureHistory=(row,start,end,now)=>temperatureHistoryKinds.has(row?.kind)&&Number.isFinite(row.temperature)&&Number.isFinite(row.time)&&row.time>=start&&row.time<end&&row.time<=now;
 function dailyTemperatureRecord(point,day,now,sample=null){
- const key=pointKey(point)+'/'+day.start,storageKey='weather-daily-temperature-v3';
+ const daySuffix='/'+day.start,key=pointKey(point)+daySuffix,storageKey='weather-daily-temperature-v3';
+ for(const k of dailyTemperatureLedger.keys())if(!k.endsWith(daySuffix))dailyTemperatureLedger.delete(k);
  if(!dailyTemperatureLedger.has(key)){
   let stored={};try{stored=JSON.parse(localStorage.getItem(storageKey)||'{}')||{}}catch{}
   for(const [k,v] of Object.entries(stored))if(k.endsWith('/'+day.start)&&Array.isArray(v?.samples))dailyTemperatureLedger.set(k,{samples:v.samples.filter(x=>validTemperatureHistory(x,day.start,day.end,now)).slice(-600)});
