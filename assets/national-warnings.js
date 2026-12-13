@@ -4,7 +4,7 @@
 const ROOT='https://raw.githubusercontent.com/colinheinz07-spec/Wetter-App/';
 const MOBILE_ROOT='https://raw.githubusercontent.com/colinheinz07-spec/Wetter-App-Mobile/';
 const TYPES={frost:'Luftfrost',wind:'Wind / Sturm',heat:'Hitze',fog:'Nebel',fogpotential:'Nebelpotenzial',snow:'Schneefall',ice:'Glättegefahr',rain:'Starkregen',durationrain:'Dauerregen',storm:'Gewitter',stormwind:'Gewitterböen-Potenzial',stormrain:'Konvektiver Starkregen',hail:'Hagelpotenzial',rotation:'Rotationspotenzial (STP)'};
-const RADAR_ONLY={mixed:'Intensiver Mischniederschlag',precip:'Intensiver Niederschlag (Art unklar)'};
+const RADAR_ONLY={mixed:'Intensiver Mischniederschlag'};
 const OPTIONAL=['stormwind','stormrain','hail','rotation','durationrain','fogpotential'];
 const METRICS={frost:['°C',0,'Lufttemperatur'],heat:['°C',0,'Lufttemperatur'],wind:['km/h',0,'Böen'],stormwind:['km/h',0,'Böen'],fog:['m',0,'Sichtweite'],snow:['cm',0,'Neuschnee (geschätzt)'],rain:['l/m²',0,'Niederschlagssumme'],freezing:['l/m²',0,'Niederschlagssumme'],durationrain:['l/m²',0,'Niederschlagssumme'],stormrain:['l/m²',0,'Niederschlagssumme'],hail:['cm',1,'Potenzielle Hagelgröße']};
 const ACCUMULATED=new Set(['snow','rain','freezing','durationrain','stormrain']);
@@ -167,11 +167,6 @@ const HAZARD_NAMES=Object.freeze({
   "Intensiver Mischniederschlag",
   "Starker Mischniederschlag",
   "Sehr starker Mischniederschlag"
- ],
- "precip": [
-  "Intensiver Niederschlag (Art unklar)",
-  "Starker Niederschlag (Art unklar)",
-  "Sehr starker Niederschlag (Art unklar)"
  ]
 });
 function hazardTitle(kind,level){return HAZARD_NAMES[kind]?.[level-1]||TYPES[kind]||RADAR_ONLY[kind]||'Wettergefahr'}
@@ -238,7 +233,7 @@ function pickPeriods(d,t,window){if(!d)return [];if(window==='now')return d.peri
 function radarKind(code){return code===2||code===3?'rain':code===4||code===5?'freezing':code===7?'snow':code===6?'mixed':code===9||code===10?'hail':'precip'}
 // A time-matched HymecNG freezing-phase classification is a glatteis signal even at trace rates.
 // Not proof that every road surface is icy; missing or unclassified phase cannot create this signal.
-function radarHazards(rate,phase){if(!Number.isFinite(rate)||rate<=0)return [];const kind=radarKind(phase);if(kind==='freezing')return [{kind:'ice',level:2}];const level=rate>=60?3:rate>=30?2:rate>=15?1:0;return level?[{kind,level}]:[]}
+function radarHazards(rate,phase){if(!Number.isFinite(rate)||rate<=0)return [];const kind=radarKind(phase);if(kind==='precip')return [];if(kind==='freezing')return [{kind:'ice',level:2}];const level=rate>=60?3:rate>=30?2:rate>=15?1:0;return level?[{kind,level}]:[]}
 // Give a time-matched freezing radar signal one place in the active point
 // detail: enrich an overlapping ice forecast, otherwise show it on its own.
 function radarIceForecastIndex(events,t){
