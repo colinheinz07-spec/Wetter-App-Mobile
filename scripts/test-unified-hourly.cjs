@@ -76,3 +76,36 @@ console.log('PASS: shared current/hourly values; night through 06:00; daytime ma
 }
 
 {const a=source.indexOf('function forecastCandidates('),b=source.indexOf('// Fresh snowfall',a),now=Date.parse('2026-11-29T10:00:00Z'),recent={model:'ICON-D2',run:new Date(now-3*hour).toISOString(),hours:[0,1,48]},stale={model:'ICON-D2',run:new Date(now-20*hour).toISOString(),hours:[0,1,48]},eu={model:'ICON-EU',run:new Date(now-8*hour).toISOString(),hours:[0,1,120]};const ctx=vm.createContext({HOUR_MS:hour,forecastPriority:['ICON-D2','ICON-EU'],modelAgeLimit:()=>18,locationRuns:m=>m==='ICON-D2'?[stale,recent]:[eu]});const f=vm.runInContext(source.slice(a,b)+'\nforecastCandidates',ctx);for(const p of [[7.83,50.56],[13.4,52.52],[10.0,47.4],[8.5,53.6]]){assert.deepEqual(Array.from(f(now+hour,now+2*hour,now,p),d=>d.run),[recent.run,eu.run]);assert.equal(f(now+60*hour,now+61*hour,now,p)[0].model,'ICON-EU');}}
+
+// D2 takes precedence whenever accepted and covering the slot, not just
+// when younger than the old six-hour display preference. Test the actual
+// forecast selection, including the branch that handles a missing rain field.
+{
+ const now=Date.parse('2026-12-13T10:00:00Z'),start=now+hour,end=start+hour;
+ const make=(model,age,temp,rain,step=1)=>({model,run:new Date(now-age*hour).toISOString(),temp,rain,hours:Array.from({length:Math.floor((model==='ICON-D2'?48:120)/step)+1},(_,i)=>i*step)});
+ const d2=make('ICON-D2',8,2,.75),eu=make('ICON-EU',2,9,4),gfs=make('GFS',1,12,8),p=[12.92,50.83];
+ let runs=[d2,eu,gfs];
+ const ctx=vm.createContext({HOUR_MS:hour,forecastPriority:['ICON-D2','ICON-EU','GFS'],longForecastPriority:['GFS','ICON-EU','ICON-D2'],locationRuns:model=>runs.filter(d=>d.model===model),modelAgeLimit:model=>model==='GFS'?36:18,modelProvider:m=>m.startsWith('ICON')?'DWD':'NOAA',frameAt:(d,point,time)=>({d,point,time,hour:(time-Date.parse(d.run))/hour}),frameVal:(f,id)=>id==='temp2'?f.d.temp:id==='rainTotal'?f.d.rain*f.hour:0,nativeTemperatureValue:d=>d.temp,temperatureRaster:()=>'',dailyWeatherFrame:()=>null,forecastIcon:()=>({icon:'test'}),frameWeather:()=>({icon:'test'}),isNightAt:()=>false,radarForecastRows:()=>[],radarNowcastData:null,periodNewSnow:()=>0,periodNewSnowBounds:()=>[0,0],applyCurrentHour:h=>h});
+ const slice=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b,source.indexOf(a)+1));
+ const call=vm.runInContext(slice('function forecastLeadPriority(','const modelProvider=')+slice('function forecastCandidates(','// Fresh snowfall')+slice('function forecastPeriod(','// Observation-anchored short-range forecast')+'\n({forecastPeriod,temperatureForecastAt,localPrecipitationHour})',ctx);
+ for(const point of [p,[12.97,50.42],[9.99,53.55],[10.27,47.41],[13.4,52.52],[7.83,50.56]]){
+  assert.equal(call.forecastPeriod(point,start,now,end).model,'ICON-D2');
+  assert.equal(call.temperatureForecastAt(point,end,now).value,2);
+  assert.equal(call.localPrecipitationHour(point,start,now).rain,.75);
+ }
+ runs=[{...d2,rain:NaN},eu,gfs];
+ assert.ok(Number.isNaN(call.localPrecipitationHour(p,start,now).rain));
+ assert.equal(call.localPrecipitationHour(p,start,now).model,'ICON-D2');
+ runs=[make('ICON-D2',8,2,.75,3),eu,gfs];
+ assert.equal(call.localPrecipitationHour(p,start,now).model,'ICON-D2');
+ assert.ok(Number.isNaN(call.localPrecipitationHour(p,start,now).rain),'coarse amounts are not promoted to hourly');
+ runs=[{...d2,temp:NaN},eu,gfs];
+ assert.equal(call.forecastPeriod(p,start,now,end).model,'ICON-EU');
+ assert.equal(call.temperatureForecastAt(p,end,now).source,'ICON-EU');
+ runs=[make('ICON-D2',19,2,.75),eu,gfs];
+ assert.equal(call.forecastPeriod(p,start,now,end).model,'ICON-EU');
+ runs=[d2,eu,gfs];
+ assert.equal(call.forecastPeriod(p,now+49*hour,now,now+50*hour).model,'ICON-EU');
+ assert.equal(call.temperatureForecastAt(p,now+50*hour,now).blended,true);
+ console.log('PASS: valid D2 outranks other families within original limits, including coarse and missing-amount cases');
+}
