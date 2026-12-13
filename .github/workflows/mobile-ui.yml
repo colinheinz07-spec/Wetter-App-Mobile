@@ -23,6 +23,7 @@ on:
       - 'scripts/warning-event-spans.py'
       - 'scripts/test-warning-event-spans.py'
       - 'scripts/test-today-extremes.cjs'
+      - 'scripts/test-closed-radar-sections.cjs'
       - 'scripts/test-weather-provenance-contract.cjs'
       - 'scripts/test-civil-time-format.cjs'
       - 'scripts/test-single-location-render.cjs'
@@ -106,6 +107,8 @@ jobs:
       - run: node scripts/test-national-warnings.cjs
         if: success() || failure()
       - run: node scripts/test-today-extremes.cjs
+        if: success() || failure()
+      - run: node scripts/test-closed-radar-sections.cjs
         if: success() || failure()
       - run: node scripts/test-weather-provenance-contract.cjs
         if: success() || failure()
