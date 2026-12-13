@@ -108,3 +108,10 @@ const bracket={...near,temperatureHours:[{end:target-12*60000,temperature:-4,obs
 assert.equal(display(bracket).interpolated,true);
 assert.equal(display(bracket).temperature,-2.8);
 assert.equal(display({...bracket,temperatureHours:[bracket.temperatureHours[0],{...bracket.temperatureHours[1],forecast:true,estimated:false}]}),null);
+
+const evening={start:t('17:00'),end:end,lo:-4,temperatureStatus:{futureCount:0}};
+const eveningResult=(period,all)=>vm.runInContext('periodTemperature(period,3,{temperatureHours:all})',Object.assign(ctx,{period,all}));
+assert.equal(eveningResult(evening,[{end:t('20:00'),temperature:-9}]),-4,'closed evening uses retained observations rather than the replacement model');
+assert.equal(eveningResult({...evening,temperatureStatus:null},[{end:t('16:00'),temperature:-11},{end:t('17:00'),temperature:-5},{end:t('20:00'),temperature:1},{end:t('22:00'),temperature:-3},{end:end,temperature:-20}]),-5,'forecast uses evening minimum including 18:00 but excluding next midnight');
+assert.ok(Number.isNaN(eveningResult({...evening,lo:NaN},[])),'missing evening remains unknown');
+assert.match(source,/Abendminimum/);

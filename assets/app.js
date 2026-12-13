@@ -3161,13 +3161,20 @@ function displayedSectionTemperature(p,at){
 function periodTemperature(p,index,day){
  if(index===0)return day.night.lo;
  if(index===2)return p.hi;
- const hour=index===1?9:21,at=localBoundary(p.start,0,hour);
+ if(index===3){
+  if(p.temperatureStatus)return p.lo;
+  // A forecast hour's temperature is valid at its end instant. Use 18:00
+  // through just before midnight; midnight belongs to the next local day.
+  const values=(day.temperatureHours||p.temperatureHours||[]).filter(h=>h.end>=p.start&&h.end<p.end&&Number.isFinite(h.temperature)).map(h=>h.temperature);
+  return values.length?Math.min(...values):NaN;
+ }
+ const at=localBoundary(p.start,0,9);
  return displayedSectionTemperature(p,at)?.temperature??NaN;
 }
 function periodTemperatureLabel(index,p=null){
- const label=['Nachtminimum','09:00 Uhr','Nachmittagsmaximum','21:00 Uhr'][index];
+ const label=['Nachtminimum','09:00 Uhr','Nachmittagsmaximum','Abendminimum'][index];
  const v=p?.temperatureStatus;if(!v)return label+(index===1||index===3?' · Modell':'');
- const hour=index===1?9:index===3?21:null,display=hour===null?null:displayedSectionTemperature(p,localBoundary(p.start,0,hour));
+ const display=index===1?displayedSectionTemperature(p,localBoundary(p.start,0,9)):null;
  return (display?.nearby?label+' · Näherung '+localTime(display.end,{hour:'2-digit',minute:'2-digit'}):display?.interpolated?label+' · interpoliert':label)+(v.incomplete?' · Teilwerte':'')+(v.estimated?' · Analyse/Schätzung':'')+(v.futureCount?' · mit Restprognose':'');
 }
 function hourlyForecast(days,now,locationPoint=null,current=null){
