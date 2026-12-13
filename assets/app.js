@@ -2783,15 +2783,18 @@ function nativeForecastSnowDepth(r){
     !(r.hours>0)||!Number.isFinite(r.amount)||r.amount<0)return null;
  const increment=id=>{
   const a=frameVal(b,id),z=frameVal(f,id);
-  return a>=0&&z>=a?z-a:NaN;
+  // Missing support is distinct from a reset or invalid cumulative value.
+  if(a<0||z<0||a===Infinity||z===Infinity)return NaN;
+  if(!Number.isFinite(a)||!Number.isFinite(z))return null;
+  return z>=a?z-a:NaN;
  };
- const water=increment('snowWaterTotal'),parts=increment('snowGspTotal')+increment('snowConTotal');
- if(water>r.amount+.05||parts>r.amount+.05)return null;
- if(r.amount===0)return water>0||parts>0?null:[0,0];
- // A real native fresh-depth field is not currently delivered for these
- // model intervals. Native snowfall water can establish no snowfall, not cm.
- if((water===0||!Number.isFinite(water)&&parts===0)&&!(parts>0))return [0,0];
- return null;
+ const rain=increment('rainTotal'),water=increment('snowWaterTotal');
+ const gsp=increment('snowGspTotal'),con=increment('snowConTotal');
+ if(Number.isNaN(rain)||(rain!==null&&Math.abs(rain-r.amount)>.05)||
+    [water,gsp,con].some(v=>Number.isNaN(v)||v>0))return null;
+ // Dry intervals and a validated zero solid-water amount prove no new
+ // snow. Positive solid-water amount has no supported centimetre conversion.
+ return r.amount===0||water===0||(gsp===0&&con===0)?[0,0]:null;
 }
 function supportedForecastSnowBounds(p){
  if(!p||p.elapsedSection)return null;
