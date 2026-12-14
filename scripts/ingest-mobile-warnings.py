@@ -344,10 +344,7 @@ def load_model(name,branch,max_age,now,ends,require_complete=False):
     if not valid_manifest or now-run>max_age*3600:
         model_handoff_log(name,'model_stale' if valid_manifest else 'manifest_invalid',run=run,ageSeconds=now-run,limitSeconds=max_age*3600)
         raise ValueError('stale or invalid run')
-    idx,valid=grid_indices(g)
-    if name=='GFS' and branch=='gfs' and (g['step']!=.25 or not valid.all()):
-        raise ValueError('GFS fallback grid does not cover Germany')
-    targets=set(ends)|{e-shift for e in ends for shift in (10800,21600,32400,43200)}
+    idx,valid=grid_indices(g); targets=set(ends)|{e-shift for e in ends for shift in (10800,21600,32400,43200)}
     hourly_rain={e-shift for e in ends if e<=now+48*3600 for shift in (3600,7200)}
     hours={h for h in m['hours'] if run+h*3600 in targets|hourly_rain}
     def load(pair):
@@ -813,13 +810,12 @@ def load_warning_model(spec,now,ends):
     try:
         return load_model(name,branch,max_age,now,ends)
     except Exception as primary:
-        fallback={('IFS','ifs-de',24):'ifs-short-de',('GFS','gfs-de',24):'gfs'}.get(spec)
-        if fallback is None:
+        if spec!=('IFS','ifs-de',24):
             raise
         # Both products are the same family. Never vote twice or merge runs.
-        model_handoff_log(name,'fallback_attempt',branch=fallback,
+        model_handoff_log(name,'fallback_attempt',branch='ifs-short-de',
                           primaryFailure=type(primary).__name__)
-        return load_model(name,fallback,max_age,now,ends,require_complete=True)
+        return load_model(name,'ifs-short-de',max_age,now,ends,require_complete=True)
 
 def main():
     now=int(dt.datetime.now(dt.timezone.utc).timestamp());first=(now//10800+1)*10800;ends=list(range(first,now+96*3600+10800,10800))

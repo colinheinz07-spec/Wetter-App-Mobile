@@ -296,13 +296,3 @@ calls.clear()
 assert w.load_warning_model(('GFS','gfs-de',24),100,[10800])['branch']=='gfs-de'
 assert calls==[('GFS','gfs-de',24,False)]
 print('Four same-family fallback routing tests passed')
-
-def gfs_probe(name,branch,age,now,ends,require_complete=False):
-    calls.append((name,branch,age,require_complete))
-    if branch=='gfs-de': raise ValueError('stale')
-    return {'model':name,'branch':branch}
-w.load_model=gfs_probe
-calls.clear()
-assert w.load_warning_model(('GFS','gfs-de',24),100,[10800])=={'model':'GFS','branch':'gfs'}
-assert calls==[('GFS','gfs-de',24,False),('GFS','gfs',24,True)]
-print('GFS fallback preserves one family and fixed age gate')
