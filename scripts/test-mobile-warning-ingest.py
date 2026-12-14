@@ -277,3 +277,32 @@ def test(mode, expected, count=None):
   if o:assert len(o['fields'])==count and all(np.allclose(x,.2) for x in o['fields'].values())
 for case in [('unreadable','manifest_unreadable'),('invalid','manifest_invalid'),('future','manifest_invalid'),('stale','model_stale'),('at_limit','loaded_manifest_fields',2),('empty','no_eligible_fields',0),('failed','field_processing_failed',0),('partial','partial_field_processing',1),('success','loaded_manifest_fields',2)]:test(*case)
 print('9 model-handoff regressions passed, including unchanged exact 24h boundary and decoded values')
+
+w=load('ingest-mobile-warnings')
+calls=[]
+def baseline(name,branch,age,now,ends,require_complete=False):
+    calls.append((name,branch,age,require_complete))
+    if branch=='ifs-de' and missing: raise ValueError('stale')
+    if branch=='ifs-short-de' and short_missing: raise ValueError('partial')
+    return {'model':name,'branch':branch}
+w.load_model=baseline
+for missing,short_missing,expected in [(False,False,'ifs-de'),(True,False,'ifs-short-de'),(True,True,None)]:
+    calls.clear()
+    try: result=w.load_warning_model(('IFS','ifs-de',24),100,[10800])
+    except ValueError: result=None
+    assert (result and result['branch'])==expected
+    assert calls==[('IFS','ifs-de',24,False)]+([('IFS','ifs-short-de',24,True)] if missing else [])
+calls.clear()
+assert w.load_warning_model(('GFS','gfs-de',24),100,[10800])['branch']=='gfs-de'
+assert calls==[('GFS','gfs-de',24,False)]
+print('Four same-family fallback routing tests passed')
+
+def gfs_probe(name,branch,age,now,ends,require_complete=False):
+    calls.append((name,branch,age,require_complete))
+    if branch=='gfs-de': raise ValueError('stale')
+    return {'model':name,'branch':branch}
+w.load_model=gfs_probe
+calls.clear()
+assert w.load_warning_model(('GFS','gfs-de',24),100,[10800])=={'model':'GFS','branch':'gfs'}
+assert calls==[('GFS','gfs-de',24,False),('GFS','gfs',24,True)]
+print('GFS fallback preserves one family and fixed age gate')
