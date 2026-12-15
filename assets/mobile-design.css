@@ -67,8 +67,14 @@ a{color:var(--accent2)}
 .welcome-banner h2{font-size:clamp(17px,3.8vw,22px);line-height:1.25;letter-spacing:-.55px;margin:5px 0}
 .welcome-banner p{color:var(--muted);font-size:12px;line-height:1.4}
 .welcome-date{color:var(--accent2);font-size:11px;text-align:right;max-width:108px;font-weight:650;flex-shrink:0}
-.quick-location{align-items:center}
-.quick-location button{min-height:38px}
+.quick-location{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:center}
+.quick-location button{min-height:40px;padding-inline:5px}
+.quick-location .favorites-panel,.quick-location .geo-status{grid-column:1/-1}
+.favorites-panel{min-width:0;padding:7px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.favorites-panel .quick-places{display:flex}
+.favorites-panel .quick-places:empty{display:none}
+#favorites-toggle[aria-expanded=true]{color:var(--accent2);background:var(--surface2);border-color:var(--accent)}
+#favorites-toggle[aria-expanded=true] span{display:inline-block;transform:rotate(180deg)}
 .quick-location #current-gps,.quick-location #favorite-current{
   border-radius:12px;
   border-color:var(--line);
