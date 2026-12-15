@@ -37,7 +37,10 @@ const {pathToFileURL}=require('node:url');
    assert.equal(await page.locator('#period-details').count(),1);
    await page.locator('[data-close-period]').click();
    assert.equal(await page.locator('#period-details').count(),0);
-   await page.locator('.day-open').evaluate(n=>{if(n.scrollWidth>n.clientWidth+1)throw Error('Day period grid overflows')});
+   for(const selector of ['.day-open','.day-open .period-grid','.day-open .hour-detail']){
+    const overflow=await page.locator(selector).evaluate(n=>({width:n.clientWidth,scroll:n.scrollWidth,children:[...n.querySelectorAll('*')].filter(el=>el.clientWidth>0&&el.scrollWidth>el.clientWidth+1).slice(0,6).map(el=>[el.className?.baseVal||el.className,el.textContent?.slice(0,80),el.clientWidth,el.scrollWidth])}));
+    assert.ok(overflow.scroll<=overflow.width+1,selector+' overflows at '+viewport.width+' px: '+JSON.stringify(overflow));
+   }
    assert.equal(await page.locator('.home-risk-day').count(),3);
    assert.match(await page.locator('.home-risk').innerText(),/Datenabdeckung je Gefahr unterschiedlich. Keine Entwarnung./);
    assert.equal(await page.locator('#page-weather .model-comparison').count(),0);
