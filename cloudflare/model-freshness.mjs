@@ -186,3 +186,88 @@ export async function recoverModels({now,scheduledMs,status,dispatch,reserve,aut
   return {name:w.name,result:'recovery_dispatched',slot:new Date(slot).toISOString()};
  }));
 }
+
+// Native imports use their existing GitHub lanes. The backstop adds at most
+// one attempt for a product/cycle, not a second wide matrix or any heat-up job.
+const nativeSpecs = [
+ ['icon-d2',3,2],['icon-eu',6,3],['ifs',12,10],['ifs-short',12,8,6],
+ ['gfs',6,5],['aifs',6,4],['aifs-ens-control',6,5],
+ ['icon-d2-de',3,2],['icon-eu-de',6,3],['ifs-de',12,10],
+ ['ifs-short-de',12,8,6],['gfs-de',6,6]
+];
+const nativeWorkflow='native-maps.yml';
+export function nativeRecoveryTarget(scheduledMs){
+ if(!Number.isSafeInteger(scheduledMs)||scheduledMs<0||scheduledMs%TICK)return null;
+ const n=Math.floor(scheduledMs/TICK);
+ const [product,cadence,lag,offset=0]=nativeSpecs[n%nativeSpecs.length];
+ const cycle=(Math.floor((scheduledMs-(lag+offset)*HOUR)/(cadence*HOUR))*cadence+offset)*HOUR;
+ const sources=MODEL_WORKFLOWS.find(w=>w.name===nativeWorkflow).sources.filter(
+  s=>s.path.startsWith('generated-native-'+product+'/'));
+ return {product,cycle,sources};
+}
+function sourcePaths(product,cycle){
+ const iso=new Date(cycle).toISOString(),d=iso.slice(0,10).replaceAll('-',''),h=iso.slice(11,13),
+  model=product.replace(/-de$/,'');
+ if(model.startsWith('icon-')){
+  const lead=model==='icon-eu'?120:48;
+  return ['https://opendata.dwd.de/weather/nwp/v1/m/'+model+'/p/T_2M/r/'+
+   encodeURIComponent(iso.slice(0,13)+':00')+'/s/PT'+String(lead).padStart(3,'0')+'H00M.grib2'];
+ }
+ if(model==='gfs'){
+  const lead=product.endsWith('-de')?384:240;
+  return ['https://noaa-gfs-bdp-pds.s3.amazonaws.com/gfs.'+d+'/'+h+
+   '/atmos/gfs.t'+h+'z.pgrb2.0p25.f'+lead+'.idx'];
+ }
+ const paths=[];
+ if(model.startsWith('ifs')){
+  const lead=model==='ifs-short'?90:product.endsWith('-de')?360:240;
+  const root=d+'/'+h+'z/ifs/0p1/oper/'+d+h+'0000-'+lead+'h-oper-fc-';
+  for(const field of ['sfc','pl'])paths.push([
+    'https://data.ecmwf.int/forecasts/'+root+field+'.index',
+    'https://storage.googleapis.com/ecmwf-open-data/'+root+field+'.index']);
+ }else{
+  const ensemble=model==='aifs-ens-control',folder=ensemble?'aifs-ens':'aifs-single',
+    stream=ensemble?'enfo':'oper', type=ensemble?'cf':'fc';
+  paths.push(['https://data.ecmwf.int/forecasts/'+d+'/'+h+'z/'+folder+'/0p25/'+stream+'/'+
+    d+h+'0000-360h-'+stream+'-'+type+'.index']);
+ }
+ return paths;
+}
+export async function recoverNativeProduct({now,scheduledMs,status,dispatch,reserve,authorize,fetcher=fetch}){
+ const target=nativeRecoveryTarget(scheduledMs);
+ if(!target||!timelyTick(scheduledMs,now))return {result:'not_due'};
+ const {product,cycle,sources}=target, out=result=>({product,result,expectedRun:new Date(cycle).toISOString()});
+ if(!sources.length||typeof reserve!=='function'||typeof authorize!=='function')return out('unavailable');
+ const check=async()=>{
+  const rows=await Promise.all(sources.map(s=>inspectModelProduct(s,now,fetcher)));
+  if(rows.some(r=>r.state==='unavailable'))return 'unknown_manifest';
+  if(rows.every(r=>Date.parse(r.run)>=cycle))return 'already_published';
+  if(rows.some(r=>now-cycle>=r.maxHours*HOUR-HOUR))return 'cycle_too_old';
+  return null;
+ };
+ let skip=await check();if(skip)return out(skip);
+ const probes=await Promise.all(sourcePaths(product,cycle).map(async (urls)=>{
+  for(const url of Array.isArray(urls)?urls:[urls]){
+   try{
+    const r=await fetcher(url,{method:'HEAD',cache:'no-store',signal:timeout()});
+    if(r.status===200)return true;
+    if(![408,500,502,503,504].includes(r.status))return false;
+   }catch{}
+  }
+  return false;
+ }));
+ if(!probes.every(Boolean))return out('source_not_ready');
+ const active=async refresh=>{
+  const runs=await status(nativeWorkflow,{supplemental:true,refresh});
+  if(!Array.isArray(runs)||runs.some(r=>!r||(!activeStatuses.has(r.status)&&r.status!=='completed')))return 'unknown_history';
+  // This suppresses only redundant recovery dispatches; normal workflows remain independent.
+  return runs.some(r=>activeStatuses.has(r.status)&&r.event!=='pull_request')?'workflow_running':authorize(scheduledMs,nativeWorkflow);
+ };
+ skip=await active(false);if(skip)return out(skip);
+ const claimed=await reserve(nativeWorkflow+'/'+product,cycle);
+ if(claimed!==true)return out(claimed===false?'already_claimed':'lock_unavailable');
+ skip=await active(true);if(skip)return out(skip);
+ skip=await check()||authorize(scheduledMs,nativeWorkflow);if(skip)return out(skip);
+ await dispatch(nativeWorkflow,product);
+ return out('recovery_dispatched');
+}
