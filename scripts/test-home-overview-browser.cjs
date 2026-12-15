@@ -22,6 +22,25 @@ const {pathToFileURL}=require('node:url');
    assert.ok(boxes.every((b,i)=>!i||b>boxes[i-1]),'requested visual order on phone and desktop');
    assert.equal(await page.locator('#home-map-radar').getAttribute('width'),'720');
    assert.equal(await page.locator('.forecast [data-day]').count(),14);
+   assert.equal(await page.locator('.hourly [data-hour]').count(),24);
+   assert.equal(await page.locator('.hourly .hour-probability').count(),24);
+   assert.equal(await page.locator('.hourly .hour-wind').count(),24);
+   await page.locator('.hourly [data-hour="1"]').click();
+   assert.equal(await page.locator('.hourly [data-hour="1"]').getAttribute('aria-pressed'),'true');
+   assert.equal(await page.locator('.hourly [data-hour="0"]').getAttribute('aria-pressed'),'false');
+   assert.match(await page.locator('#hour-detail').innerText(),/Niederschlagswahrscheinlichkeit/);
+   if(!await page.locator('.day-open').count())await page.locator('[data-day="0"]').click();
+   assert.equal(await page.locator('.day-open [data-period]').count(),4);
+   assert.equal(await page.locator('.day-open .period-condition').count(),4);
+   assert.equal(await page.locator('.day-open .period-toggle strong').count(),0);
+   await page.locator('[data-period="0"]').click();
+   assert.equal(await page.locator('#period-details').count(),1);
+   await page.locator('[data-close-period]').click();
+   assert.equal(await page.locator('#period-details').count(),0);
+   for(const selector of ['.day-open','.day-open .period-grid','.day-open .hour-detail']){
+    const overflow=await page.locator(selector).evaluate(n=>({width:n.clientWidth,scroll:n.scrollWidth,children:[...n.querySelectorAll('*')].filter(el=>el.clientWidth>0&&el.scrollWidth>el.clientWidth+1).slice(0,6).map(el=>[el.className?.baseVal||el.className,el.textContent?.slice(0,80),el.clientWidth,el.scrollWidth])}));
+    assert.ok(overflow.scroll<=overflow.width+1,selector+' overflows at '+viewport.width+' px: '+JSON.stringify(overflow));
+   }
    assert.equal(await page.locator('.home-risk-day').count(),3);
    assert.match(await page.locator('.home-risk').innerText(),/Datenabdeckung je Gefahr unterschiedlich. Keine Entwarnung./);
    assert.equal(await page.locator('#page-weather .model-comparison').count(),0);
