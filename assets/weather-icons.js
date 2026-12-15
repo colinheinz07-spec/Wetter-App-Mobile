@@ -97,7 +97,8 @@
   return `<g class="wx-flake" stroke="var(--wx-snow-${grade})" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="${axes.join(' ')}" stroke-width="${stroke}"/><path d="${branches.join(' ')}" stroke-width="${stroke*.85}"/></g>`;
  }
  const bolt=x=>`<path class="wx-bolt" fill="var(--wx-bolt)" stroke="var(--wx-sun-edge)" stroke-width="2.1" stroke-linejoin="round" transform="translate(${x-50} 0)" d="M48 56H65L54 71H66L37 94L46 76H34Z"/>`;
- const windsock=standalone=>`<g class="wx-windsock" transform="${standalone?'translate(18 12) scale(2.2)':'translate(71 25) scale(1.1)'}"><path d="M4 8V34" stroke="var(--wx-fog)" stroke-width="2.6" stroke-linecap="round"/><path d="M5 9L25 14L20 23L5 18Z" fill="var(--wx-wind)" stroke="var(--wx-wind-edge)" stroke-width="1.2"/><path d="M11 11L16 12L12 20L8 19ZM20 13L24 14L20 22L16 21Z" fill="#fff"/></g>`;
+ const windsock=(standalone,level=2,high=false)=>`<g class="wx-windsock" data-wind-level="${level}" transform="${standalone?'translate(18 12) scale(2.2)':high?'translate(71 5) scale(1.1)':'translate(71 25) scale(1.1)'}"><path d="M4 8V34" stroke="var(--wx-fog)" stroke-width="2.6" stroke-linecap="round"/><path class="wx-windsock-flag" d="M5 9L25 14L20 23L5 18Z" fill="${level===1?'#ffffff':'#d51f32'}" stroke="${level===1?'#536579':'#8c1523'}" stroke-width="1.6"/></g>`;
+ const warningTriangle=kind=>`<g class="wx-${kind}-warning"><path d="M79 58L97 91H61Z" fill="#ffffff" stroke="#d51f32" stroke-width="4" stroke-linejoin="round"/><path d="M79 69V79" stroke="#111111" stroke-width="4" stroke-linecap="round"/><circle cx="79" cy="85.5" r="2.2" fill="#111111"/></g>`;
  function layout(n,left,right,y,twoRows){
   const row=(count,cy)=>Array.from({length:count},(_,i)=>[left+(right-left)*(i+.5)/count,cy]);
   return twoRows?row(Math.ceil(n/2),65).concat(row(Math.floor(n/2),85)):row(n,y);
@@ -126,17 +127,22 @@
    out+=kind==='rain'?drop(x,cy,r,rainGrade):snow(x,cy,flakeR,Math.max(1,Math.min(5,grade)));
   });
   if(thunder)out+=bolt(count?25:50);
-  if(ice)out+='<g class="wx-ice-warning"><path d="M79 58L97 91H61Z" fill="#ffffff" stroke="#d51f32" stroke-width="4" stroke-linejoin="round"/><path d="M79 69V79" stroke="#111111" stroke-width="4" stroke-linecap="round"/><circle cx="79" cy="85.5" r="2.2" fill="#111111"/></g>';
-  if(wind)out=grade?withWind(out):out+windsock(true);
   return out;
  }
- function withWind(svg){return '<g transform="translate(0 10) scale(.74)">'+svg+'</g>'+windsock(false);}
- const icons=Object.fromEntries(recipes.map(recipe=>[recipe[0],{label:recipe[1],svg:artwork(recipe),wind:recipe[8]}]));
- function render(key,label='',tooltip='',wind=false){
+ function withWind(svg,level){return '<g transform="translate(0 10) scale(.74)">'+svg+'</g>'+windsock(false,level);}
+ const icons=Object.fromEntries(recipes.map(recipe=>[recipe[0],{label:recipe[1],base:artwork(recipe),wind:recipe[8],ice:recipe[10]}]));
+ function render(key,label='',tooltip='',windLevel,stormLevel=0){
   const icon=icons[key];
   if(!icon)return '';
+  const wind=windLevel===undefined?(icon.wind?2:0):Number.isInteger(windLevel)&&windLevel>=1&&windLevel<=5?windLevel:0;
+  const severe=Number.isInteger(stormLevel)&&stormLevel>=3&&stormLevel<=5;
+  const triangle=icon.ice?warningTriangle('ice'):severe?warningTriangle('storm'):'';
+  let svg=icon.base;
+  if(triangle&&(wind||!icon.ice))svg='<g transform="translate(0 13) scale(.66)">'+svg+'</g>'+triangle+(wind?windsock(false,wind,true):'');
+  else if(wind)svg=key==='37_sturm_symbol'?windsock(true,wind):withWind(svg,wind);
+  else svg+=triangle;
   const name=escape(label||icon.label),title=escape(tooltip||label||icon.label);
-  return `<svg class="weather-symbol" viewBox="0 0 100 100" role="img" aria-label="${name}" data-weather-icon="${key}" xmlns="http://www.w3.org/2000/svg"><title>${title}</title>${wind&&!icon.wind?withWind(icon.svg):icon.svg}</svg>`;
+  return `<svg class="weather-symbol" viewBox="0 0 100 100" role="img" aria-label="${name}" data-weather-icon="${key}" xmlns="http://www.w3.org/2000/svg"><title>${title}</title>${svg}</svg>`;
  }
  root.WeatherIcons=Object.freeze({render,keys:Object.freeze(Object.keys(icons))});
 })(globalThis);

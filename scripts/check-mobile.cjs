@@ -95,20 +95,41 @@ assert.equal(occurrences(freezingRain,'wx-ice-line'),0);
 assert.match(freezingRain,/class="wx-ice-warning"><path[^>]+fill="#ffffff" stroke="#d51f32"/);
 assert.match(freezingRain,/stroke="#111111"/);
 for(const key of ['01_sonnig','14_regen_4','28_schneeregen_1','33_gefrierender_regen','36_starkes_gewitter']){
- assert.equal(occurrences(render(key,'','',true),'wx-windsock'),1,key);
  assert.equal(occurrences(render(key),'wx-windsock'),0,key);
+ for(let level=1;level<=5;level++){
+  const svg=render(key,'','',level);
+  assert.equal(occurrences(svg,'wx-windsock-flag'),1,key);
+  assert.match(svg,new RegExp('class="wx-windsock-flag"[^>]+fill="'+(level===1?'#ffffff':'#d51f32')+'"'));
+  assert.match(svg,new RegExp('data-wind-level="'+level+'"'));
+ }
 }
-assert.equal(occurrences(render('67_schneegewitter_sturm','','',true),'wx-windsock'),1,'No duplicated windsock');
-const iconFn=source.slice(source.indexOf('function summaryWeatherIcon('),source.indexOf('async function fetchStationData('));
-const summary=require('node:vm').runInNewContext(iconFn+'\nsummaryWeatherIcon',{weather:render,Math,Number});
+assert.equal(occurrences(render('67_schneegewitter_sturm','','',1),'wx-windsock-flag'),1,'No duplicated windsock');
+assert.equal(occurrences(render('67_schneegewitter_sturm','','',0),'wx-windsock-flag'),0,'No windsock without concrete warning');
+for(let level=0;level<=5;level++){
+ const svg=render('36_starkes_gewitter','','',0,level);
+ assert.equal(occurrences(svg,'wx-storm-warning'),level>=3?1:0);
+ const ice=render('33_gefrierender_regen','','',2,level);
+ assert.equal(occurrences(ice,'wx-ice-warning'),1);
+ assert.equal(occurrences(ice,'wx-storm-warning'),0,'No duplicated triangle when ice and storm coincide');
+ assert.equal(occurrences(ice,'wx-windsock-flag'),1);
+ assert.equal(occurrences(ice,'wx-drop'),2);
+}
+const iconFn=source.slice(source.indexOf('function warningSymbolLevels('),source.indexOf('async function fetchStationData('));
+const {summaryWeatherIcon:summary,warningSymbolLevels:levels,warningDetailItems:warningDetails}=require('node:vm').runInNewContext(iconFn+'\n({summaryWeatherIcon,warningSymbolLevels,warningDetailItems})',{weather:render,Math,Number});
 const sky={icon:'01_sonnig',condition:'Sonnig',source:'Test'};
-assert.equal(occurrences(summary(sky,49,100),'wx-windsock'),0);
-assert.equal(occurrences(summary(sky,50,100),'wx-windsock'),1);
-assert.equal(occurrences(summary(sky,59,800),'wx-windsock'),0);
-assert.equal(occurrences(summary(sky,60,800),'wx-windsock'),1);
-assert.equal(occurrences(summary(sky,NaN,100),'wx-windsock'),0);
-assert.equal(occurrences(summary(null,80,100),'wx-windsock'),1);
-assert.equal(summary(null,NaN,100),'');
+const combined=[{kind:'wind',state:'forecast',level:4,start:0,end:24,severityPhases:[{start:0,end:6,level:1},{start:6,end:12,level:2},{start:12,end:18,level:4},{start:18,end:24,level:1}]},{kind:'storm',state:'forecast',level:3,start:6,end:18,severityPhases:[{start:6,end:12,level:2},{start:12,end:18,level:3}]},{kind:'storm',state:'risk',level:5,start:0,end:24},{kind:'rain',state:'forecast',level:5,start:0,end:24}];
+assert.deepEqual([0,6,12,18].map(start=>({...levels(combined,start,start+6)})),[{wind:1,storm:0},{wind:2,storm:2},{wind:4,storm:3},{wind:1,storm:0}]);
+assert.deepEqual({...levels(combined,24,30)},{wind:0,storm:0});
+assert.deepEqual({...levels(combined,12,12)},{wind:0,storm:0});
+assert.equal(occurrences(summary(sky,180,levels([],0,6)),'wx-windsock-flag'),0,'Gust alone must not create warning symbol');
+assert.match(summary(sky,NaN,levels(combined,0,6)),/data-wind-level="1"/);
+assert.match(summary(sky,80,levels(combined,6,12)),/Böen 80 km\/h/);
+assert.doesNotMatch(summary(sky,80,levels(combined,6,12)),/wx-storm-warning/);
+assert.match(summary(sky,100,levels(combined,12,18)),/wx-storm-warning/);
+assert.match(summary(null,80,{wind:2}),/wx-windsock-flag/);
+assert.match(summary(null,NaN,{storm:3}),/wx-storm-warning/);
+assert.equal(summary(null,NaN,{}),'');
+assert.equal(JSON.stringify(warningDetails({wind:1,storm:3})),JSON.stringify([['Windwarnung','Level 1'],['Gewitterwarnung','Level 3']]));
 assert.equal(freezingRain.split('fill="var(--wx-rain-4)"').length-1,2,'Freezing rain must retain blue raindrops');
 assert.equal(occurrences(render('14_regen_4'),'wx-ice-warning'),0);
 assert.ok(render('57_gewitter_schneeregen').includes('wx-bolt'));

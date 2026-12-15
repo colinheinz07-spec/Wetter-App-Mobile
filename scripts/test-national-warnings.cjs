@@ -364,6 +364,15 @@ require("./test-home-warning-generation.cjs");
   if(kind==='durationrain')assert.match(e.summary,/66 l\/m²/);
   if(kind==='wind')assert.match(e.summary,/92 km\/h/);
  }
+ // The home symbol path retains local phase levels although the warning card
+ // itself remains one event with the peak severity.
+ for(const kind of ['wind','storm']){
+  const ps=[11,12,13,11].map((c,i)=>{const p=amountPeriod(start+i*10800,kind,90);p.decoded[kind][0]=c;p.warningVersion=3;return p});
+  const events=w.groupWarnings(ps,smallGrid,kind,0,'upcoming',start-1,false,true);
+  assert.equal(events.length,1);assert.equal(w.modelLevel(events[0].code),3);
+  assert.deepEqual(events[0].severityPhases.map(p=>p.level),[1,2,3,1]);
+  assert.deepEqual(events[0].severityPhases.map(p=>p.start),[start,start+10800,start+21600,start+32400]);
+ }
  const frost=[11,12,11].map((c,i)=>({...smallPeriod(start+i*10800,c,-5),warningVersion:3}));
  assert.deepEqual(w.groupWarnings(frost,smallGrid,'frost',0,'upcoming',start-1).map(e=>w.modelLevel(e.code)),[1,2,1]);
  assert.doesNotMatch(require('fs').readFileSync('assets/national-warnings.js','utf8'),/\$\{renderCausePhases\(x,stage\)\}/);
