@@ -2692,7 +2692,7 @@ function hourlyNewSnowWindow(hours,start,end){
  return cursor===end&&end>start?sum:NaN;
 }
 function periodNewSnow(p){
- if(!p)return NaN;
+ if(!p||p.elapsedSection)return NaN;
  if(p.periods?.length)return sumFreshSnow(p.periods.map(periodNewSnow));
  if(p.members?.length){const vals=p.members.map(periodNewSnow).filter(Number.isFinite);return sumFreshSnow(vals)/vals.length;}
  if(p.localHours?.length===(p.end-p.start)/HOUR_MS){const total=sumFreshSnow(p.localHours.map(h=>h.newSnow));if(Number.isFinite(total))return total;}
@@ -2722,10 +2722,10 @@ function hourlySnowBoundsWindow(hours,start,end){
  return cursor===end&&end>start?[lo,hi]:null;
 }
 function periodNewSnowBounds(p){
- if(!p)return null;
+ if(!p||p.elapsedSection)return null;
  if(p.newSnowBounds)return p.newSnowBounds;
  if(Number.isFinite(p.newSnow))return [p.newSnow,p.newSnow];
- if(p.periods?.length){const total=addSnowBounds(p.periods.map(periodNewSnowBounds));if(total)return total;}
+ if(p.periods?.length){const total=addSnowBounds(p.periods.map(periodNewSnowBounds));if(total||p.periods.some(s=>s.elapsedSection))return total;}
  if(p.members?.length){const members=p.members.map(periodNewSnowBounds).filter(Boolean);if(members.length){const total=addSnowBounds(members);return total.map(v=>v/members.length);}}
  if(p.localHours?.length===(p.end-p.start)/HOUR_MS){const total=addSnowBounds(p.localHours.map(periodNewSnowBounds));if(total)return total;}
  let cursor=p.start,lo=0,hi=0;
@@ -2752,7 +2752,7 @@ function forecastPrecipText(p,hours='',compact=false){
 // Keep each day/section directly comparable: the total is always water
 // equivalent, including snow. Neuschnee is a separate depth, never an addend.
 function forecastPrecipAmounts(p,{withSnow=false}={}){
- const rain='<span class="forecast-water-equivalent">Gesamt: '+quantityRange(p.rain)+'</span>';
+ const rain='<span class="forecast-water-equivalent">'+(p.elapsedSection?'Gefallen (Radaranalyse): ':'Gesamt: ')+quantityRange(p.rain)+'</span>';
  const snow=withSnow&&(/schnee/.test(p.weather?.icon||'')&&!/nebel/.test(p.weather?.icon||'')||periodNewSnowBounds(p)?.[0]>0)?'<span class="forecast-fresh-snow">Neuschnee: '+snowfallRangeText(p)+'</span>':'';
  return rain+snow;
 }
@@ -2962,6 +2962,61 @@ function harmonizePeriodTemperature(p,point,now){
 function hourlyRainWindow(hours,start,end){
  let cursor=start,sum=0;for(const h of hours)for(const r of h.segments||[]){const a=Math.max(start,r.start),b=Math.min(end,r.end);if(b<=a)continue;if(a!==cursor||!Number.isFinite(r.amount))return NaN;sum+=r.amount*(b-a)/(r.end-r.start);cursor=b;}return cursor===end?sum:NaN;
 }
+// Persist only complete, elapsed RADOLAN sections, never a forecast.
+function closedRadarCoverage(rows,start,end){
+ const coverage=[];let cursor=start,sum=0;
+ for(const r of rows||[]){
+  const rank=r.source==='DWD RADOLAN RW'?2:r.source==='DWD RADOLAN RY'?1:0;
+  if(!rank||r.start!==cursor||!Number.isFinite(r.end)||r.end> end||r.end<=cursor||!Number.isFinite(r.amount)||r.amount<0)return null;
+  sum+=r.amount;cursor=r.end;
+  if(coverage.at(-1)?.[2]===rank)coverage.at(-1)[1]=cursor;
+  else coverage.push([r.start,cursor,rank]);
+ }
+ return cursor===end&&end>start&&Number.isFinite(sum)?{sum,coverage}:null;
+}
+function validClosedRadarCoverage(coverage,start,end){
+ if(!Array.isArray(coverage))return false;
+ let cursor=start;
+ for(const band of coverage){
+  if(!Array.isArray(band)||band[0]!==cursor||!Number.isFinite(band[1])||band[1]<=cursor||band[1]>end||![1,2].includes(band[2]))return false;
+  cursor=band[1];
+ }
+ return end>start&&cursor===end;
+}
+function retainsRadarQuality(next,previous){
+ let i=0,j=0;
+ while(i<next.length&&j<previous.length){
+  const n=next[i],p=previous[j];
+  if(n[2]<p[2])return false;
+  if(n[1]<=p[1])i++;
+  if(p[1]<=n[1])j++;
+ }
+ return i===next.length&&j===previous.length;
+}
+function retainClosedRadarAmounts(day,point,now){
+ const storage='weather-daily-radar-sections-v2',key=pointKey(point)+'/'+day.start;
+ let saved={};try{saved=JSON.parse(localStorage.getItem(storage)||'{}')||{};}catch{}
+ const previousKeys=Object.keys(saved).length;
+ saved=Object.fromEntries(Object.entries(saved).filter(([k,v])=>k.endsWith('/'+day.start)&&Array.isArray(v)).slice(-15));
+ const records=saved[key]||[];let changed=Object.keys(saved).length!==previousKeys;
+ const revision=globalThis.WeatherObservation?.radar?.generated;
+ for(const [index,p] of day.periods.entries()){
+  if(p.end>now)continue;
+  p.elapsedSection=true;
+  const previous=records[index],valid=previous?.start===p.start&&previous.end===p.end&&Number.isFinite(previous.rain)&&previous.rain>=0&&Number.isFinite(previous.revision)&&previous.revision*1000<=now&&validClosedRadarCoverage(previous.coverage,p.start,p.end);
+  const fresh=globalThis.WeatherObservation?.accumulation(point,p.start,p.end);
+  const candidate=fresh?.complete?closedRadarCoverage(fresh.rows,p.start,p.end):null;
+  if(Number.isFinite(revision)&&revision*1000<=now&&candidate&&(!valid||revision>=previous.revision&&retainsRadarQuality(candidate.coverage,previous.coverage))){
+   p.rain=candidate.sum;
+   if(!valid||revision!==previous.revision||candidate.sum!==previous.rain||JSON.stringify(candidate.coverage)!==JSON.stringify(previous.coverage)){
+    records[index]={start:p.start,end:p.end,rain:candidate.sum,revision,coverage:candidate.coverage};changed=true;
+   }
+  }else if(valid)p.rain=previous.rain;
+  else p.rain=NaN;
+ }
+ if(changed)try{localStorage.setItem(storage,JSON.stringify(records.length?{...saved,[key]:records}:saved));}catch{}
+ day.rain=day.periods.every(p=>Number.isFinite(p.rain))?day.periods.reduce((sum,p)=>sum+p.rain,0):NaN;
+}
 function forecastDay(point,start,now,boundaries=[0,6,12,18,24].map(h=>start+h*HOUR_MS),current=null){
  const periods=Array.from({length:4},(_,i)=>harmonizePeriodTemperature(harmonizeLocalPeriod(consensusPeriod(point,boundaries[i],now,boundaries[i+1]),point,now,current),point,now)),end=boundaries[4],duration=(end-start)/HOUR_MS;
  const all=(id,fn)=>{const a=periods.map(p=>p[id]);return a.every(Number.isFinite)?fn(a):NaN};
@@ -2977,18 +3032,24 @@ const dailyTemperatureLedger=new Map();
 const temperatureHistoryKinds=new Set(['direct','observation','analysis','estimate']);
 const validTemperatureHistory=(row,start,end,now)=>temperatureHistoryKinds.has(row?.kind)&&Number.isFinite(row.temperature)&&Number.isFinite(row.time)&&row.time>=start&&row.time<end&&row.time<=now;
 function dailyTemperatureRecord(point,day,now,sample=null){
- const key=pointKey(point)+'/'+day.start,storageKey='weather-daily-temperature-v3';
+ const daySuffix='/'+day.start,key=pointKey(point)+daySuffix,storageKey='weather-daily-temperature-v3';
+ for(const k of dailyTemperatureLedger.keys())if(!k.endsWith(daySuffix))dailyTemperatureLedger.delete(k);
  if(!dailyTemperatureLedger.has(key)){
   let stored={};try{stored=JSON.parse(localStorage.getItem(storageKey)||'{}')||{}}catch{}
-  for(const [k,v] of Object.entries(stored))if(k.endsWith('/'+day.start)&&Array.isArray(v?.samples))dailyTemperatureLedger.set(k,{samples:v.samples.filter(x=>validTemperatureHistory(x,day.start,day.end,now)).slice(-300)});
+  for(const [k,v] of Object.entries(stored))if(k.endsWith('/'+day.start)&&Array.isArray(v?.samples))dailyTemperatureLedger.set(k,{samples:v.samples.filter(x=>validTemperatureHistory(x,day.start,day.end,now)).slice(-600)});
   if(!dailyTemperatureLedger.has(key))dailyTemperatureLedger.set(key,{samples:[]});
  }
  const row=dailyTemperatureLedger.get(key),entry={time:sample?.time,temperature:sample?.value,kind:sample?.kind==='observation'?(sample.provenance==='station'?'direct':'estimate'):sample?.kind,source:sample?.source,provenance:sample?.provenance};
- if(validTemperatureHistory(entry,day.start,day.end,now)&&!row.samples.some(x=>x.time===entry.time)){
-  row.samples.push(entry);row.samples.sort((a,b)=>a.time-b.time);row.samples=row.samples.slice(-300);
- }
+ if(validTemperatureHistory(entry,day.start,day.end,now))mergeDayTemperatureSamples(row,[entry]);
  while(dailyTemperatureLedger.size>16)dailyTemperatureLedger.delete(dailyTemperatureLedger.keys().next().value);
  return row;
+}
+function mergeDayTemperatureSamples(row,entries){
+ const rank={estimate:0,analysis:1,observation:2,direct:2},byTime=new Map(row.samples.map(r=>[r.time,r]));
+ for(const r of entries){const old=byTime.get(r.time);if(!old||rank[r.kind]>=rank[old.kind])byTime.set(r.time,r);}
+ // A local day with a 5-minute analysis cadence can have 300 timestamps
+ // on the autumn DST transition; allow headroom for off-grid observations.
+ row.samples=[...byTime.values()].sort((a,b)=>a.time-b.time).slice(-600);
 }
 function saveDailyTemperatureRecord(){try{localStorage.setItem('weather-daily-temperature-v3',JSON.stringify(Object.fromEntries(dailyTemperatureLedger)))}catch{}}
 function calendarTemperatureExtrema(start,end,hours,history,now){
@@ -3004,10 +3065,9 @@ function calendarTemperatureExtrema(start,end,hours,history,now){
 function todayDaytimeExtremes(day,point,height,now,current=null){
  const observations=globalThis.WeatherObservation?.localTemperatureSeries?.(point,height,day.start,Math.min(now,day.end))||[];
  const record=dailyTemperatureRecord(point,day,now,current?.temperature);
- const history=new Map();
- for(const row of [...record.samples,...observations])if(validTemperatureHistory(row,day.start,day.end,now))history.set(row.time,row);
+ mergeDayTemperatureSamples(record,observations.filter(r=>validTemperatureHistory(r,day.start,day.end,now)));
  saveDailyTemperatureRecord();
- return calendarTemperatureExtrema(day.start,day.end,day.temperatureHours,[...history.values()],now);
+ return calendarTemperatureExtrema(day.start,day.end,day.temperatureHours,record.samples,now);
 }
 const LOCATION_FORECAST_DAYS=14;
 function forecastDayUncertainty(index){
@@ -3052,7 +3112,7 @@ function forecastCalendarDays(point,now,current=null,count=7){
   const end=Math.floor(now/(5*60000))*5*60000,observed=globalThis.WeatherObservation?.accumulation(point,d.start,end)||{sum:NaN,covered:0,through:d.start,complete:false};
   const future=hourlyRainWindow(d.periods.flatMap(p=>p.localHours||[]),now,d.end);
   d.balance={observed:observed.sum,covered:observed.covered,through:observed.through,complete:observed.complete,remaining:future,temperature:extrema,actualHi:history.reduce((a,b)=>!a||b.temperature>a.temperature?b:a,null),actualLo:history.reduce((a,b)=>!a||b.temperature<a.temperature?b:a,null)};
-  d.rain=observed.complete&&Number.isFinite(observed.sum)&&Number.isFinite(future)?observed.sum+future:NaN;
+  retainClosedRadarAmounts(d,point,now);
  }
  return days;
 }
@@ -3068,16 +3128,38 @@ function temperatureExtremeTime(h){
  if(Number.isFinite(h?.start)&&Number.isFinite(h?.end))return ' · '+localIntervalLabel(h.start,h.end)+' Uhr';
  return '';
 }
+function displayedSectionTemperature(p,at){
+ const exact=p.temperatureHours?.find(h=>h.end===at&&Number.isFinite(h.temperature));if(exact)return exact;
+ // Do not resurrect a forecast after its valid instant. An off-cycle
+ // observed analysis within 5 minutes is a labeled proxy, never an exact
+ // reading. Earlier samples win ties; don't sample outside this section.
+ const nearby=(p.temperatureHours||[]).filter(h=>(h.observed||h.estimated)&&Number.isFinite(h.temperature)&&h.end>=p.start&&h.end<p.end&&Math.abs(h.end-at)<=5*60000)
+  .sort((a,b)=>Math.abs(a.end-at)-Math.abs(b.end-at)||a.end-b.end)[0];
+ if(nearby)return {...nearby,nearby:true};
+ const rows=(p.temperatureHours||[]).filter(h=>(h.observed||h.estimated)&&Number.isFinite(h.temperature)&&h.end>=p.start&&h.end<p.end);
+ const before=rows.filter(h=>h.end<at&&at-h.end<=30*60000).sort((a,b)=>b.end-a.end)[0];
+ const after=rows.filter(h=>h.end>at&&h.end-at<=30*60000).sort((a,b)=>a.end-b.end)[0];
+ // Only two real, local history samples can supply the missing clock instant.
+ return before&&after?{end:at,estimated:true,interpolated:true,temperature:before.temperature+(after.temperature-before.temperature)*(at-before.end)/(after.end-before.end)}:null;
+}
 function periodTemperature(p,index,day){
  if(index===0)return day.night.lo;
  if(index===2)return p.hi;
- const hour=index===1?9:21,at=localBoundary(p.start,0,hour);
- return p.temperatureHours?.find(h=>h.end===at)?.temperature??NaN;
+ if(index===3){
+  if(p.temperatureStatus)return p.lo;
+  // A forecast hour's temperature is valid at its end instant. Use 18:00
+  // through just before midnight; midnight belongs to the next local day.
+  const values=(day.temperatureHours||p.temperatureHours||[]).filter(h=>h.end>=p.start&&h.end<p.end&&Number.isFinite(h.temperature)).map(h=>h.temperature);
+  return values.length?Math.min(...values):NaN;
+ }
+ const at=localBoundary(p.start,0,9);
+ return displayedSectionTemperature(p,at)?.temperature??NaN;
 }
 function periodTemperatureLabel(index,p=null){
- const label=['Nachtminimum','09:00 Uhr','Nachmittagsmaximum','21:00 Uhr'][index];
+ const label=['Nachtminimum','09:00 Uhr','Nachmittagsmaximum','Abendminimum'][index];
  const v=p?.temperatureStatus;if(!v)return label+(index===1||index===3?' · Modell':'');
- return label+(v.incomplete?' · Teilwerte':'')+(v.estimated?' · Analyse/Schätzung':'')+(v.futureCount?' · mit Restprognose':'');
+ const display=index===1?displayedSectionTemperature(p,localBoundary(p.start,0,9)):null;
+ return (display?.nearby?label+' · Näherung '+localTime(display.end,{hour:'2-digit',minute:'2-digit'}):display?.interpolated?label+' · interpoliert':label)+(v.incomplete?' · Teilwerte':'')+(v.estimated?' · Analyse/Schätzung':'')+(v.futureCount?' · mit Restprognose':'');
 }
 function hourlyForecast(days,now,locationPoint=null,current=null){
  const periods=days.flatMap(d=>d.periods);
