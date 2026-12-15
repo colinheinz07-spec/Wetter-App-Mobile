@@ -1,0 +1,60 @@
+'use strict';
+const browsers=require('playwright');
+const assert=require('node:assert/strict');
+const path=require('node:path'),http=require('node:http'),fs=require('node:fs');
+const root=process.cwd(),types={'.html':'text/html','.js':'application/javascript','.css':'text/css','.json':'application/json','.svg':'image/svg+xml','.woff2':'font/woff2'};
+const server=http.createServer((req,res)=>{
+ const file=path.resolve(root,'.'+new URL(req.url,'http://localhost').pathname);
+ if(!file.startsWith(root+path.sep))return res.writeHead(403).end();
+ fs.readFile(file,(error,bytes)=>{
+  if(error)return res.writeHead(404).end();
+  res.writeHead(200,{'Content-Type':types[path.extname(file)]||'application/octet-stream'}).end(bytes);
+ });
+});
+const engine=process.env.WEATHER_BROWSER||'chromium';
+const executablePath=process.env.WEATHER_BROWSER_EXECUTABLE;
+const browserArgs=process.env.WEATHER_BROWSER_ARGS?JSON.parse(process.env.WEATHER_BROWSER_ARGS):undefined;
+(async()=>{
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const origin='http://127.0.0.1:'+server.address().port;
+ const browser=await browsers[engine].launch({headless:true,executablePath,args:browserArgs});
+ try{
+  const page=await browser.newPage({viewport:{width:320,height:844},timezoneId:'America/New_York',isMobile:true,hasTouch:true,serviceWorkers:'block'}),errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.route(/^https?:\/\//,route=>route.request().url().startsWith(origin+'/')?route.continue():route.abort());
+  await page.clock.install({time:new Date('2026-12-14T22:59:55.000Z')});
+  await page.goto(origin+'/index.html',{waitUntil:'load'});
+  const clock=page.locator('#welcome-date');
+  assert.equal(await clock.evaluate(n=>n.tagName),'TIME');
+  assert.match(await clock.textContent(),/14\.12\..*23:59/);
+  await page.clock.runFor(9500);
+  assert.match(await clock.textContent(),/15\.12\..*00:00/);
+  const menu=page.locator('#favorites-toggle'),panel=page.locator('#favorites-panel');
+  assert.equal(await menu.getAttribute('aria-expanded'),'false');
+  assert.equal(await panel.isVisible(),false);
+  assert.equal(await page.locator('#location-open').isVisible(),true);
+  await page.locator('#favorite-current').click();
+  assert.equal(await page.locator('#favorite-current').getAttribute('aria-pressed'),'true');
+  await menu.click();
+  assert.equal(await menu.getAttribute('aria-expanded'),'true');
+  assert.equal(await panel.isVisible(),true);
+  assert.match(await panel.locator('[data-favorite-index]').textContent(),/Berlin/);
+  const controls=await page.locator('.quick-location').evaluate(n=>[n.scrollWidth,n.clientWidth]);
+  assert.ok(controls[0]<=controls[1]+1);
+  await menu.click();
+  assert.equal(await panel.isVisible(),false);
+  assert.equal(await page.locator('#navigation button[data-page]').count(),5);
+  assert.equal(await page.locator('.home-shortcuts button').count(),3);
+  assert.match(await page.locator('#weather-right').textContent(),/Sonnenstunden|Sonnenschein/);
+  await page.locator('#navigation button[data-page="map"]').click();
+  assert.equal(await page.locator('#page-map.active').count(),1);
+  assert.equal(await page.locator('#map-live-layer option[value="sunshine"]').count(),0);
+  for(const key of ['solar','reflectivity','doppler'])assert.equal(await page.locator('#map-live-layer option[value="'+key+'"]').count(),1);
+  await page.locator('#map-source [data-map-source=live]').click();
+  await page.locator('#map-full-open').click();
+  assert.equal(await page.locator('#map-full-layer-tabs [data-full-layer="sunshine"]').count(),0);
+  for(const key of ['reflectivity','doppler'])assert.equal(await page.locator('#map-full-layer-tabs [data-full-layer="'+key+'"]').isVisible(),true);
+  assert.deepEqual(errors,[]);
+  console.log(engine+': PASS overview clock across midnight, compact favorites, intact navigation and radar menu');
+ }finally{await browser.close();server.close()}
+})().catch(err=>{console.error(err);server.close();process.exitCode=1;});
