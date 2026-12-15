@@ -57,8 +57,19 @@ const dailyExtras=[
  {prec:[0,0,0,0],snow:0,depth:0,wind:17,gust:34,dir:'W',sun:'3,2',uv:1,pressure:1018,frost:'Gering'}
 ];
 const fmt=n=>n.toLocaleString('de-DE',{minimumFractionDigits:1,maximumFractionDigits:1});
+const overviewClockOptions={weekday:'short',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'};
+let overviewClockTimer;
+function updateOverviewClock(){
+ clearTimeout(overviewClockTimer);
+ const stamp=new Date(),node=el('welcome-date');
+ if(node){
+  const value=localTime(stamp,overviewClockOptions);
+  if(node.textContent!==value){node.textContent=value;node.dateTime=stamp.toISOString();}
+ }
+ if(!document.hidden)overviewClockTimer=setTimeout(updateOverviewClock,60000-stamp.getTime()%60000);
+}
 function renderWeather(){
- const welcome=el('welcome-date');if(welcome)welcome.textContent=new Date().toLocaleDateString('de-DE',{timeZone:'Europe/Berlin',weekday:'long',day:'numeric',month:'long'});
+ updateOverviewClock();
  el('location-name').textContent=location.name;el('location-region').textContent=[location.region,location.country||'Deutschland'].filter((v,i,a)=>v&&a.indexOf(v)===i).join(' · ');
  document.querySelectorAll('[data-home-jump]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-home-jump]').forEach(x=>{x.classList.toggle('active',x===b);x.setAttribute('aria-pressed',String(x===b))});document.querySelector(b.dataset.homeJump)?.scrollIntoView({block:'start',behavior:'instant'})});
  if(weatherRealEnabled)return renderRealWeather();
@@ -1283,6 +1294,12 @@ function initPreferences(){
  el('info-back').addEventListener('click',()=>setPage('weather'));
  el('favorite-current').addEventListener('click',()=>toggleFavorite(location));
  el('current-gps').addEventListener('click',requestCurrentPlace);
+ const favoritesToggle=el('favorites-toggle'),favoritesPanel=el('favorites-panel');
+ favoritesToggle?.addEventListener('click',()=>{
+  favoritesPanel.hidden=!favoritesPanel.hidden;
+  favoritesToggle.setAttribute('aria-expanded',String(!favoritesPanel.hidden));
+ });
+ document.addEventListener('visibilitychange',updateOverviewClock);
  el('dialog-gps').addEventListener('click',requestCurrentPlace);
  el('pref-gps-now').addEventListener('click',requestCurrentPlace);
  el('pref-add-place').addEventListener('click',openDialog);
