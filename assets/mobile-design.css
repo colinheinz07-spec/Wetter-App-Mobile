@@ -389,3 +389,18 @@ a{color:var(--accent2)}
 .home-risk-level{white-space:nowrap;font-weight:750}
 .home-risk .btn{min-height:44px;margin-top:8px}
 @media(min-width:650px){.home-risk-days{grid-template-columns:repeat(3,minmax(0,1fr));align-items:start}.weather-overview .home-other-maps .home-map-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Readable hourly basics without opening a detail panel. Only the hour strip scrolls. */
+.hourly .hour{min-width:106px;flex-basis:106px;min-height:220px;padding:10px 6px;gap:6px;justify-content:flex-start}
+.hourly .hour-time{font-size:12px;font-weight:650}
+.hourly .hour .rain{min-height:36px;font-size:12px;line-height:1.3}
+.hour-probability,.hour-wind{width:100%;display:flex;flex-direction:column;align-items:center;gap:3px;padding-top:7px;border-top:1px solid var(--line);font-size:12px;line-height:1.25}
+.hour-probability b,.hour-wind b{font-size:14px;font-weight:700}
+.hour-mini-label,.hour-gust{font-size:11px;color:var(--muted)}
+.hour-mini-label{overflow-wrap:anywhere}
+:root:not([data-theme=light]) .hour.active .hour-mini-label,:root:not([data-theme=light]) .hour.active .hour-gust{color:#e6f4ff}
+.day-open .period-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.day-open .period-toggle{padding:10px 6px;min-height:120px}
+.day-open .period-toggle .period-condition{display:block;color:var(--text);font-size:12px;font-weight:650;white-space:normal;overflow-wrap:anywhere}
+.day-open .period-toggle .rain,.day-open .period-toggle .period-chance{white-space:normal;overflow-wrap:anywhere}
+@media(min-width:1200px){.day-open .period-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}

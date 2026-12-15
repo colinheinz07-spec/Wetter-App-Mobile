@@ -62,7 +62,7 @@ assert.ok(Number.isNaN(api.periodWetHours({...p,intervals:p.intervals.slice(1)})
 assert.equal(api.periodWetHours({...p,members:[p,{...p,rain:0}]}),1.5);
 assert.equal(api.periodDetailMean(p,f=>frameVal(f,'dew')),1);
 assert.equal(api.periodDetailMean(p,f=>frameVal(f,'rh2')),80);
-assert.match(api.periodWindDirection(p),/^N · (0|360)°$/);
+assert.match(api.periodWindDirection(p),/^aus Nord \(0°\)$/);
 assert.equal(api.periodWindDirection({...p,rows:[],wind:1}),'Sehr schwacher Wind');
 assert.equal(api.periodWindDirection({...p,rows:[],wind:20}),'Nicht verfügbar');
 assert.equal(api.periodSnowfallWater(p),3);
@@ -157,4 +157,22 @@ console.log('PASS: hourly wet duration, coarse/missing data, blended duration, h
  assert.match(precip({rain:NaN,newSnow:NaN,weather:{icon:'22_schneeregen'}},{withSnow:true}),/Gesamt: Menge unklar.*Neuschnee: Menge unklar/);
  assert.doesNotMatch(precip({rain:1.4,newSnow:0,weather:{icon:'66_gefrierender_nebel'}},{withSnow:true}),/Neuschnee/);
  console.log('PASS: identical/rounded/inverted/missing day bounds and separate equivalent vs. depth');
+}
+
+{
+ const ui=vm.runInContext(source.slice(source.indexOf('function plainWindDirection('),source.indexOf('function periodDetailMean('))+'\n({plainWindDirection,hourPrecipProbability,hourOverviewHTML})',Object.assign(context,{hourlyField:(h,id)=>h.values?.[id]}));
+ assert.equal(ui.plainWindDirection(270,15),'aus West');
+ assert.equal(ui.plainWindDirection(225,15,true),'aus Südwest (225°)');
+ assert.equal(ui.plainWindDirection(360,15),'aus Nord');
+ assert.equal(ui.plainWindDirection(0,0),'Windstill');
+ assert.equal(ui.plainWindDirection(NaN,10),'—');
+ const now=Date.parse(run),h={start:now+hour,end:now+2*hour,step:1,frame:{time:now+2*hour,d:{run,model:'ICON-D2'},values:{pop:65}},values:{wind:15,gust:30,winddir:270}};
+ assert.equal(ui.hourPrecipProbability(h,now),65);
+ assert.equal(ui.hourPrecipProbability({...h,frame:{...h.frame,values:{pop:0}}},now),0);
+ for(const changed of [{currentHour:true},{step:3},{start:now-hour},{frame:{...h.frame,interpolated:true}},{frame:{...h.frame,values:{pop:101}}},{frame:{...h.frame,values:{}}}])assert.ok(Number.isNaN(ui.hourPrecipProbability({...h,...changed},now)));
+ assert.match(ui.hourOverviewHTML(h,now),/65 %.*15 km\/h.*aus West.*Böen 30 km\/h/);
+ const current={...h,currentHour:true,currentSamples:{wind:{value:5},gust:{value:8},winddir:{value:0}}};
+ assert.match(ui.hourOverviewHTML(current,now),/—.*5 km\/h.*aus Nord.*Böen 8 km\/h/);
+ assert.doesNotMatch(ui.hourOverviewHTML({...current,currentSamples:{}},now),/15 km\/h|30 km\/h|65 %/);
+ console.log('PASS: hourly direction, probability boundaries, missing live values and no deterministic probability');
 }
