@@ -419,3 +419,32 @@ try {
   console.log = originalLog;
 }
 console.log("Stale weather queue regression passed");
+{
+ const {nativeRecoveryTarget,recoverNativeProduct}=await import('../cloudflare/model-freshness.mjs');
+ const first=Date.parse('2026-12-15T12:00Z'), targets=Array.from({length:12},(_,i)=>nativeRecoveryTarget(first+i*300000));
+ assert.equal(new Set(targets.map(x=>x.product)).size,12);
+ assert(targets.every(x=>x.sources.length));
+ assert.equal(nativeRecoveryTarget(first+1),null);
+ const tick=first+targets.findIndex(x=>x.product==='ifs-de')*300000;
+ const target=nativeRecoveryTarget(tick);
+ let run=target.cycle-12*3600000, active=false, claimed=0, dispatched=0, unavailable=false, quota=null, ambiguous=false;
+ const args={now:tick,scheduledMs:tick,
+  status:async()=>active?[{status:'in_progress',event:'schedule'}]:[],
+  fetcher:async(url,opt)=>{
+   if(opt.method==='HEAD')return {status:unavailable?404:200};
+   return {ok:true,json:async()=>({model:'IFS',run:new Date(run).toISOString(),generated:new Date(run+60000).toISOString(),hours:[0,360]})};
+  },
+  authorize:()=>quota,
+  reserve:async(name,cycle)=>{assert.equal(name,'native-maps.yml/ifs-de');assert.equal(cycle,target.cycle);return claimed++===0},
+  dispatch:async(_w,product)=>{assert.equal(product,'ifs-de');dispatched++;if(ambiguous)throw Error('ambiguous')}
+ };
+ unavailable=true; assert.equal((await recoverNativeProduct(args)).result,'source_not_ready');unavailable=false;
+ active=true; assert.equal((await recoverNativeProduct(args)).result,'workflow_running');active=false;
+ quota='quota'; assert.equal((await recoverNativeProduct(args)).result,'quota');quota=null;
+ assert.equal(claimed,0);
+ ambiguous=true;await assert.rejects(recoverNativeProduct(args),/ambiguous/);ambiguous=false;
+ assert.equal((await recoverNativeProduct(args)).result,'already_claimed');assert.equal(dispatched,1);
+ run=target.cycle;assert.equal((await recoverNativeProduct(args)).result,'already_published');
+ assert.equal(dispatched,1);
+ console.log('PASS native recovery: 12 isolated products, freshness, source checks, quota, schedule overlap, bounded ambiguous dispatch');
+}
