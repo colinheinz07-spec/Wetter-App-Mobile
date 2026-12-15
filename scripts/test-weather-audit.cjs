@@ -98,6 +98,14 @@ class Clock extends Date {constructor(...args){super(...(args.length?args:[now])
  assert.equal(get('frameWeather(f).condition'),'Schneefall');
  assert.match(get('forecastIcon([{frame:f,amount:1,hours:1}],1,1,100).icon'),/schnee/);
  assert.match(get('frameWeather({...f,hour:2}).icon'),/schneeregen/);
+ get('model.rows[1].ww=68');
+ assert.equal(get('frameWeather(f).icon'),'28_schneeregen_1','light sleet uses its own symbol');
+ get('model.rows[1].ww=69');
+ assert.equal(get('frameWeather(f).icon'),'29_schneeregen_2');
+ for(const [amount,key] of [[.5,'28_schneeregen_1'],[2,'29_schneeregen_2'],[9,'30_schneeregen_3']]){
+  context.amount=amount;assert.equal(get('forecastIcon([{frame:f,amount,hours:1}],amount,1,100).icon'),key);
+ }
+ delete context.amount;
  get('model.rows[1].ww=61');
  assert.equal(get('frameWeather(f).condition'),'Leichter Regen','explicit model WW retains priority');
  get('delete model.rows[1].ww;model.rows[1].snowGspTotal=NaN;model.rows[1].snowdepth=80;model.rows[1].temp2=-8');

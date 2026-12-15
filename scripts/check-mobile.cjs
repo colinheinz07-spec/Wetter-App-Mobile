@@ -92,6 +92,23 @@ const freezingRain=render('33_gefrierender_regen');
 assert.equal(occurrences(freezingRain,'wx-drop'),2);
 assert.equal(occurrences(freezingRain,'wx-ice-warning'),1);
 assert.equal(occurrences(freezingRain,'wx-ice-line'),0);
+assert.match(freezingRain,/class="wx-ice-warning"><path[^>]+fill="#ffffff" stroke="#d51f32"/);
+assert.match(freezingRain,/stroke="#111111"/);
+for(const key of ['01_sonnig','14_regen_4','28_schneeregen_1','33_gefrierender_regen','36_starkes_gewitter']){
+ assert.equal(occurrences(render(key,'','',true),'wx-windsock'),1,key);
+ assert.equal(occurrences(render(key),'wx-windsock'),0,key);
+}
+assert.equal(occurrences(render('67_schneegewitter_sturm','','',true),'wx-windsock'),1,'No duplicated windsock');
+const iconFn=source.slice(source.indexOf('function summaryWeatherIcon('),source.indexOf('async function fetchStationData('));
+const summary=require('node:vm').runInNewContext(iconFn+'\nsummaryWeatherIcon',{weather:render,Math,Number});
+const sky={icon:'01_sonnig',condition:'Sonnig',source:'Test'};
+assert.equal(occurrences(summary(sky,49,100),'wx-windsock'),0);
+assert.equal(occurrences(summary(sky,50,100),'wx-windsock'),1);
+assert.equal(occurrences(summary(sky,59,800),'wx-windsock'),0);
+assert.equal(occurrences(summary(sky,60,800),'wx-windsock'),1);
+assert.equal(occurrences(summary(sky,NaN,100),'wx-windsock'),0);
+assert.equal(occurrences(summary(null,80,100),'wx-windsock'),1);
+assert.equal(summary(null,NaN,100),'');
 assert.equal(freezingRain.split('fill="var(--wx-rain-4)"').length-1,2,'Freezing rain must retain blue raindrops');
 assert.equal(occurrences(render('14_regen_4'),'wx-ice-warning'),0);
 assert.ok(render('57_gewitter_schneeregen').includes('wx-bolt'));
