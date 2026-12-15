@@ -29,6 +29,7 @@ function testRadarDestination(source, decode){
  const nowcastMapFrames=mock.frames,nowcastFramePending=mock.pending;
  const fetchNowcastMapFrame=d=>mock.requested.push(d.getTime());
  const radarTransportFor=()=>mock.transport??null;
+ const radarPhaseModels=()=>mock.modelReady?[mock.model]:[];
  const satelliteTimelineAnchor=mock.anchor,satelliteRadarBasis=()=>mock.baseFrame;
  const radarMotionForBasis=()=>mock.motion,radarMotionState={key:'motion'};
  const packedCell=(s,n)=>{const b=atob(s);return (b.charCodeAt(2*n)|b.charCodeAt(2*n+1)<<8)<<16>>16};
@@ -89,6 +90,32 @@ function testRadarDestination(source, decode){
  eq(api.ownRadarPixel(end,points[2]).rate,api.ownRadarPixel(fallback,points[2]).rate,'rate stays available without phase');
  eq(end.models.length,0,'local +120 uses no model phase');
  eq(end.source.endsWith('Phase nicht verfügbar'),true,'local +120 provenance label');
+ mock.modelReady=true;
+ const modelled=api.destinationRadarFrame({...rv,time:base+120*60000});
+ eq(modelled.models.length,1,'model phase inputs available on a future frame only');
+ eq(modelled.source.includes('Modellschätzung (geschätzt)'),true,'long forecast phase explicitly marked estimated');
+ for(let lead=5;lead<=120;lead+=5){
+  const frame=api.destinationRadarFrame({...rv,time:base+lead*60000,key:'fixture/'+lead});
+  const painted=new Uint8Array(api.radarWorkerPaint(frame,'radar',api.ownRadarColors,300000));
+  [3,5,7,1].forEach((code,i)=>{
+   const p=points[i],v=api.ownRadarPixel(frame,p);
+   eq(v.code,code,'different model-supported destination phase retained +'+lead+' '+i);
+   eq(v.estimated,code>1,'phase not a measurement +'+lead+' '+i);
+   eq(v.rate,12,'unchanged intensity +'+lead+' '+i);
+   const j=((1-Math.floor(i/2))*2+i%2)*4,rgb=parseInt(api.ownRadarColors[code][3].slice(1),16);
+   eq((painted[j]<<16)+(painted[j+1]<<8)+painted[j+2],rgb,'worker/tap consistency +'+lead+' '+i);
+  });
+ }
+ // Existing observed class still wins during the observation-supported lead.
+ mock.transport={key:'observed-shift',nx:1,ny:1,flow:[0,0],valid:[1],w:2,h:2,classes:'BgYGBg==',phaseGrid:g};
+ eq(api.ownRadarPixel(api.destinationRadarFrame({...rv,time:base+300000}),points[2]).code,6,'observed mix beats model snow on first frame');
+ mock.transport=null;
+ eq(api.ownRadarPixel({...modelled,amount:'AAAAAGQAAIA='},points[0]).code,0,'model phase never creates rain at radar dry');
+ eq(api.ownRadarPixel({...modelled,amount:'AAAAAGQAAIA='},points[3]),null,'model phase never fills radar nodata');
+ const oldWW=model.fieldValues.ww;model.fieldValues.ww=Int16Array.from([0,0,0,0]);delete model.explicitCells;
+ eq(api.ownRadarPixel(modelled,points[0]).code,1,'warm dry model pixel stays unknown despite a radar echo');
+ model.fieldValues.ww=oldWW;delete model.explicitCells;
+
 
  return count;
 }

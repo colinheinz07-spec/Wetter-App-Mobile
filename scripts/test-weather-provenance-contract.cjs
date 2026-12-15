@@ -23,7 +23,7 @@ const modelWeather={icon:'test',condition:'Forecast only',source:'Modell'};
 const forecastPeriod=(p,start,_now,end)=>({start,end,duration:(end-start)/H,step:1,data:model,model:model.model,rows:[frameAt(model,p,start),frameAt(model,p,end)],rain:8,cloud:10,nativeIntervals:[],intervals:[],weather:modelWeather});
 const ctx=vm.createContext({
  HOUR_MS:H,forecastPriority:[model.model],frameAt,frameVal,forecastPeriod,consensusPeriod:forecastPeriod,forecastCandidates:()=>[model],modelAgeLimit:()=>1000,modelProvider:m=>m,frameHumidity:f=>frameVal(f,'rh2'),forecastLeadPriority:()=>0,
- radarForecastRows:()=>[],radarNowcastData:null,forecastIcon:()=>modelWeather,frameWeather:()=>modelWeather,cloudWeather:()=>modelWeather,isNightAt:()=>false,periodNewSnow:()=>0,periodNewSnowBounds:()=>[0,0],dailyWeatherFrame:()=>null,
+ radarForecastRows:()=>[],radarNowcastData:null,forecastIcon:()=>modelWeather,frameWeather:()=>modelWeather,cloudWeather:()=>modelWeather,isNightAt:()=>false,periodNewSnow:()=>0,periodNewSnowBounds:()=>[0,0],supportedForecastSnowBounds:()=>null,dailyWeatherFrame:()=>null,
  dailyBoundaries:(_now,i)=>[0,6,12,18,24].map(h=>stamp(h+24*i)),localBoundary:(_t,i,h)=>stamp(h+24*i),localTime:()=>'00:00',localIntervalLabel:()=>'—',observationHeight:()=>440,pointKey:p=>p.join(','),
  localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)},
  WeatherObservation:{

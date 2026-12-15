@@ -131,3 +131,23 @@ class Clock extends Date {constructor(...args){super(...(args.length?args:[now])
  assert.doesNotMatch(html,/03T03:00|<span>200<|<span>999</);
  console.log('PASS: model comparison displays the actual run, lead and product; unavailable or future data are excluded.');
 }
+
+// Forecast aggregation is driven by actual phase metadata rather than glyph names.
+{
+ const phaseContext=vm.createContext({frameVal:(f,id)=>f?.values?.[id]??NaN,isNightAt:()=>false,localTime:()=>''});
+ const a=source.indexOf('function cloudWeather('),b=source.indexOf('const HOUR_MS=',a);
+ const phase=vm.runInContext(source.slice(a,b)+'\n({frameWeather,forecastIcon})',phaseContext);
+ const f=values=>({d:{model:'IFS'},time:0,values});
+ const summary=(values,amount=1)=>phase.forecastIcon([{frame:f(values),amount,hours:1}],amount,1,100,false);
+ assert.equal(summary({ptype:8,rainrate:1}).condition,'Eiskörner');
+ assert.equal(summary({ww:79,rainrate:1}).condition,'Eiskörner');
+ assert.equal(summary({ww:87,rainrate:1}).condition,'Graupel oder kleiner Hagel');
+ assert.equal(summary({ww:89,rainrate:1}).condition,'Hagelschauer');
+ assert.equal(summary({ptype:7,rainrate:1}).condition,'Schneeregen');
+ assert.equal(summary({ww:73,rainrate:1,temp2:3}).condition,'Schneefall');
+ assert.equal(summary({ptype:3,rainrate:1}).condition,'Gefrierender Regen');
+ assert.equal(summary({ptype:1,rainrate:1}).phase,'rain');
+ assert.equal(summary({rainrate:1,temp2:-10}).condition,'Niederschlag · Art nicht bestimmt');
+ assert.equal(summary({ptype:9,rainrate:1}).phase,'unknown','IFS does not diagnose graupel');
+ assert.equal(phase.forecastIcon([{frame:f({ptype:1,rainrate:1}),amount:1,hours:1},{frame:f({ptype:5,rainrate:1}),amount:1,hours:1}],2,2,100,false).phase,'unknown','separate hourly types should not be called simultaneous sleet or pure snow');
+}
