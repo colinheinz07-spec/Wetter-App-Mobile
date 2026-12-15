@@ -328,7 +328,7 @@ def grid_indices(g):
 def model_handoff_log(model,state,**facts):
     print('warning-model-handoff',json.dumps(dict(model=model,state=state,**facts),separators=(',',':')),flush=True)
 
-def load_model(name,branch,max_age,now,ends):
+def load_model(name,branch,max_age,now,ends,require_complete=False):
     root=ROOT+branch+'/'
     try:
         m=read(root+'index.json')
@@ -363,8 +363,17 @@ def load_model(name,branch,max_age,now,ends):
     state=('no_eligible_fields' if not jobs else 'field_processing_failed' if not fields else
            'partial_field_processing' if len(fields)!=len(jobs) else 'loaded_manifest_fields')
     model_handoff_log(name,state,run=run,requestedFields=len(jobs),loadedFields=len(fields))
-    if not fields:raise ValueError('no valid fields')
-    return dict(model=name,run=run,fields=fields,step=g['step'])
+    if not fields or require_complete and len(fields)!=len(jobs):
+        raise ValueError('no valid fields or incomplete fallback download')
+    if require_complete:
+        near=[e for e in ends if e<=now+48*3600]
+        if not near or not all(all((e,k) in fields for k in ('temp2','gust','rainTotal'))
+                               and (e-10800,'rainTotal') in fields for e in near):
+            raise ValueError('no complete fallback warning window')
+        model_handoff_log(name,'fallback_validated',branch=branch,run=run,
+                          requestedFields=len(jobs))
+
+    return dict(model=name,run=run,fields=fields,step=g['step'],sourceProduct=branch)
 
 def levels(v,limits):
     result=np.zeros(N,dtype=np.uint8)
@@ -748,7 +757,7 @@ def build(now,models,ends,watch=False,hail=None,prepared=None,hourly=None,near_h
         refinement=hourly_block(models,hourly,end,codes,pack) if hourly and not watch else {}
         periods.append(dict(start=end-10800,end=end,layers=layers,metrics=metrics,metricVersion=2,frostThresholdVersion=2,warningVersion=3,hourly=refinement,timing={'snowStart':pack(snow_start),'snowEnd':pack(snow_end),'frostStart':pack(frost_start),'frostEnd':pack(frost_end),'frostDaily':pack(frost_daily)}))
     grid=dict(GRID,step=.04,nx=241,ny=206) if watch else GRID
-    return dict(schema=1,warningPolicyVersion=2,generated=now,grid=grid,terrain=terrain_packed,models=[{k:m[k] for k in ('model','run','step')} for m in models],periods=periods)
+    return dict(schema=1,warningPolicyVersion=2,generated=now,grid=grid,terrain=terrain_packed,models=[{k:m[k] for k in ('model','run','step','sourceProduct') if k in m} for m in models],periods=periods)
 
 def unpack_packet(packet,width,grid):
     dtype=np.dtype('u1' if width==1 else '<i2')
@@ -796,10 +805,22 @@ def write_split_snapshot(data,path,mode,tile_size=64):
         maximum=max(maximum,write(detail/f'{mode}-{x//tile_size}-{y//tile_size}.json.gz',tile,8*1024*1024))
     print('Mobile warning transport',mode,'overview bytes',size,'largest detail bytes',maximum,'tiles',len(tiles),flush=True)
 
+def load_warning_model(spec,now,ends):
+    name,branch,max_age=spec
+    try:
+        return load_model(name,branch,max_age,now,ends)
+    except Exception as primary:
+        if spec!=('IFS','ifs-de',24):
+            raise
+        # Both products are the same family. Never vote twice or merge runs.
+        model_handoff_log(name,'fallback_attempt',branch='ifs-short-de',
+                          primaryFailure=type(primary).__name__)
+        return load_model(name,'ifs-short-de',max_age,now,ends,require_complete=True)
+
 def main():
     now=int(dt.datetime.now(dt.timezone.utc).timestamp());first=(now//10800+1)*10800;ends=list(range(first,now+96*3600+10800,10800))
     def get_model(spec):
-        try:return load_model(*spec,now,ends)
+        try:return load_warning_model(spec,now,ends)
         except Exception as e:print(spec[0],str(e),flush=True);return None
     with ThreadPoolExecutor(max_workers=3) as pool:models=[m for m in pool.map(get_model,MODELS) if m]
     if not models:raise RuntimeError('No usable model runs')
