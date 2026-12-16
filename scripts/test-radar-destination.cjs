@@ -320,14 +320,16 @@ if(require.main===module)testCloudInputs();
 if(require.main===module){
  const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
  const src=fs.readFileSync('assets/app.js','utf8');
+ const helper=src.indexOf('function satelliteCloudLegend(');
  const start=src.indexOf('function timelineLabels('),end=src.indexOf('function timelineWaiting(',start);
+ assert.ok(helper>=0&&helper<start,'actual satellite legend helper');
  assert.ok(start>=0&&end>start);
  let shown=null;const labels={};
  const el=k=>labels[k]??={};
  const ctx=vm.createContext({el,liveMinute:120,radarRasterJob:null,
   localTime:v=>new Date(v).toISOString().slice(11,16),timeText:v=>v.toISOString().slice(11,16),
   displayedSatelliteRadar:()=>shown?{frame:shown}:null});
- const paint=vm.runInContext(src.slice(start,end)+'\ntimelineLabels',ctx);
+ const paint=vm.runInContext(src.slice(helper,end)+'\ntimelineLabels',ctx);
  const now=Date.parse('2026-12-03T09:00:00Z'), target=new Date(now+120*60000);
  const info={date:target,available:false,source:'Keine Satellitendaten · kein Nowcast'};
  const radar=()=>labels['map-overlay-data'].textContent,cloud=()=>labels['map-overlay-model'].textContent;
@@ -335,6 +337,9 @@ if(require.main===module){
  assert.equal(radar(),'Radar lädt …');assert.equal(cloud(),'Wolkendaten laden …');
  paint(info);
  assert.equal(radar(),'Keine Radarprognose zum Zeitpunkt');assert.equal(cloud(),info.source);
+ assert.match(labels['map-view-description'].textContent,/Kein Rückschluss auf klaren Himmel/);
+ paint({...info,available:true,mask:{}});
+ assert.match(labels['map-view-description'].textContent,/Grau: keine Wolkendaten.*keine Wolken erkannt/);
  shown={key:'observed',time:now};
  paint({...info,frame:shown,hold:{time:now},available:true,source:'Letzte Satellitenmessung · Nowcast nicht verfügbar'});
  assert.equal(radar(),'Letzte Messung 09:00 · Keine Radarprognose zum Zeitpunkt');
