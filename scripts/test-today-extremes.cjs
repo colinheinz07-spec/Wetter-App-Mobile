@@ -116,3 +116,15 @@ assert.equal(eveningResult({...evening,temperatureStatus:null},[{end:t('16:00'),
 assert.ok(Number.isNaN(eveningResult({...evening,lo:NaN},[])),'missing evening remains unknown');
 assert.match(source,/Abendminimum/);
 assert.ok(Object.keys(JSON.parse(persisted['weather-daily-temperature-v3'])).every(k=>k.endsWith('/'+end)),'old local day is pruned from storage');
+
+for(const [index,hour] of [3,9,15,21].entries()){
+ const start=Date.UTC(2026,11,16,6*index), at=Date.UTC(2026,11,16,hour);
+ const testContext={localBoundary:(_start,_day,h)=>Date.UTC(2026,11,16,h),temperatureText:Math.round};
+ vm.createContext(testContext);
+ vm.runInContext(clip('const sectionTemperatureHours=', 'function periodTemperature('),testContext);
+ const read=(rows,now)=>vm.runInContext('representativeSectionTemperature(p,index,now)',Object.assign(testContext,{p:{start,end:start+6*3600000,temperatureHours:rows},index,now}));
+ assert.equal(read([{end:at,temperature:2.7}],at-1).value,2.7);
+ assert.equal(read([{end:at,temperature:2.7}],at),null,'do not preserve forecast as history');
+ assert.equal(read([{end:at,temperature:-2.7,observed:true}],at+6*3600000).source,'Beobachtung');
+ assert.equal(read([{end:at-300000,temperature:3,observed:true}],at),null,'missing exact slot stays missing');
+}
