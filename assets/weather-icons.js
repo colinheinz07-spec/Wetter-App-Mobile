@@ -97,7 +97,8 @@
   return `<g class="wx-flake" stroke="var(--wx-snow-${grade})" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="${axes.join(' ')}" stroke-width="${stroke}"/><path d="${branches.join(' ')}" stroke-width="${stroke*.85}"/></g>`;
  }
  const bolt=x=>`<path class="wx-bolt" fill="var(--wx-bolt)" stroke="var(--wx-sun-edge)" stroke-width="2.1" stroke-linejoin="round" transform="translate(${x-50} 0)" d="M48 56H65L54 71H66L37 94L46 76H34Z"/>`;
- const windsock=standalone=>`<g class="wx-windsock" transform="${standalone?'translate(18 12) scale(2.2)':'translate(70 0) scale(1.1)'}"><path d="M4 8V34" stroke="var(--wx-fog)" stroke-width="2.6" stroke-linecap="round"/><path d="M5 9L25 14L20 23L5 18Z" fill="var(--wx-wind)" stroke="var(--wx-wind-edge)" stroke-width="1.2"/><path d="M11 11L16 12L12 20L8 19ZM20 13L24 14L20 22L16 21Z" fill="#fff"/></g>`;
+ const windsock=(standalone,level=2,high=false)=>`<g class="wx-windsock" data-wind-level="${level}" transform="${standalone?'translate(18 12) scale(2.2)':high?'translate(71 5) scale(1.1)':'translate(71 25) scale(1.1)'}"><path d="M4 8V34" stroke="var(--wx-fog)" stroke-width="2.6" stroke-linecap="round"/><path class="wx-windsock-flag" d="M5 9L25 14L20 23L5 18Z" fill="${level===1?'#ffffff':'#d51f32'}" stroke="${level===1?'#536579':'#8c1523'}" stroke-width="1.6"/></g>`;
+ const warningTriangle=kind=>`<g class="wx-${kind}-warning"><path d="M79 58L97 91H61Z" fill="#ffffff" stroke="#d51f32" stroke-width="4" stroke-linejoin="round"/><path d="M79 69V79" stroke="#111111" stroke-width="4" stroke-linecap="round"/><circle cx="79" cy="85.5" r="2.2" fill="#111111"/></g>`;
  function layout(n,left,right,y,twoRows){
   const row=(count,cy)=>Array.from({length:count},(_,i)=>[left+(right-left)*(i+.5)/count,cy]);
   return twoRows?row(Math.ceil(n/2),65).concat(row(Math.floor(n/2),85)):row(n,y);
@@ -110,13 +111,14 @@
    const paths=key==='66_gefrierender_nebel'?'M17 63H71 M24 74H68 M28 85H80':count?'M17 60H83 M27 70H73':fog;
    out+=`<path class="wx-fog" d="${paths}" fill="none" stroke="var(--wx-fog)" stroke-width="4.3" stroke-linecap="round"/>`;
   }
-  const kinds=[];
-  for(let i=0;i<Math.max(rain,flakes);i++){if(i<rain)kinds.push('rain');if(i<flakes)kinds.push('snow')}
+  const kinds=[...Array(rain).fill('rain'),...Array(flakes).fill('snow')];
   const twoRows=count>4||thunder&&count>2;
-  const left=thunder?42:8,right=94,y=fog?85:ice?65:76;
-  const positions=layout(count,left,right,y,twoRows);
-  // Blue raindrops flank the warning triangle; freezing rain is still rain.
-  if(ice){positions[0]=[25,65];positions[1]=[75,65]}
+  const left=thunder?42:8,right=94,y=fog?85:76;
+  const middle=(left+right)/2;
+  // Rain and snow occupy separate, equally spaced groups instead of alternating.
+  const positions=rain&&flakes?layout(rain,left,middle-3,y,rain>2).concat(layout(flakes,middle+3,right,y,flakes>2)):layout(count,left,right,y,twoRows);
+  // Freezing precipitation remains blue rain, with the warning beside the drops.
+  if(ice){positions[0]=[22,76];positions[1]=[44,76]}
   if(key==='66_gefrierender_nebel')positions[0]=[86,66];
   const r=fog?7.4:twoRows?8:thunder?8.8:count<=2?11.5:count===3?10:8.7;
   const flakeR=fog?r:twoRows?8.2:thunder?r:count===1?18:count===2?15:count===3?12:9.2;
@@ -125,16 +127,22 @@
    out+=kind==='rain'?drop(x,cy,r,rainGrade):snow(x,cy,flakeR,Math.max(1,Math.min(5,grade)));
   });
   if(thunder)out+=bolt(count?25:50);
-  if(ice)out+='<g class="wx-ice-warning"><path d="M50 66L68 96H32Z" fill="#ffca47" stroke="#8d4100" stroke-width="2.8" stroke-linejoin="round"/><path d="M50 78V86" stroke="#392100" stroke-width="4.5" stroke-linecap="round"/><circle cx="50" cy="91" r="2.5" fill="#392100"/></g>';
-  if(wind)out+=windsock(!grade);
   return out;
  }
- const icons=Object.fromEntries(recipes.map(recipe=>[recipe[0],{label:recipe[1],svg:artwork(recipe)}]));
- function render(key,label='',tooltip=''){
+ function withWind(svg,level){return '<g transform="translate(0 10) scale(.74)">'+svg+'</g>'+windsock(false,level);}
+ const icons=Object.fromEntries(recipes.map(recipe=>[recipe[0],{label:recipe[1],base:artwork(recipe),wind:recipe[8],ice:recipe[10]}]));
+ function render(key,label='',tooltip='',windLevel,stormLevel=0){
   const icon=icons[key];
   if(!icon)return '';
+  const wind=windLevel===undefined?(icon.wind?2:0):Number.isInteger(windLevel)&&windLevel>=1&&windLevel<=5?windLevel:0;
+  const severe=Number.isInteger(stormLevel)&&stormLevel>=3&&stormLevel<=5;
+  const triangle=icon.ice?warningTriangle('ice'):severe?warningTriangle('storm'):'';
+  let svg=icon.base;
+  if(triangle&&(wind||!icon.ice))svg='<g transform="translate(0 13) scale(.66)">'+svg+'</g>'+triangle+(wind?windsock(false,wind,true):'');
+  else if(wind)svg=key==='37_sturm_symbol'?windsock(true,wind):withWind(svg,wind);
+  else svg+=triangle;
   const name=escape(label||icon.label),title=escape(tooltip||label||icon.label);
-  return `<svg class="weather-symbol" viewBox="0 0 100 100" role="img" aria-label="${name}" data-weather-icon="${key}" xmlns="http://www.w3.org/2000/svg"><title>${title}</title>${icon.svg}</svg>`;
+  return `<svg class="weather-symbol" viewBox="0 0 100 100" role="img" aria-label="${name}" data-weather-icon="${key}" xmlns="http://www.w3.org/2000/svg"><title>${title}</title>${svg}</svg>`;
  }
  root.WeatherIcons=Object.freeze({render,keys:Object.freeze(Object.keys(icons))});
 })(globalThis);

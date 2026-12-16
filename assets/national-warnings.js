@@ -361,7 +361,7 @@ function arraysInWindow(p,kind,start,end){
  const rows=hourlyRows(p,kind),base=p.decoded[kind];if(!rows||!base)return base?[base]:[];
  return rows.flatMap((r,i)=>p.start+i*3600<end&&p.start+(i+1)*3600>start?(()=>{const code=r.code;return [code.some(v=>v===254)?Uint8Array.from(code,(v,j)=>v===254?base[j]:v):code]})():[]);
 }
-function groupWarnings(periods,g,kind,n,stage,t=null,outlook=false){
+function groupWarnings(periods,g,kind,n,stage,t=null,outlook=false,trackSeverity=false){
  periods=pointPeriods(periods,kind,n);
  const events=[];for(const p of periods){const c=p.decoded[kind]?.[n];if(t===null?!stageMatches(c,stage):!modelStage(c))continue;const stats=areaStats(p,g,kind,n,stage),last=events.at(-1);
  const timing=p.timingDecoded;const starts=kind==='snow'?timing?.snowStart:kind==='frost'?timing?.frostStart:null,ends=kind==='snow'?timing?.snowEnd:kind==='frost'?timing?.frostEnd:null;
@@ -377,8 +377,8 @@ function groupWarnings(periods,g,kind,n,stage,t=null,outlook=false){
  // keeps its previous severity/daytime partition unchanged.
  const joins=last&&last.end===from&&modelStage(last.code)===modelStage(c)&&
   (kind!=='frost'||p.warningVersion!==3||modelLevel(last.code)===modelLevel(c)&&last.daily===daily);
- if(joins){if(kind!=='frost'&&modelLevel(last.code)!==modelLevel(c))last.variableSeverity=true;last.end=to;extendCausePhases(last,from,to,cause);last.code=modelLevel(c)>modelLevel(last.code)?c:last.code;const s=last.stats;last.stats={lo:Math.min(s.lo,stats.lo),hi:Math.max(s.hi,stats.hi),sum:s.sum+stats.sum,known:s.known+stats.known,count:s.count+stats.count,snowLo:s.snowLo+stats.snowLo,snowHi:s.snowHi+stats.snowHi,snowKnown:s.snowKnown+stats.snowKnown,iceCause:s.iceCause|stats.iceCause,iceAmount:(stats.iceAmount>(s.iceAmount||0)||!Number.isFinite(s.iceAmount))?stats.iceAmount:s.iceAmount,iceHours:(stats.iceAmount>(s.iceAmount||0)||!Number.isFinite(s.iceAmount))?stats.iceHours:s.iceHours,gust:Math.max(s.gust,stats.gust),hour:Math.max(s.hour,stats.hour),rain3:Math.max(s.rain3,stats.rain3),rainHour:Math.max(s.rainHour??-Infinity,stats.rainHour??-Infinity),stau:s.stau||stats.stau,hail:s.hail||stats.hail,hailCm:Math.max(s.hailCm??-Infinity,stats.hailCm??-Infinity),windRisk:s.windRisk||stats.windRisk,rainRisk:s.rainRisk||stats.rainRisk}}
- else events.push({kind,code:c,start:from,end:to,stats,modern:p.warningVersion===3,daily,...(cause!==null?{causePhases:[{start:from,end:to,cause}]}:{})})}
+ if(joins){if(trackSeverity){const phase=last.severityPhases.at(-1),level=modelLevel(c);if(phase.level===level&&phase.end===from)phase.end=to;else last.severityPhases.push({start:from,end:to,level});}if(kind!=='frost'&&modelLevel(last.code)!==modelLevel(c))last.variableSeverity=true;last.end=to;extendCausePhases(last,from,to,cause);last.code=modelLevel(c)>modelLevel(last.code)?c:last.code;const s=last.stats;last.stats={lo:Math.min(s.lo,stats.lo),hi:Math.max(s.hi,stats.hi),sum:s.sum+stats.sum,known:s.known+stats.known,count:s.count+stats.count,snowLo:s.snowLo+stats.snowLo,snowHi:s.snowHi+stats.snowHi,snowKnown:s.snowKnown+stats.snowKnown,iceCause:s.iceCause|stats.iceCause,iceAmount:(stats.iceAmount>(s.iceAmount||0)||!Number.isFinite(s.iceAmount))?stats.iceAmount:s.iceAmount,iceHours:(stats.iceAmount>(s.iceAmount||0)||!Number.isFinite(s.iceAmount))?stats.iceHours:s.iceHours,gust:Math.max(s.gust,stats.gust),hour:Math.max(s.hour,stats.hour),rain3:Math.max(s.rain3,stats.rain3),rainHour:Math.max(s.rainHour??-Infinity,stats.rainHour??-Infinity),stau:s.stau||stats.stau,hail:s.hail||stats.hail,hailCm:Math.max(s.hailCm??-Infinity,stats.hailCm??-Infinity),windRisk:s.windRisk||stats.windRisk,rainRisk:s.rainRisk||stats.rainRisk}}
+ else events.push({kind,code:c,start:from,end:to,stats,modern:p.warningVersion===3,daily,...(trackSeverity?{severityPhases:[{start:from,end:to,level:modelLevel(c)}]}:{}),...(cause!==null?{causePhases:[{start:from,end:to,cause}]}:{})})}
  return events.filter(e=>t===null||timedStage(e.code,e.start,e.end,t,outlook)===stage).map(e=>({...e,summary:eventSummary(kind,e.stats,stage,modelLevel(e.code),'',e.modern,e.daily)}));
 }
 function extendCausePhases(event,start,end,cause){
@@ -875,8 +875,8 @@ function homePointKey(p){return p&&p.every(Number.isFinite)?p.map(x=>x.toFixed(5
 function pointTileKey(p){const x=Math.round((p[0]-5.5)/.02),y=Math.round((p[1]-47)/.02);return x>=0&&x<481&&y>=0&&y<411?[Math.floor(x/64),Math.floor(y/64)].join('-'):''}
 function pointWarnings(p,at=Date.now()){
  const t=Math.floor(at/1000),d=homeTile;if(!d||homeTileKey!==pointTileKey(p)||!fresh(d,5400,t))return null;const n=cellsForPoint(d.grid,p);if(n<0)return null;
- const out=[];for(const [kind,type] of Object.entries(TYPES))for(const state of ['active','upcoming'])for(const e of groupWarnings(d.periods,d.grid,kind,n,state,t)){
-  out.push({kind,type,level:modelLevel(e.code),start:e.start*1000,end:e.end*1000,peakStart:e.start*1000,peakEnd:e.end*1000,value:NaN,unit:'',period:(e.end-e.start)/3600,models:['Regionale Warnanalyse'],note:e.summary,state:'forecast',range:null,exceptionalCandidate:false});
+ const out=[];for(const [kind,type] of Object.entries(TYPES))for(const state of ['active','upcoming'])for(const e of groupWarnings(d.periods,d.grid,kind,n,state,t,false,kind==='wind'||kind==='storm')){
+  out.push({kind,type,level:modelLevel(e.code),start:e.start*1000,end:e.end*1000,peakStart:e.start*1000,peakEnd:e.end*1000,value:NaN,unit:'',period:(e.end-e.start)/3600,models:['Regionale Warnanalyse'],note:e.summary,state:'forecast',range:null,exceptionalCandidate:false,...(e.severityPhases?{severityPhases:e.severityPhases.map(p=>({start:p.start*1000,end:p.end*1000,level:p.level}))}:{})});
  }return out;
 }
 async function refreshPoint(p){

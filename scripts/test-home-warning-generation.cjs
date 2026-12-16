@@ -36,5 +36,15 @@ vm.runInContext(fs.readFileSync('assets/national-warnings.js','utf8'),mobile);
  clock+=301;frame=null;await w.refreshPoint(at);assert.equal(w.pointWarnings(at).length,0);
  clock+=5500;await w.refreshPoint(at);assert.equal(w.pointWarnings(at),null);
  clock+=301;frame=packet(clock-100,11,1);await w.refreshPoint(next);assert.equal(w.pointWarnings(next)?.[0]?.level,1);
+ // The exact time boundaries and phase levels survive the public point API.
+ clock+=301;frame=packet(clock-10,0,1);
+ const start=clock+3600,phaseCodes=[11,12,14,11];
+ frame.periods=phaseCodes.map((code,i)=>({...frame.periods[0],start:start+i*10800,end:start+(i+1)*10800,layers:{...frame.periods[0].layers,wind:Buffer.alloc(64*64,code).toString('base64'),storm:Buffer.alloc(64*64,[1,12,13,1][i]).toString('base64')}}));
+ await w.refreshPoint(next);
+ const [wind]=w.pointWarnings(next).filter(e=>e.kind==='wind');
+ assert.equal(wind.level,4);assert.equal(JSON.stringify(wind.severityPhases.map(p=>p.level)),JSON.stringify([1,2,4,1]));
+ assert.equal(wind.severityPhases[0].start,start*1000);assert.equal(wind.severityPhases[3].end,(start+4*10800)*1000);
+ const [storm]=w.pointWarnings(next).filter(e=>e.kind==='storm');
+ assert.equal(JSON.stringify(storm.severityPhases.map(p=>p.level)),JSON.stringify([2,3]));
  console.log('PASS: point-warning ordering, genuine all-clear, 503, expiry, tile switch');
 })().catch(e=>{console.error(e);process.exitCode=1;});

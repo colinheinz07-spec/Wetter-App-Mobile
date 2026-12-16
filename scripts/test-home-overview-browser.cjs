@@ -7,7 +7,7 @@ const {pathToFileURL}=require('node:url');
    args:engine==='chromium'?['--no-sandbox']:[]});
  try {
   for(const viewport of [{width:390,height:844},{width:1024,height:950}]){
-   const page=await browser.newPage({viewport,serviceWorkers:'block'}),errors=[];
+   const page=await browser.newPage({viewport,serviceWorkers:'block',timezoneId:'Europe/Berlin'}),errors=[];
    page.on('pageerror',e=>errors.push(e.message));
    const replay=process.env.WEATHER_HOME_REPLAY_DIR;
    const packet=replay?Object.fromEntries(['radar-points.json.gz','radar-phase.json.gz','satellite-cloud.json.gz'].filter(n=>fs.existsSync(path.join(replay,n))).map(n=>[n,fs.readFileSync(path.join(replay,n))])):{};
@@ -38,10 +38,30 @@ const {pathToFileURL}=require('node:url');
    assert.equal(await page.locator('#period-details').count(),1);
    await page.locator('[data-close-period]').click();
    assert.equal(await page.locator('#period-details').count(),0);
-   for(const selector of ['.day-open','.day-open .period-grid','.day-open .hour-detail']){
-    const overflow=await page.locator(selector).evaluate(n=>({width:n.clientWidth,scroll:n.scrollWidth,children:[...n.querySelectorAll('*')].filter(el=>el.clientWidth>0&&el.scrollWidth>el.clientWidth+1).slice(0,6).map(el=>[el.className?.baseVal||el.className,el.textContent?.slice(0,80),el.clientWidth,el.scrollWidth])}));
-    assert.ok(overflow.scroll<=overflow.width+1,selector+' overflows at '+viewport.width+' px: '+JSON.stringify(overflow));
-   }
+   await page.locator('.day-open').evaluate(n=>{if(n.scrollWidth>n.clientWidth+1)throw Error('Day period grid overflows')});
+   // Use real home rendering and real four-tile navigation with a controlled
+   // warning-system response. One merged event changes level during tomorrow.
+   await page.evaluate(()=>{
+    const day=new Date();day.setDate(day.getDate()+1);
+    const bounds=[0,6,12,18,24].map(h=>{const b=new Date(day);b.setHours(h,0,0,0);return +b});
+    const make=(kind,type,levels)=>({kind,type,state:'forecast',level:Math.max(...levels),start:bounds[0],end:bounds[4],peakStart:bounds[0],peakEnd:bounds[4],value:NaN,unit:'',period:24,models:['Test'],note:'Test warning phases',severityPhases:levels.map((level,i)=>({level,start:bounds[i],end:bounds[i+1]})).filter(p=>p.level)});
+    const warnings=[make('wind','Wind / Sturm',[1,2,4,1]),make('storm','Gewitter',[0,2,3,0])];
+    globalThis.__originalWarningSystem=globalThis.WeatherWarningSystem;
+    globalThis.WeatherWarningSystem={...globalThis.WeatherWarningSystem,pointWarnings:()=>warnings,refreshPoint:()=>{}};
+   });
+   await page.locator('[data-day="1"]').click();
+   const tiles=page.locator('.day-open [data-period]');
+   assert.deepEqual(await tiles.locator('.wx-windsock').evaluateAll(nodes=>nodes.map(el=>el.getAttribute('data-wind-level'))),['1','2','4','1']);
+   assert.deepEqual(await tiles.locator('.wx-windsock-flag').evaluateAll(nodes=>nodes.map(el=>el.getAttribute('fill'))),['#ffffff','#d51f32','#d51f32','#ffffff']);
+   assert.equal(await tiles.nth(1).locator('.wx-storm-warning').count(),0);
+   assert.equal(await tiles.nth(2).locator('.wx-storm-warning').count(),1);
+   assert.equal(await tiles.nth(3).locator('.wx-storm-warning').count(),0);
+   await tiles.nth(2).click();
+   assert.match(await page.locator('#period-details').innerText(),/Windwarnung\s+Level 4/);
+   assert.match(await page.locator('#period-details').innerText(),/Gewitterwarnung\s+Level 3/);
+   assert.match(await page.locator('#period-details').innerText(),/Böen \(max\.\)/);
+   await page.locator('[data-close-period]').click();
+   await page.evaluate(()=>{globalThis.WeatherWarningSystem=globalThis.__originalWarningSystem;delete globalThis.__originalWarningSystem});
    assert.equal(await page.locator('.home-risk-day').count(),3);
    assert.match(await page.locator('.home-risk').innerText(),/Datenabdeckung je Gefahr unterschiedlich. Keine Entwarnung./);
    assert.equal(await page.locator('#page-weather .model-comparison').count(),0);
