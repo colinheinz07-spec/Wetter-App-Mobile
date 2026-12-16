@@ -1,0 +1,9 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "wetter-model-hourly",
+  "main": "wetter-model-hourly.mjs",
+  "compatibility_date": "2026-11-23",
+  "triggers": { "crons": ["0 * * * *"] },
+  "vars": { "MODEL_HOURLY_ENABLED": "false" },
+  "observability": { "enabled": true }
+}

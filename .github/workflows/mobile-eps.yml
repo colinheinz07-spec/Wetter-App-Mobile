@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || vars.MODEL_HOURLY_CENTRAL != 'true')
     timeout-minutes: 8
     runs-on: ubuntu-latest
     steps:
