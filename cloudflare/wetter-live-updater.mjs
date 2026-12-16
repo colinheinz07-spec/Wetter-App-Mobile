@@ -124,6 +124,9 @@ async function executeTick(env, now = Date.now(), scheduledMs = now) {
     try {
       const result=await recoverNativeProduct({
         now,scheduledMs,status:modelStatus,
+        activeJobs:id=>github(env.GITHUB_TOKEN,`../runs/${id}/jobs?per_page=100`,{cache:"no-store"},MODEL_REPOSITORY,value=>{
+          modelQuota.set(MODEL_REPOSITORY+"/native-maps.yml",value!==null&&/^\d+$/.test(value)?Number(value):null);
+        }),
         authorize:(tick,name)=>Date.now()<tick||Date.now()-tick>=5*60_000
           ? "outside_tick_window" : Date.now()<lowQuotaUntil||!(modelQuota.get(MODEL_REPOSITORY+"/"+name)>100)
           ? "recovery_quota_unavailable" : null,
@@ -205,7 +208,7 @@ export default {
       const now=Date.now(),products = await modelFreshness(now);
       const available = products.every(x=>x.products.every(p=>p.state==="fresh"));
       return Response.json({status:available?"fresh":"degraded",checkedAt:new Date(now).toISOString(),nativeIfsLong:nativeIfsLongHealth(products,now),
-        recoveryEnabled:recoveryMode(env)?.only===null,recoveryLockConfigured:typeof env?.MODEL_RECOVERY_DB?.prepare==="function",products},
+        recoveryEnabled:recoveryMode(env)?.only===null,nativeRecoveryEnabled:env?.MODEL_RECOVERY_NATIVE_ENABLED==="true",recoveryLockConfigured:typeof env?.MODEL_RECOVERY_DB?.prepare==="function",products},
         {status:available?200:503,headers:{"Cache-Control":"no-store"}});
     }
     return new Response("Not found", { status: 404 });

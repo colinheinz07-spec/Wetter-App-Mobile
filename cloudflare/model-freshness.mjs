@@ -233,7 +233,24 @@ function sourcePaths(product,cycle){
  }
  return paths;
 }
-export async function recoverNativeProduct({now,scheduledMs,status,dispatch,reserve,authorize,fetcher=fetch}){
+// Only an active lane for the requested product blocks its recovery.
+ // An unfinished plan, incomplete job list, or unknown job name fails closed.
+export function activeNativeLane(jobs,product){
+ if(!jobs||!Number.isSafeInteger(jobs.total_count)||!Array.isArray(jobs.jobs)||
+    jobs.total_count!==jobs.jobs.length||jobs.jobs.length===0)return 'unknown_active_products';
+ const plan=jobs.jobs.filter(job=>job.name==='plan');
+ if(plan.length!==1||plan[0].status!=='completed'||plan[0].conclusion!=='success')return 'unknown_active_products';
+ const lanes=jobs.jobs.filter(job=>job.name!=='plan');
+ if(!lanes.length)return 'unknown_active_products';
+ for(const lane of lanes){
+  const m=/^import \(([^,()]+)(?:,\s*(-de))?\)$/.exec(lane.name);
+  if(!m||!nativeSpecs.some(s=>s[0]===m[1]+(m[2]||''))||
+     !activeStatuses.has(lane.status)&&lane.status!=='completed')return 'unknown_active_products';
+  if(m[1]+(m[2]||'')===product&&activeStatuses.has(lane.status))return 'workflow_running';
+ }
+ return null;
+}
+export async function recoverNativeProduct({now,scheduledMs,status,activeJobs,dispatch,reserve,authorize,fetcher=fetch}){
  const target=nativeRecoveryTarget(scheduledMs);
  if(!target||!timelyTick(scheduledMs,now))return {result:'not_due'};
  const {product,cycle,sources}=target, out=result=>({product,result,expectedRun:new Date(cycle).toISOString()});
@@ -260,8 +277,15 @@ export async function recoverNativeProduct({now,scheduledMs,status,dispatch,rese
  const active=async refresh=>{
   const runs=await status(nativeWorkflow,{supplemental:true,refresh});
   if(!Array.isArray(runs)||runs.some(r=>!r||(!activeStatuses.has(r.status)&&r.status!=='completed')))return 'unknown_history';
-  // This suppresses only redundant recovery dispatches; normal workflows remain independent.
-  return runs.some(r=>activeStatuses.has(r.status)&&r.event!=='pull_request')?'workflow_running':authorize(scheduledMs,nativeWorkflow);
+  const pending=runs.filter(r=>activeStatuses.has(r.status)&&r.event!=='pull_request');
+  // Queued or still-planning runs have unknown lane ownership. Never guess.
+  if(pending.length&&typeof activeJobs!=='function')return 'unknown_active_products';
+  for(const r of pending){
+   if(!Number.isSafeInteger(r.id)||r.id<=0||r.status!=='in_progress')return 'unknown_active_products';
+   const block=activeNativeLane(await activeJobs(r.id,{refresh}),product);
+   if(block)return block;
+  }
+  return authorize(scheduledMs,nativeWorkflow);
  };
  skip=await active(false);if(skip)return out(skip);
  const claimed=await reserve(nativeWorkflow+'/'+product,cycle);
