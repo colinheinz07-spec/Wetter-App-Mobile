@@ -11,7 +11,7 @@ export const TARGETS=[
  {repo:'colinheinz07-spec/Wetter-App',workflow:'model-hourly.yml',inputs:slot=>({slot_utc:new Date(slot).toISOString()})},
  {repo:'colinheinz07-spec/Wetter-App-Mobile',workflow:'mobile-eps.yml',inputs:_slot=>({})}
 ];
-export async function fullHour({slot,now,enabled,github,reserve,log=()=>{}}){
+export async function fullHour({slot,now,enabled,github,reserve,log=_record=>{}}){
  if(!enabled)return {status:'disabled',results:[]};
  if(!Number.isSafeInteger(slot)||slot%HOUR!==0||now<slot||now-slot>=HOUR)return {status:'invalid_or_expired_hour',results:[]};
  const results=await Promise.all(TARGETS.map(async t=>{
