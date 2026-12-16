@@ -1,5 +1,12 @@
 import {reserveRecoverySlot} from './model-recovery-lock.mjs';
 const HOUR=3600000, active=new Set(['queued','in_progress','waiting','pending','requested']);
+const CRON='0 * * * *', MAX_TRIGGER_OFFSET=60000;
+export function scheduledHour(controller,now){
+ const timestamp=controller?.scheduledTime;
+ if(controller?.cron!==CRON||!Number.isSafeInteger(timestamp)||timestamp<0||!Number.isSafeInteger(now)||timestamp>now)return null;
+ const slot=Math.floor(timestamp/HOUR)*HOUR;
+ return timestamp-slot<MAX_TRIGGER_OFFSET&&now-slot<HOUR?slot:null;
+}
 export const TARGETS=[
  {repo:'colinheinz07-spec/Wetter-App',workflow:'model-hourly.yml',inputs:slot=>({slot_utc:new Date(slot).toISOString()})},
  {repo:'colinheinz07-spec/Wetter-App-Mobile',workflow:'mobile-eps.yml',inputs:()=>({})}
@@ -43,10 +50,11 @@ export default {
   return Response.json({status:enabled&&configured?'configured':'not_enabled',enabled,configured,cron:'0 * * * *',targets:TARGETS.map(t=>t.repo+'/'+t.workflow),note:'Configured does not prove publication. Check the coordinator publication report.'},{status:enabled&&configured?200:503,headers:{'Cache-Control':'no-store'}});
  },
  async scheduled(controller,env){
-  const report=await fullHour({slot:controller?.scheduledTime,now:Date.now(),enabled:env.MODEL_HOURLY_ENABLED==='true',
+  const now=Date.now(),slot=scheduledHour(controller,now);
+  const report=await fullHour({slot,now,enabled:env.MODEL_HOURLY_ENABLED==='true',
    github:(t,method,inputs)=>github(env,t,method,inputs),reserve:(key,slot)=>reserveRecoverySlot(env.MODEL_RECOVERY_DB,key,slot),
    log:r=>console.log('weather-model-hourly',JSON.stringify(r))});
-  console.log('weather-model-hourly-summary',JSON.stringify(report));
+  console.log('weather-model-hourly-summary',JSON.stringify({...report,scheduledTime:Number.isSafeInteger(controller?.scheduledTime)?controller.scheduledTime:null,slot}));
   if(report.status==='degraded')throw Error('One or more central model triggers failed');
  }
 };
