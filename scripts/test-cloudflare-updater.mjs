@@ -419,3 +419,50 @@ try {
   console.log = originalLog;
 }
 console.log("Stale weather queue regression passed");
+{
+ const {nativeRecoveryTarget,recoverNativeProduct,activeNativeLane}=await import('../cloudflare/model-freshness.mjs');
+ const first=Date.parse('2026-12-15T12:00Z'), targets=Array.from({length:12},(_,i)=>nativeRecoveryTarget(first+i*300000));
+ assert.equal(new Set(targets.map(x=>x.product)).size,12);
+ assert(targets.every(x=>x.sources.length));
+ assert.equal(nativeRecoveryTarget(first+1),null);
+ const tick=first+targets.findIndex(x=>x.product==='ifs-de')*300000;
+ const target=nativeRecoveryTarget(tick);
+ let run=target.cycle-12*3600000, active=false, claimed=0, dispatched=0, unavailable=false, quota=null, ambiguous=false;
+ const args={now:tick,scheduledMs:tick,
+  status:async()=>active?[{id:123,status:'in_progress',event:'schedule'}]:[],
+  activeJobs:async()=>({total_count:2,jobs:[{name:'plan',status:'completed',conclusion:'success'},{name:'import (ifs, -de)',status:'in_progress'}]}),
+  fetcher:async(url,opt)=>{
+   if(opt.method==='HEAD')return {status:unavailable?404:200};
+   return {ok:true,json:async()=>({model:'IFS',run:new Date(run).toISOString(),generated:new Date(run+60000).toISOString(),hours:[0,360]})};
+  },
+  authorize:()=>quota,
+  reserve:async(name,cycle)=>{assert.equal(name,'native-maps.yml/ifs-de');assert.equal(cycle,target.cycle);return claimed++===0},
+  dispatch:async(_w,product)=>{assert.equal(product,'ifs-de');dispatched++;if(ambiguous)throw Error('ambiguous')}
+ };
+ unavailable=true; assert.equal((await recoverNativeProduct(args)).result,'source_not_ready');unavailable=false;
+ active=true; assert.equal((await recoverNativeProduct(args)).result,'workflow_running');active=false;
+ quota='quota'; assert.equal((await recoverNativeProduct(args)).result,'quota');quota=null;
+ assert.equal(claimed,0);
+ ambiguous=true;await assert.rejects(recoverNativeProduct(args),/ambiguous/);ambiguous=false;
+ assert.equal((await recoverNativeProduct(args)).result,'already_claimed');assert.equal(dispatched,1);
+ run=target.cycle;assert.equal((await recoverNativeProduct(args)).result,'already_published');
+ assert.equal(dispatched,1);
+ // Native IFS recovery must be independent of currently running DWD and GFS imports.
+ const jobs=(...lanes)=>({total_count:1+lanes.length,jobs:[{name:'plan',status:'completed',conclusion:'success'},...lanes.map(([name,status])=>({name,status}))]});
+ const unrelated=jobs(['import (icon-d2, -de)','in_progress'],['import (gfs)','queued']);
+ assert.equal(activeNativeLane(unrelated,'ifs-de'),null);
+ assert.equal(activeNativeLane(unrelated,'icon-d2-de'),'workflow_running');
+ assert.equal(activeNativeLane(unrelated,'gfs'),'workflow_running');
+ assert.equal(activeNativeLane({...unrelated,total_count:99},'ifs-de'),'unknown_active_products');
+ assert.equal(activeNativeLane(jobs(['unexpected job','in_progress']),'ifs-de'),'unknown_active_products');
+ assert.equal(activeNativeLane({total_count:1,jobs:[{name:'plan',status:'in_progress'}]},'ifs-de'),'unknown_active_products');
+ run=target.cycle-12*3600000;
+ const independent={...args,status:async()=>[{id:123,event:'schedule',status:'in_progress'}],activeJobs:async()=>unrelated,reserve:async()=>true,dispatch:async(_w,product)=>{assert.equal(product,'ifs-de');dispatched++}};
+ assert.equal((await recoverNativeProduct(independent)).result,'recovery_dispatched');
+ assert.equal(dispatched,2);
+ let reads=0;
+ const late={...independent,activeJobs:async()=>++reads===1?unrelated:jobs(['import (ifs, -de)','in_progress'])};
+ assert.equal((await recoverNativeProduct(late)).result,'workflow_running');
+ assert.equal(dispatched,2);
+ console.log('PASS native recovery: independent active lanes, incomplete plan, fresh data, quota, bounded ambiguous dispatch and late overlap');
+}

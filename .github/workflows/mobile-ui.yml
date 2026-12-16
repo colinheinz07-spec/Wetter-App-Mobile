@@ -29,6 +29,7 @@ on:
       - 'scripts/test-single-location-render.cjs'
       - 'scripts/test-cloudflare-updater.mjs'
       - 'scripts/test-model-recovery-d1.mjs'
+      - 'scripts/test-model-hourly-worker.mjs'
       - 'cloudflare/**'
       - 'warning-sw.js'
       - 'manifest.webmanifest'
@@ -81,6 +82,7 @@ jobs:
       - run: node scripts/check-mobile.cjs
         if: success() || failure()
       - run: node scripts/test-cloudflare-updater.mjs
+      - run: node scripts/test-model-hourly-worker.mjs
         if: success() || failure()
       - run: node scripts/test-data-performance-unit.cjs
         if: success() || failure()
