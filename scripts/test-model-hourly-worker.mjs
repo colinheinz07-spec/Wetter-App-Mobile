@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import worker,{fullHour,TARGETS} from '../cloudflare/wetter-model-hourly.mjs';
+import worker,{fullHour,scheduledHour,TARGETS} from '../cloudflare/wetter-model-hourly.mjs';
 const slot=Date.parse('2026-12-16T10:00:00Z'),calls=[],claims=new Set();
 let history=[],fail=null;
 const opts={slot,now:slot+1000,enabled:true,
@@ -19,5 +19,16 @@ fail=null;
 await fullHour({...opts,slot:slot+3600000,now:slot+3601000});assert.equal(calls.length,4,'next full hour retries');
 history=[{status:'in_progress',event:'workflow_dispatch',created_at:new Date(slot).toISOString()}];
 await fullHour({...opts,slot:slot+7200000,now:slot+7201000});assert.equal(calls.length,4);
+const at=(scheduledTime,cron='0 * * * *')=>({scheduledTime,cron});
+assert.equal(scheduledHour(at(slot), slot+1000),slot);
+assert.equal(scheduledHour(at(slot+17374),slot+17500),slot);
+assert.equal(scheduledHour(at(slot+59999),slot+59999),slot);
+assert.equal(scheduledHour(at(slot+60000),slot+60001),null);
+assert.equal(scheduledHour(at(slot+17374),slot+17373),null);
+assert.equal(scheduledHour(at(slot),slot+3600000),null);
+assert.equal(scheduledHour(at(slot,'*/5 * * * *'),slot+1000),null);
+assert.equal(scheduledHour(at(String(slot)),slot+1000),null);
+assert.equal(scheduledHour(at(slot/1000),slot+1000),null);
+assert.equal(scheduledHour({},slot+1000),null);
 const h=await worker.fetch(new Request('https://example.test/health'),{});assert.equal(h.status,503);
 console.log('PASS exact hourly clock, all targets, isolation, duplicate/ambiguous protection, next-hour retry, no public dispatch');
