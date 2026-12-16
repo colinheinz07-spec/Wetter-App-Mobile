@@ -9,7 +9,7 @@ export function scheduledHour(controller,now){
 }
 export const TARGETS=[
  {repo:'colinheinz07-spec/Wetter-App',workflow:'model-hourly.yml',inputs:slot=>({slot_utc:new Date(slot).toISOString()})},
- {repo:'colinheinz07-spec/Wetter-App-Mobile',workflow:'mobile-eps.yml',inputs:()=>({})}
+ {repo:'colinheinz07-spec/Wetter-App-Mobile',workflow:'mobile-eps.yml',inputs:_slot=>({})}
 ];
 export async function fullHour({slot,now,enabled,github,reserve,log=()=>{}}){
  if(!enabled)return {status:'disabled',results:[]};
