@@ -390,3 +390,35 @@ if(require.main===module){
  }
  console.log('PASS: translated +5 echo and 23 later RV lead matches retain rain/snow classes.');
 }
+
+// Publishers need not deliver RY and HYMEC in lockstep. If latest RY
+// is 10 min ahead, only an exact matching archived observation may be
+// used (and it must not replace the forecast rates).
+{
+ const assert=require('node:assert/strict'),{readFileSync}=require('node:fs'),vm=require('node:vm');
+ const js=readFileSync(process.env.RADAR_APP||'assets/app.js','utf8');
+ const start=js.indexOf('const radarTransportCache='),end=js.indexOf('function transportedRadarPhase(',start);
+ const g={west:2,south:45,step:.1,nx:120,ny:90,scale:.01,missing:-32768};
+ const mk=(stamp,forecast=false)=>({time:stamp,amount:'observed field',grid:g,forecast});
+ const pt=Date.parse('2026-12-19T14:10:00Z'),time=pt+15*60000;
+ const phase={time:new Date(pt).toISOString(),classes:'observed classes',grid:g};
+ let archive=null,requests=0;
+ const ctx=vm.createContext({radarPhaseData:phase,ownRadarFresh:()=>true,
+  ownRadarObservation:()=>({rateSources:[{...mk(pt+10*60000),rateFactor:12,priority:0}]}),
+  satelliteFrames:{file:(type,stamp)=>{requests++;assert.equal(type,'radar');assert.equal(stamp,pt);return archive;}},
+  packedCell:(_,i)=>i%5>0?10+((i*390149)^(i*95023))%5:0,
+  withinObservedRadarPhaseHorizon:()=>true});
+ vm.runInContext(js.slice(start,end)+';this.compute=radarTransportFor;',ctx);
+ ctx.radarPhaseMotion=(a,b,w,h,lead)=>({valid:[1],w,h});
+ const f={...mk(time,true),observationOnly:true,key:'test'};
+ assert.equal(ctx.compute(f),null,'No phase from an ineligible RY scan');
+ archive=mk(pt,true);
+ assert.equal(ctx.compute(f),null,'Archived forecast cannot substitute for observed RY');
+ archive=mk(pt+60*1000);
+ assert.equal(ctx.compute(f),null,'Wrong archived timestamp cannot substitute');
+ archive=mk(pt);
+ assert.equal(ctx.compute(f)?.classes,phase.classes,'Exact archived observed pair restores phase');
+ assert.equal(ctx.compute(f)?.lead,15);
+ assert.equal(requests,5);
+ console.log('PASS: independently updated RY/RV and HYMEC retain exact observed basis without relaxing timestamp limits.');
+}
