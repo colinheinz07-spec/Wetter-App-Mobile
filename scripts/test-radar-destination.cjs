@@ -357,3 +357,68 @@ if(require.main===module){
  console.log('PASS: archive legend distinguishes CTH, GeoColour, missing and pending without changing capture time');
  console.log('PASS: time slider exposes concluded gaps, preserves capture timestamps, and shows loading only during pending work');
 }
+
+// An echo can move by one coarse matching cell in its first lead. Keep
+// its distinct observed categories on the moving echo, not on dry data.
+{
+ const assert=require('node:assert/strict'),{readFileSync}=require('node:fs'),vm=require('node:vm');
+ const js=readFileSync(process.env.RADAR_APP||'assets/app.js','utf8');
+ function cut(a,b){return js.slice(js.indexOf(a),js.indexOf(b,js.indexOf(a)))}
+ const w=120,h=90,obs=new Float32Array(w*h),forecast=new Float32Array(w*h);
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const n=((x*390149+y*95863+x*y*1793)^(x*95023-y*51991))>>>0;
+  obs[y*w+x]=n%5>0?0.25+(n%47)*0.07:0;
+ }
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++)forecast[y*w+x]=x?obs[y*w+x-1]:0;
+ const ctx=vm.createContext({atob});
+ vm.runInContext(cut('function radarPhaseMotion(','function radarTransportFor(')+cut('function transportedRadarPhase(','function observationOnlyRadar(')+';this.match=radarPhaseMotion;this.phase=transportedRadarPhase;',ctx);
+ const g={west:2,south:45,step:.1,nx:w,ny:h};
+ const classes=Buffer.from(obs.map((v,i)=>v?(i%w<60?3:7):0)).toString('base64');
+ for(let lead=5;lead<=120;lead+=5){
+  const m=ctx.match(obs,forecast,w,h,lead);
+  assert.ok(m.valid.some(Boolean),'matched shifted echo at +'+lead);
+  const frame={grid:g,observationOnly:true,transport:{...m,phaseGrid:g,classes,lead}};
+  const codes=new Set();
+  for(let y=0;y<h;y++)for(let x=1;x<w;x++){
+   const code=ctx.phase(frame,x,y,1);
+   if(code!==1&&forecast[y*w+x]>0){
+    assert.equal(code,x-1<60?3:7,'phase remains categorical at +'+lead);
+    codes.add(code);
+   }
+  }
+  assert.deepEqual([...codes].sort(),[3,7],'rain and snow coexist at +'+lead);
+ }
+ console.log('PASS: translated +5 echo and 23 later RV lead matches retain rain/snow classes.');
+}
+
+// Publishers need not deliver RY and HYMEC in lockstep. If latest RY
+// is 10 min ahead, only an exact matching archived observation may be
+// used (and it must not replace the forecast rates).
+{
+ const assert=require('node:assert/strict'),{readFileSync}=require('node:fs'),vm=require('node:vm');
+ const js=readFileSync(process.env.RADAR_APP||'assets/app.js','utf8');
+ const start=js.indexOf('const radarTransportCache='),end=js.indexOf('function transportedRadarPhase(',start);
+ const g={west:2,south:45,step:.1,nx:120,ny:90,scale:.01,missing:-32768};
+ const mk=(stamp,forecast=false)=>({time:stamp,amount:'observed field',grid:g,forecast});
+ const pt=Date.parse('2026-12-19T14:10:00Z'),time=pt+15*60000;
+ const phase={time:new Date(pt).toISOString(),classes:'observed classes',grid:g};
+ let archive=null,requests=0;
+ const ctx=vm.createContext({radarPhaseData:phase,ownRadarFresh:()=>true,
+  ownRadarObservation:()=>({rateSources:[{...mk(pt+10*60000),rateFactor:12,priority:0}]}),
+  satelliteFrames:{file:(type,stamp)=>{requests++;assert.equal(type,'radar');assert.equal(stamp,pt);return archive;}},
+  packedCell:(_,i)=>i%5>0?10+((i*390149)^(i*95023))%5:0,
+  withinObservedRadarPhaseHorizon:()=>true});
+ vm.runInContext(js.slice(start,end)+';this.compute=radarTransportFor;',ctx);
+ ctx.radarPhaseMotion=(a,b,w,h,lead)=>({valid:[1],w,h});
+ const f={...mk(time,true),observationOnly:true,key:'test'};
+ assert.equal(ctx.compute(f),null,'No phase from an ineligible RY scan');
+ archive=mk(pt,true);
+ assert.equal(ctx.compute(f),null,'Archived forecast cannot substitute for observed RY');
+ archive=mk(pt+60*1000);
+ assert.equal(ctx.compute(f),null,'Wrong archived timestamp cannot substitute');
+ archive=mk(pt);
+ assert.equal(ctx.compute(f)?.classes,phase.classes,'Exact archived observed pair restores phase');
+ assert.equal(ctx.compute(f)?.lead,15);
+ assert.equal(requests,5);
+ console.log('PASS: independently updated RY/RV and HYMEC retain exact observed basis without relaxing timestamp limits.');
+}

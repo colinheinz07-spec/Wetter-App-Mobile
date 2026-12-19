@@ -4849,7 +4849,9 @@ const radarTransportCache=new Map();
 // Coarse local block matching between a measured scan and an RV forecast.
 // Rain-rate fields are not modified. Unmatched areas retain model phase.
 function radarPhaseMotion(a,b,w,h,lead){
- const nx=8,ny=6,flow=new Int8Array(nx*ny*2),valid=new Uint8Array(nx*ny),radius=Math.max(1,Math.min(6,Math.ceil(lead/5)));
+ // Keep one guard cell beyond the one-cell displacement at +5. The
+ // edge-rejection below would otherwise reject all non-zero motion there.
+ const nx=8,ny=6,flow=new Int8Array(nx*ny*2),valid=new Uint8Array(nx*ny),radius=Math.max(2,Math.min(6,Math.ceil(lead/5)));
  for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){
   const cx=Math.floor((i+.5)*w/nx),cy=Math.floor((j+.5)*h/ny),k=j*nx+i;
   const x0=Math.max(radius,cx-8),x1=Math.min(w-radius-1,cx+8),y0=Math.max(radius,cy-8),y1=Math.min(h-radius-1,cy+8);
@@ -4882,10 +4884,17 @@ function radarTransportFor(frame){
  const obs=ownRadarObservation(),g=frame.grid;
  const phase=typeof radarPhaseData!=='undefined'&&ownRadarFresh(radarPhaseData,25)?radarPhaseData:null;
  const phaseTime=Date.parse(phase?.time);
- if(!phase||!obs)return null;
+ if(!phase)return null;
  // RY/Hymec and RV have different geographic extents; compare in the
  // RV coordinate system, not by raw array index or equal raster size.
- const source=obs.rateSources.filter(v=>Math.abs(v.time-phaseTime)<=5*60000&&v.time<frame.time).sort((a,b)=>a.priority-b.priority||b.time-a.time)[0];
+ // RY can advance one or two cycles while a matching Hymec scan is
+ // still current. Recover the exact observed RY scan instead of
+ // attaching old phase data to the newer field or blanking the forecast.
+ let source=(obs?.rateSources||[]).filter(v=>Math.abs(v.time-phaseTime)<=5*60000&&v.time<frame.time).sort((a,b)=>a.priority-b.priority||b.time-a.time)[0];
+ if(!source&&phaseTime<frame.time){
+  const archive=satelliteFrames.file('radar',phaseTime);
+  if(archive?.time===phaseTime&&!archive.forecast&&archive.amount)source={...archive,rateFactor:12};
+ }
  if(!source)return null;
  const lead=(frame.time-source.time)/60000;
  if(!(lead>0&&lead<=120)||frame.observationOnly&&!withinObservedRadarPhaseHorizon(frame.time,source.time,phaseTime))return null;
