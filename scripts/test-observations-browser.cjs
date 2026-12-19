@@ -39,8 +39,13 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
   await page.locator('[data-temperature-day="-1"]').click();
   await page.locator('#map-time').evaluate((e,hour)=>{e.value=String(hour);e.dispatchEvent(new Event('input',{bubbles:true}));},historicDay.getUTCHours());
   await page.waitForFunction(()=>document.querySelector('#map-model-badge').textContent==='Messpunkte · Rückblick');
-  assert.match(await page.evaluate(()=>liveSampleText(13.405,52.52)),/[-−]12 °C · Berlin Testmessstelle/);
-  assert.match(await page.evaluate(()=>liveSampleText(10,51)),/Keine Stationsmessung/);
+  await page.locator('[data-region="Deutschland"]').click();
+  const map=page.locator('#model-canvas'),box=await map.boundingBox();
+  const tap=(lon,lat)=>map.click({position:{x:box.width*(lon-3.8)/(16.7-3.8),y:box.height*(55.8-lat)/(55.8-46.3)}});
+  await tap(13.405,52.52);
+  await page.waitForFunction(()=>/[-−]12 °C · Berlin Testmessstelle/.test(document.querySelector('#map-sample').textContent));
+  await tap(10,51);
+  await page.waitForFunction(()=>document.querySelector('#map-sample').textContent.includes('Keine Stationsmessung'));
   await page.locator('#map-live-layer').selectOption('wind');await page.waitForFunction(()=>document.querySelector('#map-data-notice').textContent==='DWD · +0 h Analyse');
   assert.equal(await page.locator('#legend-ticks span').last().textContent(),'200');
   assert.equal(await page.locator('[data-temperature-day="-1"]').isVisible(),false);
