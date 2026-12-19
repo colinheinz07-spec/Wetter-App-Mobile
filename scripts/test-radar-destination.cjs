@@ -361,7 +361,7 @@ if(require.main===module){
 // An echo can move by one coarse matching cell in its first lead. Keep
 // its distinct observed categories on the moving echo, not on dry data.
 {
- const {readFileSync}=require('node:fs'),vm=require('node:vm');
+ const assert=require('node:assert/strict'),{readFileSync}=require('node:fs'),vm=require('node:vm');
  const js=readFileSync(process.env.RADAR_APP||'assets/app.js','utf8');
  function cut(a,b){return js.slice(js.indexOf(a),js.indexOf(b,js.indexOf(a)))}
  const w=120,h=90,obs=new Float32Array(w*h),forecast=new Float32Array(w*h);
