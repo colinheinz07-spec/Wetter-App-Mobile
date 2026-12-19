@@ -117,14 +117,26 @@ assert.ok(Number.isNaN(eveningResult({...evening,lo:NaN},[])),'missing evening r
 assert.match(source,/Abendminimum/);
 assert.ok(Object.keys(JSON.parse(persisted['weather-daily-temperature-v3'])).every(k=>k.endsWith('/'+end)),'old local day is pruned from storage');
 
-for(const [index,hour] of [3,9,15,21].entries()){
- const start=Date.UTC(2026,11,16,6*index), at=Date.UTC(2026,11,16,hour);
- const testContext={localBoundary:(_start,_day,h)=>Date.UTC(2026,11,16,h),temperatureText:Math.round};
- vm.createContext(testContext);
- vm.runInContext(clip('const sectionTemperatureHours=', 'function periodTemperature('),testContext);
- const read=(rows,now)=>vm.runInContext('representativeSectionTemperature(p,index,now)',Object.assign(testContext,{p:{start,end:start+6*3600000,temperatureHours:rows},index,now}));
- assert.equal(read([{end:at,temperature:2.7}],at-1).value,2.7);
- assert.equal(read([{end:at,temperature:2.7}],at),null,'do not preserve forecast as history');
- assert.equal(read([{end:at,temperature:-2.7,observed:true}],at+6*3600000).source,'Beobachtung');
- assert.equal(read([{end:at-300000,temperature:3,observed:true}],at),null,'missing exact slot stays missing');
+
+const sectionDay=Date.UTC(2026,11,16),ms=3600000;
+const sectionAt=h=>sectionDay+h*ms;
+const sectionContext=vm.createContext({localBoundary:(_start,_day,h)=>sectionAt(h),temperatureText:Math.round});
+vm.runInContext(clip('const sectionTemperatureLabels=', 'function periodTemperature('),sectionContext);
+const rep=(index,rows,now,extra={})=>vm.runInContext('representativeSectionTemperature(p,index,now)',Object.assign(sectionContext,{p:{start:sectionAt(6*index),end:sectionAt(6*(index+1)),temperatureHours:rows,...extra},index,now}));
+const ob=(h,temperature)=>({end:sectionAt(h),temperature,observed:true});
+const fc=(h,temperature)=>({end:sectionAt(h),temperature});
+assert.equal(rep(0,[ob(0,-5),ob(3,-2),ob(6,-15),fc(4,-17)],sectionAt(8)).value,-5,'night low uses history, includes midnight and excludes 06');
+assert.equal(rep(2,[ob(12,2),ob(15,1),ob(17,4),ob(18,9),fc(16,12)],sectionAt(19)).value,4,'afternoon high excludes 18 and expired forecast');
+assert.equal(rep(2,[ob(12,2),fc(17,4)],sectionAt(13),{temperatureStatus:{incomplete:true}}).source,'Prognose · mit Restprognose · unvollständige Abdeckung');
+assert.equal(rep(0,[fc(3,2),fc(5,-3)],sectionAt(-1)).value,-3,'future night uses its predicted minimum');
+for(const [index,hour] of [[1,9],[3,21]]){
+ assert.equal(rep(index,[fc(hour,2.7)],sectionAt(hour)-1).value,2.7);
+ assert.equal(rep(index,[fc(hour,2.7)],sectionAt(hour)),null,'no old forecast as history');
+ assert.equal(rep(index,[ob(hour,-2.7)],sectionAt(hour+1)).source,'Beobachtung');
+ assert.equal(rep(index,[ob(hour-1/12,3)],sectionAt(hour)),null,'off-clock single measurement is not a clock-time result');
+ const bracket=[ob(hour-.25,-4),ob(hour+.25,2)];
+ assert.equal(rep(index,bracket,sectionAt(hour+.5)).value,-1);
+ assert.match(rep(index,bracket,sectionAt(hour+.5)).source,/interpoliert/);
+ assert.equal(rep(index,bracket,sectionAt(hour+.1)),null,'no using future or collected-after-now analysis');
 }
+console.log('PASS: night low, 09:00, afternoon high, 21:00; local boundaries and no expired forecast');
