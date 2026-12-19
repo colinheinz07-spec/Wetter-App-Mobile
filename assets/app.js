@@ -5216,15 +5216,35 @@ function paintObservedCloud(values,nx,ny,data){
   }
  }
 }
+// The existing fields use 0.1-unit samples. Precompute RGBA for those
+// levels once so painting full native grids doesn't allocate per cell.
+const surfaceColorTables=new Map();
+function surfaceColorTable(id){
+ const layer=id==='temp2'?'temperature':id==='gust'?'gust':'wind',p=liveLayers[layer],min=Math.round(p.stops[0]*10),max=Math.round(p.stops.at(-1)*10);
+ if(!surfaceColorTables.has(layer)){
+  const values=new Uint32Array(max-min+1),rgba=new Uint8Array(values.buffer);
+  for(let n=min;n<=max;n++){const v=n/10,color=liveColor(layer,id==='temp2'?{temp:v}:{wind:v});rgba.set([...rgbForLive(color),255],(n-min)*4);}
+  surfaceColorTables.set(layer,{min,max,values});
+ }
+ return surfaceColorTables.get(layer);
+}
 function drawObservedField(ctx,b,id,selected=null){
  const field=selected??(typeof WeatherObservation!=='undefined'?(id==='cloud'?WeatherObservation.cloudField():WeatherObservation.mapField(id)):null);
  if(!field)return false;
  const g=field.grid,key=id+'/'+field.kind+'/'+(field.cacheKey??field.time);let c=observationImages.get(key);
  if(!c){c=document.createElement('canvas');c.width=g.nx;c.height=g.ny;const cx=c.getContext('2d'),im=cx.createImageData(g.nx,g.ny);
   if(id==='cloud')paintObservedCloud(field.values,g.nx,g.ny,im.data);
-  else for(let j=0;j<g.ny;j++)for(let i=0;i<g.nx;i++){const raw=field.values[(g.ny-1-j)*g.nx+i],v=field.scale===undefined?raw:raw===g.missing?NaN:raw*field.scale,n=(j*g.nx+i)*4;if(!Number.isFinite(v)){if(field.kind!=='model')im.data.set([155,164,166,255],n);continue;}
-   const rgb=rgbForLive(liveColor(id==='temp2'?'temperature':id==='gust'?'gust':'wind',id==='temp2'?{temp:v}:{wind:v}));im.data.set([...rgb,255],n);}
-  cx.putImageData(im,0,0);observationImages.set(key,c);while(observationImages.size>6)observationImages.delete(observationImages.keys().next().value);
+  else {
+   const {min,max,values}=surfaceColorTable(id),pixels=new Uint32Array(im.data.buffer,im.data.byteOffset,g.nx*g.ny);
+   const missing=new Uint32Array(Uint8Array.from([155,164,166,255]).buffer)[0];
+   for(let y=g.ny-1,n=0;y>=0;y--)for(let x=0;x<g.nx;x++,n++){
+    const raw=field.values[y*g.nx+x],v=field.scale===undefined?raw:raw===g.missing?NaN:raw*field.scale;
+    pixels[n]=Number.isFinite(v)?values[clamp(Math.round(v*10),min,max)-min]:field.kind==='model'?0:missing;
+   }
+  }
+  cx.putImageData(im,0,0);observationImages.set(key,c);
+  let pixelBudget=[...observationImages.values()].reduce((sum,image)=>sum+image.width*image.height,0);
+  while(observationImages.size>1&&(observationImages.size>6||pixelBudget>3000000)){const first=observationImages.keys().next().value,removed=observationImages.get(first);pixelBudget-=removed.width*removed.height;freeCanvas(removed);observationImages.delete(first);}
  }
  const [x,y]=xy(g.west-g.step/2,g.south+(g.ny-.5)*g.step,b),[right,bottom]=xy(g.west+(g.nx-.5)*g.step,g.south-g.step/2,b);ctx.save();if(field.kind==='observation'){ctx.beginPath();for(const r of basemapData().germany.rings)pathRing(ctx,r.coords,b);ctx.clip('evenodd');}ctx.imageSmoothingEnabled=id==='cloud';ctx.drawImage(c,x,y,right-x,bottom-y);ctx.restore();return true;
 }
