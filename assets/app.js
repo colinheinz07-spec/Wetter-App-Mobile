@@ -3189,13 +3189,33 @@ function displayedSectionTemperature(p,at){
  // Only two real, local history samples can supply the missing clock instant.
  return before&&after?{end:at,estimated:true,interpolated:true,temperature:before.temperature+(after.temperature-before.temperature)*(at-before.end)/(after.end-before.end)}:null;
 }
-const sectionTemperatureHours=[3,9,15,21];
+const sectionTemperatureLabels=['Nachttief','09:00 Uhr','Nachmittagshoch','21:00 Uhr'];
 function representativeSectionTemperature(p,index,now){
- const hour=sectionTemperatureHours[index],at=localBoundary(p.start,0,hour);
+ const rows=(p.temperatureHours||[]).filter(h=>Number.isFinite(h.temperature)&&h.end>=p.start&&h.end<p.end);
+ const historical=h=>h.end<=now&&(h.observed||h.estimated);
+ const future=h=>h.end>now&&!h.observed&&!h.estimated;
+ const observations=rows.filter(historical),forecasts=rows.filter(future);
+ const source=h=>h.observed?'Beobachtung':h.estimated?'Ortsanalyse':'Prognose';
+ if(index===0||index===2){
+  const extrema=[...observations,...forecasts].reduce((best,h)=>!best||(index===0?h.temperature<best.temperature:h.temperature>best.temperature)?h:best,null);
+  if(!extrema)return null;
+  let provenance=source(extrema);
+  if(observations.length&&forecasts.length)provenance+=' · mit Restprognose';
+  if(p.temperatureStatus?.incomplete)provenance+=' · unvollständige Abdeckung';
+  return {value:extrema.temperature,source:provenance};
+ }
+ const hour=index===1?9:21,at=localBoundary(p.start,0,hour);
  if(at<p.start||at>=p.end)return null;
- const sample=p.temperatureHours?.find(h=>h.end===at&&Number.isFinite(h.temperature)&&
-  (at<=now?(h.observed||h.estimated):(!h.observed&&!h.estimated)));
- return sample?{value:sample.temperature,hour,source:at>now?'Prognose':sample.observed?'Beobachtung':'Ortsanalyse'}:null;
+ const exact=(at<=now?observations:forecasts).find(h=>h.end===at);
+ if(exact)return {value:exact.temperature,source:source(exact)};
+ if(at>now)return null;
+ // Two nearby historical inputs can estimate the exact clock instant. A
+ // model or an isolated off-clock sample must never stand in for 09/21.
+ const window=30*60000;
+ const before=observations.filter(h=>h.end<at&&at-h.end<=window).sort((a,b)=>b.end-a.end)[0];
+ const after=observations.filter(h=>h.end>at&&h.end-at<=window).sort((a,b)=>a.end-b.end)[0];
+ if(!before||!after)return null;
+ return {value:before.temperature+(after.temperature-before.temperature)*(at-before.end)/(after.end-before.end),source:'Ortsanalyse · zeitlich interpoliert'};
 }
 function sectionTemperatureHTML(p,index,now){
  const sample=representativeSectionTemperature(p,index,now);
@@ -3887,7 +3907,7 @@ function periodDetailHTML(p,j,chance,details,levels={},now=Date.now()){
  const comfort=modelComfort(periodDisplay(p,'mean'),p.wind,humidity),wet=periodWetHours(p),snowWater=periodSnowfallWater(p);
  const wetText=Number.isFinite(wet)?(p.blended?'≈ ':'')+localFormat(wet,1)+' h von '+p.duration+' h':Number.isFinite(p.rain)?'Nicht stündlich aufgelöst':'—';
  const temperature=representativeSectionTemperature(p,j,now);
- const items=[['Temperatur · '+String(sectionTemperatureHours[j]).padStart(2,'0')+':00 Uhr',temperature?temperatureText(temperature.value)+' °C · '+temperature.source:'—'],['Niederschlagsart',p.rain===0?'Kein Niederschlag':p.weather?.condition||'—'],[chance.label,chance.value],['Niederschlagsdauer (≥ 0,1 mm/h)',wetText],['Neuschnee ('+p.duration+' h)',snowfallRangeText(p)],['Niederschlagsmenge (Wasseräquivalent)',forecastAmountText(p.rain)],['Gefühlt (Näherung)',Number.isFinite(comfort.value)?temperatureText(comfort.value)+' °C':'Kein gültiger Index'],['Wind (Mittel)',localFormat(p.wind,0)+' km/h'],['Windrichtung (Mittel)',periodWindDirection(p)],['Böen (max.)',localFormat(p.gust,0)+' km/h'],...warningDetailItems(levels),['Relative Feuchte (Mittel)',localFormat(humidity,0)+' %'],['Taupunkt (Mittel)',temperatureText(dew)+' °C'],['Luftdruck NN (Mittel)',localFormat(p.slp,0)+' hPa'],['Bewölkung (Mittel)',localFormat(p.cloud,0)+' %']];
+ const items=[['Temperatur · '+sectionTemperatureLabels[j],temperature?temperatureText(temperature.value)+' °C · '+temperature.source:'—'],['Niederschlagsart',p.rain===0?'Kein Niederschlag':p.weather?.condition||'—'],[chance.label,chance.value],['Niederschlagsdauer (≥ 0,1 mm/h)',wetText],['Neuschnee ('+p.duration+' h)',snowfallRangeText(p)],['Niederschlagsmenge (Wasseräquivalent)',forecastAmountText(p.rain)],['Gefühlt (Näherung)',Number.isFinite(comfort.value)?temperatureText(comfort.value)+' °C':'Kein gültiger Index'],['Wind (Mittel)',localFormat(p.wind,0)+' km/h'],['Windrichtung (Mittel)',periodWindDirection(p)],['Böen (max.)',localFormat(p.gust,0)+' km/h'],...warningDetailItems(levels),['Relative Feuchte (Mittel)',localFormat(humidity,0)+' %'],['Taupunkt (Mittel)',temperatureText(dew)+' °C'],['Luftdruck NN (Mittel)',localFormat(p.slp,0)+' hPa'],['Bewölkung (Mittel)',localFormat(p.cloud,0)+' %']];
  if(snowWater>0)items.splice(6,0,['Schneefall (Wasseräquivalent)',forecastAmountText(snowWater)]);
  return '<section class="period-detail-panel" id="period-details"><div class="period-detail-heading"><h3>'+forecastPeriodNames[j]+' – '+(p.weather?.condition||'Wetterdetails')+'</h3><button type="button" data-close-period aria-label="Zeitabschnitt schließen">×</button></div><p class="small muted period-detail-time">'+localIntervalLabel(p.start,p.end)+' Uhr · Ortszeit</p>'+(p.temperatureStatus?.futureCount===0?'<p class="small muted">Vergangener Abschnitt: Weitere Wetterparameter können aus einem Modell-Rückblick stammen und sind keine Messwerte.</p>':'')+'<div class="hour-detail period-detail-grid">'+details(items)+'</div><p class="small muted">'+(chance.note||'Maximale Intervallwahrscheinlichkeit, nicht die Wahrscheinlichkeit für den gesamten Zeitabschnitt.')+' Mengenklassen beruhen auf ungerundeten Werten. Wenn die mögliche Neuschneemenge mehrere Klassen umfasst, wird sie als unsicher gekennzeichnet. — = keine passenden Daten.</p><p class="small muted">'+liveEscape('Allgemeine Zeitabschnittsdaten: '+(p.model||'Kein Modell verfügbar')+(p.radarUsed?' · RV-Niederschlag':''))+'</p><p class="small muted forecast-origin">'+liveEscape('Temperaturdaten: '+periodTemperatureOrigin(p))+'</p></section>';
 }
