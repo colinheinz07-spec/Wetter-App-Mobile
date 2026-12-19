@@ -7,7 +7,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
   page.on('pageerror',e=>errors.push(e.message));const now=Math.floor(Date.now()/60000)*60;
   const station={id:'fixture-berlin',name:'Berlin Testmessstelle',lon:13.405,lat:52.52,height:40,time:now,values:{temp2:-2,dew:-2.3,phase:7,cloud:100,wind:10,gust:20,rh2:95}};
   const g={west:5.5,south:47,step:.02,nx:481,ny:411,scale:.1,missing:-32768},pack=v=>{const b=Buffer.alloc(g.nx*g.ny*2);for(let i=0;i<b.length;i+=2)b.writeInt16LE(-32768,i);for(let y=270;y<280;y++)for(let x=390;x<400;x++)b.writeInt16LE(v,(y*g.nx+x)*2);return b.toString('base64')};
-  const historicDay=new Date(now*1000);historicDay.setUTCHours(13,0,0,0);historicDay.setUTCDate(historicDay.getUTCDate()-1);
+  const historicDay=new Date(now*1000);historicDay.setUTCHours(Math.min(23,historicDay.getUTCHours()+1),0,0,0);historicDay.setUTCDate(historicDay.getUTCDate()-1);
   const old=historicDay.getTime()/1000;
   const packet={schema:1,product:'DWD-SYNOP-observations',generated:now,rows:[station,{...station,time:now-3600,values:{...station.values,temp2:3}},{...station,time:old,values:{...station.values,temp2:-12}},{...station,time:old+600,values:{...station.values,temp2:22}}],grid:{...g,fields:{temp2:pack(-20),wind:pack(100),cloud:pack(1000)},times:{temp2:now,wind:now,cloud:now}}};
   const full=v=>{const b=Buffer.alloc(g.nx*g.ny*2);for(let i=0;i<b.length;i+=2)b.writeInt16LE(v,i);return b.toString('base64')};
@@ -37,7 +37,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
   assert.match(await page.locator('#map-interval').innerText(),/Flächendeckende aktuelle/);
   assert.deepEqual(await page.locator('#legend-ticks span').allTextContents(),['-40','-30','-20','-10','0','10','20','35','50']);
   await page.locator('[data-temperature-day="-1"]').click();
-  await page.locator('#map-time').evaluate(e=>{e.value='13';e.dispatchEvent(new Event('input',{bubbles:true}));});
+  await page.locator('#map-time').evaluate((e,hour)=>{e.value=String(hour);e.dispatchEvent(new Event('input',{bubbles:true}));},historicDay.getUTCHours());
   await page.waitForFunction(()=>document.querySelector('#map-model-badge').textContent==='Messpunkte · Rückblick');
   assert.match(await page.evaluate(()=>liveSampleText(13.405,52.52)),/[-−]12 °C · Berlin Testmessstelle/);
   assert.match(await page.evaluate(()=>liveSampleText(10,51)),/Keine Stationsmessung/);
