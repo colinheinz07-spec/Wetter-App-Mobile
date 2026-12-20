@@ -4558,7 +4558,7 @@ function observedRadarForecast(time){
  const official=nowcastMapFrames.get(time);
  const now=Date.now(),run=Number(official?.key?.split('/')[1]),rvLead=(time-run)/60000;
  if(official?.forecast&&official.time===time&&Number.isFinite(run)&&run<=now&&now-run<=25*60000&&rvLead>=5&&rvLead<=120&&rvLead%5===0)
-  return destinationRadarFrame({...official,source:'DWD RV · Radarprognose'});
+  return destinationRadarFrame({...official,phaseAnchor:run,source:'DWD RV · Radarprognose'});
  const retry=forecastAttempts.get(time)||0;
  if(!nowcastFramePending.has(time)&&Date.now()-retry>=60000){
   forecastAttempts.set(time,Date.now());while(forecastAttempts.size>32)forecastAttempts.delete(forecastAttempts.keys().next().value);
@@ -4961,23 +4961,33 @@ function radarPhaseMotion(a,b,w,h,lead){
  }
  return {nx,ny,flow,valid,w,h};
 }
+function radarTransportInput(frame,obs,now=Date.now()){
+ // Official RV has a fixed observation reference. A live RY/Hymec update
+ // during playback must not relabel an already-issued RV sequence.
+ const anchor=Number.isFinite(frame.phaseAnchor)?frame.phaseAnchor:NaN,bound=Number.isFinite(anchor);
+ const phaseOk=t=>Number.isFinite(t)&&t<=now&&now-t<=25*60000&&t<frame.time&&(!bound||t<=anchor&&anchor-t<=5*60000);
+ const current=typeof radarPhaseData==='undefined'?null:radarPhaseData,currentTime=Date.parse(current?.time);
+ const historic=bound&&currentTime!==anchor?satelliteFrames.atOrBefore('phase',anchor,5*60000):null;
+ const historicTime=Date.parse(historic?.value?.time);
+ const useArchive=phaseOk(historicTime)&&(!phaseOk(currentTime)||historicTime>currentTime);
+ const phase=useArchive?historic.value:phaseOk(currentTime)?current:null;
+ if(!phase)return null;
+ const phaseTime=useArchive?historicTime:currentTime;
+ const match=v=>Number.isFinite(v?.time)&&v.time<frame.time&&Math.abs(v.time-phaseTime)<=5*60000&&(!bound||v.time<=anchor&&anchor-v.time<=5*60000&&v.priority===0);
+ let source=(obs?.rateSources||[]).filter(match).sort((a,b)=>a.priority-b.priority||Math.abs(a.time-phaseTime)-Math.abs(b.time-phaseTime)||b.time-a.time)[0];
+ // If DWD has advanced its public RY latest file, request the fixed
+ // contemporaneous archive scan, not the latest European intensity field.
+ if(!source||source.time!==phaseTime){
+  const archive=satelliteFrames.file('radar',phaseTime);
+  if(archive?.time===phaseTime&&!archive.forecast&&archive.amount)source={...archive,rateFactor:archive.rateFactor??12};
+ }
+ return source?{source,phase,phaseTime}:null;
+}
 function radarTransportFor(frame){
  if(!frame.forecast||!frame.amount)return null;
- const obs=ownRadarObservation(),g=frame.grid;
- const phase=typeof radarPhaseData!=='undefined'&&ownRadarFresh(radarPhaseData,25)?radarPhaseData:null;
- const phaseTime=Date.parse(phase?.time);
- if(!phase)return null;
- // RY/Hymec and RV have different geographic extents; compare in the
- // RV coordinate system, not by raw array index or equal raster size.
- // RY can advance one or two cycles while a matching Hymec scan is
- // still current. Recover the exact observed RY scan instead of
- // attaching old phase data to the newer field or blanking the forecast.
- let source=(obs?.rateSources||[]).filter(v=>Math.abs(v.time-phaseTime)<=5*60000&&v.time<frame.time).sort((a,b)=>a.priority-b.priority||b.time-a.time)[0];
- if(!source&&phaseTime<frame.time){
-  const archive=satelliteFrames.file('radar',phaseTime);
-  if(archive?.time===phaseTime&&!archive.forecast&&archive.amount)source={...archive,rateFactor:12};
- }
- if(!source)return null;
+ const g=frame.grid,input=radarTransportInput(frame,ownRadarObservation());
+ if(!input)return null;
+ const {source,phase,phaseTime}=input;
  const lead=(frame.time-source.time)/60000;
  if(!(lead>0&&lead<=120)||frame.observationOnly&&!withinObservedRadarPhaseHorizon(frame.time,source.time,phaseTime))return null;
  const key=frame.key+'/'+source.time+'/'+phaseTime;

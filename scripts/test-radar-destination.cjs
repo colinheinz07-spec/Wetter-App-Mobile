@@ -403,7 +403,7 @@ if(require.main===module){
  const pt=Date.parse('2026-12-19T14:10:00Z'),time=pt+15*60000;
  const phase={time:new Date(pt).toISOString(),classes:'observed classes',grid:g};
  let archive=null,requests=0;
- const ctx=vm.createContext({radarPhaseData:phase,ownRadarFresh:()=>true,
+ const ctx=vm.createContext({Date:class extends Date{static now(){return time;}},radarPhaseData:phase,ownRadarFresh:()=>true,
   ownRadarObservation:()=>({rateSources:[{...mk(pt+10*60000),rateFactor:12,priority:0}]}),
   satelliteFrames:{file:(type,stamp)=>{requests++;assert.equal(type,'radar');assert.equal(stamp,pt);return archive;}},
   packedCell:(_,i)=>i%5>0?10+((i*390149)^(i*95023))%5:0,
@@ -420,5 +420,19 @@ if(require.main===module){
  assert.equal(ctx.compute(f)?.classes,phase.classes,'Exact archived observed pair restores phase');
  assert.equal(ctx.compute(f)?.lead,15);
  assert.equal(requests,5);
- console.log('PASS: independently updated RY/RV and HYMEC retain exact observed basis without relaxing timestamp limits.');
+ // Reloading after providers publish new scans must not relabel an
+ // already-issued RV sequence, even if the new scan is still fresh.
+ const futurePhase={...phase,time:new Date(pt+10*60000).toISOString(),classes:'new classes'};
+ ctx.radarPhaseData=futurePhase;
+ const anchored={...f,key:'anchored',phaseAnchor:pt};
+ ctx.satelliteFrames.atOrBefore=(kind,anchor,skew)=>{
+  assert.equal(kind,'phase');assert.equal(anchor,pt);assert.equal(skew,5*60000);
+  return {value:phase,time:pt};
+ };
+ assert.equal(ctx.compute(anchored)?.classes,phase.classes,'forecast stays tied to its observation hour');
+ ctx.satelliteFrames.atOrBefore=()=>null;
+ assert.equal(ctx.compute(anchored),null,'missing historical phase cannot be filled with a later scan');
+ ctx.satelliteFrames.atOrBefore=()=>({value:{...phase,time:new Date(pt-10*60000).toISOString()}});
+ assert.equal(ctx.compute(anchored),null,'outside the co-time limit stays unknown');
+ console.log('PASS: independently updated scans restore matched observed phase without using later or out-of-window observations.');
 }
