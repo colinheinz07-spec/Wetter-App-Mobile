@@ -1,0 +1,13 @@
+'use strict';
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const text=fs.readFileSync('assets/app.js','utf8');
+const body=text.slice(text.indexOf('function temperaturePaintValue('),text.indexOf('function drawTemperatureGridLabels('));
+const sample=vm.runInNewContext(body+'\ntemperaturePaintValue');
+const use=a=>(x,y)=>a[y][x];
+assert.equal(sample(use([[2,3],[2,3]]),2,2,0,0,.25,.25),2.25);
+assert.equal(sample(use([[2,3],[2,NaN]]),2,2,0,0,.25,.25),2);
+assert.equal(sample(use([[2,3],[2,9]]),2,2,0,0,.25,.25),2);
+assert.equal(sample(use([[2,3],[2,3]]),2,2,0,0,-.25,.25),2);
+assert.equal(sample(use([[NaN,3],[2,3]]),2,2,0,0,.25,.25),NaN);
+assert.equal(sample(use([[0,1],[0,1]]),2,2,0,0,.25,.25),.25);
+console.log('PASS: display-only gradient, preserved front, boundary, missing cell and zero');

@@ -72,6 +72,12 @@ with tempfile.TemporaryDirectory() as out:
     packet=m['build_analysis_map'](out,lon,lat,fields,run,gen,g)
     v=np.frombuffer(base64.b64decode(packet['fields']['temp2']),dtype='<i2')
     assert v[0] in [-10,30] and v[1]==30 and v[-1]==-32768
+    wider = m['build_analysis_map'](out,lon,lat,fields,run,gen,g,temperature_only=True)
+    assert wider['fields']=={'temp2':packet['fields']['temp2']}
+    with gzip.open(Path(out)/'analysis-map.json.gz','rt') as f:
+        assert json.load(f)==packet
+    with gzip.open(Path(out)/'temperature-area.json.gz','rt') as f:
+        assert json.load(f)==wider
     assert packet['run']<packet['generated']
     assert 'modelContext' not in manifest and 'modelContext' not in t1 and 'modelContext' not in packet
     changed=m['build_snapshot'](out,lon,lat,fields,run,gen,gust,np.array([800,1000,1400,2000]),context,native_uuid)

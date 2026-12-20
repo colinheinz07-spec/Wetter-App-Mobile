@@ -30,6 +30,7 @@ jobs:
       - name: Publish native analysis tiles
         env:
           GH_TOKEN: ${{ github.token }}
+          TEMPERATURE_AREA: ${{ vars.WETTER_TEMPERATURE_ARCHIVE }}
         run: |
           gh auth setup-git
           dir="$RUNNER_TEMP/ruc-live"
@@ -48,6 +49,7 @@ jobs:
             if [ -z "$(git -C "$dir" ls-tree FETCH_HEAD analysis-map.json.gz)" ]; then previous=''; fi
             if [ -n "$previous" ]; then args+=(--previous-run "$previous"); fi
           fi
+          if [ "$TEMPERATURE_AREA" = 1 ]; then args+=(--temperature-area); fi
           python scripts/ingest-ruc-live.py --output "$dir" "${args[@]}"
           if [ ! -s "$dir/index.json" ]; then exit 0; fi
           test "$(du -sb "$dir" | cut -f1)" -lt 150000000
@@ -56,3 +58,39 @@ jobs:
           git -C "$dir" add -- '*.json.gz' index.json
           git -C "$dir" commit -m 'Generated RUC live analysis snapshot'
           git -C "$dir" push --force-with-lease="$ref:$old" origin "HEAD:$ref"
+      - name: Archive published temperature analysis (opt-in)
+        if: ${{ success() && vars.WETTER_TEMPERATURE_ARCHIVE == '1' }}
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh auth setup-git
+          python scripts/test-temperature-archive.py
+          tmp=$(mktemp -d)
+          mkdir -p "$tmp/archive"
+          git -C "$tmp/archive" init -q
+          git -C "$tmp/archive" remote add origin "https://github.com/${{ github.repository }}.git"
+          archive_ref=refs/heads/mobile-temperature-archive
+          old=$(git -C "$tmp/archive" ls-remote origin "$archive_ref" | cut -f1)
+          if [ -n "$old" ]; then
+            git -C "$tmp/archive" fetch --quiet --depth=1 origin "$archive_ref"
+            test "$(git -C "$tmp/archive" rev-parse FETCH_HEAD)" = "$old"
+            test "$(git -C "$tmp/archive" show -s --format=%s FETCH_HEAD)" = 'Generated RUC temperature archive'
+            test "$(git -C "$tmp/archive" show -s --format=%ae FETCH_HEAD)" = '41898282+github-actions[bot]@users.noreply.github.com'
+            test -z "$(git -C "$tmp/archive" cat-file -p FETCH_HEAD | sed -n '/^parent /p')"
+            git -C "$tmp/archive" archive FETCH_HEAD | tar -xf - -C "$tmp/archive"
+          fi
+          git -C "$tmp/archive" fetch --quiet --depth=1 --filter=blob:none origin refs/heads/mobile-live-data
+          source=analysis-map.json.gz
+          if git -C "$tmp/archive" cat-file -e FETCH_HEAD:temperature-area.json.gz; then source=temperature-area.json.gz; fi
+          git -C "$tmp/archive" show "FETCH_HEAD:$source" > "$tmp/analysis-map.json.gz"
+          python scripts/archive-ruc-temperature.py --source "$tmp/analysis-map.json.gz" --archive "$tmp/archive"
+          git -C "$tmp/archive" add -A -- .
+          tree=$(git -C "$tmp/archive" write-tree)
+          if [ -n "$old" ] && [ "$(git -C "$tmp/archive" rev-parse "$old^{tree}")" = "$tree" ]; then
+            exit 0
+          fi
+          commit=$(git -C "$tmp/archive" -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit-tree "$tree" -m 'Generated RUC temperature archive')
+          git -C "$tmp/archive" push --force-with-lease="$archive_ref:$old" origin "$commit:$archive_ref"

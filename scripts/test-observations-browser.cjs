@@ -13,7 +13,11 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
   const full=v=>{const b=Buffer.alloc(g.nx*g.ny*2);for(let i=0;i<b.length;i+=2)b.writeInt16LE(v,i);return b.toString('base64')};
   const analysis={schema:1,product:'ruc-surface-map',run:now-1800,generated:now,grid:g,fields:{temp2:full(20),dew:full(15),rh2:full(980),wind:full(50),winddir:full(900)}};
   const cloud={schema:1,product:'DWD-METEOSAT-CTH',time:now-600,generated:now,grid:g,cloud:Buffer.alloc(g.nx*g.ny,100).toString('base64')};
-  await page.route(/^https?:\/\//,async route=>{const url=route.request().url(),d=url.includes('mobile-observed-surface/surface-observations.json.gz')?packet:url.includes('analysis-map.json.gz')?analysis:url.includes('satellite-cloud.json.gz')?cloud:null;if(d)return route.fulfill({json:d,headers:{'access-control-allow-origin':'*'}});return route.abort()});
+  let archiveRun=Math.floor(now/3600)*3600-3600;if(archiveRun===old)archiveRun-=3600;
+  const archive={schema:1,product:'ruc-surface-map',run:archiveRun,generated:archiveRun+1200,grid:g,fields:{temp2:pack(73)}};
+  const archiveFile='temperature-'+archiveRun+'.json.gz';
+  const archiveRequests=[];
+  await page.route(/^https?:\/\//,async route=>{const url=route.request().url();if(url.includes('mobile-temperature-archive/'))archiveRequests.push(url);const d=url.includes('mobile-temperature-archive/index.json')?{schema:1,product:'ruc-temperature-archive',frames:[{run:archiveRun,generated:archive.generated,file:archiveFile}]}:url.includes('mobile-temperature-archive/'+archiveFile)?archive:url.includes('mobile-observed-surface/surface-observations.json.gz')?packet:url.includes('analysis-map.json.gz')?analysis:url.includes('satellite-cloud.json.gz')?cloud:null;if(d)return route.fulfill({json:d,headers:{'access-control-allow-origin':'*'}});return route.abort()});
   await page.goto('file://'+path.join(process.cwd(),'index.html'),{waitUntil:'load'});
   await page.waitForFunction(()=>document.querySelector('.hero .condition')?.textContent.includes('Schneefall'),{},{timeout:20000});
   assert.match(await page.locator('.hero .temp').innerText(),/-2/);
@@ -36,6 +40,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
   await page.locator('#map-live-layer').selectOption('temperature');await page.waitForFunction(()=>document.querySelector('#map-data-notice').textContent==='DWD · +0 h Analyse');
   assert.match(await page.locator('#map-interval').innerText(),/Flächendeckende aktuelle/);
   assert.deepEqual(await page.locator('#legend-ticks span').allTextContents(),['-40','-30','-20','-10','0','10','20','35','50']);
+  assert.equal(archiveRequests.length,0,'opening the live map never downloads the archive');
   await page.locator('[data-temperature-day="-1"]').click();
   await page.locator('#map-time').evaluate((e,hour)=>{e.value=String(hour);e.dispatchEvent(new Event('input',{bubbles:true}));},historicDay.getUTCHours());
   await page.waitForFunction(()=>document.querySelector('#map-model-badge').textContent==='Messpunkte · Rückblick');
@@ -46,6 +51,16 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
   await page.waitForFunction(()=>/[-−]12 °C · Berlin Testmessstelle/.test(document.querySelector('#map-sample').textContent));
   await tap(10,51);
   await page.waitForFunction(()=>document.querySelector('#map-sample').textContent.includes('Keine Stationsmessung'));
+  const archiveDay=new Date(archiveRun*1000),archiveOffset=archiveDay.getUTCDate()===new Date(now*1000).getUTCDate()?0:-1;
+  await page.locator('[data-temperature-day="'+archiveOffset+'"]').click();
+  await page.locator('#map-time').evaluate((e,hour)=>{e.value=String(hour);e.dispatchEvent(new Event('input',{bubbles:true}));},archiveDay.getUTCHours());
+  await page.waitForFunction(()=>document.querySelector('#map-model-badge').textContent==='Analyse · Rückblick');
+  assert.match(await page.locator('#map-interval').innerText(),/keine nachträgliche Modellprognose/i);
+  await tap(13.405,52.52);
+  await page.waitForFunction(()=>/7 °C.*archivierte Analyse/.test(document.querySelector('#map-sample').textContent));
+  await tap(10,51);
+  await page.waitForFunction(()=>document.querySelector('#map-sample').textContent.includes('Außerhalb verfügbarer Analyseabdeckung'));
+  assert.equal(archiveRequests.filter(u=>u.includes(archiveFile)).length,1);
   await page.locator('#map-live-layer').selectOption('wind');await page.waitForFunction(()=>document.querySelector('#map-data-notice').textContent==='DWD · +0 h Analyse');
   assert.equal(await page.locator('#legend-ticks span').last().textContent(),'200');
   assert.equal(await page.locator('[data-temperature-day="-1"]').isVisible(),false);
