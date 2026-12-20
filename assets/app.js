@@ -1933,7 +1933,19 @@ function currentGridFrame(point,now=Date.now(),models=forecastPriority){
 // weather-station packets never supply an "analysis" value for the location.
 const liveAnalysisRoot='https://raw.githubusercontent.com/colinheinz07-spec/Wetter-App/generated-live-ruc/';
 const mobileLiveAnalysisRoot='https://raw.githubusercontent.com/colinheinz07-spec/Wetter-App-Mobile/mobile-live-data/';
-const liveAnalysisCache=new Map(),liveAnalysisRequests=new Map(),liveAnalysisChecks=new Map();
+const liveAnalysisCache=new Map(),liveAnalysisRequests=new Map(),liveAnalysisChecks=new Map(),liveGustEvidence=new Map();
+function pairedNativeGust(key,a){
+ const g=liveGustEvidence.get(key);
+ return a&&g&&g.run===a.run&&g.center?.length===2&&g.center.every((v,i)=>v===a.center?.[i])&&usableRucGust(g)?g:null;
+}
+function keepNativeGust(key,a){
+ if(!usableRucGust(a))return false;
+ const old=liveGustEvidence.get(key);
+ if(old&&(old.run>a.run||old.run===a.run&&old.generated>=a.generated))return false;
+ liveGustEvidence.delete(key);liveGustEvidence.set(key,a);
+ while(liveGustEvidence.size>6)liveGustEvidence.delete(liveGustEvidence.keys().next().value);
+ return true;
+}
 const liveContextOrigins=new WeakMap(),liveContextValues=new WeakMap(),liveContextTasks=new WeakMap();
 const liveContextFallbackSamples=new Map(),liveContextFallbackTasks=new Map();
 let liveContextOpenKey='',liveContextClickLoadingKey='';
@@ -2104,10 +2116,17 @@ async function fetchLiveAnalysis(point,force=false){
  const load=async root=>{try{
   const m=validateLiveAnalysis(await pointRead(root,'index.json'),Date.now(),lastAnalysisAge);if(!m)return;
   const tile=liveTileKey(point);if(!m.tiles.includes(tile))return;
-  const previous=liveAnalysisCache.get(key),run=Date.parse(m.run);if(previous&&(previous.run>run||previous.run===run&&previous.generated>=Date.parse(m.generated)))return;
+  const previous=liveAnalysisCache.get(key),run=Date.parse(m.run);
+  const canFillGust=previous?.run===run&&m.fields.includes('gust')&&!usableRucGust(previous)&&!pairedNativeGust(key,previous);
+  if(previous&&(previous.run>run||previous.run===run&&previous.generated>=Date.parse(m.generated)&&!canFillGust))return;
   const t=await pointRead(root,'tile-'+tile+'.json.gz',true,m.generated),sample=decodeLiveTile(m,t,point);
   if(!sample)return;
-  const latest=liveAnalysisCache.get(key);if(latest&&(latest.run>sample.run||latest.run===sample.run&&latest.generated>=sample.generated))return;
+  const gustChanged=keepNativeGust(key,sample);
+  const latest=liveAnalysisCache.get(key);
+  if(latest&&(latest.run>sample.run||latest.run===sample.run&&latest.generated>=sample.generated)){
+   if(gustChanged&&!usableRucGust(latest)&&pairedNativeGust(key,latest)&&pointKey(homeLocationPoint(location))===key)refreshLiveHero();
+   return;
+  }
   const origin=liveContextOrigins.get(sample);if(origin)origin.root=root;
   liveAnalysisCache.set(key,sample);while(liveAnalysisCache.size>6)liveAnalysisCache.delete(liveAnalysisCache.keys().next().value);
   if(pointKey(homeLocationPoint(location))===key){try{localStorage.setItem(liveAnalysisStore,JSON.stringify({key,sample}))}catch{}refreshLiveHero()}
@@ -2149,6 +2168,11 @@ function liveSample(id,f,point,now,initial=liveInitialState(f,point,now)){
  const a=point&&liveAnalysisCache.get(pointKey(point)),fresh=a&&a.run<=now&&now-a.run<=liveAge;
  const iv=initial&&id!=='gust'?(id==='rh2'?frameHumidity(initial):frameVal(initial,id)):NaN;
  const nativeValid=fresh&&(id==='gust'?usableRucGust(a):validLiveValue(id,a.values[id]));
+ if(id==='gust'&&fresh&&!nativeValid){
+  const g=pairedNativeGust(pointKey(point),a);
+  if(g){const isInterval=g.gust.intervalMinutes===60;return {value:g.values.gust,kind:isInterval?'interval':'analysis',time:g.run,cell:g.center,analysisId:'ICON-D2-RUC/'+g.run,
+    source:'ICON-D2-RUC · '+localTime(g.run,{hour:'2-digit',minute:'2-digit'})+' Uhr · 2,2-km-Originalzelle · '+(isInterval?'letzte Stunde (Modell)':'diagnostizierte Böe zur Analysezeit')};}
+ }
  if(validLiveValue(id,iv)&&(!nativeValid||initial.time>a.run))return {value:iv,kind:'analysis',time:initial.time,cell:point,analysisId:initial.d.model+'/'+initial.d.run,source:initial.d.model+' · '+localTime(initial.time,{hour:'2-digit',minute:'2-digit'})+' Uhr · '+(initial.d.sourceGrid?.mapping==='nearest-cell-center'?'ICON-Dreiecksraster · Rasterabbildung':'Originalraster')+' · Anfangszustand (+0 h)'};
  if(nativeValid){
   const time=localTime(a.run,{hour:'2-digit',minute:'2-digit'}),source='ICON-D2-RUC · '+time+' Uhr · 2,2-km-Originalzelle';

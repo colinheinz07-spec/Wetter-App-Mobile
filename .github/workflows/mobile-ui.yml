@@ -99,6 +99,7 @@ jobs:
       - run: node scripts/test-ui-responsiveness.cjs
         if: success() || failure()
       - run: node scripts/test-live-observations.cjs
+      - run: node scripts/test-native-gust-fallback.cjs
         if: success() || failure()
       - run: node scripts/test-live-fog-weather.cjs
         if: success() || failure()
