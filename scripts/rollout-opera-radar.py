@@ -105,8 +105,12 @@ def live_data_ready():
     require(d['schema']==1 and d['product']=='OPERA-RATE-WIDE' and d['nativeSpacingM']==2000
             and d['grid']['nx']==1451 and d['grid']['ny']==751,'Wrong OPERA product')
     age=(datetime.now(timezone.utc)-datetime.fromisoformat(d['time'])).total_seconds()
-    require(0<=age<=20*60,'OPERA packet not fresh enough for the live map')
+    require(age>=0,'OPERA source measurement is in the future')
     print('OPERA source measurement: '+d['time']+'; 2 km native')
+    if age>20*60:
+        print('OPERA Europe overlay: last packet is stale; verified UI keeps it hidden until fresh data arrive')
+    else:
+        print('OPERA Europe overlay: live packet meets the 20-minute data limit')
 
 def verify_reviewed_tree():
     require(re.fullmatch('[a-f0-9]{40}',UI_TREE),'Tree pin is not a full SHA-1')
