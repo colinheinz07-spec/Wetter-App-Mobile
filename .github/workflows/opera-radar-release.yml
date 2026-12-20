@@ -1,0 +1,29 @@
+name: WetterNah Radar in Live-App veröffentlichen
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: a18-verified-ui-rollout
+  cancel-in-progress: false
+jobs:
+  rollout:
+    if: github.ref == 'refs/heads/main'
+    environment: wetternah-a18-one-time
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: |
+          git fetch --no-tags origin refs/heads/release/opera-radar-live-baseline
+          python3 scripts/rollout-opera-radar.py --self-test
+          npm install --prefix cloudflare/push --no-audit --no-fund --ignore-scripts --no-save --package-lock=false wrangler@4.170.0
+      - name: Verify the rollback version, stage, and publish the reviewed radar files
+        run: python3 scripts/rollout-opera-radar.py
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.WETTERNAH_RADAR_RELEASE_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.A18_WORKER_ACCOUNT }}
+          WRANGLER_SEND_METRICS: 'false'

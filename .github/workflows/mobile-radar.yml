@@ -129,3 +129,24 @@ jobs:
           if test -n "$previous" && test "$(git rev-parse "$previous^{tree}")" = "$tree"; then exit 0; fi
           commit=$(git commit-tree "$tree" -m "$subject")
           git push --force-with-lease="$ref:$previous" origin "$commit:$ref"
+      - name: Publish supplementary Europe observation grid
+        if: matrix.kind == 'opera'
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          packet=opera-wide.json.gz
+          test -s "data/$packet" || exit 0
+          test "$(wc -c < "data/$packet")" -lt 1000000
+          ref=refs/heads/mobile-radar-opera-wide
+          subject='Generated mobile wide OPERA snapshot'
+          previous=$(git ls-remote --heads origin "$ref" | cut -f1)
+          if test -n "$previous"; then
+            git fetch --depth=1 origin "$previous"
+            test "$(git ls-tree -r --name-only "$previous")" = "$packet"
+            test "$(git log -1 --format=%s "$previous")" = "$subject"
+          fi
+          blob=$(git hash-object -w "data/$packet")
+          if test -n "$previous" && test "$(git rev-parse "$previous:$packet")" = "$blob"; then exit 0; fi
+          tree=$(printf '100644 blob %s\t%s\n' "$blob" "$packet" | git mktree)
+          commit=$(git commit-tree "$tree" -m "$subject")
+          git push --force-with-lease="$ref:$previous" origin "$commit:$ref"

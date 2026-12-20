@@ -23,6 +23,7 @@ BUCKETS = (
     'https://object-store.os-api.cci1.ecmwf.int/openradar-24h-backup',
 )
 GRID = dict(west=2., south=45., step=.01, nx=1601, ny=1201, scale=.01, missing=-32768)
+WIDE = dict(west=-3., south=43., step=.02, nx=1451, ny=751, scale=.01, missing=-32768)
 
 def get(url):
     req = urllib.request.Request(url, headers={'User-Agent':'WetterApp/1.0 (OPERA CC BY 4.0)'})
@@ -50,7 +51,7 @@ def candidates(bucket, now):
 def string(value):
     return value.decode('ascii').strip('\x00 ') if isinstance(value, bytes) else str(value).strip('\x00 ')
 
-def decode(blob, time):
+def decode(blob, time, grid=GRID):
     with h5py.File(io.BytesIO(blob), 'r') as h:
         where = h['where'].attrs
         what = h['what'].attrs
@@ -67,26 +68,28 @@ def decode(blob, time):
         crs = CRS.from_user_input(string(where['projdef']))
         project = Transformer.from_crs('EPSG:4326', crs, always_xy=True)
         dx, dy = float(where['xscale'])/crs.axis_info[0].unit_conversion_factor, float(where['yscale'])/crs.axis_info[1].unit_conversion_factor
+        if grid is WIDE and (float(where['xscale']),float(where['yscale']))!=(2000.,2000.):
+            raise ValueError('Unexpected OPERA source resolution')
         west, south = project.transform(float(where['LL_lon']),float(where['LL_lat']))
         east,north = west+raw.shape[1]*dx,south+raw.shape[0]*dy
         ex,ey = project.transform(float(where['UR_lon']),float(where['UR_lat']))
         if abs(ex-east)>dx*2 or abs(ey-north)>dy*2:
             raise ValueError('OPERA corner mismatch')
-        x,y = np.meshgrid(GRID['west']+np.arange(GRID['nx'])*GRID['step'], GRID['south']+np.arange(GRID['ny'])*GRID['step'])
+        x,y = np.meshgrid(grid['west']+np.arange(grid['nx'])*grid['step'], grid['south']+np.arange(grid['ny'])*grid['step'])
         px,py=project.transform(x,y)
         ix,iy=np.floor((px-west)/dx).astype(int),np.floor((north-py)/dy).astype(int)
         valid=(ix>=0)&(ix<raw.shape[1])&(iy>=0)&(iy<raw.shape[0])
-        values=np.full(ix.shape,GRID['missing'],dtype='<i2')
+        values=np.full(ix.shape,grid['missing'],dtype='<i2')
         samples=raw[iy[valid],ix[valid]]
         rates=samples.astype(float)*float(meta['gain'])+float(meta['offset'])
         rates[samples==meta['undetect']]=0.
         usable=(samples!=meta['nodata'])&np.isfinite(rates)&(rates>=0)
-        output=np.full(samples.shape,GRID['missing'],dtype='<i2')
-        output[usable]=np.clip(np.rint(rates[usable]/GRID['scale']),0,32767).astype('<i2')
+        output=np.full(samples.shape,grid['missing'],dtype='<i2')
+        output[usable]=np.clip(np.rint(rates[usable]/grid['scale']),0,32767).astype('<i2')
         values[valid]=output
-        if not np.any(values!=GRID['missing']):
+        if not np.any(values!=grid['missing']):
             raise ValueError('No valid OPERA pixels')
-        return dict(schema=1,product='OPERA-RATE',source='EUMETNET OPERA NIMBUS (CC BY 4.0)',time=time.isoformat(),grid=GRID,amount=base64.b64encode(values.tobytes()).decode('ascii'))
+        return dict(schema=1,product='OPERA-RATE',source='EUMETNET OPERA NIMBUS (CC BY 4.0)',time=time.isoformat(),grid=grid,amount=base64.b64encode(values.tobytes()).decode('ascii'))
 
 def main():
     now=dt.datetime.now(dt.timezone.utc)
@@ -94,13 +97,26 @@ def main():
         try:
             for time,key in candidates(bucket,now)[:2]:
                 try:
-                    data=decode(get(bucket+'/'+urllib.parse.quote(key,safe='/@')),time)
+                    raw=get(bucket+'/'+urllib.parse.quote(key,safe='/@')); data=decode(raw,time)
                     path=Path('data/opera-radar.json.gz');path.parent.mkdir(exist_ok=True)
                     tmp=path.with_suffix('.tmp')
                     with gzip.GzipFile(filename=str(tmp),mode='wb',mtime=0) as stream:
                         stream.write(json.dumps(data,separators=(',',':')).encode())
                     tmp.replace(path)
                     print(f'OPERA {time}: {path.stat().st_size} bytes')
+                    # The existing national-size packet remains byte-compatible.
+                    # A separate optional artifact carries the broader observation.
+                    try:
+                        wide=decode(raw,time,WIDE)
+                        wide['product']='OPERA-RATE-WIDE'
+                        wide['nativeSpacingM']=2000
+                        wide_bytes=gzip.compress(json.dumps(wide,separators=(',',':')).encode(),mtime=0)
+                        if len(wide_bytes)>1_000_000: raise ValueError('Wide packet exceeds transfer budget')
+                        wide_path=path.with_name('opera-wide.json.gz')
+                        tmp=wide_path.with_suffix('.tmp')
+                        tmp.write_bytes(wide_bytes);tmp.replace(wide_path)
+                    except (OSError,ValueError) as exc:
+                        print('Optional wider OPERA coverage unavailable:',exc,flush=True)
                     return
                 except Exception as exc:
                     print(f'{key}: {exc}',flush=True)

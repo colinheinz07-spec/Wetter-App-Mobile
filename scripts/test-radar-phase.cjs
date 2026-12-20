@@ -51,3 +51,22 @@ for(const path of (process.argv.length>2?process.argv.slice(2):['assets/app.js']
  assert.ok(!src.includes('function ensureRadarImage'));
  console.log(path+': measured phase, multi-source radar, explicitly estimated model fallback, raster, freshness: PASS');
 }
+
+{
+ const source=fs.readFileSync('assets/app.js','utf8');
+ const start=source.indexOf('function displayedOperaWide('),end=source.indexOf('function drawOperaWide(',start),now=Date.now();
+ const wide={time:now-5*60000,forecast:false};
+ const g={west:2,south:45,step:.01,nx:1601,ny:1201};
+ const sandbox=vm.createContext({activePage:'map',mapSource:'live',mapRegion:'Europa',liveMinute:0,operaWide:wide,Date,
+  ownRadarPixel:(f)=>f===wide?'wide':'primary',now,wide,g});
+ vm.runInContext(source.slice(start,end),sandbox);
+ const test=(e)=>vm.runInContext(e,sandbox);
+ assert.equal(test('observedMapRadarPixel({grid:g,time:now},[1.3,52.63])'),'wide','outside national packet reach from co-timed OPERA');
+ assert.equal(test('observedMapRadarPixel({grid:g,time:now},[10,50])'),'primary','do not replace core values or its missing states');
+ assert.equal(test('observedMapRadarPixel({grid:g,time:now,forecast:true},[1.3,52.63])'),'primary','never turn current scan into forecast');
+ assert.equal(test("displayedOperaWide({time:now-16*60000},wide,now)"),null,'mismatched analysis timestamps never combined');
+ assert.equal(test("displayedOperaWide({time:now},{time:now+1},now)"),null,'future rejected');
+ assert.equal(test("displayedOperaWide({time:now-21*60000},{time:now-21*60000},now)"),null,'stale rejected');
+ assert.equal(test('liveMinute=-10; observedMapRadarPixel({grid:g,time:now},[1.3,52.63])'),'primary','no latest measurement in history');
+ console.log('PASS: European radar supplement supports only co-timed live coverage outside the retained core.');
+}
