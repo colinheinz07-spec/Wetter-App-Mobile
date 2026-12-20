@@ -869,10 +869,10 @@ function liveSampleText(lon,lat){
   const inside=info.img&&lon>=1&&lon<=19&&lat>=44&&lat<=58,projected=info.prediction&&lon>=info.prediction.bounds[0]&&lon<=info.prediction.bounds[2]&&lat>=info.prediction.bounds[1]&&lat<=info.prediction.bounds[3];
   return (Number.isFinite(cloud)?Math.round(cloud)+' % Wolkenopazität':projected?'Satelliten-Wolkenprognose':info.hold?'Letzte Satellitenmessung '+localTime(info.hold.time,{hour:'2-digit',minute:'2-digit'}):inside?'Satellit':'Wolkenbild lädt')+' · '+(r?radarSampleLabel(r)+(displayed.time!==info.date.getTime()?' · '+localTime(displayed.time,{hour:'2-digit',minute:'2-digit'}):''):'Radar lädt / außerhalb Messgebiet');
  }
- if(liveLayer==='satellite'&&realLiveEnabled){const info=satelliteLayerInfo(),v=WeatherObservation.sampleField(info.mask,[lon,lat]),frame=displayedSatelliteRadar(info)?.frame,r=frame&&ownRadarPixel(frame,[lon,lat]);return (Number.isFinite(v)?(v===0?'Wolkenfrei':Math.round(v)+' % Wolkenopazität') :info.useImage?'Satellitenbild':'Keine Wolkenmaskendaten')+' · '+(r?radarSampleLabel(r):'Keine Radarmessung am Punkt');}
+ if(liveLayer==='satellite'&&realLiveEnabled){const info=satelliteLayerInfo(),v=WeatherObservation.sampleField(info.mask,[lon,lat]),frame=displayedSatelliteRadar(info)?.frame,r=observedMapRadarPixel(frame,[lon,lat]);return (Number.isFinite(v)?(v===0?'Wolkenfrei':Math.round(v)+' % Wolkenopazität') :info.useImage?'Satellitenbild':'Keine Wolkenmaskendaten')+' · '+(r?radarSampleLabel(r)+(r.source?.includes('OPERA NIMBUS')?' · '+r.source+' · '+localTime(r.time,{hour:'2-digit',minute:'2-digit'}):''):'Keine Radarmessung am Punkt');}
  if(solarLayers.has(liveLayer)){const p=currentLiveImage(),v=solarValue(p,[lon,lat]);return Number.isFinite(v)?localFormat(v)+' '+p.unit+' · '+timeText(new Date(p.time))+' · DUETT':'Keine aktuelle Rasteranalyse am Punkt'}
  if(imageLayers.has(liveLayer))return realLiveEnabled?'Bildprodukt · keine numerische Punktabfrage':'Nur als echtes Bildprodukt verfügbar';
- if(typeof realLiveEnabled!=='undefined'&&realLiveEnabled){const info=realLiveInfo();if(!info.available)return 'Keine Daten';if(info.temperatureHistory){const r=nearestTemperatureStation(info.temperatureHistory,[lon,lat]);return r?temperatureText(r.values.temp2)+' °C · '+stationTemperatureTime(r):'Keine Stationsmessung an diesem Punkt';}if(info.observedGrid){const v=WeatherObservation.sampleField(info.observedGrid,[lon,lat]);return Number.isFinite(v)?displayValue(v,liveLayers[liveLayer].unit)+' '+liveLayers[liveLayer].unit+' · '+info.observedGrid.source:'Außerhalb verfügbarer Analyseabdeckung';}if(info.radar){const frame=readyRadarFrame(ownRadarFrame(info.date,liveMinute===0),liveLayer,liveMinute===0);if(!frame)return 'Radardaten werden geladen / nicht verfügbar';const raw=ownRadarPixel(frame,[lon,lat]),ground=liveMinute===0&&!frame.forecast&&raw?resolveLivePhase([lon,lat],raw,Date.now()):null,sample=ground?.kind==='ground'?{...raw,code:ground.code,source:ground.source+' '+localTime(ground.time,{hour:'2-digit',minute:'2-digit'})+' · Rate: '+raw.source,time:raw.time,estimated:false}:raw;return sample?radarTypeNames[sample.code]+(sample.estimated?' · geschätzt':'')+(Number.isFinite(sample.rate)?' · '+localFormat(sample.rate)+' mm/h':'')+(sample.source?' · '+sample.source:'')+(Number.isFinite(sample.time)?' · '+localTime(sample.time,{hour:'2-digit',minute:'2-digit'}):''):'Keine Rasterdaten am Punkt';}
+ if(typeof realLiveEnabled!=='undefined'&&realLiveEnabled){const info=realLiveInfo();if(!info.available)return 'Keine Daten';if(info.temperatureHistory){const r=nearestTemperatureStation(info.temperatureHistory,[lon,lat]);return r?temperatureText(r.values.temp2)+' °C · '+stationTemperatureTime(r):'Keine Stationsmessung an diesem Punkt';}if(info.observedGrid){const v=WeatherObservation.sampleField(info.observedGrid,[lon,lat]);return Number.isFinite(v)?displayValue(v,liveLayers[liveLayer].unit)+' '+liveLayers[liveLayer].unit+' · '+info.observedGrid.source:'Außerhalb verfügbarer Analyseabdeckung';}if(info.radar){const frame=readyRadarFrame(ownRadarFrame(info.date,liveMinute===0),liveLayer,liveMinute===0);if(!frame)return 'Radardaten werden geladen / nicht verfügbar';const raw=liveLayer==='radar'?observedMapRadarPixel(frame,[lon,lat]):ownRadarPixel(frame,[lon,lat]),ground=liveMinute===0&&!frame.forecast&&raw?resolveLivePhase([lon,lat],raw,Date.now()):null,sample=ground?.kind==='ground'?{...raw,code:ground.code,source:ground.source+' '+localTime(ground.time,{hour:'2-digit',minute:'2-digit'})+' · Rate: '+raw.source,time:raw.time,estimated:false}:raw;return sample?radarTypeNames[sample.code]+(sample.estimated?' · geschätzt':'')+(Number.isFinite(sample.rate)?' · '+localFormat(sample.rate)+' mm/h':'')+(sample.source?' · '+sample.source:'')+(Number.isFinite(sample.time)?' · '+localTime(sample.time,{hour:'2-digit',minute:'2-digit'}):''):'Keine Rasterdaten am Punkt';}
   if(['types','snowfall'].includes(liveLayer)&&info.model){const f={...info.model,point:[lon,lat]},v=frameVal(f,'rainrate');return Number.isFinite(v)?radarTypeNames[modelPhaseAtPoint(f,v>0)]+' · '+localFormat(v)+' mm/h · Modell':'Keine Daten'}const s=realLiveSample(lon,lat,info.date.getTime(),info.model);return displayValue(liveLayer==='temperature'?s.temp:liveLayer==='wind'?s.wind:liveLayer==='gust'?s.gust:liveLayer==='radar'?s.rate:s.cover,liveLayers[liveLayer].unit)+' '+liveLayers[liveLayer].unit+' · Modell';}
  const s=demoObservationAdapter.sample(lon,lat,liveDisplayMinute(),liveScenario),f=v=>v.toLocaleString('de-DE',{maximumFractionDigits:1});
  const typeName=({none:'Trocken',rain:'Regen',mixed:'Schneeregen',snow:'Schnee',freezing:'Gefrierender Regen',hail:'Hagel'})[s.type];
@@ -4213,6 +4213,59 @@ function fetchOperaRadar(){
  operaRadarCheck=Date.now();if(!operaRadarData)readRadarCache('opera',decodeOperaRadar,acceptOperaRadar);
  operaRadarRequest=fetchRadarSnapshots('opera','opera-radar-data','opera-radar.json.gz',decodeOperaRadar,acceptOperaRadar,'opera').finally(()=>operaRadarRequest=null);return operaRadarRequest;
 }
+const operaWideRoot='https://raw.githubusercontent.com/colinheinz07-spec/Wetter-App-Mobile/mobile-radar-opera-wide/';
+let operaWide=null,operaWideRequest=null,operaWideChecked=0;
+function decodeOperaWide(d){
+ const g=d?.grid;
+ if(d?.schema!==1||d.product!=='OPERA-RATE-WIDE'||d.nativeSpacingM!==2000||
+ !Number.isFinite(Date.parse(d.time))||!g||g.west!==-3||g.south!==43||g.step!==.02||g.nx!==1451||g.ny!==751||g.scale!==.01||g.missing!==-32768||
+ typeof d.amount!=='string'||d.amount.length!==4*Math.ceil(g.nx*g.ny*2/3))throw Error('Invalid wide OPERA rate');
+ return d;
+}
+function fetchOperaWide(){
+ if(operaWideRequest||Date.now()-operaWideChecked<120000)return;
+ operaWideChecked=Date.now();
+ operaWideRequest=pointRead(operaWideRoot,'opera-wide.json.gz',true).then(raw=>{
+  const d=decodeOperaWide(raw);
+  if(!ownRadarFresh(d,20)||Date.parse(d.time)<(operaWide?.time??-Infinity))return;
+  const time=Date.parse(d.time);
+  operaWide={grid:d.grid,time,amount:d.amount,rateFactor:1,source:'EUMETNET OPERA NIMBUS · CC BY 4.0',observationOnly:true,supplemental:true,key:'opera-wide/'+time};
+  if(activePage==='map')scheduleMap();
+ }).catch(()=>{}).finally(()=>{operaWideRequest=null;});
+}
+function displayedOperaWide(base,wide=operaWide,now=Date.now()){
+ if(!base||base.forecast||!wide||!Number.isFinite(wide.time)||wide.time>now||now-wide.time>20*60000||Math.abs(wide.time-base.time)>5*60000)return null;
+ return wide;
+}
+function outsideRadarGrid(g,point){
+ const i=Math.round((point[0]-g.west)/g.step),j=Math.round((point[1]-g.south)/g.step);
+ return i<0||j<0||i>=g.nx||j>=g.ny;
+}
+function wideRadarMapActive(){
+ return activePage==='map'&&mapSource==='live'&&mapRegion==='Europa'&&liveMinute===0;
+}
+function observedMapRadarPixel(frame,point){
+ if(!frame)return null;
+ if(wideRadarMapActive()&&outsideRadarGrid(frame.grid,point)){
+  const wide=displayedOperaWide(frame);
+  // Same source selection as painting; no phase diagnosed from RATE.
+  if(wide)return ownRadarPixel(wide,point);
+ }
+ return ownRadarPixel(frame,point);
+}
+function drawOperaWide(ctx,b,base){
+ if(!wideRadarMapActive()||!base||base.forecast)return;
+ fetchOperaWide();
+ const frame=displayedOperaWide(base);
+ if(!frame)return;
+ const image=ownRadarRaster(frame),g=frame.grid,core=base.grid;
+ if(!image)return;
+ const [x,y]=xy(core.west-core.step/2,core.south+(core.ny-.5)*core.step,b);
+ const [right,bottom]=xy(core.west+(core.nx-.5)*core.step,core.south-core.step/2,b);
+ ctx.save();ctx.beginPath();ctx.rect(0,0,b.w,b.h);ctx.rect(x,y,right-x,bottom-y);ctx.clip('evenodd');
+ drawSmoothRadarRaster(ctx,b,image,[g.west-g.step/2,g.south-g.step/2,g.west+(g.nx-.5)*g.step,g.south+(g.ny-.5)*g.step]);
+ ctx.restore();
+}
 function decodeSwissRadar(d){
  if(d?.product!=='SWISS-RATE')throw Error('Invalid MeteoSwiss PRECIP');
  decodeOperaRadar({...d,product:'OPERA-RATE'});return d;
@@ -5246,7 +5299,7 @@ function refreshOwnRadarViews(){
 function readyRadarFrame(frame,mode='radar',allowOlder=false){
  if(frame&&ownRadarCache.has(mode==='radar'?frame.key:frame.key+'/'+mode))return frame;
  if(!allowOlder||frame?.forecast)return null;
- const now=Date.now();return [...ownRadarCache.values()].filter(e=>e.mode===mode&&!e.frame.forecast&&e.frame.time<=now&&now-e.frame.time<=20*60000&&(!frame||e.frame.time<=frame.time)).sort((a,b)=>b.frame.time-a.frame.time)[0]?.frame||null;
+ const now=Date.now();return [...ownRadarCache.values()].filter(e=>e.mode===mode&&!e.frame.supplemental&&!e.frame.forecast&&e.frame.time<=now&&now-e.frame.time<=20*60000&&(!frame||e.frame.time<=frame.time)).sort((a,b)=>b.frame.time-a.frame.time)[0]?.frame||null;
 }
 function ownRadarSource(frame){return frame?'Eigenes Radar · '+frame.source:'Radarquelle wird geladen'}
 function ownRadarDescription(frame){if(frame?.forecast&&frame.observationOnly){const basis=frame.advection?'Radar-Nowcast (Ersatz) · Ausgangsmessung '+localTime(frame.advection.baseTime,{hour:'2-digit',minute:'2-digit'})+' · Neubildung/Auflösung unsicher':'DWD RV · Niederschlagsintensität';return basis+(frame.classes||frame.transport?' · HymecNG-Phase aus Messungen fortgeschrieben und unsicher':' · Niederschlagsart nicht verfügbar');}const scans=frame?.rateSources?.map(s=>s.source+' '+localTime(s.time,{hour:'2-digit',minute:'2-digit'})).join(' / ');return (scans?'Radar-Verbund · '+scans+' · DWD bevorzugt, Europa/Schweiz ergänzend (max. 5 Min. Versatz) · ':frame?.rateFactor===1?'Momentanrate · ':frame?.forecast?'Radar-Nowcast · ':'')+(frame?.classes?'Beobachtete Niederschlagsart: HymecNG · max. 5 Min. Versatz':'Radarintensität')+(frame?.models?.length?' · fehlende Phase aus '+[...new Set(frame.models.map(m=>m.d.model))].join(' / ')+' geschätzt':frame?.classes?'':' · Art unbekannt')+(frame?.transport?' · HymecNG-Klassen nur bei übereinstimmender Radarstruktur fortgeschrieben; prognostizierte Phase':'')+(scans?' · Transparente Lücken: keine Radarmessung':'')}
@@ -5254,7 +5307,7 @@ function ownRadarDescription(frame){if(frame?.forecast&&frame.observationOnly){c
 function drawRealRadar(ctx,b,date,onChange=scheduleMap,allowOlder=false,mode='radar',cloud=true){
  const requested=ownRadarFrame(date,allowOlder);
  if(cloud&&mode==='radar')drawSatelliteClouds(ctx,b,satelliteLayerInfo());
- try{if(requested)ownRadarRaster(requested,mode);const frame=readyRadarFrame(requested,mode,allowOlder),img=frame&&ownRadarRaster(frame,mode);if(img){const g=frame.grid,[x,y]=xy(g.west-g.step/2,g.south+(g.ny-.5)*g.step,b),[right,bottom]=xy(g.west+(g.nx-.5)*g.step,g.south-g.step/2,b);drawSmoothRadarImage(ctx,img,x,y,right-x,bottom-y);return frame.key===requested?.key?'ready':'cached'}}catch{}
+ try{if(requested)ownRadarRaster(requested,mode);const frame=readyRadarFrame(requested,mode,allowOlder),img=frame&&ownRadarRaster(frame,mode);if(img){const g=frame.grid,[x,y]=xy(g.west-g.step/2,g.south+(g.ny-.5)*g.step,b),[right,bottom]=xy(g.west+(g.nx-.5)*g.step,g.south-g.step/2,b);drawSmoothRadarImage(ctx,img,x,y,right-x,bottom-y);if(mode==='radar')drawOperaWide(ctx,b,frame);return frame.key===requested?.key?'ready':'cached'}}catch{}
  if(!requested&&typeof fetch==='function'){if(allowOlder){fetchOperaRadar();fetchSwissRadar();if(!ownRadarFresh(radarPointData,12))fetchBrightRadar()}else fetchNowcastMapFrame(date)}
  return 'loading';
 }
@@ -5266,7 +5319,7 @@ function smoothGust(d,p,pos,h){const g=d.grid,x=(pos[0]-g.west)/g.step,y=(pos[1]
 function drawRealLiveField(ctx,b,fast){
  const info=realLiveInfo();if(info.timeline){drawSatelliteTimeline(ctx,b,info);return}
  if(info.temperatureHistory){drawTemperatureStations(ctx,b,info.temperatureHistory);return}
- if(info.satellite){drawSatelliteClouds(ctx,b,info);const shown=displayedSatelliteRadar(info);if(shown){const g=shown.frame.grid;drawSmoothRadarRaster(ctx,b,shown.canvas,[g.west-g.step/2,g.south-g.step/2,g.west+(g.nx-.5)*g.step,g.south+(g.ny-.5)*g.step]);}return}if(liveAreaIds[liveLayer]&&!info.observedGrid&&!info.radar)prepareLiveArea(mapRegion==='Deutschland');if(!info.available)return;
+ if(info.satellite){drawSatelliteClouds(ctx,b,info);const shown=displayedSatelliteRadar(info);if(shown){const g=shown.frame.grid;drawOperaWide(ctx,b,shown.frame);drawSmoothRadarRaster(ctx,b,shown.canvas,[g.west-g.step/2,g.south-g.step/2,g.west+(g.nx-.5)*g.step,g.south+(g.ny-.5)*g.step]);}return}if(liveAreaIds[liveLayer]&&!info.observedGrid&&!info.radar)prepareLiveArea(mapRegion==='Deutschland');if(!info.available)return;
  if(info.image){drawLiveImage(ctx,b,liveLayer);return}
  if(info.radar){const status=drawRealRadar(ctx,b,info.date,scheduleMap,liveMinute===0,liveLayer);if(!fast)prefetchNextRadar(info.date);return}
  if(info.observedGrid){drawObservedField(ctx,b,liveAreaIds[liveLayer],info.observedGrid);return}
@@ -5346,7 +5399,7 @@ function realLiveLabels(){
  document.querySelector('.live-map-note').textContent='Echte Beobachtungen und messdatengestützte Analysen; Modellprognosen getrennt gekennzeichnet. Zeitstempel und Datenverfügbarkeit je Produkt.';
  if(info.timeline){timelineLabels(info);return}
  if(info.temperatureHistory){const status=info.available?'Messpunkte · Rückblick':'Keine Messpunkte zur gewählten Zeit';el('map-layer-title').textContent='Temperatur · Rückblick';for(const id of ['map-model-badge','map-overlay-data','map-data-notice'])el(id).textContent=status;el('map-overlay-model').textContent=info.source;el('map-valid').textContent='Gewählte Zeit: '+timeText(info.date);el('map-view-description').textContent='DWD SYNOP · Messpunkte, kein Flächenraster';el('map-interval').textContent='Letzte Stationsmessung bis zur gewählten Stunde, maximal 35 Minuten älter. Messzeit beim Antippen.';el('map-time-label').textContent=forecastTimeText(info.date);return}
- if(info.satellite){const frame=displayedSatelliteRadar(info)?.frame,status=info.available?'Beobachtung':'Wolkenbild lädt';el('map-layer-title').textContent='Satellitenwolken + Niederschlagsradar';el('map-model-badge').textContent=status;el('map-overlay-model').textContent=info.source;el('map-overlay-data').textContent=frame?(Date.now()-frame.time>20*60000?'Letzter Radar-Scan · '+localTime(frame.time,{hour:'2-digit',minute:'2-digit'}):'Radar-Messung'):'Radar lädt …';el('map-data-notice').textContent=status;el('map-valid').textContent=(valid?'Satellit: '+timeText(info.date):'Satellit: keine Daten')+' · '+(frame?'Radar: '+timeText(new Date(frame.time)):'Radar: lädt …');el('map-view-description').textContent='Unabhängige Satelliten- und Radarbeobachtungen';el('map-interval').textContent='Farbige Niederschlagsflächen zeigen die Radarmessung über dem Satellitenbild. Beide Messzeiten stehen oben.';el('map-time-label').textContent='Jetzt';return}
+ if(info.satellite){const frame=displayedSatelliteRadar(info)?.frame,status=info.available?'Beobachtung':'Wolkenbild lädt';el('map-layer-title').textContent='Satellitenwolken + Niederschlagsradar';el('map-model-badge').textContent=status;el('map-overlay-model').textContent=info.source;el('map-overlay-data').textContent=frame?(Date.now()-frame.time>20*60000?'Letzter Radar-Scan · '+localTime(frame.time,{hour:'2-digit',minute:'2-digit'}):'Radar-Messung'):'Radar lädt …';el('map-data-notice').textContent=status;el('map-valid').textContent=(valid?'Satellit: '+timeText(info.date):'Satellit: keine Daten')+' · '+(frame?'Radar: '+timeText(new Date(frame.time)):'Radar: lädt …');el('map-view-description').textContent='Unabhängige Satelliten- und Radarbeobachtungen'+(wideRadarMapActive()&&displayedOperaWide(frame)?' · Europa-Ergänzung: OPERA NIMBUS, CC BY 4.0':'');el('map-interval').textContent='Farbige Niederschlagsflächen zeigen die Radarmessung über dem Satellitenbild. Beide Messzeiten stehen oben.';el('map-time-label').textContent='Jetzt';return}
  if(info.observedGrid){const analysis=info.observedGrid.kind==='analysis',stale=info.observedGrid.stale,status=stale?'Letzte Analyse · veraltet':analysis?'DWD · +0 h Analyse':'DWD · Beobachtungsanalyse';el('map-layer-title').textContent=liveLayers[liveLayer].label+' · '+(analysis?'Analyse':'Beobachtungsanalyse');el('map-model-badge').textContent=status;el('map-overlay-model').textContent=info.source;el('map-overlay-data').textContent=status;el('map-data-notice').textContent=status;el('map-valid').textContent=info.kind+': '+timeText(info.date);el('map-view-description').textContent=info.source;el('map-interval').textContent=stale?'Letzte verfügbare 2,2-km-Analyse, nicht der aktuelle Ist-Zustand. Aktualisierung ausstehend; keine Warnableitung aus veralteten Feldern.':analysis?'Flächendeckende aktuelle 2,2-km-Analyse mit Messdaten und Modellhintergrund; keine Vorhersage. Grau: außerhalb der Datenabdeckung.':'Stationsbasierte Ersatzdarstellung; grau: keine ausreichenden Beobachtungen.';el('map-time-label').textContent=stale?'Letzte verfügbare Analyse':'Aktuelle Analyse';return}
  if(solarLayers.has(liveLayer)){const p=currentLiveImage(),state=liveImageCache.get(liveLayer)?.state,status=p&&state==='ready'?'Rasteranalyse':solarRequest?'Rasteranalyse lädt …':'Keine aktuelle Rasteranalyse';el('map-layer-title').textContent=liveLayers[liveLayer].label;el('map-model-badge').textContent=status;el('map-overlay-model').textContent=info.source;el('map-overlay-data').textContent=status;el('map-data-notice').textContent=status;el('map-valid').textContent=p?'Messintervall: '+timeText(new Date(p.start))+' – '+timeText(new Date(p.time)):'Keine gültige Datenzeit';el('map-view-description').textContent='DUETT · Satelliten- und Bodenmessungen · 2 km · CC BY 4.0';el('map-interval').textContent=liveLayer==='sunshine'?'Beobachtungsbasierte Sonnenscheindauer in Minuten während der letzten verfügbaren Stunde; keine Vorhersage.':'Beobachtungsbasierte mittlere Globalstrahlung während der letzten verfügbaren Stunde; keine Momentanmessung.';el('map-time-label').textContent='Letzte verfügbare Stunde';return}
  if(info.image){const p=currentLiveImage(),state=liveImageCache.get(liveLayer)?.state,status=!info.available?((liveLayer==='doppler'?dopplerRequest:liveImageryRequest)?'Bild wird geladen …':'Kein aktuelles Bild verfügbar'):state==='ready'?'Beobachtung':state==='error'?'Bild konnte nicht geladen werden':'Bild wird geladen …';el('map-layer-title').textContent=liveLayers[liveLayer].label;el('map-model-badge').textContent=status;el('map-overlay-model').textContent=info.source;el('map-overlay-data').textContent=status;el('map-data-notice').textContent=status;el('map-valid').textContent=valid?'Messzeit: '+timeText(info.date):'Keine gültige Datenzeit';el('map-view-description').textContent=info.source;el('map-interval').textContent=liveLayer==='doppler'?'Radialwind in m/s · Grün: zum Radar · Rot: vom Radar weg. '+(p?'Elevation '+p.elevation+'° · ':'')+'Nebeneinanderliegende Gegengeschwindigkeiten können Rotation andeuten; kein Tornadonachweis. Faltungs-/Störeffekte möglich.':liveLayer==='satellite'?'GeoColour: Wolkenbild (Tag / Nacht), keine Radarreflektivität.':'DWD DMAX: maximales Radarecho in dBZ in der vertikalen Luftsäule, keine Niederschlagsrate.';el('map-time-label').textContent='Letzte Beobachtung';return}
@@ -5355,7 +5408,7 @@ function realLiveLabels(){
  el('map-layer-title').textContent=liveLayer==='temperature'?'Temperatur · '+(info.observedGrid?'Beobachtungsanalyse':info.stations?'Messpunkte':'Prognose'):['wind','gust'].includes(liveLayer)?liveLayers[liveLayer].label+' · '+(info.stations?'Messpunkte':'Modell'):info.radar?(liveLayer==='types'?'Niederschlagsart':liveLayer==='snowfall'?'Schneefallradar':'Niederschlagsradar')+' · '+(own?'eigene Darstellung':'RV'):liveLayer==='radar'?'Niederschlagsrate · Modell':liveLayers[liveLayer].label;
  el('map-model-badge').textContent=status;el('map-overlay-model').textContent=info.radar?ownRadarSource(own):info.source;el('map-overlay-data').textContent=status;
  el('map-data-notice').textContent=status;el('map-valid').textContent=info.radar?(imageState==='ready'?info.kind+': '+timeText(new Date(own.time)):'Radarzeit: '+(valid?timeText(info.date)+' angefragt':'nicht verfügbar')):valid&&info.available?info.kind+': '+timeText(info.date):'Keine gültige Datenzeit';
- el('map-view-description').textContent=info.radar?(own?'Quelle: '+own.source+' · eigene Rasterdarstellung':'Radarquelle noch nicht verfügbar'):info.observedGrid?'SYNOP · räumliche Interpolation, keine Modellvorhersage':info.stations?'Quelle: Deutscher Wetterdienst · Fläche: Modell · Zahlen: aktuelle Stationsmessungen':'Quelle: '+(info.model?modelProvider(info.model.d.model)+' · '+info.model.d.model:'Keine Quelle')+' · Modellwerte, keine Messung';
+ el('map-view-description').textContent=info.radar?(own?'Quelle: '+own.source+(liveLayer==='radar'&&wideRadarMapActive()&&displayedOperaWide(own)?' · Europa-Ergänzung: OPERA NIMBUS, CC BY 4.0':'')+' · eigene Rasterdarstellung':'Radarquelle noch nicht verfügbar'):info.observedGrid?'SYNOP · räumliche Interpolation, keine Modellvorhersage':info.stations?'Quelle: Deutscher Wetterdienst · Fläche: Modell · Zahlen: aktuelle Stationsmessungen':'Quelle: '+(info.model?modelProvider(info.model.d.model)+' · '+info.model.d.model:'Keine Quelle')+' · Modellwerte, keine Messung';
  el('map-interval').textContent=!info.available?'Keine passende offene Datenquelle oder Zeit verfügbar.':info.radar?(own?ownRadarDescription(own)+(liveMinute===0&&liveLayer==='radar'?' · Grün: Land; '+(WeatherObservation.cloudField()?'helle Flächen: Meteosat-Wolken.':'Wolkenmaske nicht verfügbar.')+' Grün allein ist kein Sonnenscheinnachweis.':''):'Warte auf numerische Radardaten mit eigener Phasendarstellung.'):info.stations?'Stationspunkte: Messungen der letzten 90 Min. · Fläche: Modellzeitpunkt':'Modellzeitpunkt · tatsächlich verfügbarer Zeitschritt';
  el('map-time-label').textContent=liveHourlyMode()?String(liveTempHour).padStart(2,'0')+':00 UTC':liveMinute===0?'Letzte Radarzeit':(liveMinute>0?'+':'')+liveMinute+' Min.';
  el('map-live-scenario').disabled=true;el('map-live-lightning').disabled=true;el('map-live-symbols').disabled=true;
