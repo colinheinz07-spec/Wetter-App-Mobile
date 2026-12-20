@@ -140,3 +140,32 @@ for(const [index,hour] of [[1,9],[3,21]]){
  assert.equal(rep(index,bracket,sectionAt(hour+.1)),null,'no using future or collected-after-now analysis');
 }
 console.log('PASS: night low, 09:00, afternoon high, 21:00; local boundaries and no expired forecast');
+
+const rucTime=t('08:00');
+day.start=day0;day.end=end;
+ctx.WeatherObservation.mapField=()=>({kind:'analysis',time:rucTime,source:'ICON-D2-RUC +0'});
+ctx.WeatherObservation.sampleField=()=>1.37;
+persisted={};clear();observed.splice(0);
+assert.equal(ext(t('08:23'),{temperature:{kind:'observation',provenance:'station',value:1.9,time:t('08:10')}}).history.find(r=>r.time===rucTime).temperature,1.37);
+ctx.WeatherObservation.mapField=()=>null;
+clear();assert.equal(ext(t('12:00')).history.find(r=>r.time===rucTime).temperature,1.37,'09 local analysis survives reload with no current feed');
+
+vm.runInContext(clip('function dailySummaryWeather(', 'function forecastDay('),ctx);
+Object.assign(ctx,{forecastAmountText:v=>v+' mm',forecastPrecipAmounts:p=>'Gesamt: '+p.rain,currentWeatherDisplay:w=>w});
+const daySummary=(periods,rain,now=0)=>vm.runInContext('dailySummaryWeather({start:0,periods,rain},now)',Object.assign(ctx,{periods,rain,now}));
+const w=(icon,condition)=>({icon,condition});
+const hourRows=(a,b)=>[{start:0,end:3,weather:a},{start:3,end:20,weather:b}];
+const shower=w('17_schauer_2','Regenschauer'),sun=w('03_leicht_bewoelkt','Leicht bewölkt'),drizzle=w('46_spruehregen','Sprühregen');
+assert.equal(daySummary([{localHours:hourRows(shower,sun)}],.4).icon,sun.icon);
+assert.equal(daySummary([{localHours:hourRows(sun,shower)}],.4).icon,'16_schauer_1');
+assert.equal(daySummary([{localHours:hourRows(sun,drizzle)}],.4).icon,drizzle.icon);
+assert.equal(daySummary([{localHours:hourRows(shower,sun)}],NaN,20),null,'elapsed model weather is not observed');
+ctx.entry={rain:NaN,balance:{},periods:[
+ {start:0,end:5,rain:2,elapsedSection:true},
+ {start:5,end:20,rain:NaN,localHours:[{segments:[{start:5,end:10,amount:1,source:'DWD RADOLAN RY'},{start:5,end:10,amount:99,source:'DWD RADOLAN RY'},{start:10,end:15,amount:NaN}]}]}
+]};
+assert.match(vm.runInContext('dayCardRain(entry)',ctx),/Bisher erfasst: 3 mm/);
+ctx.entry.periods[1].localHours[0].segments.push({start:15,end:20,amount:1,source:'DWD RV'});
+assert.match(vm.runInContext('dayCardRain(entry)',ctx),/Teilmenge: 4 mm/);
+ctx.entry.periods=[];assert.match(vm.runInContext('dayCardRain(entry)',ctx),/— mm/);
+console.log('PASS: daily dominant weather, light showers, unchanged drizzle, measured/forecast subtotals and retained +0 analysis');

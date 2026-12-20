@@ -108,6 +108,8 @@ jobs:
         if: success() || failure()
       - run: node scripts/test-national-warnings.cjs
         if: success() || failure()
+      - run: node scripts/test-temperature-map-render.cjs
+      - run: python3 scripts/test-temperature-archive.py
       - run: node scripts/test-today-extremes.cjs
         if: success() || failure()
       - run: node scripts/test-closed-radar-sections.cjs
