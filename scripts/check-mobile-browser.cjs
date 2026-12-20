@@ -44,7 +44,7 @@ const rangeCases=[[3,7],[3,3],[7,3],[NaN,7],[3,NaN],[-12,23]].map(([low,high])=>
   await firstDay.click();
   assert.equal(await firstDay.getAttribute('aria-expanded'),'true');
   assert.equal(await firstDay.locator('.forecast-water-equivalent').count(),1);
-  assert.match(await firstDay.locator('.forecast-water-equivalent').innerText(),/^Gesamt:/);
+  assert.equal(await firstDay.locator('.forecast-water-equivalent').innerText(),'— mm','Offline without input must not show a total or an invented zero');
   const alignment=await page.evaluate(cases=>{
    const row=document.querySelector('.real-day'), measures=[],base=window.innerWidth;
    for (const markup of cases) {
@@ -93,5 +93,5 @@ const rangeCases=[[3,7],[3,3],[7,3],[NaN,7],[3,NaN],[-12,23]].map(([low,high])=>
  assert.deepEqual(failures,[],'Responsive overflow regression');
  assert.deepEqual(errors,[],'JS runtime error');
  console.log('PASS: 320 / 360 / 390 / 768 px in light/dark themes, navigation, 14-day, hazards and experts, no errors');
-})().catch(e=>{console.error(e);process.exitCode=1});
+})().catch(e=>{console.error(e);process.exit(1)});
 

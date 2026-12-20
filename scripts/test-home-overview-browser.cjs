@@ -6,7 +6,7 @@ const {pathToFileURL}=require('node:url');
    executablePath:engine==='chromium'?process.env.WEATHER_CHROMIUM_PATH:undefined,headless:true,
    args:engine==='chromium'?['--no-sandbox']:[]});
  try {
-  for(const viewport of [{width:390,height:844},{width:1024,height:950}]){
+  for(const viewport of [{width:320,height:740},{width:390,height:844},{width:1024,height:950}]){
    const page=await browser.newPage({viewport,serviceWorkers:'block',timezoneId:'Europe/Berlin'}),errors=[];
    page.on('pageerror',e=>errors.push(e.message));
    const replay=process.env.WEATHER_HOME_REPLAY_DIR;
@@ -28,7 +28,11 @@ const {pathToFileURL}=require('node:url');
    await page.locator('.hourly [data-hour="1"]').click();
    assert.equal(await page.locator('.hourly [data-hour="1"]').getAttribute('aria-pressed'),'true');
    assert.equal(await page.locator('.hourly [data-hour="0"]').getAttribute('aria-pressed'),'false');
-   assert.match(await page.locator('#hour-detail').innerText(),/Niederschlagswahrscheinlichkeit/);
+   assert.equal(await page.locator('#hour-detail [aria-label="Niederschlagswahrscheinlichkeit"]').count(),1);
+   await page.locator('.hourly [data-hour="0"]').click();
+   assert.match(await page.locator('#hour-detail').innerText(),/Schneehöhe/);
+   assert.ok(await page.locator('#hour-detail .detail-item').evaluateAll(nodes=>nodes.every(n=>n.scrollWidth<=n.clientWidth+1)),'hour details never cover neighboring values');
+   assert.doesNotMatch(await page.locator('[data-day="0"]').innerText(),/Gesamtmenge unklar|Temperaturdaten unvollständig|Kurzfristprognose/);
    if(!await page.locator('.day-open').count())await page.locator('[data-day="0"]').click();
    assert.equal(await page.locator('.day-open [data-period]').count(),4);
    assert.equal(await page.locator('.day-open .period-condition').count(),4);
