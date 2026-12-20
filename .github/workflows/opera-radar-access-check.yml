@@ -1,0 +1,65 @@
+name: WetterNah Radar-Zugang prüfen
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/opera-radar-access-check.yml]
+permissions:
+  contents: read
+concurrency:
+  group: a18-verified-ui-rollout
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.repository == 'colinheinz07-spec/Wetter-App-Mobile' && github.ref == 'refs/heads/main'
+    environment: wetternah-a18-one-time
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Read-only Cloudflare credential and deployment check
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.WETTERNAH_RADAR_RELEASE_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.A18_WORKER_ACCOUNT }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, sys
+          from urllib.error import HTTPError, URLError
+          from urllib.request import build_opener, HTTPRedirectHandler, Request
+
+          class NoRedirect(HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+
+          key = os.environ.get('CLOUDFLARE_API_TOKEN', '')
+          account = os.environ.get('CLOUDFLARE_ACCOUNT_ID', '')
+          if not key:
+              sys.exit('GitHub environment did not supply the secret.')
+          if re.search(r'[^A-Za-z0-9._~-]', key):
+              sys.exit('GitHub secret contains characters not permitted in a Bearer token.')
+          if not re.fullmatch(r'[a-f0-9]{32}', account):
+              sys.exit('GitHub environment did not supply a valid account ID.')
+          opener = build_opener(NoRedirect)
+          def probe(label, path):
+              url = 'https://api.cloudflare.com/client/v4' + path
+              request = Request(url, headers={'Authorization': 'Bearer ' + key, 'Accept': 'application/json'})
+              try:
+                  with opener.open(request, timeout=15) as result:
+                      body = json.load(result)
+                      active = label != 'Token verification' or body.get('result', {}).get('status') == 'active'
+                      okay = body.get('success') is True and active
+                      print(f'{label}: HTTP {result.status}; passed={okay}')
+                      return okay
+              except HTTPError as error:
+                  try:
+                      codes = [item.get('code') for item in json.load(error).get('errors', [])]
+                      code_text = ','.join(str(code) for code in codes if type(code) is int)
+                  except Exception:
+                      code_text = ''
+                  print(f'{label}: HTTP {error.code}; provider codes={code_text}')
+              except (OSError, URLError, ValueError):
+                  print(f'{label}: network or response error')
+              return False
+
+          valid = probe('Token verification', '/user/tokens/verify')
+          readable = probe('Deployment read', '/accounts/' + account + '/workers/scripts/wetter-warning-preview/deployments')
+          sys.exit(0 if valid and readable else 1)
+          PY
