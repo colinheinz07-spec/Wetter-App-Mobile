@@ -33,3 +33,27 @@ assert.throws(()=>readInca(packet,(run+5401)*1000),/Ungültige INCA/);
 assert.throws(()=>readInca({...packet,nativeSpacingM:500}),/Ungültige INCA/);
 assert.throws(()=>readInca({...packet,fields:{temp2:''}}),/Ungültiges Temperaturfeld/);
 console.log('PASS: regional INCA reader, original valid time, mask, native 1 km metadata and stale/truncated rejection');
+
+const rolloverContext=vm.createContext({atob,Map,Date, activePage:'map',mapSource:'live',liveLayer:'temperature'});
+let reads=[],pending=[];
+const fixed=(run+3900)*1000;
+rolloverContext.Date={now:()=>fixed};
+rolloverContext.pointRead=(root,file)=>{reads.push(file);return Promise.resolve(pending.shift()||null)};
+rolloverContext.scheduleMap=()=>{};
+const rollStart=text.indexOf('const incaTemperatureRoot='),rollEnd=text.indexOf('let temperatureMapHistoryCache=',rollStart);
+vm.runInContext(text.slice(decodeStart,decodeEnd)+text.slice(rollStart,rollEnd),rolloverContext);
+const choose=(time,now=fixed)=>vm.runInContext('liveIncaTemperature({time},now)',Object.assign(rolloverContext,{time,now}));
+const newer={...packet,run:run+3600,generated:run+3720};
+(async()=>{
+ pending=[packet,newer];
+ assert.equal(choose(run*1000),null);
+ await vm.runInContext('incaTemperatureRequest',rolloverContext);
+ assert.equal(choose(run*1000).time,run*1000,'cold start fetches exact hour even if newer INCA exists upstream');
+ assert.equal(choose(newer.run*1000),null,'while INCA lags, do not mix analysis times');
+ await vm.runInContext('incaTemperatureRequest',rolloverContext);
+ assert.equal(choose(newer.run*1000).time,newer.run*1000);
+ assert.equal(choose(run*1000).time,run*1000,'newer arrival does not evict earlier fresh match');
+ assert.equal(choose(run*1000,(run+5401)*1000),null,'the previous age limit is unchanged');
+ assert.deepEqual(reads,['inca-temperature-'+run+'.json.gz','inca-temperature-'+newer.run+'.json.gz']);
+ console.log('PASS: INCA cold start, exact-time lookup, staggered rollover and unchanged freshness');
+})().catch(err=>{console.error(err);process.exitCode=1;});

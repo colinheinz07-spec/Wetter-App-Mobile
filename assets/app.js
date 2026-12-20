@@ -4777,27 +4777,36 @@ function widerLiveTemperature(existing,now=Date.now()){
 // Regional supplement, never a forecast or a replacement for the existing
 // analysis. Paint only co-timed INCA cells; outside its grid the base remains.
 const incaTemperatureRoot='https://raw.githubusercontent.com/colinheinz07-spec/Wetter-App-Mobile/mobile-temperature-inca/';
-let incaTemperature=null,incaTemperatureRequest=null,incaTemperatureChecked=0;
+const incaTemperatureFrames=new Map(),incaTemperatureChecks=new Map();
+let incaTemperatureRequest=null;
 function decodeIncaTemperature(d,now){
  if(d?.product!=='inca-temperature-map'||d.nativeSpacingM!==1000||d.source!=='GeoSphere Austria INCA v2'||
   !Number.isSafeInteger(d.run)||!Number.isSafeInteger(d.generated)||d.run%3600||d.run>d.generated||
   d.generated*1000>now+60000||d.run*1000>now||now-d.run*1000>90*60000||
   d.grid?.west!==8.08||d.grid.south!==45.49||d.grid.step!==.01||d.grid.nx!==969||d.grid.ny!==401)throw Error('Ungültige INCA-Analyse');
  const f=decodedTemperatureArchive({...d,product:'ruc-surface-map'},d);
- return {...f,kind:'regional-analysis',source:'GeoSphere Austria · INCA v2 · 1 km · CC BY 4.0',cacheKey:'inca/'+f.cacheKey};
+ return {...f,kind:'regional-analysis',source:'GeoSphere Austria · INCA v2 · 1-km-Quellraster · CC BY 4.0',cacheKey:'inca/'+f.cacheKey};
+}
+function incaFrameAt(base,now,frames=incaTemperatureFrames){
+ const t=base?.time;
+ return Number.isFinite(t)&&t<=now&&now-t<=90*60000?frames.get(t)??null:null;
 }
 function liveIncaTemperature(base,now=Date.now()){
- if(activePage==='map'&&mapSource==='live'&&liveLayer==='temperature'&&!incaTemperatureRequest&&now-incaTemperatureChecked>=300000){
-  incaTemperatureChecked=now;
-  incaTemperatureRequest=pointRead(incaTemperatureRoot,'inca-temperature.json.gz',true).then(d=>{
+ const t=base?.time,existing=incaFrameAt(base,now);
+ if(existing||!Number.isSafeInteger(t)||t%3600000||t>now||now-t>90*60000)return existing;
+ if(activePage==='map'&&mapSource==='live'&&liveLayer==='temperature'&&!incaTemperatureRequest&&now-(incaTemperatureChecks.get(t)??0)>=120000){
+  incaTemperatureChecks.set(t,now);
+  while(incaTemperatureChecks.size>3)incaTemperatureChecks.delete(incaTemperatureChecks.keys().next().value);
+  incaTemperatureRequest=pointRead(incaTemperatureRoot,'inca-temperature-'+(t/1000)+'.json.gz',true).then(d=>{
    if(!d)return;
    const field=decodeIncaTemperature(d,Date.now());
-   if(incaTemperature?.time>field.time)return;
-   incaTemperature=field;
+   if(field.time!==t)return;
+   incaTemperatureFrames.set(t,field);
+   for(const time of [...incaTemperatureFrames.keys()].sort((a,b)=>a-b).slice(0,-3))incaTemperatureFrames.delete(time);
    if(activePage==='map'&&liveLayer==='temperature')scheduleMap();
   }).catch(()=>{}).finally(()=>{incaTemperatureRequest=null});
  }
- return base?.time===incaTemperature?.time&&now-incaTemperature?.time<=90*60000?incaTemperature:null;
+ return null;
 }
 let temperatureMapHistoryCache=null;
 function historicTemperatureStations(surface,at,now=Date.now()){

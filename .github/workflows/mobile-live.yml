@@ -94,3 +94,34 @@ jobs:
           fi
           commit=$(git -C "$tmp/archive" -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit-tree "$tree" -m 'Generated RUC temperature archive')
           git -C "$tmp/archive" push --force-with-lease="$archive_ref:$old" origin "$commit:$archive_ref"
+
+      - name: Refresh independent INCA temperature supplement
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh auth setup-git
+          dir="$(mktemp -d)"
+          git -C "$dir" init -q
+          git -C "$dir" remote add origin "https://github.com/${{ github.repository }}.git"
+          ref=refs/heads/mobile-temperature-inca
+          old=$(git -C "$dir" ls-remote origin "$ref" | cut -f1)
+          if [ -n "$old" ]; then
+            git -C "$dir" fetch --quiet --depth=1 origin "$ref"
+            test "$(git -C "$dir" rev-parse FETCH_HEAD)" = "$old"
+            test "$(git -C "$dir" show -s --format=%s FETCH_HEAD)" = 'Generated INCA temperature snapshots'
+            test "$(git -C "$dir" show -s --format=%ae FETCH_HEAD)" = '41898282+github-actions[bot]@users.noreply.github.com'
+            test -z "$(git -C "$dir" cat-file -p FETCH_HEAD | sed -n '/^parent /p')"
+            git -C "$dir" archive FETCH_HEAD | tar -xf - -C "$dir"
+          fi
+          python scripts/publish-inca-temperature.py --archive "$dir"
+          if ! compgen -G "$dir/inca-temperature-*.json.gz" > /dev/null; then exit 0; fi
+          test "$(du -sb "$dir" | cut -f1)" -lt 6000000
+          git -C "$dir" add -A -- .
+          tree=$(git -C "$dir" write-tree)
+          if [ -n "$old" ] && [ "$(git -C "$dir" rev-parse "$old^{tree}")" = "$tree" ]; then exit 0; fi
+          commit=$(git -C "$dir" -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit-tree "$tree" -m 'Generated INCA temperature snapshots')
+          git -C "$dir" push --force-with-lease="$ref:$old" origin "$commit:$ref"
