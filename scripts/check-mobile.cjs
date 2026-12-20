@@ -73,6 +73,11 @@ for(const key of keys){
  assert.ok(svg.startsWith('<svg class="weather-symbol"')&&svg.endsWith('</svg>')&&svg.includes('aria-label='),'Invalid weather glyph '+key);
  for(const variable of svg.matchAll(/var\((--wx-[\w-]+)\)/g))assert.ok(css.includes(variable[1]+':'),'Missing palette colour '+variable[1]);
 }
+const cloudSun=render('04_wolkig'),fullyCloudy=render('06_bedeckt');
+assert.match(cloudSun,/var\(--wx-sun\)/);
+assert.equal(occurrences(cloudSun,'wx-cloud'),1);
+assert.doesNotMatch(fullyCloudy,/var\(--wx-sun\)/);
+assert.equal(occurrences(fullyCloudy,'wx-cloud'),1);
 for(let tier=1;tier<=5;tier++){
  const rain=render((10+tier)+'_regen_'+tier),snow=render((19+tier)+'_schnee_'+tier);
  assert.equal(occurrences(rain,'wx-drop'),tier);assert.equal(occurrences(rain,'wx-flake'),0);

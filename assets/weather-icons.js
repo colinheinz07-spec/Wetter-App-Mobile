@@ -8,7 +8,7 @@
   ["01_sonnig","Sonnig",0,"sun",0,0,0,false,false,"",false],
   ["02_heiter","Heiter",1,"sun",0,0,0,false,false,"",false],
   ["03_leicht_bewoelkt","Leicht bewölkt",2,"sun",0,0,0,false,false,"",false],
-  ["04_wolkig","Wolkig",2,"",0,0,0,false,false,"",false],
+  ["04_wolkig","Wolkig",3,"sun",0,0,0,false,false,"",false],
   ["05_stark_bewoelkt","Stark bewölkt",4,"",0,0,0,false,false,"",false],
   ["06_bedeckt","Bedeckt",5,"",0,0,0,false,false,"",false],
   ["07_klare_nacht","Klare Nacht",0,"moon",0,0,0,false,false,"",false],
