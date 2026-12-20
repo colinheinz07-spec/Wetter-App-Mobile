@@ -12,7 +12,11 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
   const packet={schema:1,product:'DWD-SYNOP-observations',generated:now,rows:[station,{...station,time:now-3600,values:{...station.values,temp2:3}},{...station,time:old,values:{...station.values,temp2:-12}},{...station,time:old+600,values:{...station.values,temp2:22}}],grid:{...g,fields:{temp2:pack(-20),wind:pack(100),cloud:pack(1000)},times:{temp2:now,wind:now,cloud:now}}};
   const full=v=>{const b=Buffer.alloc(g.nx*g.ny*2);for(let i=0;i<b.length;i+=2)b.writeInt16LE(v,i);return b.toString('base64')};
   const analysis={schema:1,product:'ruc-surface-map',run:now-1800,generated:now,grid:g,fields:{temp2:full(20),dew:full(15),rh2:full(980),wind:full(50),winddir:full(900)}};
-  const cloud={schema:1,product:'DWD-METEOSAT-CTH',time:now-600,generated:now,grid:g,cloud:Buffer.alloc(g.nx*g.ny,100).toString('base64')};
+  const opacity=Buffer.alloc(g.nx*g.ny,100);
+  const cthCell=(lon,lat)=>Math.round((lat-g.south)/g.step)*g.nx+Math.round((lon-g.west)/g.step);
+  for(const dy of [-1,0,1]) for(const dx of [-1,0,1]) opacity[cthCell(7.83,50.56)+dy*g.nx+dx]=0;
+  for(const dy of [-1,0,1]) for(const dx of [-1,0,1]) opacity[cthCell(10,51)+dy*g.nx+dx]=255;
+  const cloud={schema:1,product:'DWD-METEOSAT-CTH',time:now-600,generated:now,grid:g,cloud:opacity.toString('base64')};
   await page.route(/^https?:\/\//,async route=>{const url=route.request().url(),d=url.includes('mobile-observed-surface/surface-observations.json.gz')?packet:url.includes('analysis-map.json.gz')?analysis:url.includes('satellite-cloud.json.gz')?cloud:null;if(d)return route.fulfill({json:d,headers:{'access-control-allow-origin':'*'}});return route.abort()});
   await page.goto('file://'+path.join(process.cwd(),'index.html'),{waitUntil:'load'});
   await page.waitForFunction(()=>document.querySelector('.hero .condition')?.textContent.includes('Schneefall'),{},{timeout:20000});
@@ -57,6 +61,11 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
   assert.equal(await page.locator('#map-live-scenario').isVisible(),false);
   assert.match(await page.locator('#map-valid').innerText(),/Satellit:.*Radar:/);
   assert.equal(await page.evaluate(()=>WeatherObservation.sampleField(WeatherObservation.cloudField(),[7.95,50.65])),100);
+  await tap(7.83,50.56);
+  await page.waitForFunction(()=>document.querySelector('#map-sample').textContent.includes('Satellit: keine Wolken erkannt'));
+  assert.doesNotMatch(await page.locator('#map-sample').textContent(),/Wolkenfrei|Sonnig/);
+  await tap(10,51);
+  await page.waitForFunction(()=>document.querySelector('#map-sample').textContent.includes('Keine Wolkenmessung an diesem Punkt'));
   await page.screenshot({path:'ui-ipad-live-satellite.png'});
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+3),'iPad overflow');
   await page.locator('#map-full-open').click();
