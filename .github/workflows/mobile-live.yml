@@ -7,7 +7,7 @@ on:
     - cron: '3,8,13,18,23,28,33,38,43,48,53,58 * * * *'
   push:
     branches: [main]
-    paths: ['scripts/ingest-ruc-live.py','scripts/ingest-ruc-hail.py','scripts/test-ruc-live.py','assets/app.js','.github/workflows/mobile-live.yml']
+    paths: ['scripts/ingest-ruc-live.py','scripts/ingest-ruc-hail.py','scripts/test-ruc-live.py','.github/workflows/mobile-live.yml']
 permissions:
   contents: write
 concurrency:
@@ -49,10 +49,15 @@ jobs:
             if [ -n "$previous" ]; then args+=(--previous-run "$previous"); fi
           fi
           python scripts/ingest-ruc-live.py --output "$dir" "${args[@]}"
-          if [ ! -s "$dir/index.json" ]; then exit 0; fi
+          if [ ! -s "$dir/index.json" ]; then
+            printf '%s\n' '### RUC: checked; no new model analysis published' "Source check (UTC): $(date -u +%FT%TZ)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           test "$(du -sb "$dir" | cut -f1)" -lt 150000000
           git -C "$dir" config user.name 'github-actions[bot]'
           git -C "$dir" config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git -C "$dir" add -- '*.json.gz' index.json
           git -C "$dir" commit -m 'Generated RUC live analysis snapshot'
           git -C "$dir" push --force-with-lease="$ref:$old" origin "HEAD:$ref"
+          printf '%s\n' '### RUC: published a new model analysis' "Published (UTC): $(date -u +%FT%TZ)" >> "$GITHUB_STEP_SUMMARY"
+          python -c 'import json,sys; d=json.load(open(sys.argv[1])); print("Model valid time (UTC):", d["run"]); print("Packet generation time (UTC):", d["generated"])' "$dir/index.json" >> "$GITHUB_STEP_SUMMARY"
