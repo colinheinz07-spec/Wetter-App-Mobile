@@ -184,7 +184,8 @@ jobs:
       - run: python scripts/test-satellite-cloud.py
       - run: python scripts/test-satellite-archive.py
   browser:
-    runs-on: ubuntu-latest
+    # Keep Chromium system dependencies on a stable LTS runner image.
+    runs-on: ubuntu-24.04
     timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
