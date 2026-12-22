@@ -872,7 +872,7 @@ function liveSampleText(lon,lat){
  if(liveLayer==='satellite'&&realLiveEnabled){const info=satelliteLayerInfo(),v=WeatherObservation.sampleField(info.mask,[lon,lat]),frame=displayedSatelliteRadar(info)?.frame,r=observedMapRadarPixel(frame,[lon,lat]);return (Number.isFinite(v)?(v===0?'Wolkenfrei':Math.round(v)+' % Wolkenopazität') :info.useImage?'Satellitenbild':'Keine Wolkenmaskendaten')+' · '+(r?radarSampleLabel(r)+(r.source?.includes('OPERA NIMBUS')?' · '+r.source+' · '+localTime(r.time,{hour:'2-digit',minute:'2-digit'}):''):'Keine Radarmessung am Punkt');}
  if(solarLayers.has(liveLayer)){const p=currentLiveImage(),v=solarValue(p,[lon,lat]);return Number.isFinite(v)?localFormat(v)+' '+p.unit+' · '+timeText(new Date(p.time))+' · DUETT':'Keine aktuelle Rasteranalyse am Punkt'}
  if(imageLayers.has(liveLayer))return realLiveEnabled?'Bildprodukt · keine numerische Punktabfrage':'Nur als echtes Bildprodukt verfügbar';
- if(typeof realLiveEnabled!=='undefined'&&realLiveEnabled){const info=realLiveInfo();if(!info.available)return 'Keine Daten';if(info.temperatureHistory){const r=nearestTemperatureStation(info.temperatureHistory,[lon,lat]);return r?temperatureText(r.values.temp2)+' °C · '+stationTemperatureTime(r):'Keine Stationsmessung an diesem Punkt';}if(info.observedGrid){const v=WeatherObservation.sampleField(info.observedGrid,[lon,lat]);return Number.isFinite(v)?displayValue(v,liveLayers[liveLayer].unit)+' '+liveLayers[liveLayer].unit+' · '+info.observedGrid.source:'Außerhalb verfügbarer Analyseabdeckung';}if(info.radar){const frame=readyRadarFrame(ownRadarFrame(info.date,liveMinute===0),liveLayer,liveMinute===0);if(!frame)return 'Radardaten werden geladen / nicht verfügbar';const raw=liveLayer==='radar'?observedMapRadarPixel(frame,[lon,lat]):ownRadarPixel(frame,[lon,lat]),ground=liveMinute===0&&!frame.forecast&&raw?resolveLivePhase([lon,lat],raw,Date.now()):null,sample=ground?.kind==='ground'?{...raw,code:ground.code,source:ground.source+' '+localTime(ground.time,{hour:'2-digit',minute:'2-digit'})+' · Rate: '+raw.source,time:raw.time,estimated:false}:raw;return sample?radarTypeNames[sample.code]+(sample.estimated?' · geschätzt':'')+(Number.isFinite(sample.rate)?' · '+localFormat(sample.rate)+' mm/h':'')+(sample.source?' · '+sample.source:'')+(Number.isFinite(sample.time)?' · '+localTime(sample.time,{hour:'2-digit',minute:'2-digit'}):''):'Keine Rasterdaten am Punkt';}
+ if(typeof realLiveEnabled!=='undefined'&&realLiveEnabled){const info=realLiveInfo();if(!info.available)return 'Keine Daten';if(info.temperatureHistory){const r=nearestTemperatureStation(info.temperatureHistory,[lon,lat]);return r?temperatureText(r.values.temp2)+' °C · '+stationTemperatureTime(r):'Keine Stationsmessung an diesem Punkt';}if(info.observedGrid){const finer=WeatherObservation.sampleField(info.inca,[lon,lat]),isFiner=Number.isFinite(finer),v=isFiner?finer:WeatherObservation.sampleField(info.observedGrid,[lon,lat]);return Number.isFinite(v)?displayValue(v,liveLayers[liveLayer].unit)+' '+liveLayers[liveLayer].unit+' · '+(isFiner?info.inca.source:info.observedGrid.source)+(liveLayer==='temperature'?' · '+timeText(info.date):''):'Außerhalb verfügbarer Analyseabdeckung';}if(info.radar){const frame=readyRadarFrame(ownRadarFrame(info.date,liveMinute===0),liveLayer,liveMinute===0);if(!frame)return 'Radardaten werden geladen / nicht verfügbar';const raw=liveLayer==='radar'?observedMapRadarPixel(frame,[lon,lat]):ownRadarPixel(frame,[lon,lat]),ground=liveMinute===0&&!frame.forecast&&raw?resolveLivePhase([lon,lat],raw,Date.now()):null,sample=ground?.kind==='ground'?{...raw,code:ground.code,source:ground.source+' '+localTime(ground.time,{hour:'2-digit',minute:'2-digit'})+' · Rate: '+raw.source,time:raw.time,estimated:false}:raw;return sample?radarTypeNames[sample.code]+(sample.estimated?' · geschätzt':'')+(Number.isFinite(sample.rate)?' · '+localFormat(sample.rate)+' mm/h':'')+(sample.source?' · '+sample.source:'')+(Number.isFinite(sample.time)?' · '+localTime(sample.time,{hour:'2-digit',minute:'2-digit'}):''):'Keine Rasterdaten am Punkt';}
   if(['types','snowfall'].includes(liveLayer)&&info.model){const f={...info.model,point:[lon,lat]},v=frameVal(f,'rainrate');return Number.isFinite(v)?radarTypeNames[modelPhaseAtPoint(f,v>0)]+' · '+localFormat(v)+' mm/h · Modell':'Keine Daten'}const s=realLiveSample(lon,lat,info.date.getTime(),info.model);return displayValue(liveLayer==='temperature'?s.temp:liveLayer==='wind'?s.wind:liveLayer==='gust'?s.gust:liveLayer==='radar'?s.rate:s.cover,liveLayers[liveLayer].unit)+' '+liveLayers[liveLayer].unit+' · Modell';}
  const s=demoObservationAdapter.sample(lon,lat,liveDisplayMinute(),liveScenario),f=v=>v.toLocaleString('de-DE',{maximumFractionDigits:1});
  const typeName=({none:'Trocken',rain:'Regen',mixed:'Schneeregen',snow:'Schnee',freezing:'Gefrierender Regen',hail:'Hagel'})[s.type];
@@ -4793,6 +4793,98 @@ function drawSatelliteClouds(ctx,b,info){
   drawObservedField(ctx,b,'cloud');
  }
 }
+const temperatureArchiveRoot='https://raw.githubusercontent.com/colinheinz07-spec/Wetter-App-Mobile/mobile-temperature-archive/';
+let temperatureArchiveManifest=null,temperatureArchiveChecked=0,temperatureArchivePending=null,temperatureArchiveWanted=null;
+const temperatureArchiveFields=new Map(),temperatureArchiveErrors=new Map();
+function validatedTemperatureArchive(d,now){
+ if(d?.schema!==1||d.product!=='ruc-temperature-archive'||!Array.isArray(d.frames)||d.frames.length>289)throw Error('Ungültiger Temperaturindex');
+ const frames=new Map();
+ for(const f of d.frames){
+  if(!Number.isSafeInteger(f.run)||!Number.isSafeInteger(f.generated)||f.run>now||f.generated<f.run||f.generated>now+60||f.file!=='temperature-'+f.run+'.json.gz'||frames.has(f.run))throw Error('Ungültiger Temperaturzeitpunkt');
+  if(f.run>=now-24*3600)frames.set(f.run,f);
+ }
+ return frames;
+}
+function decodedTemperatureArchive(d,f){
+ const g=d?.grid,n=g?.nx*g?.ny;
+ if(d?.schema!==1||d.product!=='ruc-surface-map'||d.run!==f.run||d.generated!==f.generated||!Number.isInteger(g?.nx)||!Number.isInteger(g?.ny)||g.nx<1||g.ny<1||n>2000000||!Number.isFinite(g.west)||!Number.isFinite(g.south)||!(g.step>0&&g.step<=.1)||g.scale!==.1||g.missing!==-32768||typeof d.fields?.temp2!=='string'||d.fields.temp2.length!==4*Math.ceil(n*2/3))throw Error('Ungültiges Temperaturfeld');
+ const b=atob(d.fields.temp2);if(b.length!==n*2)throw Error('Ungültige Rastergröße');
+ const values=new Float32Array(n);
+ for(let i=0;i<n;i++){const v=(b.charCodeAt(2*i)|b.charCodeAt(2*i+1)<<8)<<16>>16;values[i]=v===g.missing?NaN:v*g.scale;}
+ return {grid:g,values,time:f.run*1000,kind:'historical-analysis',source:'DWD ICON-D2-RUC · archivierte Analyse',cacheKey:f.run+'/'+f.generated};
+}
+function historicalTemperatureField(at,now=Date.now()){
+ if(!Number.isFinite(at)||at>now||now-at>24*3600000)return null;
+ const run=at/1000;
+ if(activePage==='map'&&mapSource==='live'&&liveLayer==='temperature'){
+  temperatureArchiveWanted=run;
+  if(!temperatureArchivePending&&now-temperatureArchiveChecked>=120000){
+   temperatureArchiveChecked=now;
+   temperatureArchivePending=pointRead(temperatureArchiveRoot,'index.json').then(d=>{if(d)temperatureArchiveManifest=validatedTemperatureArchive(d,Math.floor(Date.now()/1000));}).catch(()=>{}).finally(()=>{temperatureArchivePending=null;if(activePage==='map'&&liveLayer==='temperature')scheduleMap();});
+  }
+ }
+ const f=temperatureArchiveManifest?.get(run);if(!f)return null;
+ const key=f.run+'/'+f.generated,cached=temperatureArchiveFields.get(key);if(cached)return cached;
+ if(activePage!=='map'||mapSource!=='live'||liveLayer!=='temperature'||temperatureArchivePending||now-(temperatureArchiveErrors.get(key)??0)<120000)return null;
+ temperatureArchivePending=pointRead(temperatureArchiveRoot,f.file,true,String(f.generated)).then(d=>{
+  if(!d)throw Error('Analyse fehlt');
+  temperatureArchiveFields.set(key,decodedTemperatureArchive(d,f));
+  while(temperatureArchiveFields.size>2)temperatureArchiveFields.delete(temperatureArchiveFields.keys().next().value);
+ }).catch(()=>{temperatureArchiveErrors.set(key,Date.now());while(temperatureArchiveErrors.size>32)temperatureArchiveErrors.delete(temperatureArchiveErrors.keys().next().value);}).finally(()=>{temperatureArchivePending=null;if(activePage==='map'&&liveLayer==='temperature'&&temperatureArchiveWanted!==null)scheduleMap()});
+ return null;
+}
+let extendedTemperature=null,temperatureAreaRequest=null,temperatureAreaChecked=0;
+function widerLiveTemperature(existing,now=Date.now()){
+ if(activePage==='map'&&mapSource==='live'&&liveLayer==='temperature'&&!temperatureAreaRequest&&now-temperatureAreaChecked>=300000){
+  temperatureAreaChecked=now;
+  const root='https://raw.githubusercontent.com/colinheinz07-spec/Wetter-App-Mobile/mobile-live-data/';
+  temperatureAreaRequest=pointRead(root,'temperature-area.json.gz',true).then(d=>{
+   if(!d)return;
+   const now=Date.now(),f={run:d.run,generated:d.generated};
+   if(!Number.isSafeInteger(f.run)||!Number.isSafeInteger(f.generated)||f.run>f.generated||f.generated*1000>now+60000||now-f.run*1000>150*60000)return;
+   const field=decodedTemperatureArchive(d,f);
+   if(extendedTemperature?.time>field.time)return;
+   extendedTemperature={...field,kind:'analysis',source:'DWD ICON-D2-RUC · erweiterte Modellanalyse (+0 h)',cacheKey:'area/'+field.cacheKey};
+   if(activePage==='map'&&liveLayer==='temperature')scheduleMap();
+  }).catch(()=>{}).finally(()=>{temperatureAreaRequest=null;});
+ }
+ if(!extendedTemperature||now-extendedTemperature.time>150*60000||extendedTemperature.time<(existing?.time??0))return existing;
+ return now-extendedTemperature.time>90*60000?{...extendedTemperature,stale:true}:extendedTemperature;
+}
+// Regional supplement, never a forecast or a replacement for the existing
+// analysis. Paint only co-timed INCA cells; outside its grid the base remains.
+const incaTemperatureRoot='https://raw.githubusercontent.com/colinheinz07-spec/Wetter-App-Mobile/mobile-temperature-inca/';
+const incaTemperatureFrames=new Map(),incaTemperatureChecks=new Map();
+let incaTemperatureRequest=null;
+function decodeIncaTemperature(d,now){
+ if(d?.product!=='inca-temperature-map'||d.nativeSpacingM!==1000||d.source!=='GeoSphere Austria INCA v2'||
+  !Number.isSafeInteger(d.run)||!Number.isSafeInteger(d.generated)||d.run%3600||d.run>d.generated||
+  d.generated*1000>now+60000||d.run*1000>now||now-d.run*1000>90*60000||
+  d.grid?.west!==8.08||d.grid.south!==45.49||d.grid.step!==.01||d.grid.nx!==969||d.grid.ny!==401)throw Error('Ungültige INCA-Analyse');
+ const f=decodedTemperatureArchive({...d,product:'ruc-surface-map'},d);
+ return {...f,kind:'regional-analysis',source:'GeoSphere Austria · INCA v2 · 1-km-Quellraster · CC BY 4.0',cacheKey:'inca/'+f.cacheKey};
+}
+function incaFrameAt(base,now,frames=incaTemperatureFrames){
+ const t=base?.time;
+ return Number.isFinite(t)&&t<=now&&now-t<=90*60000?frames.get(t)??null:null;
+}
+function liveIncaTemperature(base,now=Date.now()){
+ const t=base?.time,existing=incaFrameAt(base,now);
+ if(existing||!Number.isSafeInteger(t)||t%3600000||t>now||now-t>90*60000)return existing;
+ if(activePage==='map'&&mapSource==='live'&&liveLayer==='temperature'&&!incaTemperatureRequest&&now-(incaTemperatureChecks.get(t)??0)>=120000){
+  incaTemperatureChecks.set(t,now);
+  while(incaTemperatureChecks.size>3)incaTemperatureChecks.delete(incaTemperatureChecks.keys().next().value);
+  incaTemperatureRequest=pointRead(incaTemperatureRoot,'inca-temperature-'+(t/1000)+'.json.gz',true).then(d=>{
+   if(!d)return;
+   const field=decodeIncaTemperature(d,Date.now());
+   if(field.time!==t)return;
+   incaTemperatureFrames.set(t,field);
+   for(const time of [...incaTemperatureFrames.keys()].sort((a,b)=>a-b).slice(0,-3))incaTemperatureFrames.delete(time);
+   if(activePage==='map'&&liveLayer==='temperature')scheduleMap();
+  }).catch(()=>{}).finally(()=>{incaTemperatureRequest=null});
+ }
+ return null;
+}
 let temperatureMapHistoryCache=null;
 function historicTemperatureStations(surface,at,now=Date.now()){
  if(!surface||!Number.isFinite(at)||at>now||now-surface.generated*1000>3*3600000)return [];
@@ -4819,11 +4911,13 @@ function realLiveInfo(){
  const models=mapRegion==='Europa'?forecastPriority.filter(m=>m!=='ICON-D2'):forecastPriority,atCurrent=liveTempDay===0&&liveTempHour===new Date().getUTCHours();
  const id=liveAreaIds[liveLayer],center=mapCenter||[10,51];
  if(id==='temp2'&&!atCurrent&&date.getTime()<Date.now()){
+  const archived=historicalTemperatureField(date.getTime());
+  if(archived)return {date:new Date(archived.time),observedGrid:archived,available:true,source:archived.source,kind:'Archivierte Analyse'};
   const temperatureHistory=historicTemperatureStations(WeatherObservation.surface,date.getTime());
   return {date,temperatureHistory,available:temperatureHistory.length>0,source:'DWD SYNOP',kind:'Historische Stationsmessungen'};
  }
  if(atCurrent&&['temp2','wind','gust'].includes(id)&&typeof WeatherObservation!=='undefined'){
-  const observedGrid=WeatherObservation.mapField(id);if(observedGrid||id!=='gust')return {date:new Date(observedGrid?.time??NaN),observedGrid,available:!!observedGrid,source:observedGrid?.source||'Keine aktuelle Analyse',kind:observedGrid?.stale?'Letzte verfügbare Analyse (älter als 90 Min.)':observedGrid?.kind==='analysis'?'Messdatengestützte Analyse (+0 h)':'Beobachtungsanalyse'};
+  const current=WeatherObservation.mapField(id),observedGrid=id==='temp2'?widerLiveTemperature(current):current;if(observedGrid||id!=='gust')return {date:new Date(observedGrid?.time??NaN),observedGrid,inca:id==='temp2'?liveIncaTemperature(observedGrid):null,available:!!observedGrid,source:observedGrid?.source||'Keine aktuelle Analyse',kind:observedGrid?.stale?'Letzte verfügbare Analyse (älter als 90 Min.)':observedGrid?.kind==='analysis'?'Messdatengestützte Analyse (+0 h)':'Beobachtungsanalyse'};
  }
  let model=id?(nativeAreaFrame(date.getTime(),id,center,mapRegion==='Deutschland')||(atCurrent?currentGridFrame([10,51],Date.now(),models):chooseLocationModel(date.getTime(),[10,51],false,models))):null;
  if(model?.d.pointLocation)model=null;
@@ -5346,7 +5440,7 @@ function drawRealLiveField(ctx,b,fast){
  if(info.satellite){drawSatelliteClouds(ctx,b,info);const shown=displayedSatelliteRadar(info);if(shown){const g=shown.frame.grid;drawOperaWide(ctx,b,shown.frame);drawSmoothRadarRaster(ctx,b,shown.canvas,[g.west-g.step/2,g.south-g.step/2,g.west+(g.nx-.5)*g.step,g.south+(g.ny-.5)*g.step]);}return}if(liveAreaIds[liveLayer]&&!info.observedGrid&&!info.radar)prepareLiveArea(mapRegion==='Deutschland');if(!info.available)return;
  if(info.image){drawLiveImage(ctx,b,liveLayer);return}
  if(info.radar){const status=drawRealRadar(ctx,b,info.date,scheduleMap,liveMinute===0,liveLayer);if(!fast)prefetchNextRadar(info.date);return}
- if(info.observedGrid){drawObservedField(ctx,b,liveAreaIds[liveLayer],info.observedGrid);return}
+ if(info.observedGrid){drawObservedField(ctx,b,liveAreaIds[liveLayer],info.observedGrid,!info.inca);if(info.inca)drawObservedField(ctx,b,'temp2',info.inca);return}
  if(!info.model)return;
  const id=liveAreaIds[liveLayer],d=info.model.d,p=fields[id],hour=info.model.hour;
  if(d.nativeMap&&!nativeFieldsReady(d,p,hour)){fetchNativeMapFields(d,p,hour);return}
@@ -5398,25 +5492,55 @@ function surfaceColorTable(id){
  }
  return surfaceColorTables.get(layer);
 }
-function drawObservedField(ctx,b,id,selected=null){
+// Paint-only sampling. Never blend across a missing value or a sharp
+// native-cell gradient. Point queries and labels always use the source grid.
+function temperaturePaintValue(value,nx,ny,x,y,dx,dy){
+ const v=value(x,y);if(!Number.isFinite(v))return NaN;
+ const xx=x+Math.sign(dx),yy=y+Math.sign(dy);
+ if(xx<0||xx>=nx||yy<0||yy>=ny)return v;
+ const a=value(xx,y),b=value(x,yy),c=value(xx,yy);
+ if(!Number.isFinite(a)||!Number.isFinite(b)||!Number.isFinite(c)||Math.max(v,a,b,c)-Math.min(v,a,b,c)>2)return v;
+ const u=Math.abs(dx),w=Math.abs(dy);
+ return v*(1-u)*(1-w)+a*u*(1-w)+b*(1-u)*w+c*u*w;
+}
+function drawTemperatureGridLabels(ctx,b,g,value){
+ const cellX=g.step*b.w/(b.east-b.west),cellY=g.step*b.h/(b.north-b.south);
+ if(cellX<23||cellY<19)return;
+ const x0=Math.max(0,Math.ceil((b.west-g.west)/g.step)),x1=Math.min(g.nx-1,Math.floor((b.east-g.west)/g.step));
+ const y0=Math.max(0,Math.ceil((b.south-g.south)/g.step)),y1=Math.min(g.ny-1,Math.floor((b.north-g.south)/g.step));
+ if(x1<x0||y1<y0)return;
+ const jump=Math.max(1,Math.ceil(43/cellX),Math.ceil(31/cellY),Math.ceil(Math.sqrt((x1-x0+1)*(y1-y0+1)/130)));
+ ctx.save();ctx.font='600 12px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#fff';ctx.strokeStyle='#162435';ctx.lineWidth=3;ctx.lineJoin='round';
+ for(let j=Math.ceil(y0/jump)*jump;j<=y1;j+=jump)for(let i=Math.ceil(x0/jump)*jump;i<=x1;i+=jump){
+  const v=value(i,j);if(!Number.isFinite(v))continue;
+  const [x,y]=xy(g.west+i*g.step,g.south+j*g.step,b);if(x<13||x>b.w-13||y<9||y>b.h-9)continue;
+  const label=temperatureText(v)+'°';ctx.strokeText(label,x,y);ctx.fillText(label,x,y);
+ }
+ ctx.restore();
+}
+function drawObservedField(ctx,b,id,selected=null,labels=true){
  const field=selected??(typeof WeatherObservation!=='undefined'?(id==='cloud'?WeatherObservation.cloudField():WeatherObservation.mapField(id)):null);
  if(!field)return false;
- const g=field.grid,key=id+'/'+field.kind+'/'+(field.cacheKey??field.time);let c=observationImages.get(key);
- if(!c){c=document.createElement('canvas');c.width=g.nx;c.height=g.ny;const cx=c.getContext('2d'),im=cx.createImageData(g.nx,g.ny);
+ const g=field.grid,key=id+'/'+field.kind+'/'+(field.cacheKey??field.time);
+ const value=(x,y)=>{const raw=field.values[y*g.nx+x];return field.scale===undefined?raw:raw===g.missing?NaN:raw*field.scale;};
+ const refine=id==='temp2'&&g.nx*g.ny<=600000?2:1;
+ let c=observationImages.get(key);
+ if(c){observationImages.delete(key);observationImages.set(key,c);}
+ if(!c){c=document.createElement('canvas');c.width=g.nx*refine;c.height=g.ny*refine;const cx=c.getContext('2d'),im=cx.createImageData(c.width,c.height);
   if(id==='cloud')paintObservedCloud(field.values,g.nx,g.ny,im.data);
   else {
-   const {min,max,values}=surfaceColorTable(id),pixels=new Uint32Array(im.data.buffer,im.data.byteOffset,g.nx*g.ny);
+   const {min,max,values}=surfaceColorTable(id),pixels=new Uint32Array(im.data.buffer,im.data.byteOffset,c.width*c.height);
    const missing=new Uint32Array(Uint8Array.from([155,164,166,255]).buffer)[0];
-   for(let y=g.ny-1,n=0;y>=0;y--)for(let x=0;x<g.nx;x++,n++){
-    const raw=field.values[y*g.nx+x],v=field.scale===undefined?raw:raw===g.missing?NaN:raw*field.scale;
-    pixels[n]=Number.isFinite(v)?values[clamp(Math.round(v*10),min,max)-min]:field.kind==='model'?0:missing;
+   for(let py=c.height-1,n=0;py>=0;py--)for(let px=0;px<c.width;px++,n++){
+    const x=(px/refine)|0,y=(py/refine)|0,v=refine===1?value(x,y):temperaturePaintValue(value,g.nx,g.ny,x,y,(px%2-.5)/2,(py%2-.5)/2);
+    pixels[n]=Number.isFinite(v)?values[clamp(Math.round(v*10),min,max)-min]:['model','regional-analysis'].includes(field.kind)?0:missing;
    }
   }
   cx.putImageData(im,0,0);observationImages.set(key,c);
   let pixelBudget=[...observationImages.values()].reduce((sum,image)=>sum+image.width*image.height,0);
   while(observationImages.size>1&&(observationImages.size>6||pixelBudget>3000000)){const first=observationImages.keys().next().value,removed=observationImages.get(first);pixelBudget-=removed.width*removed.height;freeCanvas(removed);observationImages.delete(first);}
  }
- const [x,y]=xy(g.west-g.step/2,g.south+(g.ny-.5)*g.step,b),[right,bottom]=xy(g.west+(g.nx-.5)*g.step,g.south-g.step/2,b);ctx.save();if(field.kind==='observation'){ctx.beginPath();for(const r of basemapData().germany.rings)pathRing(ctx,r.coords,b);ctx.clip('evenodd');}ctx.imageSmoothingEnabled=id==='cloud';ctx.drawImage(c,x,y,right-x,bottom-y);ctx.restore();return true;
+ const [x,y]=xy(g.west-g.step/2,g.south+(g.ny-.5)*g.step,b),[right,bottom]=xy(g.west+(g.nx-.5)*g.step,g.south-g.step/2,b);ctx.save();if(field.kind==='observation'){ctx.beginPath();for(const r of basemapData().germany.rings)pathRing(ctx,r.coords,b);ctx.clip('evenodd');}ctx.imageSmoothingEnabled=id==='cloud';ctx.drawImage(c,x,y,right-x,bottom-y);if(labels&&id==='temp2'&&mapSource==='live'&&ctx.canvas.id==='model-canvas')drawTemperatureGridLabels(ctx,b,g,value);ctx.restore();return true;
 }
 function realLiveLabels(){
  const info=realLiveInfo(),valid=Number.isFinite(info.date.getTime());
@@ -5424,7 +5548,7 @@ function realLiveLabels(){
  if(info.timeline){timelineLabels(info);return}
  if(info.temperatureHistory){const status=info.available?'Messpunkte · Rückblick':'Keine Messpunkte zur gewählten Zeit';el('map-layer-title').textContent='Temperatur · Rückblick';for(const id of ['map-model-badge','map-overlay-data','map-data-notice'])el(id).textContent=status;el('map-overlay-model').textContent=info.source;el('map-valid').textContent='Gewählte Zeit: '+timeText(info.date);el('map-view-description').textContent='DWD SYNOP · Messpunkte, kein Flächenraster';el('map-interval').textContent='Letzte Stationsmessung bis zur gewählten Stunde, maximal 35 Minuten älter. Messzeit beim Antippen.';el('map-time-label').textContent=forecastTimeText(info.date);return}
  if(info.satellite){const frame=displayedSatelliteRadar(info)?.frame,status=info.available?'Beobachtung':'Wolkenbild lädt';el('map-layer-title').textContent='Satellitenwolken + Niederschlagsradar';el('map-model-badge').textContent=status;el('map-overlay-model').textContent=info.source;el('map-overlay-data').textContent=frame?(Date.now()-frame.time>20*60000?'Letzter Radar-Scan · '+localTime(frame.time,{hour:'2-digit',minute:'2-digit'}):'Radar-Messung'):'Radar lädt …';el('map-data-notice').textContent=status;el('map-valid').textContent=(valid?'Satellit: '+timeText(info.date):'Satellit: keine Daten')+' · '+(frame?'Radar: '+timeText(new Date(frame.time)):'Radar: lädt …');el('map-view-description').textContent='Unabhängige Satelliten- und Radarbeobachtungen'+(wideRadarMapActive()&&displayedOperaWide(frame)?' · Europa-Ergänzung: OPERA NIMBUS, CC BY 4.0':'');el('map-interval').textContent='Farbige Niederschlagsflächen zeigen die Radarmessung über dem Satellitenbild. Beide Messzeiten stehen oben.';el('map-time-label').textContent='Jetzt';return}
- if(info.observedGrid){const analysis=info.observedGrid.kind==='analysis',stale=info.observedGrid.stale,status=stale?'Letzte Analyse · veraltet':analysis?'DWD · +0 h Analyse':'DWD · Beobachtungsanalyse';el('map-layer-title').textContent=liveLayers[liveLayer].label+' · '+(analysis?'Analyse':'Beobachtungsanalyse');el('map-model-badge').textContent=status;el('map-overlay-model').textContent=info.source;el('map-overlay-data').textContent=status;el('map-data-notice').textContent=status;el('map-valid').textContent=info.kind+': '+timeText(info.date);el('map-view-description').textContent=info.source;el('map-interval').textContent=stale?'Letzte verfügbare 2,2-km-Analyse, nicht der aktuelle Ist-Zustand. Aktualisierung ausstehend; keine Warnableitung aus veralteten Feldern.':analysis?'Flächendeckende aktuelle 2,2-km-Analyse mit Messdaten und Modellhintergrund; keine Vorhersage. Grau: außerhalb der Datenabdeckung.':'Stationsbasierte Ersatzdarstellung; grau: keine ausreichenden Beobachtungen.';el('map-time-label').textContent=stale?'Letzte verfügbare Analyse':'Aktuelle Analyse';return}
+ if(info.observedGrid){const historical=info.observedGrid.kind==='historical-analysis',analysis=historical||info.observedGrid.kind==='analysis',stale=info.observedGrid.stale,status=historical?'Analyse · Rückblick':stale?'Letzte Analyse · veraltet':analysis?'DWD · +0 h Analyse':'DWD · Beobachtungsanalyse';el('map-layer-title').textContent=liveLayers[liveLayer].label+' · '+(analysis?'Analyse':'Beobachtungsanalyse');el('map-model-badge').textContent=status;el('map-overlay-model').textContent=info.source;el('map-overlay-data').textContent=status;el('map-data-notice').textContent=status;el('map-valid').textContent=info.kind+': '+timeText(info.date);el('map-view-description').textContent=info.source+(info.inca?' + '+info.inca.source:'');el('map-interval').textContent=info.inca?'INCA 1 km im Alpenraum, außerhalb bisheriges Analysenetz. Quellen wechseln am Rasterrand, beide zur selben Uhrzeit.':historical?'Archivierter Analysestand zur gewählten Zeit. Keine einzelne Stationsmessung und keine nachträgliche Modellprognose.':stale?'Letzte verfügbare 2,2-km-Analyse, nicht der aktuelle Ist-Zustand. Aktualisierung ausstehend; keine Warnableitung aus veralteten Feldern.':analysis?'Flächendeckende aktuelle 2,2-km-Analyse mit Messdaten und Modellhintergrund; keine Vorhersage. Farbverlauf nur Darstellung, Werte aus Originalzellen. Grau: keine Daten.':'Stationsbasierte Ersatzdarstellung; grau: keine ausreichenden Beobachtungen.';el('map-time-label').textContent=historical?forecastTimeText(info.date):stale?'Letzte verfügbare Analyse':'Aktuelle Analyse';return}
  if(solarLayers.has(liveLayer)){const p=currentLiveImage(),state=liveImageCache.get(liveLayer)?.state,status=p&&state==='ready'?'Rasteranalyse':solarRequest?'Rasteranalyse lädt …':'Keine aktuelle Rasteranalyse';el('map-layer-title').textContent=liveLayers[liveLayer].label;el('map-model-badge').textContent=status;el('map-overlay-model').textContent=info.source;el('map-overlay-data').textContent=status;el('map-data-notice').textContent=status;el('map-valid').textContent=p?'Messintervall: '+timeText(new Date(p.start))+' – '+timeText(new Date(p.time)):'Keine gültige Datenzeit';el('map-view-description').textContent='DUETT · Satelliten- und Bodenmessungen · 2 km · CC BY 4.0';el('map-interval').textContent=liveLayer==='sunshine'?'Beobachtungsbasierte Sonnenscheindauer in Minuten während der letzten verfügbaren Stunde; keine Vorhersage.':'Beobachtungsbasierte mittlere Globalstrahlung während der letzten verfügbaren Stunde; keine Momentanmessung.';el('map-time-label').textContent='Letzte verfügbare Stunde';return}
  if(info.image){const p=currentLiveImage(),state=liveImageCache.get(liveLayer)?.state,status=!info.available?((liveLayer==='doppler'?dopplerRequest:liveImageryRequest)?'Bild wird geladen …':'Kein aktuelles Bild verfügbar'):state==='ready'?'Beobachtung':state==='error'?'Bild konnte nicht geladen werden':'Bild wird geladen …';el('map-layer-title').textContent=liveLayers[liveLayer].label;el('map-model-badge').textContent=status;el('map-overlay-model').textContent=info.source;el('map-overlay-data').textContent=status;el('map-data-notice').textContent=status;el('map-valid').textContent=valid?'Messzeit: '+timeText(info.date):'Keine gültige Datenzeit';el('map-view-description').textContent=info.source;el('map-interval').textContent=liveLayer==='doppler'?'Radialwind in m/s · Grün: zum Radar · Rot: vom Radar weg. '+(p?'Elevation '+p.elevation+'° · ':'')+'Nebeneinanderliegende Gegengeschwindigkeiten können Rotation andeuten; kein Tornadonachweis. Faltungs-/Störeffekte möglich.':liveLayer==='satellite'?'GeoColour: Wolkenbild (Tag / Nacht), keine Radarreflektivität.':'DWD DMAX: maximales Radarecho in dBZ in der vertikalen Luftsäule, keine Niederschlagsrate.';el('map-time-label').textContent='Letzte Beobachtung';return}
  const requested=info.radar&&valid?ownRadarFrame(info.date,liveMinute===0):null,own=info.radar?readyRadarFrame(requested,liveLayer,liveMinute===0):null,imageState=own?'ready':undefined;

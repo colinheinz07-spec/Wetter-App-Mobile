@@ -118,7 +118,7 @@ def encode_field(name, a):
     return np.where(valid, np.rint(np.where(valid,a,0)*10), MISSING).astype('<i2')
 
 
-def build_analysis_map(out, lon, lat, fields, run, generated, grid=None):
+def build_analysis_map(out, lon, lat, fields, run, generated, grid=None, temperature_only=False):
     """Nearest native analysis cell, never extrapolate beyond source coverage."""
     from scipy.spatial import cKDTree
     g = grid or dict(west=2,south=45,step=.02,nx=801,ny=601)
@@ -129,13 +129,13 @@ def build_analysis_map(out, lon, lat, fields, run, generated, grid=None):
     distance,idx=cKDTree(xyz(lon,lat)).query(xyz(x.ravel(),y.ravel()),workers=2)
     covered=distance*6371<=3.5
     packed={}
-    for k in ('temp2','dew','wind','winddir','rh2'):
+    for k in (('temp2',) if temperature_only else ('temp2','dew','wind','winddir','rh2')):
         a=encode_field(k,fields[k][idx]);a[~covered]=MISSING
         packed[k]=pack(a,'<i2')
     if not all(np.any(np.frombuffer(base64.b64decode(v),dtype='<i2')!=MISSING) for v in packed.values()):
         raise ValueError('Empty surface map field')
     packet=dict(schema=1,product='ruc-surface-map',run=int(dt.datetime.fromisoformat(run).timestamp()),generated=int(dt.datetime.fromisoformat(generated).timestamp()),grid=dict(g,scale=.1,missing=MISSING),fields=packed)
-    with gzip.open(Path(out)/'analysis-map.json.gz','wt',compresslevel=5) as stream:
+    with gzip.open(Path(out)/('temperature-area.json.gz' if temperature_only else 'analysis-map.json.gz'),'wt',compresslevel=5) as stream:
         json.dump(packet,stream,separators=(',',':'))
     print('Analysis map grid coverage:',round(100*covered.mean(),1),'%',flush=True)
     return packet
@@ -234,7 +234,7 @@ def build_snapshot(out, lon, lat, fields, run, generated, gust=None, terrain=Non
 
 def main():
     parser = argparse.ArgumentParser(); parser.add_argument('--output',required=True); parser.add_argument('--previous-run')
-    args=parser.parse_args()
+    parser.add_argument('--temperature-area',action='store_true'); args=parser.parse_args()
     helper=runpy.run_path(str(HERE/'ingest-ruc-hail.py'))
     get,runs,folder,filename,coords,decode_static=(helper[k] for k in ('get','runs','folder','filename','coords','decode'))
     now=dt.datetime.now(UTC)
@@ -281,6 +281,15 @@ def main():
             context=optional_context(run,identity,len(first),folder,filename)
             manifest=build_snapshot(args.output,lon,lat,fields,at.isoformat(),dt.datetime.now(UTC).isoformat(),gust,terrain,context,identity)
             build_analysis_map(args.output,lon,lat,fields,manifest['run'],manifest['generated'])
+            if args.temperature_area:
+                # The optional wider temperature-only view changes neither
+                # native model data nor any existing live field.
+                try:
+                    build_analysis_map(args.output,lon,lat,fields,manifest['run'],manifest['generated'],
+                                       dict(west=-3,south=43,step=.02,nx=1451,ny=751),temperature_only=True)
+                except (OSError,ValueError,RuntimeError) as e:
+                    (Path(args.output)/'temperature-area.json.gz').unlink(missing_ok=True)
+                    print('Optional temperature area unavailable:',e,flush=True)
             i=np.argmin(((lon-10.2761)*np.cos(np.radians(47.4084)))**2+(lat-47.4084)**2)
             print('Oberstdorf native analysis',at.isoformat(),'temperature',round(float(fields['temp2'][i]),2),'model elevation',round(float(terrain[i])) if terrain is not None else 'unavailable',flush=True)
             print(f'Published {len(manifest["tiles"])} native tiles for {at.isoformat()}',flush=True); return

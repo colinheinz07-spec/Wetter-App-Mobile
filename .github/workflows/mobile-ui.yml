@@ -109,6 +109,8 @@ jobs:
         if: success() || failure()
       - run: node scripts/test-national-warnings.cjs
         if: success() || failure()
+      - run: node scripts/test-temperature-map-render.cjs
+      - run: python3 scripts/test-temperature-archive.py
       - run: node scripts/test-today-extremes.cjs
         if: success() || failure()
       - run: node scripts/test-closed-radar-sections.cjs
@@ -183,7 +185,8 @@ jobs:
       - run: python scripts/test-satellite-cloud.py
       - run: python scripts/test-satellite-archive.py
   browser:
-    runs-on: ubuntu-latest
+    # Keep Chromium system dependencies on a stable LTS runner image.
+    runs-on: ubuntu-24.04
     timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
