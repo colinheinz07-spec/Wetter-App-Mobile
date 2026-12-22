@@ -25,7 +25,9 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
   const frostText=await frost.innerText();
   assert.match(frostText,/Aktuell beobachtet/);
   assert.match(frostText,/[-−]2\s*°C/);
-  assert.match(frostText,/DWD SYNOP/);
+  assert.doesNotMatch(frostText,/DWD SYNOP/);
+  await frost.locator('details summary').click();
+  assert.match(await frost.innerText(),/DWD SYNOP/);
   await page.waitForFunction(()=>WeatherObservation.mapField('temp2')?.kind==='analysis');
   assert.equal(await page.evaluate(()=>WeatherObservation.mapValue('temp2',[7.95,50.65])),2,'Westerwald has an analysis value even without a station');
   assert.equal(await page.evaluate(()=>WeatherObservation.mapValue('wind',[7.95,50.65])),5);

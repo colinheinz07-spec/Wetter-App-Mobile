@@ -116,8 +116,8 @@ setImmediate(()=>{
  const start=source.indexOf('function currentWeatherDisplay('),end=source.indexOf('function liveEscape(',start);
  const display=vm.runInNewContext(source.slice(start,end)+'currentWeatherDisplay');
  const potential=display({condition:'Nebel möglich',icon:'43_nebel',fogRisk:true});
- assert.equal(potential.condition,'Wetterzustand nicht bestätigt');
- assert.equal(potential.icon,null);assert.match(potential.evidence,/Nebel möglich/);
+ assert.equal(potential.condition,'Nebel möglich');
+ assert.equal(potential.icon,null);assert.equal(potential.evidence,'Nicht bestätigt');
  const confirmed={condition:'Gefrierender Nebel',icon:'66_gefrierender_nebel',fogObserved:true};
  assert.equal(display(confirmed),confirmed);
  const echo=display({condition:'Niederschlag · Art nicht bestimmt',baseCondition:'Niederschlag',evidence:'Art nicht bestimmt'});
@@ -138,16 +138,16 @@ setImmediate(()=>{
  let outcome=state(verified);
  assert.equal(outcome.condition,'Bedeckt');
  assert.equal(outcome.fogRisk,true);assert.match(outcome.evidence,/Nebel möglich/);
- assert.equal(state({...verified,value:8}).condition,'Wetterzustand nicht bestätigt');
- assert.equal(state({...verified,time:now-75*60000}).condition,'Wetterzustand nicht bestätigt');
- assert.equal(state({...verified,kind:'estimate'}).condition,'Wetterzustand nicht bestätigt');
+ assert.equal(state({...verified,value:8}).condition,'Nebel möglich');
+ assert.equal(state({...verified,time:now-75*60000}).condition,'Nebel möglich');
+ assert.equal(state({...verified,kind:'estimate'}).condition,'Nebel möglich');
  box.WeatherObservation.opaqueSatelliteCloudAt=()=>({time:now-5*60000,source:'Meteosat CTH'});
  assert.equal(state(undefined).condition,'Dichte Bewölkung');
  outcome=state(undefined,null); assert.equal(outcome.condition,'Dichte Bewölkung');
  assert.match(outcome.evidence,/Niederschlag nicht bestätigt/);
  assert.equal(state(undefined,{...dry,rate:2}).condition,'Niederschlag');
  box.WeatherObservation.opaqueSatelliteCloudAt=()=>({time:now-44*60000,source:'old Meteosat CTH'});
- assert.equal(state(undefined).condition,'Wetterzustand nicht bestätigt');
+ assert.equal(state(undefined).condition,'Nebel möglich');
  box.WeatherObservation.fogAt=()=>({state:'observed',visibility:80,rime:true,time:now-5*60000,source:'SYNOP'});
  assert.equal(state(verified).condition,'Gefrierender Nebel');
 }
