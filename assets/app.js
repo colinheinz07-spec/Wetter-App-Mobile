@@ -1358,7 +1358,10 @@ const pointModelCache=new Map(),pointWeatherRequests=new Map(),pointWeatherCheck
 const pointKey=p=>p?`${p[0].toFixed(5)},${p[1].toFixed(5)}`:'';
 const pointRuns=(model,p)=>(pointModelCache.get(pointKey(p))||[]).filter(d=>d.model===model);
 // A point packet stores exactly the selected native grid cell, never a station.
-const locationRuns=(model,p)=>[...pointRuns(model,p),...(hourlyModelCache.get(model)||[]),...modelRuns(model)].sort((a,b)=>Date.parse(b.run)-Date.parse(a.run)||Number(!!b.pointNative)-Number(!!a.pointNative)||a.hours[1]-b.hours[1]);
+const ifsFallback=d=>d?.model==='IFS'&&['ifs-fallback','ifs-fallback-de'].includes(d.sourceProduct)&&d.sourceResolutionDegrees===.25&&Math.abs(d.grid?.step-.25)<1e-8;
+function completeIFSFallbackHours(hours,regional=false){const expected=regional?[...Array.from({length:49},(_,i)=>i*3),...Array.from({length:36},(_,i)=>150+i*6)]:Array.from({length:41},(_,i)=>i*6);return Array.isArray(hours)&&hours.length===expected.length&&hours.every((h,i)=>h===expected[i]);}
+const ifsResolutionOrder=(a,b)=>a?.model==='IFS'&&b?.model==='IFS'?(a.grid.step-b.grid.step):0;
+const locationRuns=(model,p)=>[...pointRuns(model,p),...(hourlyModelCache.get(model)||[]),...modelRuns(model)].sort((a,b)=>Date.parse(b.run)-Date.parse(a.run)||Number(!!b.pointNative)-Number(!!a.pointNative)||ifsResolutionOrder(a,b)||a.hours[1]-b.hours[1]);
 let nativeTemperatureMeta=null,nativeTemperatureCheck=0,nativeTemperatureRequest=null;
 const nativeTemperatureTiles=new Map(),nativeTemperatureRequests=new Map();
 function nativeTemperatureCell(point,meta=nativeTemperatureMeta){
@@ -1399,7 +1402,7 @@ function validateIconSourceGrid(m,model){
 }
 const iconMappedGrid=d=>['ICON-D2','ICON-EU'].includes(d?.model)&&d.sourceGrid?.type==='unstructured_grid'&&d.sourceGrid.mapping==='nearest-cell-center';
 const iconMappedLabel='ICON-Dreiecksraster · Rasterabbildung';
-const temperatureRaster=(d,point)=>{if(iconMappedGrid(d))return iconMappedLabel+' auf '+d.grid.step.toLocaleString('de-DE',{maximumFractionDigits:5})+'°';if(d?.pointNative)return 'Originalraster '+d.grid.step.toLocaleString('de-DE',{maximumFractionDigits:5})+'°';const r=nativeTemperatureTile(d,point);return r?(iconMappedGrid(r.meta)?iconMappedLabel+' auf ':'Originalraster ')+r.meta.grid.dx.toLocaleString('de-DE',{maximumFractionDigits:5})+'°':d?'Reduziertes '+d.grid.step.toLocaleString('de-DE')+'°-Raster':null};
+const temperatureRaster=(d,point)=>{if(ifsFallback(d))return 'IFS-Ersatzlauf · 0,25° Originalraster';if(iconMappedGrid(d))return iconMappedLabel+' auf '+d.grid.step.toLocaleString('de-DE',{maximumFractionDigits:5})+'°';if(d?.pointNative)return 'Originalraster '+d.grid.step.toLocaleString('de-DE',{maximumFractionDigits:5})+'°';const r=nativeTemperatureTile(d,point);return r?(iconMappedGrid(r.meta)?iconMappedLabel+' auf ':'Originalraster ')+r.meta.grid.dx.toLocaleString('de-DE',{maximumFractionDigits:5})+'°':d?'Reduziertes '+d.grid.step.toLocaleString('de-DE')+'°-Raster':null};
 const shortModelCache=new Map(),modelCheckTimes=new Map();
 const modelRuns=model=>[shortModelCache.get(model),realModelCache.get(model)].filter(Boolean).sort((a,b)=>Date.parse(b.run)-Date.parse(a.run));
 const weatherCodesCache=new Map();
@@ -1410,11 +1413,11 @@ function supplementalWeatherField(d,h){
 }
 const nativeMapModels=new Map(),nativeMapChecks=new Map(),nativeMapLoading=new Map(),nativeFieldLoading=new Map();
 const nativeReads=new Map(),nativeMapFailures=new Map(),nativeFieldFailures=new Map();
-const germanyMapFiles=new Set(['icon-d2','icon-eu','gfs','ifs','ifs-short']);
-const mapFiles=model=>[realModelFiles[model],...(model==='IFS'?['ifs-short']:[])].filter(Boolean);
+const germanyMapFiles=new Set(['icon-d2','icon-eu','gfs','ifs','ifs-short','ifs-fallback']);
+const mapFiles=model=>[realModelFiles[model],...(model==='IFS'?['ifs-short','ifs-fallback']:[])].filter(Boolean);
 const germanyMapRegion=()=>typeof mapRegion!=='undefined'&&mapRegion==='Deutschland';
 function mapModelRuns(model,germany=germanyMapRegion()){
- const files=mapFiles(model),order=(a,b)=>Date.parse(b.run)-Date.parse(a.run);
+ const files=mapFiles(model),order=(a,b)=>Date.parse(b.run)-Date.parse(a.run)||ifsResolutionOrder(a,b);
  const detailed=germany?files.map(f=>nativeMapModels.get(f+'-de')).filter(d=>d&&mapLeadTime(d,d.hours.at(-1))>Date.now()).sort(order):[];
  if(detailed.length)return detailed;
  const native=files.map(f=>nativeMapModels.get(f)).filter(Boolean).sort(order);
@@ -1455,6 +1458,8 @@ function validateNativeMapManifest(m,model,file){
  const g=m?.grid;
  if(m?.schema!==2||m.model!==model||!Number.isFinite(Date.parse(m.run))||!Number.isFinite(Date.parse(m.generated))||!g||![g.west,g.south,g.step].every(Number.isFinite)||g.step<=0||g.scale!==.1||g.missing!==-32768||![g.nx,g.ny].every(n=>Number.isInteger(n)&&n>1)||g.nx*g.ny>2000000)throw Error('Ungültiges Originalraster');
  const fields=m.frames,hs=m.hours;
+ const fallback=file==='ifs-fallback'||file==='ifs-fallback-de';
+ if(fallback&&(!ifsFallback(m)||m.sourceProduct!==file||!completeIFSFallbackHours(hs,file.endsWith('-de'))))throw Error('Ungültiger IFS-Ersatzlauf');
  if(!Array.isArray(hs)||hs.length<2||hs[0]!==0||!hs.every((h,i)=>Number.isInteger(h)&&(!i||h>hs[i-1])))throw Error('Ungültige Modellzeiten');
  const hailProduct=model==='ICON-D2-RUC'&&m.product==='hail'&&m.gridMapping==='nearest-source-cell',coreHours=m.coreHours??hs;if(model==='ICON-D2-RUC'&&!hailProduct||!Array.isArray(coreHours)||(!hailProduct&&!coreHours.includes(0))||(hailProduct&&coreHours.length!==0)||coreHours.some(h=>!hs.includes(h)))throw Error('Ungültige Grundfeldzeiten');
  const fs={};
@@ -1465,7 +1470,7 @@ function validateNativeMapManifest(m,model,file){
    fs[h][k]=true;
   }
  }
- return {...validateIconSourceGrid(m,model),frames:fs,nativeMap:true,file,decoded:new Map()};
+ return {...validateIconSourceGrid(m,model),...(fallback?{sourceProduct:file}:{}),frames:fs,nativeMap:true,file,decoded:new Map()};
 }
 async function fetchNativeMapModel(model,force=false,germany=germanyMapRegion()){
  if(!realModelFiles[model])return;
@@ -1700,7 +1705,7 @@ function modelStatus(){
   if(mapSource==='model'&&!Number.isFinite(mapHour))return {label:'Keine zukünftigen Daten',detail:'Für diesen Parameter gibt es im Modelllauf keine verfügbaren zukünftigen Zeitpunkte.'};
   const provider=modelProvider(d.model),old=Date.now()-Date.parse(d.run)>modelAgeLimit(d.model)*3600000;
   const count=new Set(Object.values(d.frames).flatMap(Object.keys)).size;
-  if(d.nativeMap){const ready=nativeFieldsReady(d,fields[mapLayer],mapHour),available=realModelSupported(fields[mapLayer],d.hours[1],d.hours.at(-1)),failed=available&&mapFieldRequirements(d,fields[mapLayer],mapHour).some(([h,k])=>nativeFieldFailures.has(d.file+'/'+d.generated+'/'+h+'/'+k));return {label:ready?(iconMappedGrid(d)?iconMappedLabel:d.gridMapping==='nearest-source-cell'?'RUC · Rasterabbildung':'Originalraster'):failed?'Datenabruf wird erneut versucht':available?(iconMappedGrid(d)?'Modellfelder werden geladen':'Originaldaten werden geladen'):(iconMappedGrid(d)?'Keine Modellfelder':'Keine Originaldaten'),detail:provider+' · '+(iconMappedGrid(d)?iconMappedLabel+' · nächste Modellzelle · ':d.gridMapping==='nearest-source-cell'?'ICON-D2-RUC · nächste Originalzelle · ':'')+d.grid.step.toLocaleString('de-DE',{maximumFractionDigits:5})+((iconMappedGrid(d)||d.gridMapping==='nearest-source-cell')?'° Darstellungsraster · keine räumliche Glättung':'° Originalraster · keine räumliche Glättung')+(profileFieldNote(d,mapHour,mapLayer)?' · Druckflächenprofil · Näherung':'')+(old?' · nicht aktuell':'')}}
+  if(d.nativeMap){const ready=nativeFieldsReady(d,fields[mapLayer],mapHour),available=realModelSupported(fields[mapLayer],d.hours[1],d.hours.at(-1)),failed=available&&mapFieldRequirements(d,fields[mapLayer],mapHour).some(([h,k])=>nativeFieldFailures.has(d.file+'/'+d.generated+'/'+h+'/'+k));return {label:ready?(ifsFallback(d)?'IFS-Ersatzlauf · Originalraster':iconMappedGrid(d)?iconMappedLabel:d.gridMapping==='nearest-source-cell'?'RUC · Rasterabbildung':'Originalraster'):failed?'Datenabruf wird erneut versucht':available?(iconMappedGrid(d)?'Modellfelder werden geladen':'Originaldaten werden geladen'):(iconMappedGrid(d)?'Keine Modellfelder':'Keine Originaldaten'),detail:provider+' · '+(iconMappedGrid(d)?iconMappedLabel+' · nächste Modellzelle · ':d.gridMapping==='nearest-source-cell'?'ICON-D2-RUC · nächste Originalzelle · ':'')+d.grid.step.toLocaleString('de-DE',{maximumFractionDigits:5})+((iconMappedGrid(d)||d.gridMapping==='nearest-source-cell')?'° Darstellungsraster · keine räumliche Glättung':'° Originalraster · keine räumliche Glättung')+(profileFieldNote(d,mapHour,mapLayer)?' · Druckflächenprofil · Näherung':'')+(old?' · nicht aktuell':'')}}
   if(mapLayer==='temp2'){const n=matchingNativeMap();return {label:n?(iconMappedGrid(n.meta)?iconMappedLabel:'Originalraster'):'Temperaturdaten ausstehend',detail:provider+' · '+(n?n.meta.grid.dx.toLocaleString('de-DE',{maximumFractionDigits:5})+(iconMappedGrid(n.meta)?'° Darstellungsraster · nächste Modellzelle':'° Originalraster · ungeglättete Modellzellen'):'Passende Temperaturdaten werden geladen · keine Ersatzwerte')+(old?' · nicht aktuell':'')}}
   return {label:'Originaldaten ausstehend',detail:'Quelle: '+(provider==='ECMWF'?'ECMWF '+d.model+' · CC BY 4.0 · aufbereitet':provider==='NOAA'?'NOAA / NCEP GFS':'Deutscher Wetterdienst')+' · Originalraster wird importiert · keine gröberen Ersatzkarten'+(old?' · nicht aktuell':'')};
  }
@@ -1818,7 +1823,7 @@ function compactLocationRun(d,p){
  return {...d,pointNative:false,pointLocation:[...p],grid:{...g,west:g.west+x*g.step,south:g.south+y*g.step,nx:1,ny:1},frames};
 }
 function putPointRun(p,d){
- const key=pointKey(p),runs=pointModelCache.get(key)||[],same=x=>x.model===d.model&&x.run===d.run&&x.hours[1]===d.hours[1]&&!!x.pointNative===!!d.pointNative;
+ const key=pointKey(p),runs=pointModelCache.get(key)||[],same=x=>x.model===d.model&&x.run===d.run&&x.hours[1]===d.hours[1]&&!!x.pointNative===!!d.pointNative&&(d.model!=='IFS'||!d.pointNative||Math.abs(x.grid.step-d.grid.step)<1e-8);
  if(runs.some(x=>same(x)&&!newerSnapshot(d,x)))return false;
  const next=[d,...runs.filter(x=>!same(x)&&Date.parse(x.run)+x.hours.at(-1)*3600000>=Date.now()-DAY_MS)].slice(0,28);pointModelCache.set(key,next);while(pointModelCache.size>5)pointModelCache.delete(pointModelCache.keys().next().value);return true;
 }
@@ -1864,8 +1869,11 @@ async function pointRead(root,path,zip=false,version=''){
 async function fetchLocationTile(p,model,root){
  const key=pointKey(p)+'/'+root;if(pointWeatherRequests.has(key))return pointWeatherRequests.get(key);if(Date.now()-(pointWeatherChecks.get(key)||0)<120000)return false;
  pointWeatherChecks.set(key,Date.now());const task=(async()=>{
-  try{const m=validatePointManifest(await pointRead(root,'point-index.json'),model),cell=pointCell(m,p);if(!cell||Date.parse(m.run)>Date.now())return false;
-   if(pointRuns(model,p).some(d=>d.pointNative&&d.run===m.run&&d.generated===m.generated&&d.hours[1]===m.hours[1]))return true;
+  try{let m=validatePointManifest(await pointRead(root,'point-index.json'),model);const fallback=root.endsWith('/generated-native-ifs-fallback/');
+   if(fallback&&(!ifsFallback(m)||m.sourceProduct!=='ifs-fallback'||!completeIFSFallbackHours(m.hours)))return false;
+   const cell=pointCell(m,p);if(!cell||Date.parse(m.run)>Date.now())return false;
+   if(fallback&&pointRuns(model,p).some(d=>d.pointNative&&Math.abs(d.grid.step-.1)<1e-8&&Date.parse(d.run)>=Date.parse(m.run)&&Date.parse(d.run)+d.hours.at(-1)*3600000>=Date.parse(m.run)+m.hours.at(-1)*3600000))return true;
+   if(pointRuns(model,p).some(d=>d.pointNative&&d.run===m.run&&d.generated===m.generated&&d.hours[1]===m.hours[1]&&(model!=='IFS'||Math.abs(d.grid.step-m.grid.step)<1e-8)))return true;
    const t=await pointRead(root,'point-'+cell.key+'.json.gz',true,m.generated),d=pointDataset(m,t,p,cell);
    if(putPointRun(p,d)&&pointKey(homeLocationPoint(location))===pointKey(p)){refreshPointUI();cachePointWeather(p)}return true;
   }catch{return false}
@@ -1884,7 +1892,7 @@ function fetchLocationForecast(p,force=false){
  // Successful, changed packets already notify refreshPointUI. Failed or
  // unchanged requests must not rebuild the entire forecast and its DOM.
  Promise.race([quick,new Promise(resolve=>setTimeout(resolve,600))]).then(()=>{if(same())return Promise.allSettled(regional.map(model=>fetchLocationTile(p,model,hourly(model))))});
- setTimeout(()=>{if(same())Promise.allSettled(['IFS','GFS'].map(model=>fetchLocationTile(p,model,base+'generated-native-'+realModelFiles[model]+'/')).concat([fetchLocationTile(p,'IFS',base+'generated-native-ifs-short/'),fetchLocationTile(p,'GFS',base+'generated-native-gfs-de/')]))},1800);
+ setTimeout(()=>{if(same())Promise.allSettled(['IFS','GFS'].map(model=>fetchLocationTile(p,model,base+'generated-native-'+realModelFiles[model]+'/')).concat([fetchLocationTile(p,'IFS',base+'generated-native-ifs-short/'),fetchLocationTile(p,'IFS',base+'generated-native-ifs-fallback/'),fetchLocationTile(p,'GFS',base+'generated-native-gfs-de/')]))},1800);
  setTimeout(()=>{if(same())Promise.allSettled(regional.flatMap(model=>[fetchLocationTile(p,model,hourly(model)+'anchor/'),fetchLocationTile(p,model,base+'generated-native-'+realModelFiles[model]+'/')]))},4000);
  setTimeout(()=>{if(same())Promise.allSettled(['AIFS','AIFS-ENS Control'].map(model=>fetchLocationTile(p,model,base+'generated-native-'+realModelFiles[model]+'/')))},6500);
 }

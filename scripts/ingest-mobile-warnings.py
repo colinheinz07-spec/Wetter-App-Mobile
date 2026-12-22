@@ -344,6 +344,9 @@ def load_model(name,branch,max_age,now,ends,require_complete=False):
     if not valid_manifest or now-run>max_age*3600:
         model_handoff_log(name,'model_stale' if valid_manifest else 'manifest_invalid',run=run,ageSeconds=now-run,limitSeconds=max_age*3600)
         raise ValueError('stale or invalid run')
+    # A fallback is a different original-resolution product, never a renamed native raster.
+    if branch=='ifs-fallback-de' and (name!='IFS' or m.get('sourceProduct')!=branch or m.get('sourceResolutionDegrees')!=.25 or abs(g['step']-.25)>1e-8 or m['hours']!=list(range(0,145,3))+list(range(150,361,6))):
+        raise ValueError('invalid IFS 0.25 degree fallback provenance/horizon')
     idx,valid=grid_indices(g); targets=set(ends)|{e-shift for e in ends for shift in (10800,21600,32400,43200)}
     hourly_rain={e-shift for e in ends if e<=now+48*3600 for shift in (3600,7200)}
     hours={h for h in m['hours'] if run+h*3600 in targets|hourly_rain}
@@ -807,15 +810,35 @@ def write_split_snapshot(data,path,mode,tile_size=64):
 
 def load_warning_model(spec,now,ends):
     name,branch,max_age=spec
-    try:
+    if spec!=('IFS','ifs-de',24):
         return load_model(name,branch,max_age,now,ends)
-    except Exception as primary:
-        if spec!=('IFS','ifs-de',24):
-            raise
-        # Both products are the same family. Never vote twice or merge runs.
-        model_handoff_log(name,'fallback_attempt',branch='ifs-short-de',
-                          primaryFailure=type(primary).__name__)
-        return load_model(name,'ifs-short-de',max_age,now,ends,require_complete=True)
+    # Prefer the newest complete run. The same-cycle 0.1-degree native
+    # product always wins, and only one IFS family can enter the warning vote.
+    primary=None; failure=None
+    try:
+        primary=load_model(name,branch,max_age,now,ends)
+    except Exception as error:
+        failure=error
+    fallback='ifs-fallback-de'
+    try:
+        meta=read(ROOT+fallback+'/index.json')
+        fallback_run=timestamp(meta['run'])
+        if (meta['schema']==2 and meta['model']==name and meta.get('sourceProduct')==fallback and meta.get('sourceResolutionDegrees')==.25 and abs(meta['grid']['step']-.25)<1e-8
+                and 0<=now-fallback_run<=max_age*3600 and meta['hours']==list(range(0,145,3))+list(range(150,361,6))
+                and (primary is None or fallback_run>primary['run'])):
+            model_handoff_log(name,'fallback_attempt',branch=fallback,
+                              primaryFailure=type(failure).__name__ if failure else 'newer_available')
+            alternate=load_model(name,fallback,max_age,now,ends,require_complete=True)
+            if primary is None or alternate['run']>primary['run']:
+                return alternate
+    except Exception as error:
+        model_handoff_log(name,'fallback_unavailable',branch=fallback,error=type(error).__name__)
+    if primary is not None:
+        return primary
+    # Both original resolutions and the short run are the same family.
+    model_handoff_log(name,'fallback_attempt',branch='ifs-short-de',
+                      primaryFailure=type(failure).__name__)
+    return load_model(name,'ifs-short-de',max_age,now,ends,require_complete=True)
 
 def main():
     now=int(dt.datetime.now(dt.timezone.utc).timestamp());first=(now//10800+1)*10800;ends=list(range(first,now+96*3600+10800,10800))

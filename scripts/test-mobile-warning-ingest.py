@@ -286,6 +286,8 @@ def baseline(name,branch,age,now,ends,require_complete=False):
     if branch=='ifs-short-de' and short_missing: raise ValueError('partial')
     return {'model':name,'branch':branch}
 w.load_model=baseline
+# Legacy test fixtures have no separate 0.25 degree product. Keep this isolated from live network.
+w.read=lambda _: (_ for _ in ()).throw(FileNotFoundError('fallback not published'))
 for missing,short_missing,expected in [(False,False,'ifs-de'),(True,False,'ifs-short-de'),(True,True,None)]:
     calls.clear()
     try: result=w.load_warning_model(('IFS','ifs-de',24),100,[10800])
@@ -296,3 +298,7 @@ calls.clear()
 assert w.load_warning_model(('GFS','gfs-de',24),100,[10800])['branch']=='gfs-de'
 assert calls==[('GFS','gfs-de',24,False)]
 print('Four same-family fallback routing tests passed')
+
+# Exact new routing/provenance fixture tests use the same edited importer.
+import runpy
+runpy.run_path(str(Path(__file__).with_name('test-ifs-fallback-warning.py')),run_name='__main__')
