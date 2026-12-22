@@ -22,15 +22,19 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
   await page.locator('#navigation button[data-page="warnings"]').click();
   const frost=page.locator('#local-warning-list .warning-window-row').filter({hasText:/Leichter Frost · L1/});
   assert.equal(await frost.count(),1,'one observed Level 1 warning uses the severity-specific frost name');
-  await frost.waitFor({state:'visible'});
-  const frostText=await frost.innerText();
+  // This internal local-warning fixture is intentionally hidden in the national-warning UI.
+  const frostText=await frost.textContent();
   assert.match(frostText,/Aktuell beobachtet/);
   assert.match(frostText,/[-−]2\s*°C/);
+  // Verify disclosure structure and stylesheet on the hidden fixture rather than clicking an invisible element.
   assert.equal(await frost.locator('details').evaluate(e=>e.open),false);
-  assert.equal(await frost.locator('details > p').first().isVisible(),false);
-  await frost.locator('details summary').click();
-  assert.equal(await frost.locator('details').evaluate(e=>e.open),true);
-  assert.match(await frost.locator('details').innerText(),/DWD SYNOP/);
+  assert.equal(await frost.locator('details > p').first().evaluate(e=>getComputedStyle(e).display),'none');
+  assert.match(await frost.locator('details').textContent(),/DWD SYNOP/);
+  const national=page.locator('#national-warning .nw-more').filter({has:page.locator('#nw-sources')});
+  await national.waitFor({state:'visible'});
+  assert.equal(await national.locator('#nw-sources').isVisible(),false);
+  await national.locator('summary').click();
+  assert.equal(await national.locator('#nw-sources').isVisible(),true);
   await page.waitForFunction(()=>WeatherObservation.mapField('temp2')?.kind==='analysis');
   assert.equal(await page.evaluate(()=>WeatherObservation.mapValue('temp2',[7.95,50.65])),2,'Westerwald has an analysis value even without a station');
   assert.equal(await page.evaluate(()=>WeatherObservation.mapValue('wind',[7.95,50.65])),5);
