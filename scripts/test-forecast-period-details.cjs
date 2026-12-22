@@ -102,7 +102,7 @@ console.log('PASS: hourly wet duration, coarse/missing data, blended duration, h
 // Product metadata only: no synthetic meteorological values used by any dataset.
 {
  const chunk=(a,b)=>{const i=source.indexOf(a), j=source.indexOf(b,i);assert.ok(i>=0&&j>i,a);return source.slice(i,j)};
- const src=chunk('function validateIconSourceGrid','const shortModelCache=')+chunk('function validateNativeMapManifest','async function fetchNativeMapModel')+chunk('function validatePointManifest','function pointCell')+chunk('function currentSource(','\n')+chunk('function validateRealData','function decodeRealField')+chunk('function modelStatus()','function selectModelDataMode');
+ const src=chunk('const ifsFallback=','const locationRuns=')+chunk('function validateIconSourceGrid','const shortModelCache=')+chunk('function validateNativeMapManifest','async function fetchNativeMapModel')+chunk('function validatePointManifest','function pointCell')+chunk('function currentSource(','\n')+chunk('function validateRealData','function decodeRealField')+chunk('function modelStatus()','function selectModelDataMode');
  const pointCore=['temp2','dew','wind','slp','cloud','rainTotal'];
  let localTile=null;
  const ctx=vm.createContext({pointCore,localTime:()=>'12:00',nativeTemperatureTile:()=>localTile,matchingNativeMap:()=>localTile,modelDataMode:'real',mapSource:'model',mapHour:1,mapLayer:'temp2',realData:()=>({model:'ICON-D2',run:new Date().toISOString(),frames:{}}),modelProvider:()=>'DWD',modelAgeLimit:()=>12});
