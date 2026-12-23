@@ -176,3 +176,21 @@ console.log('PASS: hourly wet duration, coarse/missing data, blended duration, h
  assert.doesNotMatch(ui.hourOverviewHTML({...current,currentSamples:{}},now),/15 km\/h|30 km\/h|65 %/);
  console.log('PASS: hourly direction, probability boundaries, missing live values and no deterministic probability');
 }
+
+{
+ const section=source.slice(source.indexOf('function sectionTimeCopy('),source.indexOf('function periodDetailHTML('));
+ const rain=source.slice(source.indexOf('function dayCardRain('),source.indexOf('function forecastDay('));
+ const api=vm.runInNewContext(rain+section+'\n({sectionTimeCopy,periodRainDetailAmount})',{
+  forecastAmountText:snowApi.forecastAmountText,forecastPrecipAmounts:snowApi.forecastPrecipAmounts
+ });
+ const p={start:0,end:6*hour,rain:NaN,localHours:[{segments:[{start:0,end:hour,amount:2,source:'DWD RADOLAN RW'},{start:hour/2,end:hour*2,amount:99,source:'DWD RADOLAN RW'},{start:hour*2,end:hour*3,amount:3,source:'ICON-D2'}]}]};
+ assert.match(api.sectionTimeCopy(p,0),/^Laufender Abschnitt/);assert.equal(api.sectionTimeCopy(p,-1),'');
+ assert.match(api.sectionTimeCopy(p,hour),/^Laufender Abschnitt/);
+ assert.match(api.sectionTimeCopy(p,6*hour),/^Vergangener Abschnitt/);
+ assert.match(api.periodRainDetailAmount(p),/Teilmenge: 5–10 mm/);
+ assert.match(api.periodRainDetailAmount({rain:NaN,balance:true,periods:[p]}),/Teilmenge: 5–10 mm/);
+ assert.equal(api.periodRainDetailAmount({...p,rain:0}),'0 mm');
+ assert.match(api.periodRainDetailAmount({...p,localHours:[],balance:true}),/— mm/);
+ assert.equal(api.periodRainDetailAmount({rain:NaN}),'Menge unklar');
+ console.log('PASS: daypart elapsed boundary, known rainfall, nonoverlap and explicit gaps');
+}

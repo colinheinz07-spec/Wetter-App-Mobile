@@ -35,6 +35,12 @@ function radar(){const g={west:9,south:52,step:5,nx:2,ny:2,scale:.01,missing:-32
  async function select(name){await page.locator('#location-open').click();await page.locator('#search-input').fill(name);await page.locator('.location-result').filter({has:page.locator('strong',{hasText:new RegExp('^'+name+'$')})}).first().click();await page.waitForFunction(n=>document.querySelector('#location-name')?.textContent===n,name);}
  await page.goto(origin+'/',{waitUntil:'load'});await expectTemps(['-6 °C','3 °C','12 °C','8 °C']);
  assert.match(await page.locator('.day-open [data-period="0"] .rain').innerText(),/5[–-]10 mm/);
+ // Closed night has a genuine nonzero observed amount; the details agree with the tile.
+ await page.locator('.day-open [data-period="0"]').click();
+ assert.match(await page.locator('#period-details').innerText(),/Vergangener Abschnitt/);
+ assert.match(await page.locator('#period-details .detail-item').filter({hasText:'Niederschlagsmenge (Wasseräquivalent)'}).innerText(),/5[–-]10 mm/);
+ await page.locator('#period-details [data-close-period]').click();
+
  // New forecast cycle and missing surface history do not rewrite any past time.
  phase=1;modelRun=t('2026-12-22T21:00:00Z');modelTemp=32;now+=600;await page.clock.setFixedTime(new Date(now*1000));const before=requests.filter(u=>u.includes('generated-points-icon-d2')&&u.endsWith('point-0-0.json.gz')).length;await page.reload({waitUntil:'load'});await expectTemps(['-6 °C','3 °C','12 °C','8 °C']);
  await page.waitForFunction(()=>document.querySelector('[data-day="1"]')?.textContent.includes('32°'),{},{timeout:20000});assert(requests.filter(u=>u.includes('generated-points-icon-d2')&&u.endsWith('point-0-0.json.gz')).length>before,'new forecast data actually delivered');
@@ -46,5 +52,10 @@ function radar(){const g={west:9,south:52,step:5,nx:2,ny:2,scale:.01,missing:-32
  phase=2;now=nextDay+1800;await page.clock.setFixedTime(new Date(now*1000));await page.reload({waitUntil:'load'});await openToday();await page.waitForFunction(()=>document.querySelector('[data-day="0"]')?.textContent.includes('23.12.'));
  await page.waitForFunction(()=>document.querySelector('.day-open [data-period="0"] .period-temperature')?.textContent==='15 °C');
  await page.waitForFunction(()=>[...document.querySelectorAll('.day-open [data-period] .period-temperature')].every(e=>e.textContent!=='-6 °C'&&e.textContent!=='3 °C'&&e.textContent!=='12 °C'&&e.textContent!=='8 °C'));
+ // 00:30 is a running night, even if temperature coverage has no future samples.
+ await page.locator('.day-open [data-period="0"]').click();
+ assert.match(await page.locator('#period-details').innerText(),/Laufender Abschnitt/);
+ assert.doesNotMatch(await page.locator('#period-details').innerText(),/Vergangener Abschnitt/);
+ await page.locator('#period-details [data-close-period]').click();
  assert.deepEqual(errors,[]);await context.close();console.log('PASS '+engine+': actual app day temperatures/precipitation, model change and reload, Hamburg/Berlin location isolation, local midnight reset');
  }finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1});

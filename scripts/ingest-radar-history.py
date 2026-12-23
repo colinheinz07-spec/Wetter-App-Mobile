@@ -19,11 +19,55 @@ import numpy as np
 from pyproj import CRS, Transformer
 
 ROOT='https://opendata.dwd.de/weather/radar/radolan/'
+PREVIOUS='https://raw.githubusercontent.com/colinheinz07-spec/Wetter-App-Mobile/mobile-radar-history/radar-history.json.gz'
 UTC=dt.timezone.utc
 GRID=dict(west=5.,south=47.,step=.01,nx=1051,ny=851,scale=.01,missing=-32768)
 
 def read(url):
     with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'WetterApp/1.0'}),timeout=20) as r:return r.read()
+
+def read_previous():
+    # Bound both compressed and decompressed data; no indefinite retry.
+    cap=32*1024*1024
+    with urllib.request.urlopen(urllib.request.Request(PREVIOUS,headers={'User-Agent':'WetterApp/1.0'}),timeout=10) as r:
+        blob=r.read(cap+1)
+    if len(blob)>cap: raise ValueError('previous compressed history too large')
+    return blob
+
+def validated_previous(blob,now):
+    cap=96*1024*1024
+    with gzip.GzipFile(fileobj=io.BytesIO(blob)) as f:raw=f.read(cap+1)
+    if len(raw)>cap:raise ValueError('previous history too large')
+    d=json.loads(raw)
+    if not (d.get('schema')==1 and d.get('product')=='RADOLAN-observed-history' and d.get('grid')==GRID and type(d.get('generated')) is int and now-27*3600<=d['generated']<=now):raise ValueError('previous history metadata')
+    intervals=d.get('intervals')
+    if not isinstance(intervals,list) or len(intervals)>324:raise ValueError('previous interval count')
+    last=-1
+    for r in intervals:
+        s,e,p=r['start'],r['end'],r['product']
+        if p not in ('RW','RY'):raise ValueError('previous product')
+        duration=3600 if p=='RW' else 300
+        if not (type(s) is int and type(e) is int and last<=s<e<=d['generated']<=now and r['encoding']=='row-rle-v1' and e-s==duration and s%duration==0 and len(r['rows'])==GRID['ny']):raise ValueError('previous interval metadata')
+        for row in r['rows']:
+            pairs=np.frombuffer(base64.b64decode(row,validate=True),dtype='<i2').reshape(-1,2)
+            if not (len(pairs) and np.all(pairs[:,0]>0) and int(pairs[:,0].sum())==GRID['nx'] and np.all((pairs[:,1]>=0)|(pairs[:,1]==GRID['missing']))):raise ValueError('previous row data')
+        last=e
+    return intervals
+
+def retain_intervals(fresh,previous,start,end):
+    # Fresh data replace identical previous intervals; gauge-adjusted RW
+    # prevails over overlapping RY. Never invent or sum overlapping amounts.
+    lookup={(r['start'],r['end'],r['product']):r for r in previous}
+    lookup.update({(r['start'],r['end'],r['product']):r for r in fresh})
+    out=[];cursor=start
+    while cursor<end:
+        r=lookup.get((cursor,cursor+3600,'RW')) if cursor%3600==0 and cursor+3600<=end else None
+        if r:
+            out.append(r);cursor+=3600;continue
+        r=lookup.get((cursor,cursor+300,'RY')) if cursor+300<=end else None
+        if r:out.append(r)
+        cursor+=300
+    return out
 
 def stamp(a,prefix):
     return int(dt.datetime.strptime(a[prefix+'date'].decode()+a[prefix+'time'].decode(),'%Y%m%d%H%M%S').replace(tzinfo=UTC).timestamp())
@@ -84,6 +128,16 @@ def main():
         try:return decode(read(url),product,t)
         except Exception as e:print(product,t,str(e)[:100],flush=True);return None
     with cf.ThreadPoolExecutor(max_workers=5) as pool:rows=[r for r in pool.map(get,jobs) if r]
+    if not rows:raise RuntimeError('No newly validated radar history; keep previous publication')
+    through=max(r['end'] for r in rows)
+    # Fetch prior snapshot only if a requested download failed or observed
+    # history has an internal gap. Delayed latest scans do not trigger this.
+    if len(rows)<len(jobs) or sum(r['end']-r['start'] for r in rows)<through-start:
+        try:
+            previous=validated_previous(read_previous(),now)
+            rows=retain_intervals(rows,previous,start,end)
+            print('Retained exact previously validated radar intervals',len(rows),flush=True)
+        except Exception as e:print('Previous radar snapshot unavailable',str(e)[:100],flush=True)
     if not rows or rows[-1]['end']<now-3600:raise RuntimeError('No recent radar history')
     data=dict(schema=1,product='RADOLAN-observed-history',generated=now,grid=GRID,intervals=rows)
     path=Path('data/radar-history.json.gz');path.parent.mkdir(exist_ok=True)

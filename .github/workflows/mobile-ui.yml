@@ -22,6 +22,9 @@ on:
       - 'scripts/fixtures/freilingen-cloud-conflict-20261206.json'
       - 'scripts/test-local-warning-signals.cjs'
       - 'scripts/test-national-warnings.cjs'
+      - 'scripts/test-warning-detail-retry.cjs'
+      - 'scripts/test-retain-radar-history.py'
+      - 'scripts/ingest-radar-history.py'
       - 'scripts/warning-event-spans.py'
       - 'scripts/test-warning-event-spans.py'
       - 'scripts/test-today-extremes.cjs'
@@ -121,6 +124,8 @@ jobs:
         if: success() || failure()
       - run: node scripts/test-national-warnings.cjs
         if: success() || failure()
+      - run: node scripts/test-warning-detail-retry.cjs assets/national-warnings.js
+        if: success() || failure()
       - run: node scripts/test-daypart-history.cjs
         if: success() || failure()
       - run: node scripts/test-today-extremes.cjs
@@ -201,6 +206,7 @@ jobs:
       - run: pip install numpy netCDF4 pillow h5py pyproj
       - run: python scripts/test-satellite-cloud.py
       - run: python scripts/test-satellite-archive.py
+      - run: python scripts/test-retain-radar-history.py
   browser:
     runs-on: ubuntu-latest
     timeout-minutes: 18

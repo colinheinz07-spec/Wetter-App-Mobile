@@ -385,3 +385,32 @@ require("./test-home-warning-generation.cjs");
  assert.equal(w.timedGrid(ps,'snow',1,now,'active',now,now+1).hazard[0],1);
  assert.equal(w.timedGrid(ps,'frost',1,now,'upcoming',now,start+32400).hazard[0],3);
 }
+// Dauerregen episode overview: an actual published Traunstein interval had
+// six L5 risk hours (28.7 l/m²), adjacent L1 warning hours, then L5 risk.
+// This reduced fixture preserves the timing/status of that real packet;
+// it is NOT a recomputation from the original forecast model fields.
+{
+ const g={west:12.62,south:47.76,step:.02,nx:1,ny:1};
+ const start=Date.parse('2026-12-24T03:00:00Z')/1000;
+ function pack(v){const b=Buffer.alloc(2);b.writeInt16LE(Number.isFinite(v)?Math.round(v*10):-32768);return b.toString('latin1')}
+ function p(i,code,values,basis,hrs=12){const c=Uint8Array.of(code);return {start:start+i*10800,end:start+(i+1)*10800,warningVersion:3,metricVersion:2,decoded:{durationrain:c},metricValues:{durationrain:pack(values.reduce((a,b)=>a+b,0)),durationrainBasis:pack(basis),durationrainBasisHours:pack(hrs)},hourlyDecoded:{durationrain:values.map(v=>({code:c,value:pack(v),durationrainBasis:pack(basis),durationrainBasisHours:pack(hrs)}))}}}
+ const periods=[p(0,5,[2.1,2.4,3.4],96),p(1,5,[5.4,7.4,8],96),p(2,11,[3,2.6,4.2],27),p(3,11,[5.1,6.8,5.2],27),p(4,5,[3.6,4.4,4.8],96)];
+ const risks=w.groupWarnings(periods,g,'durationrain',0,'risk',start-1);
+ assert.equal(risks.length,1);const e=risks[0];assert.equal(e.code,5);assert.equal(e.start,start);assert.equal(e.end,start+15*3600);assert.equal(e.horizonLimited,true);
+ assert.deepEqual(e.phases.map(x=>[x.category,x.level,(x.end-x.start)/3600]),[['risk',5,6],['warning',1,6],['risk',5,3]]);
+ assert.deepEqual(e.stats.rainBasis,{amount:96,hours:12,level:5});assert.match(e.summary,/96 l\/m² in 12 h/);assert.doesNotMatch(e.summary,/288|864|1440/);
+ assert.equal(w.eventsInWindow(risks,[{start:start+6*3600,end:start+12*3600}]).length,0,'risk card must not show for warning-only map window');
+ assert.equal(w.eventsInWindow(risks,[{start:start+12*3600,end:start+15*3600}]).length,1);
+ assert.match(w.renderDurationrainPhases(e),/Risiko L5/);assert.match(w.renderDurationrainPhases(e),/Warnphase laut Modell L1/);
+ const warnings=w.groupWarnings(periods,g,'durationrain',0,'upcoming',start-1);
+ assert.equal(warnings.length,1);assert.equal(warnings[0].code,11);assert.equal(warnings[0].start,start+6*3600);assert.equal(warnings[0].end,start+12*3600);assert.match(warnings[0].summary,/27 l\/m² in 12 h/);assert.doesNotMatch(warnings[0].summary,/96 l\/m²/);
+ assert.equal(w.attachAdjacentRisk(warnings,risks)[0].nextRisk.start,start+12*3600);
+ const shortLegacy=[p(0,5,[2.1,2.4,3.4],NaN),p(1,5,[5.4,7.4,8],NaN)];
+ const [signal]=w.groupWarnings(shortLegacy,g,'durationrain',0,'risk',start-1);assert.equal(signal.minimumDurationProven,false);assert.match(signal.summary,/Mindestdauer von 12 h nicht belegt/);
+ const missing=p(2,255,[NaN,NaN,NaN],NaN);const separated=w.groupWarnings([shortLegacy[0],shortLegacy[1],missing,p(3,5,[8,8,8],96)],g,'durationrain',0,'risk',start-1);assert.equal(separated.length,2,'unknown interval is never bridged');
+ const inherited=p(1,5,[10,20,30],96);inherited.hourlyDecoded.durationrain[1].code=Uint8Array.of(254);const [ie]=w.groupWarnings([inherited],g,'durationrain',0,'risk',start-1);assert.equal(ie.stats.known,2);assert.match(ie.summary,/Gesamtsumme nicht vollständig verfügbar/);
+ const invalid=p(0,5,[8,8,8],96,6);const [bad]=w.groupWarnings([invalid],g,'durationrain',0,'risk',start-1);assert.equal(bad.minimumDurationProven,false);assert.doesNotMatch(bad.summary,/96 l\/m² in 6 h/);
+ const [varying]=w.groupWarnings([p(0,2,[2,2,2],30),p(1,5,[8,8,8],96)],g,'durationrain',0,'risk',start-1);assert.equal(varying.code,5);assert.equal(w.durationrainLevelInWindow(varying,start,start+10800,start-1),2);assert.equal(w.durationrainLevelInWindow(varying,start+10800,start+21600,start-1),5);assert.equal(w.durationrainLevelInWindow(e,start+6*3600,start+12*3600,start-1),0);
+ const outlook=w.groupWarnings([p(0,15,[8,8,8],96)],g,'durationrain',0,'risk',start-1,true);assert.equal(outlook[0].code,5);assert.equal(outlook[0].phases[0].category,'risk');
+ console.log('PASS durationrain contiguous risk episode, separate warning stages, rolling basis not double counted, minimum/unknown/254/outlook, map-window matching');
+}

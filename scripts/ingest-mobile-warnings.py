@@ -128,11 +128,53 @@ def frost_block(fields,end):
             np.where(precise,3-hit[::-1].argmax(axis=0),3).astype(np.uint8),
             np.fmax.reduce(values))
 
+def durationrain_windows(amounts, ends, step_hours):
+    """Evaluate exact, complete 12/24/48/72-hour rolling amounts per model.
+
+    Propagate the strongest supported window to the same wet episode only.
+    A single known dry hourly gap bounded by wet hours is allowed; missing
+    values and coarse three-hour dry blocks always split episodes. No
+    threshold extrapolation below 12h or above 72h. Basis is a single
+    qualifying window, not a sum of overlapping model cumulative values.
+    """
+    n=len(amounts);zero=np.zeros(N,np.uint8)
+    wet=[np.isfinite(a)&(a>=.1) for a in amounts];segment=list(wet)
+    if step_hours==1:
+        for i in range(1,n-1):
+            if ends[i]-ends[i-1]==3600 and ends[i+1]-ends[i]==3600:
+                segment[i]=wet[i]|(np.isfinite(amounts[i])&wet[i-1]&wet[i+1])
+    peak=[zero.copy() for _ in amounts];basis=[np.full(N,np.nan,np.float32) for _ in amounts];hours=[zero.copy() for _ in amounts]
+    for h in sorted(LONG_RAIN):
+        width=h//step_hours
+        if width>n:continue
+        total=np.zeros(N,np.float32);count=np.zeros(N,np.int16);left=0
+        for i,a in enumerate(amounts):
+            if i and ends[i]-ends[i-1]!=step_hours*3600:
+                total[:]=0;count[:]=0;left=i
+            ok=segment[i];total+=np.where(ok,a,0);count+=ok
+            if i-left>=width:
+                j=i-width;total-=np.where(segment[j],amounts[j],0);count-=segment[j]
+            if i-left+1<width:continue
+            complete=count==width
+            lev=levels(total,LONG_RAIN[h]);hit=complete&(lev>0)&(lev<255)&((lev>peak[i])|((lev==peak[i])&((h<hours[i])|((h==hours[i])&(total>basis[i])))))
+            peak[i][hit]=lev[hit];basis[i][hit]=total[hit];hours[i][hit]=h
+    # Bidirectional propagation, only across adjacent known wet/brief-gap
+    # slots. Choose one internally consistent window (tie: shorter duration).
+    for seq in (range(1,n),range(n-2,-1,-1)):
+        direction=1 if seq.step>0 else -1
+        for i in seq:
+            j=i-direction
+            if abs(ends[i]-ends[j])!=step_hours*3600:continue
+            hit=segment[i]&segment[j]&(peak[j]>0)&((peak[j]>peak[i])|((peak[j]==peak[i])&((hours[j]<hours[i])|((hours[j]==hours[i])&(basis[j]>basis[i])))))
+            peak[i][hit]=peak[j][hit];basis[i][hit]=basis[j][hit];hours[i][hit]=hours[j][hit]
+    return [(np.where(np.isfinite(a),l,255).astype(np.uint8),b,h) for a,l,b,h in zip(amounts,peak,basis,hours)]
+
 def prepare_events(model,ends):
     f=model['fields'];snow=[block_snow(f,e) for e in ends]
     rain=[liquid_amount(f,e) for e in ends]
     zero=np.zeros(N,np.uint8);three=np.full(N,3,np.uint8)
     snow_events=event_totals(snow,ends);rain_events=event_totals([(a,three,zero,three) for a in rain],ends)
+    long_windows=durationrain_windows(rain,ends,3)
     result=[]
     for i,e in enumerate(ends):
         a,d,start,finish=snow[i];sa,sh=snow_events[i];ra,rh=rain_events[i]
@@ -147,9 +189,8 @@ def prepare_events(model,ends):
                 snow_level=np.maximum(snow_level,np.where((b[0]>=.1)&(c[0]>=.1)&(b[3]==3)&(c[2]==0)&(peak<255),peak,0))
                 six=reference_level(rain[j]+rain[j+1],6,SHORT_RAIN)
                 short=np.where((rain[i]>=.1)&(rain[j]>=.1)&(rain[j+1]>=.1)&(six<255),np.maximum(np.where(short==255,0,short),six),short)
-        long=reference_level(ra,rh,LONG_RAIN)
-        long=np.where(np.isfinite(ra)&(rh>=12),long,np.where(np.isfinite(rain[i]),0,255)).astype(np.uint8)
-        result.append(dict(snow=np.where(np.isfinite(a)&(a>=.1),np.maximum(1,snow_level),np.where(np.isfinite(a),0,255)).astype(np.uint8),snowAmount=a,snowDuration=d,snowStart=start,snowEnd=finish,durationrain=long,rain=short,rainStau=stau_signal(f,e,ra,long)))
+        long,basis,basis_hours=long_windows[i]
+        result.append(dict(snow=np.where(np.isfinite(a)&(a>=.1),np.maximum(1,snow_level),np.where(np.isfinite(a),0,255)).astype(np.uint8),snowAmount=a,snowDuration=d,snowStart=start,snowEnd=finish,durationrain=long,durationrainBasis=basis,durationrainBasisHours=basis_hours,rain=short,rainStau=stau_signal(f,e,ra,long)))
     return result
 
 # Native hourly event analysis, independent from the 3-hour transport blocks.
@@ -172,10 +213,11 @@ def native_event_totals(amounts):
         out[i]=(np.where(wet,totals[i]+total-a,np.nan),np.where(wet,lengths[i]+length-1,0))
     return out
 
-def hourly_precip_levels(amounts,orogs,snow=False):
+def hourly_precip_levels(amounts,orogs,snow=False,with_basis=False):
     events=native_event_totals(amounts)
+    long_windows=durationrain_windows(amounts,[i*3600 for i in range(len(amounts))],1) if not snow else []
     out=[];long=[]
-    for a,h,(total,duration) in zip(amounts,orogs,events):
+    for i,(a,h,(total,duration)) in enumerate(zip(amounts,orogs,events)):
         wet=np.isfinite(a)&(a>=.1)
         if snow:
             level=snow_reference(total,duration,h)
@@ -183,10 +225,7 @@ def hourly_precip_levels(amounts,orogs,snow=False):
         else:
             level=reference_level(a,1,SHORT_RAIN)
             out.append(level)
-            sustained=reference_level(total,duration,LONG_RAIN)
-            # A prolonged event can be shorter than the first 12-hour reference.
-            # Six hours is a conservative minimum; do not extrapolate below it.
-            long.append(np.where(wet&(duration>=6),sustained,np.where(np.isfinite(a),0,255)).astype(np.uint8))
+            long.append(long_windows[i][0])
     # Local moving windows, not fixed clock blocks. Promote only the hours
     # inside the qualifying window, not an entire longer event.
     for width in ((3,6,12,24,48) if snow else (3,6)):
@@ -203,7 +242,7 @@ def hourly_precip_levels(amounts,orogs,snow=False):
             for j in range(i-width+1,i+1):
                 hit=complete&(amounts[j]>=.1)&(peak<255)&(out[j]<255)
                 out[j]=np.where(hit,np.maximum(out[j],peak),out[j]).astype(np.uint8)
-    return out,long
+    return (out,long,long_windows) if with_basis else (out,long)
 
 def prepare_hourly(model,ends):
     if not ends:return {}
@@ -213,7 +252,7 @@ def prepare_hourly(model,ends):
     terrain=next((f[(e,'orog')] for e in ends if (e,'orog') in f),np.full(N,np.nan,np.float32))
     orogs=[terrain]*len(times)
     snow=[hourly_snow(f,t) for t in times];rain=[hourly_liquid(f,t) for t in times]
-    sl,_=hourly_precip_levels(snow,orogs,True);rl,dl=hourly_precip_levels(rain,orogs)
+    sl,_=hourly_precip_levels(snow,orogs,True);rl,dl,dl_basis=hourly_precip_levels(rain,orogs,with_basis=True)
     result={};ice=ice_series(f,times,3600)
     for i,t in enumerate(times):
         temp=field_value(f,t,'temp2');gust=field_value(f,t,'gust')
@@ -223,7 +262,7 @@ def prepare_hourly(model,ends):
         result[t]={'frost':(frost_level(temp),temp),'snow':(sl[i],snow[i]),'rain':(rl[i],rain[i]),'durationrain':(dl[i],rain[i]),'wind':(wind,gust),
                    'freezing':(freezing_level(f,t),delta(f,t,'rainTotal',3600)),
                    'ice':(ice_level(f,t,3600,causes,episode=ice_evidence),causes.astype(np.float32)),
-                   'iceEpisode':ice_evidence if ice_evidence is not None and (ice_evidence[0]>=3).any() else None}
+                   'iceEpisode':ice_evidence if ice_evidence is not None and (ice_evidence[0]>=3).any() else None,'durationrainBasis':dl_basis[i]}
     return result
 
 def hourly_block(models,hourly,end,codes,pack):
@@ -266,6 +305,11 @@ def hourly_block(models,hourly,end,codes,pack):
             values=np.full(N,np.nan,np.float32);lo=np.full(N,np.inf,np.float32);hi=np.full(N,-np.inf,np.float32)
             for m,rows,ok in sorted(usable,key=lambda u:u[0]['step']):
                 a,v=rows[j];match=ok&(a>0)&(a<255)&np.isfinite(v)&(a>=chosen%10)
+                if k=='durationrain':
+                    match&=(a==chosen%10)
+                    lev,amount,hours=hourly_by_model[id(m)][times[j]]['durationrainBasis']
+                    valid=match&(a==chosen%10)&np.isfinite(amount)&(hours>=12)&~np.isfinite(lo)
+                    lo=np.where(valid,amount,lo);hi=np.where(valid,hours,hi)
                 if k=='snow':
                     lo=np.where(match,np.minimum(lo,v),lo);hi=np.where(match,np.maximum(hi,v),hi)
                     match=match&local_snow_metric(v,1,snow_terrain[id(m)],chosen)
@@ -288,7 +332,7 @@ def hourly_block(models,hourly,end,codes,pack):
             refined &= ~((parent_hit&~any_hit)&(coverage<2))
         if not refined.any():continue
         def num(a):return pack(np.where(np.isfinite(a)&(np.abs(a)<3276),np.rint(a*10),-32768).astype('<i2'))
-        metrics={'snow':('lo','hi'),'ice':('iceAmount','iceHours')}.get(k)
+        metrics={'snow':('lo','hi'),'ice':('iceAmount','iceHours'),'durationrain':('durationrainBasis','durationrainBasisHours')}.get(k)
         result[k]=[dict(code=pack(np.where(refined,a,254).astype(np.uint8)),value=num(np.where(refined,v,np.nan)),**({metrics[0]:num(np.where(refined,l,np.nan)),metrics[1]:num(np.where(refined,h,np.nan))} if metrics else {})) for a,v,l,h in blocks]
     return result
 
@@ -737,6 +781,7 @@ def build(now,models,ends,watch=False,hail=None,prepared=None,hourly=None,near_h
                 elif field=='gust':values=maximum_gust(f,end)
                 else:values=field_value(f,end,field)
                 valid=(row[hazard]>0)&(row[hazard]<255)&np.isfinite(values)&~np.isfinite(chosen)
+                if kind=='durationrain':valid&=row[hazard]==codes[kind]%10
                 if kind=='frost':
                     target=codes['frost']%10
                     valid&=row[hazard]==target
@@ -757,6 +802,15 @@ def build(now,models,ends,watch=False,hail=None,prepared=None,hourly=None,near_h
             match=(lev>=3)&(lev>=codes['ice']%10)&(row['ice']>=codes['ice']%10)&(codes['ice']%10>=3)&(codes['ice']<255)&np.isfinite(amount)&~np.isfinite(ice_amount)
             ice_amount[match]=amount[match];ice_hours[match]=hours[match]
         for key,values in [('iceAmount',ice_amount),('iceHours',ice_hours)]:
+            metrics[key]=pack(np.where(np.isfinite(values),np.rint(values*10),-32768).astype('<i2'))
+        # Qualifying duration-rain basis is separate from the per-slot amount.
+        # Never sum these repeated rolling windows in the client.
+        long_amount=np.full(N,np.nan,np.float32);long_hours=np.full(N,np.nan,np.float32)
+        for model,row in priority:
+            ev=prepared_by_model[id(model)];target=codes['durationrain']%10
+            match=(target>0)&(codes['durationrain']<255)&(row['durationrain']==target)&np.isfinite(ev['durationrainBasis'])&~np.isfinite(long_amount)
+            long_amount[match]=ev['durationrainBasis'][match];long_hours[match]=ev['durationrainBasisHours'][match]
+        for key,values in [('durationrainBasis',long_amount),('durationrainBasisHours',long_hours)]:
             metrics[key]=pack(np.where(np.isfinite(values),np.rint(values*10),-32768).astype('<i2'))
         metrics['rainStau']=pack((stau.astype('<i2')*10).astype('<i2'))
         metrics['frostMax']=pack(np.where(np.isfinite(frost_max),np.rint(frost_max*10),-32768).astype('<i2'))
