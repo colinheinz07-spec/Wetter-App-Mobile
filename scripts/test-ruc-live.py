@@ -73,6 +73,13 @@ with tempfile.TemporaryDirectory() as out:
     v=np.frombuffer(base64.b64decode(packet['fields']['temp2']),dtype='<i2')
     assert v[0] in [-10,30] and v[1]==30 and v[-1]==-32768
     assert packet['run']<packet['generated']
+    archived=m['build_analysis_map'](out,lon,lat,fields,run,gen,g,history_context=manifest)
+    with gzip.open(Path(out)/'history-source.json.gz','rt') as f: extra=json.load(f)
+    assert archived==packet and set(packet['fields'])=={'temp2','dew','wind','winddir','rh2'}
+    assert extra['grid']==packet['grid'] and extra['run']==packet['run'] and extra['generated']==packet['generated']
+    assert set(extra['fields'])=={'cloud','slp','gust'} and extra['gust']==gust
+    for value in extra['fields'].values():assert np.frombuffer(base64.b64decode(value),dtype='<i2')[-1]==-32768
+
     assert 'modelContext' not in manifest and 'modelContext' not in t1 and 'modelContext' not in packet
     changed=m['build_snapshot'](out,lon,lat,fields,run,gen,gust,np.array([800,1000,1400,2000]),context,native_uuid)
     new,_,_=unpack('7_50')

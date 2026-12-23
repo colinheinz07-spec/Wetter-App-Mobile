@@ -16,3 +16,17 @@ assert.equal(JSON.stringify(f.mapFiles('GFS')),JSON.stringify(['gfs']));
 const primaryPoint={...native,pointNative:true,hours:global};const fallbackPoint={...coarse,pointNative:true,hours:global};runs.push(fallbackPoint,primaryPoint);assert.equal(f.locationRuns('IFS',[])[0].grid.step,.1);runs[1]={...primaryPoint,run:older};assert.equal(f.locationRuns('IFS',[])[0].grid.step,.25);
 assert(f.putPointRun([],fallbackPoint));assert(f.putPointRun([],primaryPoint));assert.equal(pointModelCache.get('p').length,2);
 console.log('PASS: exact 0.25 fallback provenance/horizons, same-cycle upgrade, newer lower resolution, retained native point, unchanged GFS');
+
+const now=Date.now(),shortRun=new Date(now);shortRun.setUTCHours(shortRun.getUTCHours()<6?-6:shortRun.getUTCHours()<18?6:18,0,0,0);
+const sg=Array.from({length:16},(_,i)=>6*i),sr=Array.from({length:49},(_,i)=>3*i),sr90=sr.slice(0,31);
+const sm=(h,step,src)=>f.validateNativeMapManifest(meta(h,step,shortRun.toISOString(),src),'IFS',src);
+const sc=sm(sg,.25,'ifs-short-fallback'),scde=sm(sr,.25,'ifs-short-fallback-de'),scde90=sm(sr90,.25,'ifs-short-fallback-de');
+assert(f.ifsFallback(sc)&&f.ifsFallback(scde)&&f.ifsFallback(scde90));
+assert.throws(()=>sm(sr.slice(0,30),.25,'ifs-short-fallback-de'));
+assert.throws(()=>sm(sr.filter(x=>x!==30),.25,'ifs-short-fallback-de'));
+assert.throws(()=>sm(sg,.1,'ifs-short-fallback'));
+assert.throws(()=>f.validateNativeMapManifest(meta(sg,.25,new Date(shortRun.getTime()+60000).toISOString(),'ifs-short-fallback'),'IFS','ifs-short-fallback')); // invalid UTC cycle
+models.clear();models.set('ifs-short-fallback-de',scde);assert.equal(f.mapModelRuns('IFS',true)[0].grid.step,.25);
+models.set('ifs-short-de',sm(sr90,.1,'ifs-short-de'));assert.equal(f.mapModelRuns('IFS',true)[0].grid.step,.1);
+assert(f.mapModelRuns('IFS',true).some(d=>d.grid.step===.25&&d.hours.at(-1)===144));
+console.log('PASS: short fallback exact UTC cycle, contiguous 90–144h regional horizon, global 90h, native same-cycle priority');

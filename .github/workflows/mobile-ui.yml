@@ -25,6 +25,14 @@ on:
       - 'scripts/warning-event-spans.py'
       - 'scripts/test-warning-event-spans.py'
       - 'scripts/test-today-extremes.cjs'
+      - 'scripts/test-daypart-history.cjs'
+      - 'scripts/test-daypart-history-browser.cjs'
+      - 'scripts/ingest-ruc-live.py'
+      - 'scripts/archive-ruc-day.py'
+      - 'scripts/test-ruc-live.py'
+      - 'scripts/test-ruc-day-archive.py'
+      - 'scripts/test-ruc-history-git.py'
+      - '.github/workflows/mobile-live.yml'
       - 'scripts/test-closed-radar-sections.cjs'
       - 'scripts/test-weather-provenance-contract.cjs'
       - 'scripts/test-civil-time-format.cjs'
@@ -113,6 +121,8 @@ jobs:
         if: success() || failure()
       - run: node scripts/test-national-warnings.cjs
         if: success() || failure()
+      - run: node scripts/test-daypart-history.cjs
+        if: success() || failure()
       - run: node scripts/test-today-extremes.cjs
         if: success() || failure()
       - run: node scripts/test-closed-radar-sections.cjs
@@ -172,7 +182,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install numpy
+      - run: pip install numpy scipy
+      - name: Validate RUC historical producer before merge (no publication)
+        run: |
+          python scripts/test-ruc-live.py
+          python scripts/test-ruc-day-archive.py
+          python scripts/test-ruc-history-git.py
       - run: python scripts/test-mobile-warning-ingest.py
       - run: python scripts/test-warning-event-spans.py
   satellite-ingest:
@@ -241,6 +256,10 @@ jobs:
           node-version: '22'
       - run: npm install --no-save playwright
       - run: npx playwright install --with-deps ${{ matrix.engine }}
+      - name: Replay daypart history, model change, location/reload and civil midnight
+        run: node scripts/test-daypart-history-browser.cjs
+        env:
+          WEATHER_BROWSER: ${{ matrix.engine }}
       - run: node scripts/test-ifs-fallback-browser.cjs
         env:
           WEATHER_BROWSER: ${{ matrix.engine }}
