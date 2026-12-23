@@ -6,11 +6,11 @@ from urllib.error import HTTPError
 
 WORKER='wetter-warning-preview'
 ORIGIN='https://wetter-warning-preview.colinheinz07-f9f.workers.dev'
-PRIOR_PREFIX='55b622a5-6411-46c3-978d-008ec656b14d'
-PRIOR_UI_SOURCE='b64c25142cf1ef6acf4e7e9254658b14c3ca09b8'
+PRIOR_PREFIX='6359b332-ba83-49ac-aa75-be0ffdcf9506'
+PRIOR_UI_SOURCE='650de4f6e6358082bca93f6c3922c34bb4059cac'
 PRIOR_SOURCE='c5b617bd3e56c07bcf3eb6d1f618bcb909600c40'
-UI='650de4f6e6358082bca93f6c3922c34bb4059cac'
-UI_TREE='6240e62689dab628b0f4a34b02aeb200bab243f5'
+UI='0c56d2cefcfe1ad7057541c399e82b0b286c098f'
+UI_TREE='517008eb3304886d3df884f3e337012c554e681a'
 VERSION=re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
 CHANGED=('app.js','mobile-design.css','national-warnings.js','observations.js','satellite-timeline.js','weather-icons.js')
 LOCAL={'/'+('assets/'+name):'assets/'+name for name in CHANGED}
@@ -117,8 +117,8 @@ def live_data_ready():
 def verify_reviewed_tree():
     require(re.fullmatch('[a-f0-9]{40}',UI_TREE),'Tree pin is not a full SHA-1')
     require(run_git('rev-parse',UI+'^{tree}').decode().strip()==UI_TREE,'Reviewed UI tree not present')
-    require(run_git('diff','--name-only',PRIOR_UI_SOURCE,UI,'--','assets','index.html','manifest.webmanifest','warning-sw.js').decode().splitlines()==['assets/national-warnings.js'],
-            'Public UI scope differed from reviewed daypart detail change')
+    require(run_git('diff','--name-only',PRIOR_UI_SOURCE,UI,'--','assets','index.html','manifest.webmanifest','warning-sw.js').decode().splitlines()==['assets/app.js','assets/national-warnings.js','assets/observations.js','assets/weather-icons.js'],
+            'Public UI scope differed from reviewed meteorological repair')
     require(not run_git('diff','--name-only',UI,'HEAD','--','assets','index.html','manifest.webmanifest','warning-sw.js').strip(),'Main does not contain exactly the reviewed public UI (or newer change needs review)')
     html=run_git('show',UI+':index.html')
     render_html(html,{name:run_git('show',UI+':assets/'+name) for name in CHANGED})
@@ -201,7 +201,7 @@ def main():
              'assets':{'directory':'../../../public','run_worker_first':['/api/*']}}
         config=w/'wrangler.jsonc'
         config.write_text(json.dumps(cfg)); config.chmod(0o600)
-        result=subprocess.run([str(runtime/'.bin'/'wrangler'),'versions','upload','--config',str(config),'--message','Reviewed warning snapshot pin; unchanged Worker backend'],cwd=w,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=110)
+        result=subprocess.run([str(runtime/'.bin'/'wrangler'),'versions','upload','--config',str(config),'--message','Reviewed meteorology and station history; unchanged Worker backend'],cwd=w,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=110)
         if result.returncode:
             # Do not publish expanded Wrangler or provider logs, which may contain configuration.
             code=re.search(r'\[code:\s*(\d+)\]',result.stdout)
@@ -259,7 +259,7 @@ def selftest():
         try: verify_prior_assets(wrong)
         except RuntimeError: pass
         else: raise AssertionError('Changed baseline was accepted: '+name)
-    print('Release guard self-test passed: exact reviewed tree, one changed source asset, unchanged runtime (no network)')
+    print('Release guard self-test passed: exact reviewed tree, four changed source assets, unchanged runtime (no network)')
 
 if __name__=='__main__':
     try: selftest() if sys.argv[1:]==['--self-test'] else main()
