@@ -134,6 +134,16 @@ def render_html(html, changed):
     return html
 
 
+def verify_prior_assets(current):
+    # The published HTML contains rendered content-hash query parameters; unlike
+    # the six referenced JS/CSS files it must not be compared with raw Git bytes.
+    html=run_git('show',PRIOR_UI_SOURCE+':index.html')
+    assets={name:run_git('show',PRIOR_UI_SOURCE+':assets/'+name) for name in CHANGED}
+    require(sha(render_html(html,assets))==current['/'],'Public HTML is not the expected old build')
+    for name in CHANGED:
+        path='/assets/'+name
+        require(sha(assets[name])==current[path],'Public baseline asset differs: '+path)
+
 def main():
     key=os.environ.get('CLOUDFLARE_API_TOKEN','')
     account=os.environ.get('CLOUDFLARE_ACCOUNT_ID','')
@@ -161,8 +171,7 @@ def main():
     old=api('/versions/'+PRIOR)
     b,vars_=get_config(old)
     current={p:sha(public(p)) for p in (*LOCAL,*SAME,CONFIG)}
-    require(sha(render_html(run_git('show',PRIOR_UI_SOURCE+':index.html'),{name:run_git('show',PRIOR_UI_SOURCE+':assets/'+name) for name in CHANGED}))==current['/'],'Public HTML is not the expected old build')
-    for p,f in LOCAL.items(): require(sha(run_git('show',PRIOR_UI_SOURCE+':'+f))==current[p],'Public baseline asset differs: '+p)
+    verify_prior_assets(current)
     for p,f in SAME.items(): require(sha(run_git('show',UI+':'+f))==current[p],'Preserved asset differs: '+p)
     candidate=PRIOR
     stage_id=None
@@ -241,6 +250,15 @@ def selftest():
     else: raise AssertionError('Multiple live versions were accepted')
     assert len(LOCAL)==7 and len(SAME)==13 and all(p.startswith('/') for p in (*LOCAL,*NEW,*SAME,CONFIG))
     verify_reviewed_tree()
+    assets={name:run_git('show',PRIOR_UI_SOURCE+':assets/'+name) for name in CHANGED}
+    expected={'/assets/'+name:sha(content) for name,content in assets.items()}
+    expected['/']=sha(render_html(run_git('show',PRIOR_UI_SOURCE+':index.html'),assets))
+    verify_prior_assets(expected)
+    for name in expected:
+        wrong={**expected,name:'0'*64}
+        try: verify_prior_assets(wrong)
+        except RuntimeError: pass
+        else: raise AssertionError('Changed baseline was accepted: '+name)
     print('Release guard self-test passed: exact reviewed tree, two changed source assets, unchanged runtime (no network)')
 
 if __name__=='__main__':
