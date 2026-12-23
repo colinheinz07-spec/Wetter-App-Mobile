@@ -3650,13 +3650,16 @@ function periodWarningBadge(ws,compact=false){const w=ws.find(x=>x.state!=='risk
 const warningTime=(a,b)=>localTime(a,{weekday:'short',hour:'2-digit',minute:'2-digit'})+' – '+localTime(b,{weekday:'short',hour:'2-digit',minute:'2-digit'});
 function warningDisplayName(w){return globalThis.WeatherWarningSystem?.localHazardTitle?.(w.type,w.level,w.kind)??w.type;}
 function warningLine(w){
- const observed=w.state==='observed';
- const state=observed?'Aktuell beobachtet':w.state==='analysis'?'Modellgestützte Analyse':w.state==='risk'?(w.type==='Nebelpotenzial'?'Nebelpotenzial · nicht bestätigt':'Gefahrenpotenzial · nicht beobachtet'):'Warnprognose';
- const value=w.type==='Schneefall'&&w.range?'Möglicher Neuschnee: '+snowfallText(w.range):
-  w.type==='Schneefall'?'Schneefallsignal · Neuschneemenge unklar':
+ const observed=w.state==='observed',fog=['Nebel','Gefrierender Nebel','Nebelpotenzial'].includes(w.type),stationFog=fog&&w.models.includes('DWD SYNOP');
+ const state=observed?'Aktuell beobachtet':w.state==='analysis'?'Modellanalyse':w.state==='risk'?'Nicht bestätigt':'Prognose';
+ const value=fog?(Number.isFinite(w.value)?(stationFog?'Sicht an Messstation: ':'Modell-Sichtweite: ')+displayValue(w.value,w.unit)+' '+w.unit:'Keine gesicherte Sichtweite'):
+  w.type==='Schneefall'&&w.range?'Möglicher Neuschnee: '+snowfallText(w.range):
+  w.type==='Schneefall'?'Neuschneemenge unklar':
   Number.isFinite(w.value)?displayValue(w.value,w.unit)+' '+w.unit+(['Starkregen','Dauerregen'].includes(w.type)?' / '+w.period+' h · '+warningTime(w.peakStart,w.peakEnd):''):
-  observed?'Beobachtung':w.note?'Modellsignal':'Modell-Wettercode; Begleiterscheinungen nicht vollständig bewertbar';
- return '<div class="warning-window-row"><b style="color:'+warningColor(w.level)+'">'+(w.level>=2?ui('alert',16):'')+' '+warningDisplayName(w)+' · L'+w.level+' '+warningNames[w.level]+'</b><p>'+warningTime(w.start,w.end)+' · Ortszeit · '+state+'</p><p>'+value+' · '+w.models.join(' / ')+'</p>'+(w.note?'<p>'+w.note+'</p>':'')+(w.exceptionalCandidate?'<p>Außergewöhnlicher Modellwert · Level 5 erst nach zusätzlicher Bestätigung.</p>':'')+'</div>';
+  observed?'Beobachtung':w.note?'':'Begleiterscheinungen nicht vollständig bewertbar';
+ const cause=!fog&&w.note&&['Glättepotenzial','Glättegefahr'].includes(w.type)?w.note.split(/ · |;|\. /)[0]:'';
+ const detail=[w.models.join(' / '),w.note].filter(Boolean).map(x=>'<p>'+liveEscape(x)+'</p>').join('');
+ return '<div class="warning-window-row"><b style="color:'+warningColor(w.level)+'">'+(w.level>=2?ui('alert',16):'')+' '+warningDisplayName(w)+' · L'+w.level+' '+warningNames[w.level]+'</b><p>'+warningTime(w.start,w.end)+' · '+state+'</p>'+(value?'<p>'+value+'</p>':'')+(cause?'<p>'+liveEscape(cause)+'</p>':'')+(w.exceptionalCandidate?'<p>Level 5 erst nach zusätzlicher Bestätigung.</p>':'')+(detail?'<details class="hourly-info"><summary>Quellen und Details</summary>'+detail+'</details>':'')+'</div>';
 }
 function homeWarnings(ws){
  ws=ws.filter(w=>w.state!=='risk');if(!ws.length)return '';
@@ -3686,10 +3689,10 @@ function renderHomeRiskOutlook(days,ws,now){
  });
  node.innerHTML='<div class="section-head"><div><h2 id="home-risk-title">Wetterrisiken am Ort</h2><p>Heute und die nächsten zwei Tage</p></div></div>'+
   (rows.length?'<ul class="home-risk-days">'+rows.join('')+'</ul>':'<p class="small muted">Noch keine Risikodaten verfügbar.</p>')+
-  '<p class="small muted">Stufe = mögliche Stärke, keine Eintrittschance. Datenabdeckung je Gefahr unterschiedlich. Keine Entwarnung.</p><button class="btn" type="button" data-home-risk-open>Alle Warnhinweise ›</button>';
+  '<p class="small muted">Stufe = Stärke, nicht Wahrscheinlichkeit. Keine Entwarnung bei Datenlücken.</p><button class="btn" type="button" data-home-risk-open>Alle Warnhinweise ›</button>';
  node.querySelector('[data-home-risk-open]').onclick=()=>setPage('warnings');
 }
-function renderLocalWarnings(days=null,ws=null){refreshObservations();const point=homeLocationPoint(location),now=Date.now(),elevation=warningElevation(point);days??=forecastCalendarDays(point,now);ws??=localWarnings(days,now,elevation,point);const node=el('local-warning-list');node.innerHTML='<h2>Ortsbezogene Warnhinweise</h2><p></p><p class="small muted">'+(Number.isFinite(elevation)?'Grobe Geländehöhe: '+Math.round(elevation)+' m · Höhenstufe vorläufig.':'Geländehöhe unbekannt · niedrigere Windschwellen vorläufig.')+'</p><div class="window-list">'+(ws.length?ws.map(warningLine).join(''):'<p>Keine Schwellenüberschreitung in den verfügbaren Beobachtungs- und Modellwerten. Keine Entwarnung.</p>')+'</div><p class="small muted">Basisstufen: Frost, Hitze, Wind, Nebel, Stark-/Dauerregen, Gewitter- und Glättepotenzial sowie gefrierende Niederschläge. Veraltete Modellläufe werden nicht als aktive Warnung gewertet. Neuschnee, Eisansatz, Hagelgröße, Tornado, Verwehungen, Tauwetter, Hochwasser und Impact-Modifikatoren werden ohne validierte Eingangsdaten nicht automatisch eingestuft. Fehlende Werte bedeuten nicht Gefahrfreiheit.</p>';node.querySelector('p').textContent=location.name+' · Warnzeit und Risiken richten sich nach Datenlage und Gefahrenart · keine amtlichen Warnungen';}
+function renderLocalWarnings(days=null,ws=null){refreshObservations();const point=homeLocationPoint(location),now=Date.now(),elevation=warningElevation(point);days??=forecastCalendarDays(point,now);ws??=localWarnings(days,now,elevation,point);const node=el('local-warning-list');node.innerHTML='<h2>Ortsbezogene Warnhinweise</h2><p></p><div class="window-list">'+(ws.length?ws.map(warningLine).join(''):'<p>Keine Gefahr erkannt. Keine Entwarnung.</p>')+'</div><details class="hourly-info"><summary>Datengrundlage und Hinweise</summary><p class="small muted">'+(Number.isFinite(elevation)?'Grobe Geländehöhe: '+Math.round(elevation)+' m · Höhenstufe vorläufig.':'Geländehöhe unbekannt · niedrigere Windschwellen vorläufig.')+'</p><p class="small muted">Basisstufen: Frost, Hitze, Wind, Nebel, Stark-/Dauerregen, Gewitter- und Glättepotenzial sowie gefrierende Niederschläge. Veraltete Modellläufe werden nicht als aktive Warnung gewertet. Neuschnee, Eisansatz, Hagelgröße, Tornado, Verwehungen, Tauwetter, Hochwasser und Impact-Modifikatoren werden ohne validierte Eingangsdaten nicht automatisch eingestuft. Fehlende Werte bedeuten nicht Gefahrfreiheit.</p></details>';node.querySelector('p').textContent=location.name+' · Eigene, nicht amtliche Hinweise';}
 // Present precipitation detection and phase separately. Reflectivity/rate
 // alone cannot identify precipitation type at the ground.
 // Fog is a near-ground visibility phenomenon: a clear cloud field does not
@@ -3796,8 +3799,9 @@ function livePhaseWeather(f,radar,phase,point,now,live=null){
 // Keep the meteorological state and its evidence distinct. An uncertainty
 // note is not a class, and removing it from the headline cannot clear fog.
 function currentWeatherDisplay(state){
- if(state?.fogRisk&&!state.skyWithFogRisk)return {...state,icon:null,condition:'Wetterzustand nicht bestätigt',evidence:'Nebel möglich · nicht bestätigt'};
+ if(state?.fogRisk&&!state.skyWithFogRisk)return {...state,icon:null,condition:'Nebel möglich',evidence:'Nicht bestätigt'};
  if(state?.uncertainSky)return {...state,icon:null,condition:'Wetterzustand nicht bestätigt'};
+ if(state?.skyWithFogRisk&&state.evidence)return {...state,condition:state.baseCondition??state.condition,evidence:state.evidence.replace('Nebel möglich · nicht bestätigt','Nebel möglich')};
  return state?.baseCondition?{...state,condition:state.baseCondition}:state;
 }
 function liveEscape(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
