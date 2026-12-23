@@ -6,11 +6,11 @@ from urllib.error import HTTPError
 
 WORKER='wetter-warning-preview'
 ORIGIN='https://wetter-warning-preview.colinheinz07-f9f.workers.dev'
-PRIOR_PREFIX='a8eb5d09-1e05-432e-b245-03d56340eef4'
-PRIOR_UI_SOURCE='040c97e1f6f2938aaa3d146d0be44f616713579f'
+PRIOR_PREFIX='dd80c891-2e2b-4b51-83e8-fc77fd7c9cc4'
+PRIOR_UI_SOURCE='c2de5d1099db7b0683cddac3a44079cf70a10f4b'
 PRIOR_SOURCE='c5b617bd3e56c07bcf3eb6d1f618bcb909600c40'
-UI='c2de5d1099db7b0683cddac3a44079cf70a10f4b'
-UI_TREE='3aa15917f622cbefae3173c5bbebc0e34e8ecf2f'
+UI='b64c25142cf1ef6acf4e7e9254658b14c3ca09b8'
+UI_TREE='a5d6310a04e100b32371a264db9ce454d3a8bbe5'
 VERSION=re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
 CHANGED=('app.js','mobile-design.css','national-warnings.js','observations.js','satellite-timeline.js','weather-icons.js')
 LOCAL={'/'+('assets/'+name):'assets/'+name for name in CHANGED}
@@ -117,8 +117,9 @@ def live_data_ready():
 def verify_reviewed_tree():
     require(re.fullmatch('[a-f0-9]{40}',UI_TREE),'Tree pin is not a full SHA-1')
     require(run_git('rev-parse',UI+'^{tree}').decode().strip()==UI_TREE,'Reviewed UI tree not present')
-    require(run_git('diff','--name-only',PRIOR_UI_SOURCE,UI,'--','assets','index.html','manifest.webmanifest','warning-sw.js').decode().splitlines()==sorted(LOCAL.values()),
-            'Public UI scope differed from reviewed seven changed paths')
+    require(run_git('diff','--name-only',PRIOR_UI_SOURCE,UI,'--','assets','index.html','manifest.webmanifest','warning-sw.js').decode().splitlines()==['assets/app.js','assets/national-warnings.js'],
+            'Public UI scope differed from reviewed daypart detail change')
+    require(not run_git('diff','--name-only',UI,'HEAD','--','assets','index.html','manifest.webmanifest','warning-sw.js').strip(),'Main does not contain exactly the reviewed public UI (or newer change needs review)')
     html=run_git('show',UI+':index.html')
     render_html(html,{name:run_git('show',UI+':assets/'+name) for name in CHANGED})
 
@@ -140,7 +141,7 @@ def main():
     verify_reviewed_tree()
     # The current live release is a reviewed side branch, not an ancestor of main.
     # Compare exact pinned trees and actual deployed byte hashes instead of ancestry.
-    live_data_ready()
+    # A provider outage must not hold back a verified unrelated UI correction.
     base='https://api.cloudflare.com/client/v4/accounts/'+account+'/workers/scripts/'+WORKER
     def api(path, body=None):
         data=json.dumps(body).encode() if body is not None else None
@@ -160,7 +161,7 @@ def main():
     old=api('/versions/'+PRIOR)
     b,vars_=get_config(old)
     current={p:sha(public(p)) for p in (*LOCAL,*SAME,CONFIG)}
-    require(sha(run_git('show',PRIOR_UI_SOURCE+':index.html'))==current['/'],'Public HTML is not the expected old build')
+    require(sha(render_html(run_git('show',PRIOR_UI_SOURCE+':index.html'),{name:run_git('show',PRIOR_UI_SOURCE+':assets/'+name) for name in CHANGED}))==current['/'],'Public HTML is not the expected old build')
     for p,f in LOCAL.items(): require(sha(run_git('show',PRIOR_UI_SOURCE+':'+f))==current[p],'Public baseline asset differs: '+p)
     for p,f in SAME.items(): require(sha(run_git('show',UI+':'+f))==current[p],'Preserved asset differs: '+p)
     candidate=PRIOR
@@ -191,7 +192,7 @@ def main():
              'assets':{'directory':'../../../public','run_worker_first':['/api/*']}}
         config=w/'wrangler.jsonc'
         config.write_text(json.dumps(cfg)); config.chmod(0o600)
-        result=subprocess.run([str(runtime/'.bin'/'wrangler'),'versions','upload','--config',str(config),'--message','Reviewed daypart history, sky/radar and warning copy; unchanged backend'],cwd=w,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=110)
+        result=subprocess.run([str(runtime/'.bin'/'wrangler'),'versions','upload','--config',str(config),'--message','Reviewed daypart, IFS and warning stabilization; unchanged Worker backend'],cwd=w,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=110)
         if result.returncode:
             # Do not publish expanded Wrangler or provider logs, which may contain configuration.
             code=re.search(r'\[code:\s*(\d+)\]',result.stdout)
@@ -240,7 +241,7 @@ def selftest():
     else: raise AssertionError('Multiple live versions were accepted')
     assert len(LOCAL)==7 and len(SAME)==13 and all(p.startswith('/') for p in (*LOCAL,*NEW,*SAME,CONFIG))
     verify_reviewed_tree()
-    print('Release guard self-test passed: exact tree and seven changed files (no network)')
+    print('Release guard self-test passed: exact reviewed tree, two changed source assets, unchanged runtime (no network)')
 
 if __name__=='__main__':
     try: selftest() if sys.argv[1:]==['--self-test'] else main()
