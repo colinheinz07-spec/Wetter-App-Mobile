@@ -17,12 +17,13 @@ function detail(x,y){const grid={...g,west:g.west+x*64*g.step,south:g.south+y*64
  return {schema:1,generated:t,mode:'risk',grid,models:[],periods:Array.from({length:17},(_,i)=>({start:start+i*10800,end:start+(i+1)*10800,layers:l,metrics:{frost:packet(values,2)},frostThresholdVersion:2,warningVersion:3,metricVersion:2}))};
 }
 (async()=>{await new Promise(r=>server.listen(0,'127.0.0.1',r));const url='http://127.0.0.1:'+server.address().port;const browser=await browserType.launch({headless:true});try{
- const page=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:2}),errors=[];let overviewRequests=0,detailRequests=0;
+ const page=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:2}),errors=[];let overviewRequests=0,detailRequests=0,pointerRequests=0;const pin="a".repeat(40);
  page.on('pageerror',e=>errors.push(e.message));page.on('crash',()=>errors.push('renderer crashed'));
  const gz=zlib.gzipSync(JSON.stringify(overview)),cors={'Access-Control-Allow-Origin':'*'};
  await page.route('**/*',async route=>{const u=route.request().url();if(u.startsWith(url+'/'))return route.continue();
-  if(u.includes('national-risks.json.gz')){overviewRequests++;return route.fulfill({body:gz,contentType:'application/octet-stream',headers:cors})}
-  const m=u.match(/details\/risk-(\d+)-(\d+)\.json\.gz/);if(m){detailRequests++;return route.fulfill({body:zlib.gzipSync(JSON.stringify(detail(+m[1],+m[2]))),contentType:'application/octet-stream',headers:cors})}
+  if(u.includes('publication.json')){pointerRequests++;return route.fulfill({body:JSON.stringify({schema:1,snapshot:pin,generated:t}),contentType:'application/json',headers:cors})}
+  if(u.includes('national-risks.json.gz')){assert.ok(u.includes('/'+pin+'/'),'overview request uses immutable publication');overviewRequests++;return route.fulfill({body:gz,contentType:'application/octet-stream',headers:cors})}
+  const m=u.match(/details\/risk-(\d+)-(\d+)\.json\.gz/);if(m){assert.ok(u.includes('/'+pin+'/'),'detail request uses same immutable publication');detailRequests++;return route.fulfill({body:zlib.gzipSync(JSON.stringify(detail(+m[1],+m[2]))),contentType:'application/octet-stream',headers:cors})}
   return route.abort()
  });
  await page.goto(url+'/index.html');await page.waitForSelector('#page-weather.active');assert.equal(overviewRequests,0);
@@ -38,6 +39,6 @@ function detail(x,y){const grid={...g,west:g.west+x*64*g.step,south:g.south+y*64
   await page.waitForFunction(()=>document.querySelector('#page-weather').classList.contains('active')&&!document.querySelector('#nw-canvas').children.length);
   assert.deepEqual(errors,[]);
  }
- assert.ok(overviewRequests>=3);assert.ok(detailRequests>=3);
+ assert.ok(overviewRequests>=3);assert.ok(detailRequests>=3);assert.ok(pointerRequests>=1);
  console.log('PASS '+engine+': compressed national overview, exact local detail, complex warning masks, repeated navigation and cleanup');
  }finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>server.close());
