@@ -790,12 +790,12 @@ function draw(t,stationFreezing){
  if(updateMarkup(canvas,out))applyViewport();
 }
 let localDetail=null,localDetailKey='',localDetailTask=null,localDetailError=false,localDetailRetryAt=0;
-function detailKey(d,n){const size=d.tileSize,x=n%d.grid.nx,y=Math.floor(n/d.grid.nx);return [d.generated,longRiskWindow()?'watch':'risk',Math.floor(x/size),Math.floor(y/size)].join('/')}
+function detailKey(d,n){const size=d.tileSize,x=n%d.grid.nx,y=Math.floor(n/d.grid.nx);return [d.generated,longRiskWindow()?'watch':'risk',Math.floor(x/size),Math.floor(y/size),d.snapshot||'legacy'].join('/')}
 function requestLocalDetail(d,n){
  const key=detailKey(d,n);if(localDetailKey===key&&(localDetail||localDetailTask||localDetailError&&now()<localDetailRetryAt))return;
  localDetail=null;localDetailKey=key;localDetailError=false;localDetailRetryAt=0;
- const [generation,mode,x,y]=key.split('/'),size=d.tileSize,g=d.grid;
- const task=fetchData('mobile-warning-data','details/'+mode+'-'+x+'-'+y+'.json.gz',MOBILE_ROOT).then(tile=>{
+ const [generation,mode,x,y,snapshot]=key.split('/'),size=d.tileSize,g=d.grid;
+ const task=fetchData(snapshot==='legacy'?'mobile-warning-data':snapshot,'details/'+mode+'-'+x+'-'+y+'.json.gz',MOBILE_ROOT).then(tile=>{
   const tg=tile?.grid,expectedX=+x*size,expectedY=+y*size;
   if(tile.schema!==1||tile.generated!==+generation||tile.mode!==mode||!tg||tg.step!==g.step||Math.abs(tg.west-(g.west+expectedX*g.step))>1e-7||Math.abs(tg.south-(g.south+expectedY*g.step))>1e-7||tg.nx!==Math.min(size,g.nx-expectedX)||tg.ny!==Math.min(size,g.ny-expectedY)||!Array.isArray(tile.periods)||tile.periods.length>25||!tile.periods.every(p=>Number.isFinite(p.start)&&p.end-p.start===10800))throw Error('warning detail mismatch');
   if(localDetailKey!==key||localDetailTask!==task)return;decodeRisk(tile);localDetail=tile;
@@ -880,6 +880,23 @@ async function fetchData(branch,file,root=ROOT){
  finally{await input.cancel().catch(()=>{});}
  }finally{clearTimeout(timer)}
 }
+let warningPublication=null,warningPublicationAt=0,warningPublicationTask=null;
+async function readWarningPublication(force=false){
+ if(warningPublicationTask)return warningPublicationTask;
+ if(!force&&now()-warningPublicationAt<60)return warningPublication;
+ warningPublicationAt=now();
+ warningPublicationTask=fetchData('mobile-warning-data','publication.json',MOBILE_ROOT).then(p=>{
+  if(p?.schema!==1||!/^([a-f0-9]{40})$/.test(p.snapshot)||!Number.isInteger(p.generated)||!fresh(p,5400)||p.generated>now()+300)throw Error('invalid warning publication');
+  if(!warningPublication||p.generated>=warningPublication.generated)warningPublication=p;
+  return warningPublication;
+ }).catch(()=>{warningPublication=null;return null;}).finally(()=>warningPublicationTask=null);
+ return warningPublicationTask;
+}
+async function fetchMobileWarning(file,force=false){
+ const p=await readWarningPublication(force);
+ if(p){try{const d=await fetchData(p.snapshot,file,MOBILE_ROOT);if(d.generated!==p.generated)throw Error('warning snapshot generation mismatch');return {...d,snapshot:p.snapshot};}catch(e){if(!force){const newer=await readWarningPublication(true);if(newer&&newer.snapshot!==p.snapshot){const d=await fetchData(newer.snapshot,file,MOBILE_ROOT);if(d.generated!==newer.generated)throw Error('warning snapshot generation mismatch');return {...d,snapshot:newer.snapshot};}}throw e;}}
+ return fetchData('mobile-warning-data',file,MOBILE_ROOT);
+}
 let watchRequest=null,lastWatchCheck=0;
 function decodeRisk(d){
  const size=d.grid.nx*d.grid.ny;
@@ -909,14 +926,14 @@ function requireFreshWarningPacket(d,watch=false,t=now()){
 async function refreshWatch(force=false){
  if(watchRequest)return watchRequest;if(!force&&now()-lastWatchCheck<300)return;
  lastWatchCheck=now();
- watchRequest=fetchData('mobile-warning-data','national-watches.json.gz',MOBILE_ROOT).then(d=>{
+ watchRequest=fetchMobileWarning('national-watches.json.gz',force).then(d=>{
   requireFreshWarningPacket(d,true);
   if(!force&&typeof MutationObserver==='function'&&!page.classList.contains('active'))return;if(watchRisk&&watchRisk.generated>=d.generated){errorWatch=false;return}
   decodeRisk(d);
   watchRisk=d;areaCache.clear();errorWatch=false;
  }).catch(()=>{errorWatch=true}).finally(()=>{watchRequest=null;if(longRiskWindow()&&(force||page.classList.contains('active')||typeof MutationObserver==='undefined'))render()});return watchRequest;
 }
-async function refresh(force=false){render();if(request)return request;if(!force&&now()-last<60)return;last=now();const forecast=async()=>{if(!force&&riskData(now())&&now()-lastRiskCheck<300)return;lastRiskCheck=now();let d;try{d=requireFreshWarningPacket(await fetchData('mobile-warning-data','national-risks.json.gz',MOBILE_ROOT))}catch{d=requireFreshWarningPacket(await fetchData('national-risks-data','national-risks.json.gz'))}
+async function refresh(force=false){render();if(request)return request;if(!force&&now()-last<60)return;last=now();const forecast=async()=>{if(!force&&riskData(now())&&now()-lastRiskCheck<300)return;lastRiskCheck=now();let d;try{d=requireFreshWarningPacket(await fetchMobileWarning('national-risks.json.gz',force))}catch{d=requireFreshWarningPacket(await fetchData('national-risks-data','national-risks.json.gz'))}
  if(!force&&typeof MutationObserver==='function'&&!page.classList.contains('active'))return;errorR=false;
  // Caches for the rolling branches and fallback are independent. Treat a
  // newer generation as authoritative; use resolution only to break a tie.
@@ -938,7 +955,7 @@ async function refreshPoint(p){
  if(!p||!p.every(Number.isFinite))return;const key=pointTileKey(p);if(!key)return;
  const t=now();if(key===homeTileKey&&(homeTileRequest||t-homeTileChecked<300))return homeTileRequest;
  homeTileKey=key;homeTileChecked=t;const [x,y]=key.split('-').map(Number);
- const task=fetchData('mobile-warning-data','details/risk-'+key+'.json.gz',MOBILE_ROOT).then(d=>{
+ const task=fetchMobileWarning('details/risk-'+key+'.json.gz').then(d=>{
   const g=d?.grid;if(homeTileKey!==key||!fresh(d,5400)||d.mode!=='risk'||!g||g.step!==.02||Math.abs(g.west-(5.5+x*64*.02))>1e-7||Math.abs(g.south-(47+y*64*.02))>1e-7||g.nx!==Math.min(64,481-x*64)||g.ny!==Math.min(64,411-y*64)||!Array.isArray(d.periods)||d.periods.length>17||!d.periods.every(p=>Number.isFinite(p.start)&&p.end-p.start===10800&&Object.keys(TYPES).every(k=>OPTIONAL.includes(k)&&p.layers?.[k]===undefined||packedShape(p.layers?.[k],1,g.nx*g.ny))))throw Error('invalid point warning tile');
   if(fresh(homeTile,5400)&&homeTile.generated>=d.generated&&homeTile.grid?.west===g.west&&homeTile.grid?.south===g.south)return;decodeRisk(d);homeTile=d;globalThis.WEATHER_APP_CONTEXT?.refreshHomeWarnings?.();
  }).catch(()=>{if(homeTileKey===key&&!fresh(homeTile,5400))homeTile=null;}).finally(()=>{if(homeTileRequest===task)homeTileRequest=null;});homeTileRequest=task;return task;

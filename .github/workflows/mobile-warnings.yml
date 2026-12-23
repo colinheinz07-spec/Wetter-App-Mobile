@@ -30,7 +30,7 @@ jobs:
             git fetch --depth=1 origin "$previous"
             test "$(git log -1 --format=%s "$previous")" = 'Generated mobile warning snapshot'
             git ls-tree -r --name-only "$previous" | while IFS= read -r file; do
-              case "$file" in national-risks.json.gz|national-watches.json.gz|details/risk-*.json.gz|details/watch-*.json.gz) ;; *) exit 1 ;; esac
+              case "$file" in national-risks.json.gz|national-watches.json.gz|details/risk-*.json.gz|details/watch-*.json.gz|publication.json) ;; *) exit 1 ;; esac
             done
           fi
           export GIT_INDEX_FILE="$RUNNER_TEMP/mobile-warning-index"
@@ -41,6 +41,22 @@ jobs:
             git update-index --add --cacheinfo "100644,$blob,$relative"
           done < <(find "$RUNNER_TEMP/warning-snapshot" -type f -name '*.json.gz' -print0)
           tree=$(git write-tree)
-          commit=$(git commit-tree "$tree" -m 'Generated mobile warning snapshot')
+          snapshot=$(git commit-tree "$tree" -m 'Generated immutable warning data')
+          # A small pointer is published in the same atomic ref update; the
+          # snapshot is its parent, so the exact overview and tiles are reachable.
+          SNAPSHOT="$snapshot" SNAPSHOT_DIR="$RUNNER_TEMP/warning-snapshot" python - <<'PYTHON'
+          import os, json, gzip, pathlib, re
+          root=pathlib.Path(os.environ['SNAPSHOT_DIR']); sha=os.environ['SNAPSHOT']
+          assert re.fullmatch('[0-9a-f]{40}',sha)
+          def generation(name):
+              with gzip.open(root/name,'rt') as f: return json.load(f)['generated']
+          risk=generation('national-risks.json.gz'); watch=generation('national-watches.json.gz')
+          assert type(risk) is int and risk>0 and risk==watch
+          (root/'publication.json').write_text(json.dumps({'schema':1,'snapshot':sha,'generated':risk},separators=(',',':')))
+          PYTHON
+          pointer=$(git hash-object -w "$RUNNER_TEMP/warning-snapshot/publication.json")
+          git update-index --add --cacheinfo "100644,$pointer,publication.json"
+          publication_tree=$(git write-tree)
+          commit=$(git commit-tree "$publication_tree" -p "$snapshot" -m 'Generated mobile warning snapshot')
           git push --force-with-lease="$ref:$previous" origin "$commit:$ref"
 

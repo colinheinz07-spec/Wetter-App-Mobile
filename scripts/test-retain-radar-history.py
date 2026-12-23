@@ -30,3 +30,41 @@ if len(sys.argv)>1:
     assert restored==rows
     print('Real packet: removed and restored',r['product'],r['start'],r['end'],'all',len(restored),'exact intervals byte-identical')
 print('PASS exact observed intervals, no overlap, RW priority, newer valid same-time frame, corruption rejects')
+
+# Exercise the producer's publication boundary with validated synthetic frames;
+# no remote source, no real publication, no fake observations in production.
+import tempfile,os
+now=int(dt.datetime.now(dt.timezone.utc).timestamp());end=now//300*300;hour=end//3600*3600
+if end==hour:hour-=3600
+old=frame(hour-3600,3600,'RW',42);new=frame(end-300,300,'RY',12)
+m.listing=lambda p,n:{hour:'failed-old'} if p=='rw' else {end:'fresh'}
+def read(url):
+    if url=='failed-old':raise OSError('injected closed RW download failure')
+    return b'fresh'
+m.read=read;m.decode=lambda b,p,e:new
+cwd=os.getcwd();previous_env=os.environ.get('RADAR_PREVIOUS_FILE')
+try:
+    with tempfile.TemporaryDirectory() as td:
+        os.chdir(td);dest=Path('data/radar-history.json.gz');os.environ['RADAR_PREVIOUS_FILE']=str(Path(td,'prior.gz'))
+        try:m.main()
+        except RuntimeError as err:assert 'reconciliation failed' in str(err)
+        else:raise AssertionError('unsafe publication')
+        assert not dest.exists();print('PASS double-failure: no output')
+        Path(os.environ['RADAR_PREVIOUS_FILE']).write_bytes(packet([old],now=now))
+        m.main();d=json.loads(gzip.decompress(dest.read_bytes()));assert d['intervals']==[old,new];print('PASS pinned prior closes source gap')
+        dest.unlink();m.listing=lambda p,n:{} if p=='rw' else {end:'fresh'}
+        m.main();d=json.loads(gzip.decompress(dest.read_bytes()));assert d['intervals']==[old,new];print('PASS shorter inventory retains prior')
+        # Expired trusted predecessor must not prevent recovery after a long outage.
+        dest.unlink();stale=frame(hour-29*3600,3600,'RW',42)
+        Path(os.environ['RADAR_PREVIOUS_FILE']).write_bytes(packet([stale],now=hour-28*3600))
+        m.main();d=json.loads(gzip.decompress(dest.read_bytes()));assert d['intervals']==[new];print('PASS old trusted predecessor ages out, recent real observation can publish')
+finally:
+    os.chdir(cwd)
+    if previous_env is None:os.environ.pop('RADAR_PREVIOUS_FILE',None)
+    else:os.environ['RADAR_PREVIOUS_FILE']=previous_env
+n=m.GRID['nx'];missing=m.GRID['missing'];encode=lambda pairs:base64.b64encode(np.array(pairs,dtype='<i2').tobytes()).decode()
+prior={**old,'rows':list(old['rows'])};prior['rows'][0]=encode([[n,42]])
+newcopy={**old,'rows':list(old['rows'])};newcopy['rows'][0]=encode([[1,missing],[n-1,12]])
+r=m.preserve_known_cells(newcopy,prior);a=np.frombuffer(base64.b64decode(r['rows'][0]),dtype='<i2').reshape(-1,2)
+assert a.tolist()==[[1,42],[n-1,12]]
+print('PASS valid earlier cell only restores missing same-time/same-product value')

@@ -223,7 +223,7 @@ assert.doesNotMatch(el('national-warning').innerHTML,/id="nw-list"/);
  tap('[data-warning-kind]',{warningLon:'8',warningLat:'50'});assert.match(el('#nw-detail').innerHTML,/Möglichkeit/);
  handlers.get('tab-active:click')();assert.equal(el('#nw-popup').hidden,true);
  tap('[data-storm-id]',{stormId:'test'});cells=[];await handlers.get('#nw-refresh:click')();assert.doesNotMatch(canvas.innerHTML,/data-storm-id="test"/);assert.doesNotMatch(el('#nw-detail').innerHTML,/42 km\/h/);
- assert.equal(urls.length,5);assert.ok(urls.every(url=>!url.includes('official')&&!url.includes('Warnungen_Gemeinden')));
+ assert.equal(urls.filter(u=>!u.includes('publication.json')).length,5);assert.equal(urls.filter(u=>u.includes('publication.json')).length,2,'two bounded pointer checks, no extra data requests');assert.ok(urls.every(url=>!url.includes('official')&&!url.includes('Warnungen_Gemeinden')));
  console.log('PASS: warning map, zoom, tap-only detail, close, forecast markers, automatic storm removal and no official API');
 })().catch(e=>{console.error(e);process.exitCode=1});
 

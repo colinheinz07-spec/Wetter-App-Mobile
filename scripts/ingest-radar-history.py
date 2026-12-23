@@ -11,6 +11,7 @@ import datetime as dt
 import gzip
 import io
 import json
+import os
 from pathlib import Path
 import re
 import urllib.request
@@ -29,17 +30,21 @@ def read(url):
 def read_previous():
     # Bound both compressed and decompressed data; no indefinite retry.
     cap=32*1024*1024
-    with urllib.request.urlopen(urllib.request.Request(PREVIOUS,headers={'User-Agent':'WetterApp/1.0'}),timeout=10) as r:
-        blob=r.read(cap+1)
+    prior=os.environ.get('RADAR_PREVIOUS_FILE')
+    if prior:
+        with open(prior,'rb') as r:blob=r.read(cap+1)
+    else:
+        with urllib.request.urlopen(urllib.request.Request(PREVIOUS,headers={'User-Agent':'WetterApp/1.0'}),timeout=10) as r:
+            blob=r.read(cap+1)
     if len(blob)>cap: raise ValueError('previous compressed history too large')
     return blob
 
-def validated_previous(blob,now):
+def validated_previous(blob,now,allow_expired=False):
     cap=96*1024*1024
     with gzip.GzipFile(fileobj=io.BytesIO(blob)) as f:raw=f.read(cap+1)
     if len(raw)>cap:raise ValueError('previous history too large')
     d=json.loads(raw)
-    if not (d.get('schema')==1 and d.get('product')=='RADOLAN-observed-history' and d.get('grid')==GRID and type(d.get('generated')) is int and now-27*3600<=d['generated']<=now):raise ValueError('previous history metadata')
+    if not (d.get('schema')==1 and d.get('product')=='RADOLAN-observed-history' and d.get('grid')==GRID and type(d.get('generated')) is int and 0<d['generated']<=now and (allow_expired or d['generated']>=now-27*3600)):raise ValueError('previous history metadata')
     intervals=d.get('intervals')
     if not isinstance(intervals,list) or len(intervals)>324:raise ValueError('previous interval count')
     last=-1
@@ -54,11 +59,37 @@ def validated_previous(blob,now):
         last=e
     return intervals
 
+def preserve_known_cells(new,old):
+    # Same product and identical valid interval only: no numerical blending.
+    # A missing pixel in a newer copy must not erase a valid earlier observation.
+    result=[]
+    missing=GRID['missing']
+    for current,prior in zip(new['rows'],old['rows']):
+        if current==prior:
+            result.append(current);continue
+        cur=np.frombuffer(base64.b64decode(current),dtype='<i2').reshape(-1,2)
+        if not np.any(cur[:,1]==missing):
+            result.append(current);continue
+        prev=np.frombuffer(base64.b64decode(prior),dtype='<i2').reshape(-1,2)
+        if np.all(prev[:,1]==missing):
+            result.append(current);continue
+        a=np.repeat(cur[:,1],cur[:,0]);b=np.repeat(prev[:,1],prev[:,0])
+        restore=(a==missing)&(b!=missing)
+        if not np.any(restore):
+            result.append(current);continue
+        a[restore]=b[restore]
+        edges=np.r_[0,np.flatnonzero(a[1:]!=a[:-1])+1,len(a)]
+        runs=np.empty((len(edges)-1,2),dtype='<i2');runs[:,0]=np.diff(edges);runs[:,1]=a[edges[:-1]]
+        result.append(base64.b64encode(runs.tobytes()).decode('ascii'))
+    return {**new,'rows':result}
+
 def retain_intervals(fresh,previous,start,end):
     # Fresh data replace identical previous intervals; gauge-adjusted RW
     # prevails over overlapping RY. Never invent or sum overlapping amounts.
     lookup={(r['start'],r['end'],r['product']):r for r in previous}
-    lookup.update({(r['start'],r['end'],r['product']):r for r in fresh})
+    for r in fresh:
+        key=(r['start'],r['end'],r['product'])
+        lookup[key]=preserve_known_cells(r,lookup[key]) if key in lookup else r
     out=[];cursor=start
     while cursor<end:
         r=lookup.get((cursor,cursor+3600,'RW')) if cursor%3600==0 and cursor+3600<=end else None
@@ -130,14 +161,16 @@ def main():
     with cf.ThreadPoolExecutor(max_workers=5) as pool:rows=[r for r in pool.map(get,jobs) if r]
     if not rows:raise RuntimeError('No newly validated radar history; keep previous publication')
     through=max(r['end'] for r in rows)
-    # Fetch prior snapshot only if a requested download failed or observed
-    # history has an internal gap. Delayed latest scans do not trigger this.
-    if len(rows)<len(jobs) or sum(r['end']-r['start'] for r in rows)<through-start:
+    # Preserve the last valid history, without substituting timestamps or
+    # accumulating duplicate product intervals. Older records age out naturally.
+    # Reconcile the pinned predecessor even if listings omit previously available scans.
+    if os.environ.get('RADAR_PREVIOUS_FILE') or len(rows)<len(jobs) or sum(r['end']-r['start'] for r in rows)<through-start:
         try:
-            previous=validated_previous(read_previous(),now)
+            previous=validated_previous(read_previous(),now,allow_expired=bool(os.environ.get('RADAR_PREVIOUS_FILE')))
             rows=retain_intervals(rows,previous,start,end)
             print('Retained exact previously validated radar intervals',len(rows),flush=True)
-        except Exception as e:print('Previous radar snapshot unavailable',str(e)[:100],flush=True)
+        except Exception as e:
+            raise RuntimeError('Radar history reconciliation failed; preserve previous publication') from e
     if not rows or rows[-1]['end']<now-3600:raise RuntimeError('No recent radar history')
     data=dict(schema=1,product='RADOLAN-observed-history',generated=now,grid=GRID,intervals=rows)
     path=Path('data/radar-history.json.gz');path.parent.mkdir(exist_ok=True)

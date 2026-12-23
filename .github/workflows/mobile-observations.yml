@@ -43,6 +43,17 @@ jobs:
         run: pip install numpy netCDF4
       - if: matrix.branch == 'mobile-satellite-cloud'
         run: python scripts/test-satellite-cloud.py
+      - name: Pin previous radar snapshot for reconciliation and publication lease
+        if: matrix.branch == 'mobile-radar-history'
+        run: |
+          previous=$(git ls-remote --heads origin refs/heads/mobile-radar-history | cut -f1)
+          test -n "$previous"
+          git fetch --depth=1 origin "$previous"
+          test "$(git ls-tree -r --name-only "$previous")" = radar-history.json.gz
+          test "$(git log -1 --format=%s "$previous")" = 'Generated mobile-radar-history snapshot'
+          git show "$previous:radar-history.json.gz" > "$RUNNER_TEMP/radar-previous.json.gz"
+          echo "RADAR_PREVIOUS_SHA=$previous" >> "$GITHUB_ENV"
+          echo "RADAR_PREVIOUS_FILE=$RUNNER_TEMP/radar-previous.json.gz" >> "$GITHUB_ENV"
       - run: python scripts/${{ matrix.script }}
       - name: Publish validated independent snapshot
         env:
@@ -53,9 +64,14 @@ jobs:
           git config user.email 'github-actions[bot]@users.noreply.github.com'
           ref="refs/heads/$BRANCH"
           subject="Generated $BRANCH snapshot"
-          previous=$(git ls-remote --heads origin "$ref" | cut -f1)
+          if test "$BRANCH" = mobile-radar-history; then
+            previous="$RADAR_PREVIOUS_SHA"
+            test -n "$previous"
+          else
+            previous=$(git ls-remote --heads origin "$ref" | cut -f1)
+          fi
           if test -n "$previous"; then
-            git fetch --depth=1 origin "$previous"
+            git cat-file -e "$previous^{commit}" 2>/dev/null || git fetch --depth=1 origin "$previous"
             test "$(git ls-tree -r --name-only "$previous")" = "$PACKET"
             test "$(git log -1 --format=%s "$previous")" = "$subject"
           fi
