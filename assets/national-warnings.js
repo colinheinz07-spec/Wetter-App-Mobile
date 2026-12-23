@@ -949,6 +949,14 @@ function pointWarnings(p,at=Date.now()){
  const t=Math.floor(at/1000),d=homeTile;if(!d||homeTileKey!==pointTileKey(p)||!fresh(d,5400,t))return null;const n=cellsForPoint(d.grid,p);if(n<0)return null;
  const out=[];for(const [kind,type] of Object.entries(TYPES))for(const state of ['active','upcoming'])for(const e of groupWarnings(d.periods,d.grid,kind,n,state,t,false,kind==='wind'||kind==='storm')){
   out.push({kind,type,level:modelLevel(e.code),start:e.start*1000,end:e.end*1000,peakStart:e.start*1000,peakEnd:e.end*1000,value:NaN,unit:'',period:(e.end-e.start)/3600,models:['Regionale Warnanalyse'],note:e.summary,state:'forecast',range:null,exceptionalCandidate:false,...(e.severityPhases?{severityPhases:e.severityPhases.map(p=>({start:p.start*1000,end:p.end*1000,level:p.level}))}:{})});
+ }
+ // The local overview must consume the same authoritative Dauerregen risks
+ // as the map. Retain the meteorological episode and its individual risk
+ // intervals, but do not promote any risk interval to a forecast warning.
+ for(const e of groupWarnings(d.periods,d.grid,'durationrain',n,'risk',t,false)){
+  const riskIntervals=(e.riskIntervals||[]).filter(p=>p.end>t).map(p=>({start:p.start*1000,end:p.end*1000,level:p.level}));
+  if(!riskIntervals.length)continue;
+  out.push({kind:'durationrain',type:TYPES.durationrain,level:modelLevel(e.code),start:e.start*1000,end:e.end*1000,peakStart:e.start*1000,peakEnd:e.end*1000,value:NaN,unit:'',period:(e.end-e.start)/3600,models:['Regionale Warnanalyse'],note:e.summary,state:'risk',range:null,exceptionalCandidate:false,regionalEpisode:true,minimumDurationProven:e.minimumDurationProven,riskIntervals});
  }return out;
 }
 async function refreshPoint(p){
