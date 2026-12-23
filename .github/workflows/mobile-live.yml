@@ -7,7 +7,7 @@ on:
     - cron: '3,8,13,18,23,28,33,38,43,48,53,58 * * * *'
   push:
     branches: [main]
-    paths: ['scripts/ingest-ruc-live.py','scripts/ingest-ruc-hail.py','scripts/test-ruc-live.py','.github/workflows/mobile-live.yml']
+    paths: ['scripts/archive-ruc-day.py','scripts/test-ruc-day-archive.py','scripts/test-ruc-history-git.py','scripts/ingest-ruc-live.py','scripts/ingest-ruc-hail.py','scripts/test-ruc-live.py','.github/workflows/mobile-live.yml']
 permissions:
   contents: write
 concurrency:
@@ -61,3 +61,49 @@ jobs:
           git -C "$dir" push --force-with-lease="$ref:$old" origin "HEAD:$ref"
           printf '%s\n' '### RUC: published a new model analysis' "Published (UTC): $(date -u +%FT%TZ)" >> "$GITHUB_STEP_SUMMARY"
           python -c 'import json,sys; d=json.load(open(sys.argv[1])); print("Model valid time (UTC):", d["run"]); print("Packet generation time (UTC):", d["generated"])' "$dir/index.json" >> "$GITHUB_STEP_SUMMARY"
+      - name: Retain verified historical RUC point tiles
+        timeout-minutes: 4
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          live="$RUNNER_TEMP/ruc-live"
+          map="$live/analysis-map.json.gz"
+          # On a no-new-analysis tick, recover the last published +0 snapshot
+          # if its history index is behind. No full download when current.
+          if [ -s "$live/index.json" ]; then
+            valid=$(python -c 'import datetime,json,sys; print(int(datetime.datetime.fromisoformat(json.load(open(sys.argv[1]))["run"]).timestamp()))' "$live/index.json")
+          elif git -C "$live" rev-parse --verify FETCH_HEAD >/dev/null 2>&1; then
+            valid=$(git -C "$live" show FETCH_HEAD:index.json | python -c 'import datetime,json,sys; print(int(datetime.datetime.fromisoformat(json.load(sys.stdin)["run"]).timestamp()))')
+          else exit 0; fi
+          indexed=$(curl -fsS --max-time 10 "https://raw.githubusercontent.com/${{ github.repository }}/mobile-live-history/index.json?t=$(date +%s)" | python -c 'import json,sys; print(json.load(sys.stdin)["valid"])' || true)
+          if [ "$indexed" = "$valid" ]; then exit 0; fi
+          gh auth setup-git
+          dir="$RUNNER_TEMP/ruc-history"
+          mkdir -p "$dir"
+          git -C "$dir" init
+          git -C "$dir" remote add origin "https://github.com/${{ github.repository }}.git"
+          ref="refs/heads/mobile-live-history"
+          old=$(git -C "$dir" ls-remote origin "$ref" | cut -f1)
+          if [ -n "$old" ]; then
+            git -C "$dir" fetch --depth=1 --filter=blob:none origin "$ref"
+            test "$(git -C "$dir" show -s --format=%s FETCH_HEAD)" = 'Generated RUC point history'
+            test "$(git -C "$dir" show -s --format=%ae FETCH_HEAD)" = '41898282+github-actions[bot]@users.noreply.github.com'
+            test -z "$(git -C "$dir" cat-file -p FETCH_HEAD | sed -n '/^parent /p')"
+            git -C "$dir" read-tree FETCH_HEAD
+            git -C "$dir" show FETCH_HEAD:index.json > "$dir/previous-index.json"
+          fi
+          if [ -s "$map" ]; then cp "$map" "$dir/analysis-map.json.gz"; else git -C "$live" show FETCH_HEAD:analysis-map.json.gz > "$dir/analysis-map.json.gz"; fi
+          if [ -s "$live/history-source.json.gz" ]; then cp "$live/history-source.json.gz" "$dir/";
+          elif [ ! -s "$map" ] && git -C "$live" rev-parse --verify FETCH_HEAD >/dev/null 2>&1 && [ -n "$(git -C "$live" ls-tree FETCH_HEAD history-source.json.gz)" ]; then git -C "$live" show FETCH_HEAD:history-source.json.gz > "$dir/history-source.json.gz"; fi
+          python scripts/archive-ruc-day.py "$dir"
+          if [ ! -s "$dir/index.json" ]; then exit 0; fi
+          # Expired names are validated by the archive script and removed
+          # from the Git index without fetching retained immutable blobs.
+          if [ -s "$dir/expired.txt" ]; then git -C "$dir" update-index --force-remove --stdin < "$dir/expired.txt"; fi
+          git -C "$dir" config user.name 'github-actions[bot]'
+          git -C "$dir" config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git -C "$dir" add -- index.json
+          for f in "$dir"/history-[0-9]*-*-*.json.gz; do git -C "$dir" update-index --add --cacheinfo 100644,"$(git -C "$dir" hash-object -w "$f")","$(basename "$f")"; done
+          git -C "$dir" commit -m 'Generated RUC point history'
+          git -C "$dir" push --force-with-lease="$ref:$old" origin "HEAD:$ref"

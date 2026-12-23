@@ -133,6 +133,9 @@ function atOrBefore(kind,time,maxAge){
  }
  return null;
 }
+// Read-only consumer for the day summary: never starts a download or
+// touches the map's bounded request/cache budget.
+function cachedWithin(kind,start,end){return [...archiveCache.entries()].flatMap(([key,entry])=>{const [source,stamp]=key.split('/'),time=Number(stamp)*1000;return source===kind&&entry?.value&&time>=start&&time<end?[{time,value:entry.value}]:[];}).sort((a,b)=>a.time-b.time);}
 function latest(minimumTime){
  loadSatelliteIndex();
  const stamp=archiveIndex?.frames.at(-1);
@@ -174,5 +177,5 @@ function pendingNear(kind,time,maxAge){
  }
  return false;
 }
-return {file:archiveFile,atOrBefore,latest,latestRadar,cancelObsolete,pendingNear,pending(kind,time){return archiveIndexPending||Boolean(archiveCache.get(kind+'/'+time/1000)?.pending)},get bounds(){return archiveIndex?.bounds||[1,44,19,58]}};
+return {file:archiveFile,atOrBefore,cachedWithin,latest,latestRadar,cancelObsolete,pendingNear,pending(kind,time){return archiveIndexPending||Boolean(archiveCache.get(kind+'/'+time/1000)?.pending)},get bounds(){return archiveIndex?.bounds||[1,44,19,58]}};
 }
