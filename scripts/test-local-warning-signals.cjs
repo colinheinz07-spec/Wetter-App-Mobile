@@ -108,7 +108,8 @@ const presentation=vm.createContext({
  warningNames:['','L1','L2','L3','L4','L5'],snowfallText:r=>r.join('–')+' cm',
  warningTime:(a,b)=>a+'–'+b,displayValue:String,
 });
-vm.runInContext(source.slice(renderStart,renderEnd),presentation);
+const escapeStart=source.indexOf('function liveEscape('),escapeEnd=source.indexOf('function liveKind(',escapeStart);
+vm.runInContext(source.slice(escapeStart,escapeEnd)+source.slice(renderStart,renderEnd),presentation);
 const oneEvent=presentation.warningLine(first),incompatible=presentation.warningLine(second);
 assert.match(oneEvent,/Möglicher Neuschnee: 11–19 cm/);
 assert.match(oneEvent,/gesamte angegebene Zeitfenster/);
@@ -116,3 +117,14 @@ assert.doesNotMatch(oneEvent,/Restzeitfenster|6–9 cm|5–10 cm/);
 assert.match(incompatible,/Neuschneemenge unklar/);
 assert.doesNotMatch(incompatible,/17–20 cm|4–10 cm/);
 console.log('PASS: merged warning shows unrounded accumulated bounds, never a stale phase quantity; incompatible runs remain unquantified');
+
+const fogObserved=presentation.warningLine({type:'Nebel',state:'observed',level:2,start:now,end:now+hour,unit:'m',models:['DWD SYNOP'],note:'Sicht gemessen <Station>',value:100});
+assert.match(fogObserved,/Aktuell beobachtet/);
+assert.match(fogObserved,/Sicht an Messstation: 100 m/);
+assert.match(fogObserved,/<details[^>]*><summary>Quellen und Details<\/summary><p>DWD SYNOP<\/p><p>Sicht gemessen &lt;Station&gt;<\/p>/);
+assert.doesNotMatch(fogObserved.split('<details')[0],/DWD SYNOP|Modell-Sichtweite/);
+const fogModeled=presentation.warningLine({type:'Nebel',state:'forecast',level:2,start:now,end:now+hour,unit:'m',models:['ICON-D2'],value:100});
+assert.match(fogModeled,/Prognose/);assert.match(fogModeled,/Modell-Sichtweite: 100 m/);assert.doesNotMatch(fogModeled,/Sicht an Messstation|Aktuell beobachtet/);
+const fogPotential=presentation.warningLine({type:'Nebelpotenzial',state:'risk',level:1,start:now,end:now+hour,unit:'m',models:['ICON-D2-RUC'],value:NaN});
+assert.match(fogPotential,/Nicht bestätigt/);assert.match(fogPotential,/Keine gesicherte Sichtweite/);assert.doesNotMatch(fogPotential,/NaN|0 m|Aktuell beobachtet/);
+console.log('PASS: fog observations, potential and modeled visibility correctly labeled; source details collapsed and escaped.');
