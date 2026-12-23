@@ -128,11 +128,53 @@ def frost_block(fields,end):
             np.where(precise,3-hit[::-1].argmax(axis=0),3).astype(np.uint8),
             np.fmax.reduce(values))
 
+def durationrain_windows(amounts, ends, step_hours):
+    """Evaluate exact, complete 12/24/48/72-hour rolling amounts per model.
+
+    Propagate the strongest supported window to the same wet episode only.
+    A single known dry hourly gap bounded by wet hours is allowed; missing
+    values and coarse three-hour dry blocks always split episodes. No
+    threshold extrapolation below 12h or above 72h. Basis is a single
+    qualifying window, not a sum of overlapping model cumulative values.
+    """
+    n=len(amounts);zero=np.zeros(N,np.uint8)
+    wet=[np.isfinite(a)&(a>=.1) for a in amounts];segment=list(wet)
+    if step_hours==1:
+        for i in range(1,n-1):
+            if ends[i]-ends[i-1]==3600 and ends[i+1]-ends[i]==3600:
+                segment[i]=wet[i]|(np.isfinite(amounts[i])&wet[i-1]&wet[i+1])
+    peak=[zero.copy() for _ in amounts];basis=[np.full(N,np.nan,np.float32) for _ in amounts];hours=[zero.copy() for _ in amounts]
+    for h in sorted(LONG_RAIN):
+        width=h//step_hours
+        if width>n:continue
+        total=np.zeros(N,np.float32);count=np.zeros(N,np.int16);left=0
+        for i,a in enumerate(amounts):
+            if i and ends[i]-ends[i-1]!=step_hours*3600:
+                total[:]=0;count[:]=0;left=i
+            ok=segment[i];total+=np.where(ok,a,0);count+=ok
+            if i-left>=width:
+                j=i-width;total-=np.where(segment[j],amounts[j],0);count-=segment[j]
+            if i-left+1<width:continue
+            complete=count==width
+            lev=levels(total,LONG_RAIN[h]);hit=complete&(lev>0)&(lev<255)&((lev>peak[i])|((lev==peak[i])&((h<hours[i])|((h==hours[i])&(total>basis[i])))))
+            peak[i][hit]=lev[hit];basis[i][hit]=total[hit];hours[i][hit]=h
+    # Bidirectional propagation, only across adjacent known wet/brief-gap
+    # slots. Choose one internally consistent window (tie: shorter duration).
+    for seq in (range(1,n),range(n-2,-1,-1)):
+        direction=1 if seq.step>0 else -1
+        for i in seq:
+            j=i-direction
+            if abs(ends[i]-ends[j])!=step_hours*3600:continue
+            hit=segment[i]&segment[j]&(peak[j]>0)&((peak[j]>peak[i])|((peak[j]==peak[i])&((hours[j]<hours[i])|((hours[j]==hours[i])&(basis[j]>basis[i])))))
+            peak[i][hit]=peak[j][hit];basis[i][hit]=basis[j][hit];hours[i][hit]=hours[j][hit]
+    return [(np.where(np.isfinite(a),l,255).astype(np.uint8),b,h) for a,l,b,h in zip(amounts,peak,basis,hours)]
+
 def prepare_events(model,ends):
     f=model['fields'];snow=[block_snow(f,e) for e in ends]
     rain=[liquid_amount(f,e) for e in ends]
     zero=np.zeros(N,np.uint8);three=np.full(N,3,np.uint8)
     snow_events=event_totals(snow,ends);rain_events=event_totals([(a,three,zero,three) for a in rain],ends)
+    long_windows=durationrain_windows(rain,ends,3)
     result=[]
     for i,e in enumerate(ends):
         a,d,start,finish=snow[i];sa,sh=snow_events[i];ra,rh=rain_events[i]
@@ -147,9 +189,8 @@ def prepare_events(model,ends):
                 snow_level=np.maximum(snow_level,np.where((b[0]>=.1)&(c[0]>=.1)&(b[3]==3)&(c[2]==0)&(peak<255),peak,0))
                 six=reference_level(rain[j]+rain[j+1],6,SHORT_RAIN)
                 short=np.where((rain[i]>=.1)&(rain[j]>=.1)&(rain[j+1]>=.1)&(six<255),np.maximum(np.where(short==255,0,short),six),short)
-        long=reference_level(ra,rh,LONG_RAIN)
-        long=np.where(np.isfinite(ra)&(rh>=12),long,np.where(np.isfinite(rain[i]),0,255)).astype(np.uint8)
-        result.append(dict(snow=np.where(np.isfinite(a)&(a>=.1),np.maximum(1,snow_level),np.where(np.isfinite(a),0,255)).astype(np.uint8),snowAmount=a,snowDuration=d,snowStart=start,snowEnd=finish,durationrain=long,rain=short,rainStau=stau_signal(f,e,ra,long)))
+        long,basis,basis_hours=long_windows[i]
+        result.append(dict(snow=np.where(np.isfinite(a)&(a>=.1),np.maximum(1,snow_level),np.where(np.isfinite(a),0,255)).astype(np.uint8),snowAmount=a,snowDuration=d,snowStart=start,snowEnd=finish,durationrain=long,durationrainBasis=basis,durationrainBasisHours=basis_hours,rain=short,rainStau=stau_signal(f,e,ra,long)))
     return result
 
 # Native hourly event analysis, independent from the 3-hour transport blocks.
@@ -172,10 +213,11 @@ def native_event_totals(amounts):
         out[i]=(np.where(wet,totals[i]+total-a,np.nan),np.where(wet,lengths[i]+length-1,0))
     return out
 
-def hourly_precip_levels(amounts,orogs,snow=False):
+def hourly_precip_levels(amounts,orogs,snow=False,with_basis=False):
     events=native_event_totals(amounts)
+    long_windows=durationrain_windows(amounts,[i*3600 for i in range(len(amounts))],1) if not snow else []
     out=[];long=[]
-    for a,h,(total,duration) in zip(amounts,orogs,events):
+    for i,(a,h,(total,duration)) in enumerate(zip(amounts,orogs,events)):
         wet=np.isfinite(a)&(a>=.1)
         if snow:
             level=snow_reference(total,duration,h)
@@ -183,10 +225,7 @@ def hourly_precip_levels(amounts,orogs,snow=False):
         else:
             level=reference_level(a,1,SHORT_RAIN)
             out.append(level)
-            sustained=reference_level(total,duration,LONG_RAIN)
-            # A prolonged event can be shorter than the first 12-hour reference.
-            # Six hours is a conservative minimum; do not extrapolate below it.
-            long.append(np.where(wet&(duration>=6),sustained,np.where(np.isfinite(a),0,255)).astype(np.uint8))
+            long.append(long_windows[i][0])
     # Local moving windows, not fixed clock blocks. Promote only the hours
     # inside the qualifying window, not an entire longer event.
     for width in ((3,6,12,24,48) if snow else (3,6)):
@@ -203,7 +242,7 @@ def hourly_precip_levels(amounts,orogs,snow=False):
             for j in range(i-width+1,i+1):
                 hit=complete&(amounts[j]>=.1)&(peak<255)&(out[j]<255)
                 out[j]=np.where(hit,np.maximum(out[j],peak),out[j]).astype(np.uint8)
-    return out,long
+    return (out,long,long_windows) if with_basis else (out,long)
 
 def prepare_hourly(model,ends):
     if not ends:return {}
@@ -213,7 +252,7 @@ def prepare_hourly(model,ends):
     terrain=next((f[(e,'orog')] for e in ends if (e,'orog') in f),np.full(N,np.nan,np.float32))
     orogs=[terrain]*len(times)
     snow=[hourly_snow(f,t) for t in times];rain=[hourly_liquid(f,t) for t in times]
-    sl,_=hourly_precip_levels(snow,orogs,True);rl,dl=hourly_precip_levels(rain,orogs)
+    sl,_=hourly_precip_levels(snow,orogs,True);rl,dl,dl_basis=hourly_precip_levels(rain,orogs,with_basis=True)
     result={};ice=ice_series(f,times,3600)
     for i,t in enumerate(times):
         temp=field_value(f,t,'temp2');gust=field_value(f,t,'gust')
@@ -223,7 +262,7 @@ def prepare_hourly(model,ends):
         result[t]={'frost':(frost_level(temp),temp),'snow':(sl[i],snow[i]),'rain':(rl[i],rain[i]),'durationrain':(dl[i],rain[i]),'wind':(wind,gust),
                    'freezing':(freezing_level(f,t),delta(f,t,'rainTotal',3600)),
                    'ice':(ice_level(f,t,3600,causes,episode=ice_evidence),causes.astype(np.float32)),
-                   'iceEpisode':ice_evidence if ice_evidence is not None and (ice_evidence[0]>=3).any() else None}
+                   'iceEpisode':ice_evidence if ice_evidence is not None and (ice_evidence[0]>=3).any() else None,'durationrainBasis':dl_basis[i]}
     return result
 
 def hourly_block(models,hourly,end,codes,pack):
@@ -266,6 +305,11 @@ def hourly_block(models,hourly,end,codes,pack):
             values=np.full(N,np.nan,np.float32);lo=np.full(N,np.inf,np.float32);hi=np.full(N,-np.inf,np.float32)
             for m,rows,ok in sorted(usable,key=lambda u:u[0]['step']):
                 a,v=rows[j];match=ok&(a>0)&(a<255)&np.isfinite(v)&(a>=chosen%10)
+                if k=='durationrain':
+                    match&=(a==chosen%10)
+                    lev,amount,hours=hourly_by_model[id(m)][times[j]]['durationrainBasis']
+                    valid=match&(a==chosen%10)&np.isfinite(amount)&(hours>=12)&~np.isfinite(lo)
+                    lo=np.where(valid,amount,lo);hi=np.where(valid,hours,hi)
                 if k=='snow':
                     lo=np.where(match,np.minimum(lo,v),lo);hi=np.where(match,np.maximum(hi,v),hi)
                     match=match&local_snow_metric(v,1,snow_terrain[id(m)],chosen)
@@ -288,7 +332,7 @@ def hourly_block(models,hourly,end,codes,pack):
             refined &= ~((parent_hit&~any_hit)&(coverage<2))
         if not refined.any():continue
         def num(a):return pack(np.where(np.isfinite(a)&(np.abs(a)<3276),np.rint(a*10),-32768).astype('<i2'))
-        metrics={'snow':('lo','hi'),'ice':('iceAmount','iceHours')}.get(k)
+        metrics={'snow':('lo','hi'),'ice':('iceAmount','iceHours'),'durationrain':('durationrainBasis','durationrainBasisHours')}.get(k)
         result[k]=[dict(code=pack(np.where(refined,a,254).astype(np.uint8)),value=num(np.where(refined,v,np.nan)),**({metrics[0]:num(np.where(refined,l,np.nan)),metrics[1]:num(np.where(refined,h,np.nan))} if metrics else {})) for a,v,l,h in blocks]
     return result
 
@@ -328,6 +372,21 @@ def grid_indices(g):
 def model_handoff_log(model,state,**facts):
     print('warning-model-handoff',json.dumps(dict(model=model,state=state,**facts),separators=(',',':')),flush=True)
 
+def ifs_short_hours(hours):
+    return isinstance(hours,list) and 31<=len(hours)<=49 and hours==list(range(0,3*len(hours),3))
+
+def valid_ifs_short_manifest(m,branch,now,max_age):
+    try:
+        cycle=dt.datetime.fromisoformat(m['run'].replace('Z','+00:00'));generated=dt.datetime.fromisoformat(m['generated'].replace('Z','+00:00'))
+        if cycle.utcoffset()!=dt.timedelta(0) or generated.utcoffset()!=dt.timedelta(0) or cycle.microsecond:return False
+        run=int(cycle.timestamp());built=generated.timestamp()
+        step=.25 if branch=='ifs-short-fallback-de' else .1
+        return (m['schema']==2 and m['model']=='IFS' and abs(m['grid']['step']-step)<1e-8
+                and 0<=now-run<=max_age*3600 and run<=built<=now+300 and cycle.hour in (6,18) and cycle.minute==0 and cycle.second==0
+                and ifs_short_hours(m['hours']) and (branch!='ifs-short-fallback-de' or
+                    m.get('sourceProduct')==branch and m.get('sourceResolutionDegrees')==.25))
+    except (KeyError,ValueError,TypeError,OverflowError):return False
+
 def load_model(name,branch,max_age,now,ends,require_complete=False):
     root=ROOT+branch+'/'
     try:
@@ -344,6 +403,11 @@ def load_model(name,branch,max_age,now,ends,require_complete=False):
     if not valid_manifest or now-run>max_age*3600:
         model_handoff_log(name,'model_stale' if valid_manifest else 'manifest_invalid',run=run,ageSeconds=now-run,limitSeconds=max_age*3600)
         raise ValueError('stale or invalid run')
+    # A fallback is a different original-resolution product, never a renamed native raster.
+    if branch=='ifs-fallback-de' and (name!='IFS' or m.get('sourceProduct')!=branch or m.get('sourceResolutionDegrees')!=.25 or abs(g['step']-.25)>1e-8 or m['hours']!=list(range(0,145,3))+list(range(150,361,6))):
+        raise ValueError('invalid IFS 0.25 degree fallback provenance/horizon')
+    if branch=='ifs-short-fallback-de' and not valid_ifs_short_manifest(m,branch,now,max_age):
+        raise ValueError('invalid IFS short 0.25 degree fallback provenance/horizon')
     idx,valid=grid_indices(g); targets=set(ends)|{e-shift for e in ends for shift in (10800,21600,32400,43200)}
     hourly_rain={e-shift for e in ends if e<=now+48*3600 for shift in (3600,7200)}
     hours={h for h in m['hours'] if run+h*3600 in targets|hourly_rain}
@@ -632,7 +696,12 @@ def build(now,models,ends,watch=False,hail=None,prepared=None,hourly=None,near_h
             if np.isfinite(terrain).all():break
     terrain_packed=pack(np.where(np.isfinite(terrain),np.clip(np.rint(terrain),-32767,32767),-32768).astype('<i2'))
     coarse_ice=[ice_series(m['fields'],ends,10800) for m in models]
+    all_models,all_prepared,all_hourly,all_ice=models,prepared,hourly,coarse_ice
+    used_ifs={}
     for ei,end in enumerate(ends):
+        indices=warning_model_indices(all_models,end)
+        models=[all_models[i] for i in indices];prepared=[all_prepared[i] for i in indices];coarse_ice=[all_ice[i] for i in indices]
+        hourly=[all_hourly[i] for i in indices] if all_hourly else []
         rows=[analyze(m['fields'],end) for m in models]
         for mi,row in enumerate(rows):
             ev=prepared[mi][ei]
@@ -712,6 +781,7 @@ def build(now,models,ends,watch=False,hail=None,prepared=None,hourly=None,near_h
                 elif field=='gust':values=maximum_gust(f,end)
                 else:values=field_value(f,end,field)
                 valid=(row[hazard]>0)&(row[hazard]<255)&np.isfinite(values)&~np.isfinite(chosen)
+                if kind=='durationrain':valid&=row[hazard]==codes[kind]%10
                 if kind=='frost':
                     target=codes['frost']%10
                     valid&=row[hazard]==target
@@ -732,6 +802,15 @@ def build(now,models,ends,watch=False,hail=None,prepared=None,hourly=None,near_h
             match=(lev>=3)&(lev>=codes['ice']%10)&(row['ice']>=codes['ice']%10)&(codes['ice']%10>=3)&(codes['ice']<255)&np.isfinite(amount)&~np.isfinite(ice_amount)
             ice_amount[match]=amount[match];ice_hours[match]=hours[match]
         for key,values in [('iceAmount',ice_amount),('iceHours',ice_hours)]:
+            metrics[key]=pack(np.where(np.isfinite(values),np.rint(values*10),-32768).astype('<i2'))
+        # Qualifying duration-rain basis is separate from the per-slot amount.
+        # Never sum these repeated rolling windows in the client.
+        long_amount=np.full(N,np.nan,np.float32);long_hours=np.full(N,np.nan,np.float32)
+        for model,row in priority:
+            ev=prepared_by_model[id(model)];target=codes['durationrain']%10
+            match=(target>0)&(codes['durationrain']<255)&(row['durationrain']==target)&np.isfinite(ev['durationrainBasis'])&~np.isfinite(long_amount)
+            long_amount[match]=ev['durationrainBasis'][match];long_hours[match]=ev['durationrainBasisHours'][match]
+        for key,values in [('durationrainBasis',long_amount),('durationrainBasisHours',long_hours)]:
             metrics[key]=pack(np.where(np.isfinite(values),np.rint(values*10),-32768).astype('<i2'))
         metrics['rainStau']=pack((stau.astype('<i2')*10).astype('<i2'))
         metrics['frostMax']=pack(np.where(np.isfinite(frost_max),np.rint(frost_max*10),-32768).astype('<i2'))
@@ -755,9 +834,16 @@ def build(now,models,ends,watch=False,hail=None,prepared=None,hourly=None,near_h
             packed=np.where(np.isfinite(values)&(values>=0)&(values<3276),np.rint(values*10),-32768).astype('<i2')
             metrics[key]=pack(packed)
         refinement=hourly_block(models,hourly,end,codes,pack) if hourly and not watch else {}
-        periods.append(dict(start=end-10800,end=end,layers=layers,metrics=metrics,metricVersion=2,frostThresholdVersion=2,warningVersion=3,hourly=refinement,timing={'snowStart':pack(snow_start),'snowEnd':pack(snow_end),'frostStart':pack(frost_start),'frostEnd':pack(frost_end),'frostDaily':pack(frost_daily)}))
+        ifs=next((m for m in models if m['model']=='IFS' and eligible_ifs_warning_window(m,end)),None)
+        if ifs is not None:used_ifs[(ifs['run'],ifs['step'])]=source_summary(ifs)
+        periods.append(dict(start=end-10800,end=end,layers=layers,metrics=metrics,metricVersion=2,frostThresholdVersion=2,warningVersion=3,hourly=refinement,timing={'snowStart':pack(snow_start),'snowEnd':pack(snow_end),'frostStart':pack(frost_start),'frostEnd':pack(frost_end),'frostDaily':pack(frost_daily)},**({'ifsSource':source_summary(ifs)} if ifs is not None else {})))
     grid=dict(GRID,step=.04,nx=241,ny=206) if watch else GRID
-    return dict(schema=1,warningPolicyVersion=2,generated=now,grid=grid,terrain=terrain_packed,models=[{k:m[k] for k in ('model','run','step','sourceProduct') if k in m} for m in models],periods=periods)
+    summary=[source_summary(m) for m in all_models if m['model']!='IFS']
+    # One family in the packet summary. Exact per-period source remains visible.
+    representatives=sorted(used_ifs.values(),key=lambda m:(-m['run'],m['step']))
+    if not representatives and len([m for m in all_models if m['model']=='IFS'])==1:representatives=[source_summary(m) for m in all_models if m['model']=='IFS']
+    if representatives:summary.insert(next((i for i,m in enumerate(all_models) if m['model']=='IFS'),len(summary)),representatives[0])
+    return dict(schema=1,warningPolicyVersion=2,generated=now,grid=grid,terrain=terrain_packed,models=summary,periods=periods,**({'ifsSources':representatives} if len(representatives)>1 else {}))
 
 def unpack_packet(packet,width,grid):
     dtype=np.dtype('u1' if width==1 else '<i2')
@@ -807,22 +893,74 @@ def write_split_snapshot(data,path,mode,tile_size=64):
 
 def load_warning_model(spec,now,ends):
     name,branch,max_age=spec
-    try:
+    if spec!=('IFS','ifs-de',24):
         return load_model(name,branch,max_age,now,ends)
-    except Exception as primary:
-        if spec!=('IFS','ifs-de',24):
-            raise
-        # Both products are the same family. Never vote twice or merge runs.
-        model_handoff_log(name,'fallback_attempt',branch='ifs-short-de',
-                          primaryFailure=type(primary).__name__)
-        return load_model(name,'ifs-short-de',max_age,now,ends,require_complete=True)
+    primary=None; failure=None
+    try:primary=load_model(name,branch,max_age,now,ends)
+    except Exception as error:failure=error
+    fallback='ifs-fallback-de'
+    try:
+        meta=read(ROOT+fallback+'/index.json');fallback_run=timestamp(meta['run'])
+        if (meta['schema']==2 and meta['model']==name and meta.get('sourceProduct')==fallback and meta.get('sourceResolutionDegrees')==.25 and abs(meta['grid']['step']-.25)<1e-8
+                and 0<=now-fallback_run<=max_age*3600 and meta['hours']==list(range(0,145,3))+list(range(150,361,6))
+                and (primary is None or fallback_run>primary['run'])):
+            model_handoff_log(name,'fallback_attempt',branch=fallback,primaryFailure=type(failure).__name__ if failure else 'newer_available')
+            alternate=load_model(name,fallback,max_age,now,ends,require_complete=True)
+            if primary is None or alternate['run']>primary['run']:primary=alternate
+    except Exception as error:model_handoff_log(name,'fallback_unavailable',branch=fallback,error=type(error).__name__)
+    # Probe short metadata before downloading another full packet. Newer short
+    # sources live separately; never subtract accumulation fields across runs.
+    candidates=[];short_native=None;short_meta=None;short_failure=None
+    try:
+        m=read(ROOT+'ifs-short-de/index.json')
+        if valid_ifs_short_manifest(m,'ifs-short-de',now,max_age) and (primary is None or timestamp(m['run'])>primary.get('run',now)):
+            short_meta=m;short_native=load_model(name,'ifs-short-de',max_age,now,ends,require_complete=True)
+    except Exception as error:short_failure=error
+    # Preserve the pre-existing native short fallback when no main is usable.
+    if primary is None and short_native is None and short_meta is None:
+        try:short_native=load_model(name,'ifs-short-de',max_age,now,ends,require_complete=True)
+        except Exception as error:short_failure=error
+    if short_native is not None:candidates.append(short_native)
+    short_branch='ifs-short-fallback-de'
+    try:
+        m=read(ROOT+short_branch+'/index.json');run=timestamp(m['run'])
+        native_horizon=max(short_meta['hours']) if short_meta is not None else None
+        if (valid_ifs_short_manifest(m,short_branch,now,max_age) and (primary is None or run>primary.get('run',now))
+                and (short_native is None or run>short_native.get('run',now) or (run==short_native.get('run') and native_horizon is not None and m['hours'][-1]>native_horizon))):
+            model_handoff_log(name,'fallback_attempt',branch=short_branch,primaryFailure=type(short_failure).__name__ if short_failure else 'newer_or_extended_available')
+            candidates.append(load_model(name,short_branch,max_age,now,ends,require_complete=True))
+    except Exception as error:model_handoff_log(name,'fallback_unavailable',branch=short_branch,error=type(error).__name__)
+    if primary is not None:candidates.insert(0,primary)
+    if not candidates:raise short_failure or failure or ValueError('No valid IFS source')
+    # Preserve legacy caller contract: the main remains the representative if
+    # present; alternates are consumed only through explicit per-window routing.
+    return dict(candidates[0],**({'variants':candidates[1:]} if len(candidates)>1 else {}))
+
+def expand_warning_sources(models):
+    return [v for m in models for v in [m,*m.get('variants',[])]]
+
+def source_summary(m):
+    return {k:m[k] for k in ('model','run','step','sourceProduct') if k in m}
+
+def eligible_ifs_warning_window(m,end):
+    f=m['fields']
+    return all((end,k) in f for k in ('temp2','gust','rainTotal')) and (end-10800,'rainTotal') in f
+
+def warning_model_indices(models,end):
+    ifs=[i for i,m in enumerate(models) if m['model']=='IFS']
+    if len(ifs)<=1:return list(range(len(models)))
+    # Prefer newest initialization, then native resolution for that same
+    # initialization, but only within a complete single-product 3h window.
+    eligible=[i for i in ifs if eligible_ifs_warning_window(models[i],end)]
+    selected=min(eligible,key=lambda i:(-models[i]['run'],models[i]['step'])) if eligible else None
+    return [i for i in range(len(models)) if i not in ifs or i==selected]
 
 def main():
     now=int(dt.datetime.now(dt.timezone.utc).timestamp());first=(now//10800+1)*10800;ends=list(range(first,now+96*3600+10800,10800))
     def get_model(spec):
         try:return load_warning_model(spec,now,ends)
         except Exception as e:print(spec[0],str(e),flush=True);return None
-    with ThreadPoolExecutor(max_workers=3) as pool:models=[m for m in pool.map(get_model,MODELS) if m]
+    with ThreadPoolExecutor(max_workers=3) as pool:models=expand_warning_sources([m for m in pool.map(get_model,MODELS) if m])
     if not models:raise RuntimeError('No usable model runs')
     import sys
     try:hail=load_hail(now,ends)
@@ -830,11 +968,15 @@ def main():
     prepared=[prepare_events(m,ends) for m in models]
     data=build(now,models,ends,hail=hail,prepared=prepared,near_hours=48,compact=True);path=Path(sys.argv[1] if len(sys.argv)>1 else 'data/national-risks.json.gz');path.parent.mkdir(parents=True,exist_ok=True)
     write_split_snapshot(data,path,'risk')
+    used_sources={ (m['model'],m['run'],m.get('sourceProduct')):m for m in [*data['models'],*data.get('ifsSources',[])]}
     del data
-    write_split_snapshot(build(now,models,ends,watch=True,hail=hail,prepared=prepared,compact=True),path.with_name('national-watches.json.gz'),'watch')
+    watch=build(now,models,ends,watch=True,hail=hail,prepared=prepared,compact=True)
+    write_split_snapshot(watch,path.with_name('national-watches.json.gz'),'watch')
+    used_sources.update({(m['model'],m['run'],m.get('sourceProduct')):m for m in [*watch['models'],*watch.get('ifsSources',[])]})
+    del watch
     print('Regional forecast',[(m['model'],len(m['fields'])) for m in models],len(ends),'windows',path.stat().st_size,flush=True)
-    for model in models:
-        model_handoff_log(model['model'],'warning_snapshot_built',run=model['run'],snapshotGenerated=now)
+    for model in used_sources.values():
+        model_handoff_log(model['model'],'warning_snapshot_built',run=model['run'],sourceProduct=model.get('sourceProduct'),step=model.get('step'),snapshotGenerated=now)
 
 if __name__=='__main__':main()
 

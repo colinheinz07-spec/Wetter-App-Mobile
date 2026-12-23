@@ -286,6 +286,8 @@ def baseline(name,branch,age,now,ends,require_complete=False):
     if branch=='ifs-short-de' and short_missing: raise ValueError('partial')
     return {'model':name,'branch':branch}
 w.load_model=baseline
+# Legacy test fixtures have no separate 0.25 degree product. Keep this isolated from live network.
+w.read=lambda _: (_ for _ in ()).throw(FileNotFoundError('fallback not published'))
 for missing,short_missing,expected in [(False,False,'ifs-de'),(True,False,'ifs-short-de'),(True,True,None)]:
     calls.clear()
     try: result=w.load_warning_model(('IFS','ifs-de',24),100,[10800])
@@ -296,3 +298,34 @@ calls.clear()
 assert w.load_warning_model(('GFS','gfs-de',24),100,[10800])['branch']=='gfs-de'
 assert calls==[('GFS','gfs-de',24,False)]
 print('Four same-family fallback routing tests passed')
+
+# Exact new routing/provenance fixture tests use the same edited importer.
+import runpy
+runpy.run_path(str(Path(__file__).with_name('test-ifs-fallback-warning.py')),run_name='__main__')
+# Duration rain: exact minimum 12h at unmodified reference limits; L5 strictly >90 mm / 12h.
+# Small independent vectors avoid allocating a second national forecast for this unit test.
+original_n=r.N;r.N=1
+try:
+    def duration(vals,step=1):return r.durationrain_windows([fill(v) for v in vals],[(i+1)*3600*step for i in range(len(vals))],step)
+    assert all(x[0][0]==0 for x in duration([20]*6))
+    # Actual published Traunstein slice 24 Dec04–10 CET, 28.7 mm.
+    # Slice alone cannot establish a duration-rain level; full source windows matter.
+    assert all(x[0][0]==0 for x in duration([2.1,2.4,3.4,5.4,7.4,8.0]))
+    assert all(x[0][0]==4 for x in duration([7.5]*12))
+    assert all(x[0][0]==5 and x[1][0]>90 and x[2][0]==12 for x in duration([8]*12))
+    # One known hour with negligible rain is bridged; an unknown cannot be.
+    assert all(x[0][0]==4 for x in duration([8]*5+[0]+[8]*6))
+    assert duration([10]*6+[np.nan]+[10]*6)[6][0][0]==255
+    assert all(x[0][0]==0 for i,x in enumerate(duration([10]*6+[np.nan]+[10]*6)) if i!=6)
+    assert all(x[0][0]==0 for x in duration([40,40],3))
+    assert all(x[0][0]==5 for x in duration([25]*4,3))
+    assert all(x[0][0]==0 for x in duration([25,25,0,25,25],3))
+    # A 12h intense episode within >72h continuous rain must not be diluted.
+    # Exact overlapping windows never double-count rain or change thresholds.
+    event=duration([1]*32+[9]*12+[1]*40)
+    assert all(x[0][0]==5 and x[2][0]==12 and x[1][0]==108 for x in event)
+    # Noncontiguous UTC slot boundaries split events even when both sides wet.
+    gap=r.durationrain_windows([fill(30)]*4,[10800,21600,43200,54000],3)
+    assert all(x[0][0]==0 for x in gap)
+finally:r.N=original_n
+print('PASS duration rain exact 12h minimum, real rolling basis, brief known gap, missing stop, coarse dry gap, UTC discontinuity, >72h episode')
