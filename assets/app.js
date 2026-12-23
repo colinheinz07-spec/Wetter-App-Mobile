@@ -2785,7 +2785,8 @@ function hourlySnowBoundsWindow(hours,start,end){
  return cursor===end&&end>start?[lo,hi]:null;
 }
 function periodNewSnowBounds(p){
- if(!p||p.elapsedSection)return null;
+ if(!p||p.elapsedSection||p.historical)return null;
+ if(p.hasHistory){const total=addSnowBounds((p.localHours||[]).map(periodNewSnowBounds));return total;}
  if(p.newSnowBounds)return p.newSnowBounds;
  if(Number.isFinite(p.newSnow))return [p.newSnow,p.newSnow];
  if(p.periods?.length){const total=addSnowBounds(p.periods.map(periodNewSnowBounds));if(total||p.periods.some(s=>s.elapsedSection))return total;}
@@ -2815,7 +2816,7 @@ function forecastPrecipText(p,hours='',compact=false){
 // Keep each day/section directly comparable: the total is always water
 // equivalent, including snow. Neuschnee is a separate depth, never an addend.
 function forecastPrecipAmounts(p,{withSnow=false}={}){
- const rain='<span class="forecast-water-equivalent">'+(p.elapsedSection?'Gefallen (Radaranalyse): ':'Gesamt: ')+forecastAmountText(p.rain)+'</span>';
+ const rain=Number.isFinite(p.rain)||!p.localHours?.length?'<span class="forecast-water-equivalent">'+(p.elapsedSection?'Gefallen (Radaranalyse): ':'Gesamt: ')+forecastAmountText(p.rain)+'</span>':dayCardRain({rain:NaN,balance:true,periods:[p]});
  const snow=withSnow&&(/schnee/.test(p.weather?.icon||'')&&!/nebel/.test(p.weather?.icon||'')||periodNewSnowBounds(p)?.[0]>0)?'<span class="forecast-fresh-snow">Neuschnee: '+snowfallRangeText(p)+'</span>':'';
  return rain+snow;
 }
@@ -2901,6 +2902,29 @@ function temperatureForecastAt(point,target,now){
  if(members.length===1)return {...members[0],frames:[members[0].frame]};
  return {value:members.reduce((sum,m)=>sum+m.value,0)/members.length,frame:members[0].frame,frames:members.map(m=>m.frame),source:members.map(m=>m.source).join(' + '),blended:true};
 }
+// Use only already-loaded historical frames. No per-location requests for
+// whole-day raster sequences or model-derived phase.
+function cachedHistoricalWeatherEvidence(point,start,end){
+ let phase=null,opaque=false;try{
+  const scans=satelliteFrames.cachedWithin('radar',start,end),phases=satelliteFrames.cachedWithin('phase',start-5*60000,end+5*60000),codes=[];
+  for(const s of scans){const f=s.value;if(f.forecast||f.advection)continue;const match=phases.filter(p=>Math.abs(p.time-s.time)<=5*60000&&ownRadarMatch(f.grid,p.value.grid)).sort((a,b)=>Math.abs(a.time-s.time)-Math.abs(b.time-s.time))[0];if(!match)continue;
+   const pixel=ownRadarPixel({...f,observationOnly:true,classes:match.value.classes,phaseTime:match.time,models:[],transport:null},point);if(pixel&&pixel.rate>0&&!pixel.estimated&&pixel.code>=2&&pixel.code<=11)codes.push(pixel.code);
+  }
+  if(codes.length&&codes.every(c=>c===codes[0]))phase=codes[0];
+  for(const {value:f} of satelliteFrames.cachedWithin('cth',start,end)){const g=f.grid,x=Math.round((point[0]-g.west)/g.step),y=Math.round((point[1]-g.south)/g.step);if(x<1||y<1||x>=g.nx-1||y>=g.ny-1)continue;let all=true;for(let j=y-1;j<=y+1;j++)for(let i=x-1;i<=x+1;i++)if(!(f.values[j*g.nx+i]>=90))all=false;if(all){opaque=true;break;}}
+ }catch{}return {phase,opaque};
+}
+function historicalHourWeather(rows,rain,point,start,end){
+ const local=rows.filter(r=>r.time>=start&&r.time<end),clouds=local.map(r=>r.values.cloud).filter(Number.isFinite),cloud=clouds.length?clouds.reduce((a,b)=>a+b)/clouds.length:NaN;
+ const cached=cachedHistoricalWeatherEvidence(point,start,end);
+ if(Number.isFinite(rain)&&rain>0){const reported=local.filter(r=>Number.isInteger(r.values.phase)&&r.values.phase>=2&&r.values.phase<=11).at(-1)?.values.phase,phase=reported??cached.phase;
+  if(!phase)return {icon:null,condition:'Niederschlag · Art nicht bestätigt',source:'Radaranalyse; keine historische Phasenbeobachtung'};
+  const table={2:['11_regen_1','Sprühregen'],3:['11_regen_1','Leichter Regen'],4:['33_gefrierender_regen','Gefrierender Sprühregen'],5:['33_gefrierender_regen','Gefrierender Regen'],6:['28_schneeregen_1','Schneeregen'],7:['20_schnee_1','Schneefall'],8:[null,'Graupel'],9:[null,'Hagel'],10:[null,'Großer Hagel'],11:[null,'Eiskörner']};
+  const [icon,condition]=table[phase];return {icon,condition:phase===3&&rain>=4?'Kräftiger Regen':condition,source:reported?'Lokale Beobachtung + Radaranalyse':'Historischer HymecNG-Ausschnitt · zeitgleich mit RY',...((phase===3&&rain>=4)?{icon:'14_regen_4'}:{})};
+ }
+ if(rain===0){const fog=local.find(r=>r.values.fog===1&&(!Number.isFinite(r.values.visibility)||r.values.visibility<=1000));if(fog)return {icon:fog.values.fogRime===1?'66_gefrierender_nebel':'43_nebel',condition:fog.values.fogRime===1?'Gefrierender Nebel':'Nebel',source:'Örtliche Nebelmeldung'};if(cached.opaque&&cloud<30)return {icon:null,condition:'Bewölkung im Satellitenbild · örtlicher Bedeckungsgrad unklar',source:'Historischer Meteosat-CTH-Ausschnitt'};return {...cloudWeather(cloud,isNightAt((start+end)/2,point)),source:'Historische Bewölkungsanalyse'};}
+ return {icon:null,condition:'Wetter nicht vollständig erfasst',source:'Historische Analyse unvollständig'};
+}
 function localPrecipitationHour(point,start,now,block=null,current=null){
  const end=start+HOUR_MS,exact=point?forecastPeriod(point,start,now,end,null,true):null;
  const regional=point&&end<=now+48*HOUR_MS&&exact?.model!=='ICON-D2'?forecastPeriod(point,start,now,end):null;
@@ -2926,6 +2950,11 @@ function localPrecipitationHour(point,start,now,block=null,current=null){
  const sample=elapsed&&ledger?WeatherObservation.localTemperatureSeries?.(point,observationHeight(point),Math.max(start,end-20*60000),end)?.at(-1):null;
  const temperatureModel=elapsed?null:temperatureForecastAt(point,end,now),modelTemperature=temperatureModel?.value;
  const temperature=elapsed?sample?.temperature??NaN:modelTemperature;
+ if(elapsed&&ledger){
+  const history=WeatherObservation.localHistoricalSurface?.(point,observationHeight(point),start,end)||[],values={};
+  for(const id of ['cloud','wind','gust','winddir','dew','rh2','slp','visibility','snowDepth']){const valid=history.filter(r=>Number.isFinite(r.values[id])&&(id!=='gust'||(r.time>start&&r.time<=end&&r.gustInterval!==0)));if(valid.length)values[id]=id==='gust'?Math.max(...valid.map(r=>r.values[id])):valid.at(-1).values[id];}
+  return {start,end,point,frame:null,temperature,modelTemperature:NaN,cloud:values.cloud,observed:sample?.kind==='direct',temperatureEstimated:sample?.kind==='estimate',historical:true,historicalValues:values,rain,weather:historicalHourWeather(history,rain,point,start,end),rainSource:'RADOLAN · Beobachtung',segments};
+ }
  return applyCurrentHour({start,end,frame:f,temperatureFrame:temperatureModel?.frame,temperatureFrames:temperatureModel?.frames,temperatureSource:elapsed?(sample?.source||'Keine örtliche Temperaturbeobachtung'):(temperatureModel?.source||'Prognose fehlt'),point,temperature,modelTemperature,cloud:frameVal(f,'cloud'),observed:sample?.kind==='direct',temperatureEstimated:sample?.kind==='estimate',rain,newSnow:periodNewSnow(p),newSnowBounds:periodNewSnowBounds(p),weather,model:p?.model,step:p?.step,raster:p?.raster,rainSource,radarUsed,segments},current);
 }
 // Observation-anchored short-range forecast. Use the same run's model
@@ -3001,6 +3030,7 @@ function applyCurrentHour(h,current){
  return {...h,cloud,temperature,weather,forecastValues,nowcastAdjusted:adjustedFields.length>0,adjustedFields};
 }
 function hourlyField(h,id){
+ if(h.historical)return id==='temp2'?h.temperature:h.historicalValues?.[id];
  if(h.currentHour&&Number.isFinite(h.currentSamples?.[id]?.value))return h.currentSamples[id].value;
  if(id==='temp2')return h.temperature;if(id==='cloud')return h.cloud;
  return h.forecastValues?.[id]??shortRangeFrameValue(h.frame,id);
@@ -3021,16 +3051,18 @@ function summarizeTemperatureHours(hours){
  const lo=Math.min(...values),hi=Math.max(...values);
  return {lo,hi,mean:values.reduce((a,b)=>a+b,0)/values.length,minHour:hours.find(h=>h.temperature===lo),maxHour:hours.find(h=>h.temperature===hi)};
 }
+function dominantSectionWeather(hours){const tally=new Map();for(const h of hours){const w=h.weather;if(!w||(!w.icon&&w.condition==='Wetter nicht vollständig erfasst'))continue;const key=w.icon||w.condition;const a=tally.get(key)||{w,duration:0};a.duration+=h.end-h.start;tally.set(key,a);}return [...tally.values()].sort((a,b)=>b.duration-a.duration)[0]?.w||{icon:null,condition:'Wetter nicht vollständig erfasst'};}
 function harmonizeLocalPeriod(p,point,now,current=null){
  const first=Math.floor(now/HOUR_MS)*HOUR_MS,ledger=typeof WeatherObservation!=='undefined'&&point&&p.start>=dailyBoundaries(now,0)[0];if((p.end<=first&&!ledger)||p.start>=first+24*HOUR_MS||!Number.isInteger(p.duration))return p;
  const localHours=Array.from({length:p.duration},(_,i)=>localPrecipitationHour(point,p.start+i*HOUR_MS,now,p,current));
  const aggregate=(id,max=false)=>{const v=localHours.map(h=>hourlyField(h,id));return v.length&&v.every(Number.isFinite)?(max?Math.max(...v):v.reduce((s,x)=>s+x,0)/v.length):NaN};
- const use=(id,fallback,max=false)=>{const v=aggregate(id,max);return Number.isFinite(v)?v:fallback};
- const cloud=use('cloud',p.cloud),wind=use('wind',p.wind),hourlyGust=aggregate('gust',true),gust=Number.isFinite(p.gust)?Math.max(p.gust,Number.isFinite(hourlyGust)?hourlyGust:p.gust):hourlyGust,slp=use('slp',p.slp),dew=aggregate('dew'),rh2=aggregate('rh2');
- const localFields={cloud,wind,gust,slp,dew,rh2,nowcastAdjusted:localHours.some(h=>h.nowcastAdjusted)};
+ const hasHistory=localHours.some(h=>h.historical),use=(id,fallback,max=false)=>{const v=aggregate(id,max);return Number.isFinite(v)?v:hasHistory?NaN:fallback};
+ const cloud=use('cloud',p.cloud),wind=use('wind',p.wind),hourlyGust=aggregate('gust',true),gust=hasHistory?hourlyGust:Number.isFinite(p.gust)?Math.max(p.gust,Number.isFinite(hourlyGust)?hourlyGust:p.gust):hourlyGust,slp=use('slp',p.slp),dew=aggregate('dew'),rh2=aggregate('rh2');
+ const historicalWeather=hasHistory?dominantSectionWeather(localHours):null;
+ const localFields={cloud,wind,gust,slp,dew,rh2,hasHistory,...(hasHistory?{weather:historicalWeather}:{}),nowcastAdjusted:localHours.some(h=>h.nowcastAdjusted)};
  if(!localHours.every(h=>Number.isFinite(h.rain))){const radarUsed=localHours.some(h=>h.radarUsed);return {...p,localHours,...localFields,radarUsed,...(radarUsed||ledger&&p.start<now?{rain:NaN}: {})};}
  const rain=localHours.reduce((sum,h)=>sum+h.rain,0),intervals=localHours.map(h=>({frame:h.frame,start:h.start,end:h.end,hours:1,amount:h.rain})),radarUsed=localHours.some(h=>h.radarUsed);
- return {...p,localHours,rain,...localFields,intervals,radarUsed,rainEstimated:false,weather:forecastIcon(intervals,rain,p.duration,cloud,isNightAt((p.start+p.end)/2,point))};
+ return {...p,localHours,rain,...localFields,intervals,radarUsed,rainEstimated:false,weather:hasHistory?historicalWeather:forecastIcon(intervals,rain,p.duration,cloud,isNightAt((p.start+p.end)/2,point))};
 }
 function harmonizePeriodTemperature(p,point,now){
  const temperatureHours=p.localHours||Array.from({length:p.duration},(_,i)=>{const start=p.start+i*HOUR_MS,end=start+HOUR_MS,sample=temperatureForecastAt(point,end,now);return {start,end,temperature:sample.value,temperatureFrames:sample.frames};});
@@ -3110,8 +3142,8 @@ function dailySummaryWeather(day,now){
    for(const h of p.localHours){
     // Historical model icons are not observations. Without historical
     // weather categories, summarize the remaining part of today.
-    if(h.end<=now)continue;
-    add(h.currentHour?currentWeatherDisplay(h.weather):h.weather,h.end-Math.max(h.start,now));
+    if(h.end<=now&&!h.historical)continue;
+    add(h.currentHour?currentWeatherDisplay(h.weather):h.weather,h.historical?h.end-h.start:h.end-Math.max(h.start,now));
    }
   }else if(p.start>=now)add(p.weather,p.end-p.start);
  }
@@ -3192,11 +3224,13 @@ function calendarTemperatureExtrema(start,end,hours,history,now){
 }
 function todayDaytimeExtremes(day,point,height,now,current=null){
  const observations=globalThis.WeatherObservation?.localTemperatureSeries?.(point,height,day.start,Math.min(now,day.end))||[];
+ const historyApi=globalThis.WeatherObservation;historyApi?.refreshPointHistory?.(point,()=>typeof refreshPointUI==='function'&&refreshPointUI(),day.start,Math.min(now,day.end));
+ const historicalAnalyses=(historyApi?.pointHistory?.(point,day.start,Math.min(now,day.end))||[]).map(r=>({time:r.time,temperature:r.values.temp2,kind:'analysis',source:r.source}));
  const record=dailyTemperatureRecord(point,day,now,current?.temperature);
  // Save the valid time of the co-located +0 analysis too, even when the
  // headline chooses a newer station observation with an off-hour timestamp.
  const api=globalThis.WeatherObservation,field=api?.mapField?.('temp2',now),analysis=field?.kind==='analysis'&&!field.stale?{time:field.time,temperature:api.sampleField(field,point),kind:'analysis',source:field.source}:null;
- mergeDayTemperatureSamples(record,[...observations,analysis].filter(r=>validTemperatureHistory(r,day.start,day.end,now)));
+ mergeDayTemperatureSamples(record,[...historicalAnalyses,...observations,analysis].filter(r=>validTemperatureHistory(r,day.start,day.end,now)));
  saveDailyTemperatureRecord();
  return calendarTemperatureExtrema(day.start,day.end,day.temperatureHours,record.samples,now);
 }
@@ -3896,6 +3930,7 @@ function hourOverviewHTML(h,now){
   '<span class="hour-wind"><span class="hour-mini-label">Wind</span><b>'+localFormat(wind,0)+(Number.isFinite(wind)?' km/h':'')+'</b><span>'+direction+'</span><span class="hour-gust">Böen '+localFormat(gust,0)+(Number.isFinite(gust)?' km/h':'')+'</span></span>';
 }
 function periodDetailMean(p,read){
+ if(p.hasHistory)return NaN;
  if(p.members?.length){
   const values=p.members.map(m=>periodDetailMean(m,read));
   const valid=values.filter(Number.isFinite);return valid.length?valid.reduce((s,v)=>s+v,0)/valid.length:NaN;
@@ -3919,6 +3954,7 @@ function periodWindDirection(p){
  return plainWindDirection(deg,p.wind,true);
 }
 function periodWetHours(p){
+ if(p.hasHistory){if(!p.localHours?.length||!p.localHours.every(h=>Number.isFinite(h.rain)))return NaN;return p.localHours.reduce((sum,h)=>sum+(h.rain>=.1?1:0),0);}
  if(p.members?.length){
   const vals=p.members.map(periodWetHours);
   if(!vals.every(Number.isFinite))return NaN;
@@ -3993,7 +4029,7 @@ function periodDetailHTML(p,j,chance,details,levels={},now=Date.now()){
  const temperature=representativeSectionTemperature(p,j,now);
  const items=[['Temperatur · '+sectionTemperatureLabels[j],temperature?temperatureText(temperature.value)+' °C · '+temperature.source:'—'],['Niederschlagsart',p.rain===0?'Kein Niederschlag':p.weather?.condition||'—'],[chance.label,chance.value],['Niederschlagsdauer (≥ 0,1 mm/h)',wetText],['Neuschnee ('+p.duration+' h)',snowfallRangeText(p)],['Niederschlagsmenge (Wasseräquivalent)',forecastAmountText(p.rain)],['Gefühlt (Näherung)',Number.isFinite(comfort.value)?temperatureText(comfort.value)+' °C':'Kein gültiger Index'],['Wind (Mittel)',localFormat(p.wind,0)+' km/h'],['Windrichtung (Mittel)',periodWindDirection(p)],['Böen (max.)',localFormat(p.gust,0)+' km/h'],...warningDetailItems(levels),['Relative Feuchte (Mittel)',localFormat(humidity,0)+' %'],['Taupunkt (Mittel)',temperatureText(dew)+' °C'],['Luftdruck NN (Mittel)',localFormat(p.slp,0)+' hPa'],['Bewölkung (Mittel)',localFormat(p.cloud,0)+' %']];
  if(snowWater>0)items.splice(6,0,['Schneefall (Wasseräquivalent)',forecastAmountText(snowWater)]);
- return '<section class="period-detail-panel" id="period-details"><div class="period-detail-heading"><h3>'+forecastPeriodNames[j]+' – '+(p.weather?.condition||'Wetterdetails')+'</h3><button type="button" data-close-period aria-label="Zeitabschnitt schließen">×</button></div><p class="small muted period-detail-time">'+localIntervalLabel(p.start,p.end)+' Uhr · Ortszeit</p>'+(p.temperatureStatus?.futureCount===0?'<p class="small muted">Vergangener Abschnitt: Weitere Wetterparameter können aus einem Modell-Rückblick stammen und sind keine Messwerte.</p>':'')+'<div class="hour-detail period-detail-grid">'+details(items)+'</div><p class="small muted">'+(chance.note||'Maximale Intervallwahrscheinlichkeit, nicht die Wahrscheinlichkeit für den gesamten Zeitabschnitt.')+' Mengenklassen beruhen auf ungerundeten Werten. Wenn die mögliche Neuschneemenge mehrere Klassen umfasst, wird sie als unsicher gekennzeichnet. — = keine passenden Daten.</p><p class="small muted">'+liveEscape('Allgemeine Zeitabschnittsdaten: '+(p.model||'Kein Modell verfügbar')+(p.radarUsed?' · RV-Niederschlag':''))+'</p><p class="small muted forecast-origin">'+liveEscape('Temperaturdaten: '+periodTemperatureOrigin(p))+'</p></section>';
+ return '<section class="period-detail-panel" id="period-details"><div class="period-detail-heading"><h3>'+forecastPeriodNames[j]+' – '+(p.weather?.condition||'Wetterdetails')+'</h3><button type="button" data-close-period aria-label="Zeitabschnitt schließen">×</button></div><p class="small muted period-detail-time">'+localIntervalLabel(p.start,p.end)+' Uhr · Ortszeit</p>'+(p.temperatureStatus?.futureCount===0?'<p class="small muted">Vergangener Abschnitt: Beobachtungs- und Analysewerte; fehlende Parameter bleiben offen.</p>':'')+'<div class="hour-detail period-detail-grid">'+details(items)+'</div><p class="small muted">'+(chance.note||'Maximale Intervallwahrscheinlichkeit, nicht die Wahrscheinlichkeit für den gesamten Zeitabschnitt.')+' Mengenklassen beruhen auf ungerundeten Werten. Wenn die mögliche Neuschneemenge mehrere Klassen umfasst, wird sie als unsicher gekennzeichnet. — = keine passenden Daten.</p><p class="small muted">'+liveEscape('Allgemeine Zeitabschnittsdaten: '+(p.model||'Kein Modell verfügbar')+(p.radarUsed?' · RV-Niederschlag':''))+'</p><p class="small muted forecast-origin">'+liveEscape('Temperaturdaten: '+periodTemperatureOrigin(p))+'</p></section>';
 }
 function actualAmount(v){return !Number.isFinite(v)?'—':v>0&&v<.5?'Unter 1 l/m²':localFormat(v)+' l/m²'}
 function balanceTemperatureValue(sample){
