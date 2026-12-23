@@ -5,7 +5,7 @@ on:
     - cron: '4,9,14,19,24,29,34,39,44,49,54,59 * * * *'
   push:
     branches: [main]
-    paths: ['scripts/ingest-observed-surface.py','scripts/ingest-radar-history.py','scripts/ingest-satellite-cloud.py','scripts/test-satellite-cloud.py','assets/observations.js','.github/workflows/mobile-observations.yml']
+    paths: ['scripts/archive-station-history.py','scripts/ingest-observed-surface.py','scripts/ingest-radar-history.py','scripts/ingest-satellite-cloud.py','scripts/test-satellite-cloud.py','assets/observations.js','.github/workflows/mobile-observations.yml']
 permissions:
   contents: write
 jobs:
@@ -78,6 +78,53 @@ jobs:
           blob=$(git hash-object -w "data/$PACKET")
           tree=$(printf '100644 blob %s\t%s\n' "$blob" "$PACKET" | git mktree)
           commit=$(git commit-tree "$tree" -m "$subject")
+          git push --force-with-lease="$ref:$previous" origin "$commit:$ref"
+
+      - name: Retain qualified historical SYNOP point observations
+        if: matrix.branch == 'mobile-observed-surface'
+        timeout-minutes: 2
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          ref=refs/heads/mobile-station-history
+          previous=$(git ls-remote --heads origin "$ref" | cut -f1)
+          prev="$RUNNER_TEMP/station-prev"
+          out="$RUNNER_TEMP/station-out"
+          mkdir "$prev"
+          if [ -n "$previous" ]; then
+            [[ "$previous" =~ ^[a-f0-9]{40}$ ]]
+            git fetch --depth=2 origin "$previous"
+            test "$(git log -1 --format=%s "$previous")" = 'Generated mobile station history'
+            snapshot=$(git rev-parse "$previous^1")
+            test "$(git cat-file -t "$snapshot")" = commit
+            pointer=$(git show "$previous:publication.json" | python -c 'import json,sys,re;d=json.load(sys.stdin);assert d["schema"]==1 and re.fullmatch("[0-9a-f]{40}",d["snapshot"]);print(d["snapshot"])')
+            test "$snapshot" = "$pointer"
+            git ls-tree -r "$snapshot" | while IFS=$'\t' read -r meta p; do
+              [[ "$meta" =~ ^100644\ blob\ [a-f0-9]{40}$ ]] &&
+              [[ "$p" = index.json || "$p" =~ ^station-[0-9]+-[0-9]+-[a-f0-9]{64}\.json\.gz$ ]] || exit 1
+            done
+            test "$(git ls-tree -rl "$snapshot" | awk '{sum+=$4}END{print sum}')" -lt 13000000
+            git archive "$snapshot" | tar -xf - -C "$prev"
+          fi
+          python scripts/archive-station-history.py data/surface-observations.json.gz "$prev" "$out"
+          if [ ! -s "$out/index.json" ]; then exit 0; fi
+          export GIT_INDEX_FILE="$RUNNER_TEMP/station-history-index"
+          git read-tree --empty
+          for f in "$out"/*; do
+            blob=$(git hash-object -w "$f")
+            git update-index --add --cacheinfo "100644,$blob,$(basename "$f")"
+          done
+          tree=$(git write-tree)
+          snapshot=$(git commit-tree "$tree" -m 'Generated immutable station history data')
+          SNAPSHOT="$snapshot" OUT="$out" python - <<'PYTHON'
+          import os,json,pathlib
+          p=pathlib.Path(os.environ['OUT']);m=json.loads((p/'index.json').read_text())
+          (p/'publication.json').write_text(json.dumps({'schema':1,'snapshot':os.environ['SNAPSHOT'],'generated':m['generated']},separators=(',',':')))
+          PYTHON
+          blob=$(git hash-object -w "$out/publication.json")
+          git update-index --add --cacheinfo "100644,$blob,publication.json"
+          tree=$(git write-tree)
+          commit=$(git commit-tree "$tree" -p "$snapshot" -m 'Generated mobile station history')
           git push --force-with-lease="$ref:$previous" origin "$commit:$ref"
 
   doppler:

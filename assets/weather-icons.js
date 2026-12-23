@@ -35,6 +35,9 @@
   ["28_schneeregen_1","Leichter Schneeregen",2,"",1,1,2,false,false,"",false],
   ["29_schneeregen_2","Mäßiger Schneeregen",3,"",2,2,3,false,false,"",false],
   ["30_schneeregen_3","Starker Schneeregen",5,"",3,3,4,false,false,"",false],
+  ["31_graupel","Graupel / Eiskörner",3,"",0,0,0,false,false,"",false],
+  ["32_hagel","Hagel",4,"",0,0,0,false,false,"",false],
+  ["69_niederschlag_unbestimmt","Niederschlag · Art nicht bestimmt",3,"",0,0,0,false,false,"",false],
   ["33_gefrierender_regen","Gefrierender Regen",4,"",2,0,4,false,false,"",true],
   ["34_nur_gewitter","Gewitter",3,"",0,0,0,true,false,"",false],
   ["35_gewitterregen","Gewitter mit Regen",4,"",2,0,4,true,false,"",false],
@@ -104,7 +107,7 @@
   return twoRows?row(Math.ceil(n/2),65).concat(row(Math.floor(n/2),85)):row(n,y);
  }
  function artwork([key,label,grade,body,rain,flakes,rainGrade,thunder,wind,fog,ice]){
-  const count=rain+flakes,centered=!body&&!count&&!thunder&&!wind&&!fog;
+  const special=['31_graupel','32_hagel','69_niederschlag_unbestimmt'].includes(key),count=rain+flakes,centered=!special&&!body&&!count&&!thunder&&!wind&&!fog;
   let out=body==='sun'?sun(!!grade):body==='moon'?moon(!!grade):'';
   if(grade)out+=cloud(grade,centered,['02_heiter','08_nachts_leicht_bewoelkt'].includes(key)?.55:['03_leicht_bewoelkt','09_nachts_wolkig'].includes(key)?.78:1);
   if(fog){
@@ -126,6 +129,8 @@
    const [x,cy]=positions[i];
    out+=kind==='rain'?drop(x,cy,r,rainGrade):snow(x,cy,flakeR,Math.max(1,Math.min(5,grade)));
   });
+  if(key==='69_niederschlag_unbestimmt')out+='<g class="wx-phase-unknown" fill="none" stroke="var(--wx-fog)" stroke-width="4.5" stroke-linecap="round"><path d="M40 68C40 58 61 57 61 68C61 74 50 76 50 82"/><circle cx="50" cy="91" r="1.5"/></g>';
+  if(key==='31_graupel'||key==='32_hagel')out+=[25,50,75].map(x=>`<circle class="wx-ice-pellet" cx="${x}" cy="78" r="${key==='32_hagel'?9:5}" fill="var(--wx-snow-3)" stroke="var(--wx-fog)" stroke-width="2"/>`).join('');
   if(thunder)out+=bolt(count?25:50);
   return out;
  }

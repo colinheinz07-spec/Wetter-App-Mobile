@@ -65,7 +65,7 @@ assert.ok(/^21:/.test(fmtBerlin(summer.set)),'Wrong summer sunset '+fmtBerlin(su
 // The same shape catalogue is shared across live, hourly and daily weather.
 require('../assets/weather-icons.js');
 const {render,keys}=globalThis.WeatherIcons;
-assert.equal(keys.length,66,'Weather symbol catalogue must retain all variants');
+assert.equal(keys.length,69,'Weather symbol catalogue must retain all variants');
 assert.ok(html.indexOf('assets/weather-icons.js')<html.indexOf('assets/app.js'),'Load icon renderer before app');
 const occurrences=(svg,cls)=>svg.split('class="'+cls+'"').length-1;
 for(const key of keys){
@@ -145,7 +145,7 @@ for(const [index,palette] of palettes.entries())for(const [name,color] of Object
  for(const background of index?['#ffffff','#b5deef']:['#14283e','#223f59'])assert.ok(contrast(color,background)>=3,'Low symbol contrast '+name+' '+background);
  if(name.startsWith('--wx-snow-'))assert.ok(parseInt(color.slice(5,7),16)>parseInt(color.slice(1,3),16),'Snow crystals should use ice-blue tones');
 }
-console.log('PASS: full app JS, all 66 weather glyphs, light/dark CSS and contrast, core weather modules, metrics, size '+(size/1e6).toFixed(2)+' MB');
+console.log('PASS: full app JS, all 69 weather glyphs, light/dark CSS and contrast, core weather modules, metrics, size '+(size/1e6).toFixed(2)+' MB');
 require('./test-forecast-period-details.cjs');
 require('./test-unified-hourly.cjs');
 

@@ -88,10 +88,73 @@ function series(point,height,start,end){
 // Daily extrema require genuinely local evidence. A spatial analysis from
 // five distant SYNOP sites is useful context, but cannot establish an exact
 // daily maximum in a valley with shallow inversion fog.
+// Persistent point observations: never replace historical measurements with
+// a newer forecast. Pin each index and tile to one immutable publication.
+const stationFields={temp2:[-65,55],dew:[-80,50],rh2:[0,100],wind:[0,220],winddir:[0,360],slp:[850,1100],cloud:[0,100],visibility:[0,150000],gust:[0,300],snowDepth:[0,1500],phase:[2,11],strong:[0,1],fog:[1,1],fogRime:[1,1],freezingPrecipitationReportMinutes:[0,10]};
+const stationTileId=r=>`${Math.floor(r.lon)}-${Math.floor(r.lat)}`;
+function stationTiles(point){
+ if(!point||!point.every(finite)||point[0]<4||point[0]>17||point[1]<46||point[1]>56)return [];
+ const dx=12/(111.195*Math.cos(point[1]*Math.PI/180)),dy=12/111.195,keys=[];
+ for(let y=Math.max(46,Math.floor(point[1]-dy));y<=Math.min(56,Math.floor(point[1]+dy));y++)for(let x=Math.max(4,Math.floor(point[0]-dx));x<=Math.min(17,Math.floor(point[0]+dx));x++)keys.push(`${x}-${y}`);
+ return keys;
+}
+function stationManifest(d,now){
+ if(d?.schema!==1||d.product!=='DWD-SYNOP-station-history-index'||!Number.isInteger(d.generated)||d.generated*1000>now+MIN||now-d.generated*1000>26*H||!Number.isInteger(d.sourcePacketGenerated)||d.sourcePacketGenerated>d.generated||!Number.isInteger(d.valid)||d.valid>d.sourcePacketGenerated||!d.tiles||typeof d.tiles!=='object'||Array.isArray(d.tiles)||Object.keys(d.tiles).length>154)throw Error('invalid station archive index');
+ let bytes=0,count=0;for(const [key,f] of Object.entries(d.tiles)){
+  if(!/^(?:[4-9]|1[0-7])-(?:4[6-9]|5[0-6])$/.test(key)||!/^[a-f0-9]{64}$/.test(f.sha256)||f.file!==`station-${key}-${f.sha256}.json.gz`||!Number.isInteger(f.bytes)||f.bytes<=0||!Number.isInteger(f.count)||f.count<=0)throw Error('invalid station archive tile reference');bytes+=f.bytes;count+=f.count;
+ }if(!count||count>180000||bytes>12*1024*1024)throw Error('station archive cap');return d;
+}
+function stationTilePacket(d,key,ref,manifest){
+ if(d?.schema!==1||d.product!=='DWD-SYNOP-station-history-tile'||d.tile!==key||!Array.isArray(d.rows)||d.rows.length!==ref.count)throw Error('invalid station archive tile');const seen=new Set();
+ for(const r of d.rows){
+  if(typeof r.id!=='string'||!r.id||r.id.length>128||typeof r.name!=='string'||r.name.length>256||!finite(r.lon)||r.lon<4||r.lon>17||!finite(r.lat)||r.lat<46||r.lat>56||!finite(r.height)||r.height< -100||r.height>3200||stationTileId(r)!==key||!Number.isInteger(r.time)||r.time>manifest.valid||r.time<manifest.generated-26*3600||!r.values||typeof r.values!=='object'||Array.isArray(r.values)||!Object.keys(r.values).length)throw Error('invalid station archive row');
+  const id=JSON.stringify([r.id,r.time]);if(seen.has(id))throw Error('duplicate station report');seen.add(id);
+  for(const [k,v] of Object.entries(r.values)){if(!Object.hasOwn(stationFields,k)||!finite(v)||v<stationFields[k][0]||v>stationFields[k][1]||(['phase','strong','fog','fogRime','freezingPrecipitationReportMinutes'].includes(k)&&!Number.isInteger(v))||(k==='phase'&&![2,3,4,5,6,7,8,9,11].includes(v))||(k==='freezingPrecipitationReportMinutes'&&v!==0&&v!==10))throw Error('invalid station archive value');}
+  r.name=r.name.replace(/[<>&"']/g,'');
+ }return d;
+}
+const stationArchiveCache=new Map(),stationArchivePending=new Map(),stationArchiveAttempts=new Map();
+let stationArchiveState=null,stationArchiveChecked=-Infinity,stationArchiveIndexTask=null;
+async function stationJSON(ref,file,cap,fresh=false){const r=await fetch(URL+ref+'/'+file+(fresh?'?t='+Math.floor(Date.now()/MIN):''),{signal:AbortSignal.timeout(18000),cache:'default'});if(!r.ok||!r.body)throw Error('station metadata unavailable');return JSON.parse(new TextDecoder().decode(await boundedStationBytes(r.body,cap)));}
+async function readStationArchive(){
+ const now=Date.now();if(stationArchiveIndexTask)return stationArchiveIndexTask;if(now-stationArchiveChecked<5*MIN)return stationArchiveState;stationArchiveChecked=now;
+ stationArchiveIndexTask=(async()=>{const p=await stationJSON('mobile-station-history','publication.json',4096,true);if(p?.schema!==1||!/^[a-f0-9]{40}$/.test(p.snapshot)||!Number.isInteger(p.generated)||p.generated*1000>now+MIN||now-p.generated*1000>26*H)throw Error('invalid station publication');
+ if(stationArchiveState?.snapshot===p.snapshot&&stationArchiveState.manifest.generated===p.generated)return stationArchiveState;
+ const m=stationManifest(await stationJSON(p.snapshot,'index.json',100000),now);if(m.generated!==p.generated)throw Error('station publication mismatch');
+ if(!stationArchiveState||m.generated>stationArchiveState.manifest.generated||(m.generated===stationArchiveState.manifest.generated&&p.snapshot===stationArchiveState.snapshot))stationArchiveState={manifest:m,snapshot:p.snapshot};
+ return stationArchiveState;})().catch(()=>stationArchiveState).finally(()=>{stationArchiveIndexTask=null});return stationArchiveIndexTask;
+}
+async function boundedStationBytes(stream,cap){const reader=stream.getReader();const parts=[];let n=0;try{for(;;){const {value,done}=await reader.read();if(done)break;n+=value.length;if(n>cap)throw Error('station tile exceeds cap');parts.push(value);}}finally{await reader.cancel().catch(()=>{});}const bytes=new Uint8Array(n);let i=0;for(const p of parts){bytes.set(p,i);i+=p.length;}return bytes;}
+async function stationTileFetch(key,f,m,snapshot){
+ const r=await fetch(URL+snapshot+'/'+f.file,{signal:AbortSignal.timeout(18000),cache:'default'});if(!r.ok||!r.body)throw Error('station tile inaccessible');const b=await boundedStationBytes(r.body,f.bytes);
+ if(b.length!==f.bytes)throw Error('station tile size mismatch');const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),x=>x.toString(16).padStart(2,'0')).join('');if(digest!==f.sha256)throw Error('station tile hash mismatch');
+ const raw=await boundedStationBytes(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip')),16*1024*1024);return stationTilePacket(JSON.parse(new TextDecoder().decode(raw)),key,f,m);
+}
+function refreshStationArchive(point,onChange){
+ const keys=stationTiles(point);if(!keys.length)return;
+ readStationArchive().then(state=>{if(!state)return;const {manifest:m,snapshot}=state,now=Date.now();
+  for(const [f,t] of stationArchiveAttempts)if(now-t>=5*MIN)stationArchiveAttempts.delete(f);
+  for(const key of keys){const f=m.tiles[key];if(!f||stationArchiveCache.get(key)?.file===f.file||stationArchivePending.has(key)||stationArchiveAttempts.has(f.file))continue;
+   stationArchiveAttempts.set(f.file,now);let changed=false;
+   const job=historyLimited(()=>stationTileFetch(key,f,m,snapshot)).then(d=>{
+    const cached=stationArchiveCache.get(key);if(cached&&cached.generation>m.generated)return;
+    stationArchiveCache.delete(key);stationArchiveCache.set(key,{file:f.file,generation:m.generated,rows:d.rows});while(stationArchiveCache.size>16)stationArchiveCache.delete(stationArchiveCache.keys().next().value);stationArchiveAttempts.delete(f.file);changed=true;
+   }).catch(()=>{}).finally(()=>{stationArchivePending.delete(key);if(changed||stationArchiveState?.manifest?.tiles[key]?.file!==f.file)onChange?.();});stationArchivePending.set(key,job);
+  }
+ });
+}
+function stationHistoryRows(point,start,end){
+ if(!point||!point.every(finite)||nowInvalid(start,end))return [];
+ const byId=new Map(),now=Date.now();const collect=(r,archived=false)=>{if(r.time*1000<Math.max(start,archived?now-26*H:-Infinity)||r.time*1000>Math.min(end,now)||distance(r,point)>12)return;const k=JSON.stringify([r.id,r.time]),old=byId.get(k);if(old&&['lon','lat','height'].some(a=>old[a]!==r[a])){byId.set(k,r);return;}byId.set(k,old?{...old,...r,values:{...old.values,...r.values}}:r);};
+ for(const key of stationTiles(point))for(const r of stationArchiveCache.get(key)?.rows||[])collect(r,true);
+ // Fresh packet's fields take precedence, only exact observation times and station IDs merge.
+ for(const r of surface?.rows||[])collect(r);return [...byId.values()];
+}
+
 function localTemperatureSeries(point,height,start,end){
- if(!surface||!point||!point.every(finite)||nowInvalid(start,end))return [];
+ if(!point||!point.every(finite)||nowInvalid(start,end))return [];
  const bins=new Map();
- for(const {r,d,dh} of nearby(surface.rows,point,height,12)){
+ for(const {r,d,dh} of nearby(stationHistoryRows(point,start,end),point,height,12)){
   const time=r.time*1000;
   if(time<start||time>end||!finite(r.values.temp2))continue;
   if(!bins.has(time))bins.set(time,[]);
@@ -115,12 +178,12 @@ function historyLimited(job){return new Promise((resolve,reject)=>{historyQueue.
 function historyPump(){while(historyActive<3&&historyQueue.length){const {job,resolve,reject}=historyQueue.shift();historyActive++;Promise.resolve().then(job).then(resolve,reject).finally(()=>{historyActive--;historyPump();});}}
 async function readHistoryIndex(){const now=Date.now();if(historyIndexPending)return historyIndexPending;if(now-historyIndexCheck<5*MIN)return historyIndex;historyIndexCheck=now;historyIndexPending=fetchPacket('mobile-live-history','index.json',historyManifest).then(d=>{if(!historyIndex||d.valid>=historyIndex.valid)historyIndex=d;return historyIndex;}).catch(()=>historyIndex).finally(()=>{historyIndexPending=null});return historyIndexPending;}
 function validateHistoryTile(d,m,f,key){const g=m.grid,[x,y]=key.split('-').map(Number),want={west:g.west+x*50*g.step,south:g.south+y*50*g.step,nx:Math.min(50,g.nx-x*50),ny:Math.min(50,g.ny-y*50)};if(d.run!==f.run||d.generated!==f.generated||Math.abs(d.grid.west-want.west)>1e-8||Math.abs(d.grid.south-want.south)>1e-8||d.grid.nx!==want.nx||d.grid.ny!==want.ny||Object.keys(d.fields).sort().join()!==f.fields.slice().sort().join()||JSON.stringify(d.gust||null)!==JSON.stringify(f.gust||null))throw Error('history tile identity mismatch');return d;}
-function refreshPointHistory(point,onChange,start=Date.now()-26*H,end=Date.now()){if(!point||!point.every(finite))return;const key=historyTile(point);if(!key)return;activeHistoryTile=key;if(pointHistoryPending.has(key))return;let rows=pointHistoryCache.get(key);if(!rows){rows=new Map();pointHistoryCache.set(key,rows);while(pointHistoryCache.size>8)pointHistoryCache.delete(pointHistoryCache.keys().next().value);}const promise=readHistoryIndex().then(async m=>{if(!m)return;for(const t of rows.keys())if(t<Date.now()-26*H)rows.delete(t);for(const [k,t] of historyAttempts)if(Date.now()-t>5*MIN)historyAttempts.delete(k);const missing=m.runs.filter(f=>f.run*1000>=start&&f.run*1000<=end&&!rows.has(f.run*1000)&&!historyAttempts.has(key+'/'+f.run));const results=await Promise.allSettled(missing.map(f=>historyLimited(async()=>{if(activeHistoryTile!==key)return false;historyAttempts.set(key+'/'+f.run,Date.now());const d=validateHistoryTile(await fetchPacket('mobile-live-history','history-'+f.run+'-'+key+'.json.gz',historyPacket),m,f,key);if(!rows.has(d.run*1000))rows.set(d.run*1000,d);return true;})));if(activeHistoryTile===key&&results.some(r=>r.status==='fulfilled'&&r.value===true))onChange?.();}).finally(()=>pointHistoryPending.delete(key));pointHistoryPending.set(key,promise);return promise;}
+function refreshPointHistory(point,onChange,start=Date.now()-26*H,end=Date.now()){if(!point||!point.every(finite))return;refreshStationArchive(point,onChange);const key=historyTile(point);if(!key)return;activeHistoryTile=key;if(pointHistoryPending.has(key))return;let rows=pointHistoryCache.get(key);if(!rows){rows=new Map();pointHistoryCache.set(key,rows);while(pointHistoryCache.size>8)pointHistoryCache.delete(pointHistoryCache.keys().next().value);}const promise=readHistoryIndex().then(async m=>{if(!m)return;for(const t of rows.keys())if(t<Date.now()-26*H)rows.delete(t);for(const [k,t] of historyAttempts)if(Date.now()-t>5*MIN)historyAttempts.delete(k);const missing=m.runs.filter(f=>f.run*1000>=start&&f.run*1000<=end&&!rows.has(f.run*1000)&&!historyAttempts.has(key+'/'+f.run));const results=await Promise.allSettled(missing.map(f=>historyLimited(async()=>{if(activeHistoryTile!==key)return false;historyAttempts.set(key+'/'+f.run,Date.now());const d=validateHistoryTile(await fetchPacket('mobile-live-history','history-'+f.run+'-'+key+'.json.gz',historyPacket),m,f,key);if(!rows.has(d.run*1000))rows.set(d.run*1000,d);historyAttempts.delete(key+'/'+f.run);return true;})));if(activeHistoryTile===key&&results.some(r=>r.status==='fulfilled'&&r.value===true))onChange?.();}).finally(()=>pointHistoryPending.delete(key));pointHistoryPending.set(key,promise);return promise;}
 function pointHistory(point,start,end){const key=historyTile(point),rows=pointHistoryCache.get(key);if(!rows)return [];return [...rows.values()].filter(f=>f.run*1000>=start&&f.run*1000<=end).sort((a,b)=>a.run-b.run).flatMap(f=>{const g=f.grid,x=Math.round((point[0]-g.west)/g.step),y=Math.round((point[1]-g.south)/g.step);if(x<0||x>=g.nx||y<0||y>=g.ny)return [];const values={},n=(y*g.nx+x)*2,i=n%3;for(const [id,p] of Object.entries(f.fields)){const b=atob(p.slice(Math.floor(n/3)*4,Math.floor(n/3)*4+8)),v=(b.charCodeAt(i)|b.charCodeAt(i+1)<<8)<<16>>16;if(v!==g.missing)values[id]=v*g.scale;}return [{time:f.run*1000,generation:f.generated*1000,kind:'analysis',source:'DWD ICON-D2-RUC · historische +0-Analyse',gustInterval:f.gust?.intervalMinutes,values}];});}
 // A timestamped local value at an elapsed instant, never a forecast.
 function localHistoricalSurface(point,height,start,end){
  const archive=pointHistory(point,start,end),bins=new Map(),history=new Map(archive.map(r=>[r.time,r]));
- if(surface)for(const {r,d,dh} of nearby(surface.rows,point,height,12)){const time=r.time*1000;if(time<start||time>end)continue;if(!bins.has(time))bins.set(time,[]);bins.get(time).push({r,d,dh});}
+ for(const {r,d,dh} of nearby(stationHistoryRows(point,start,end),point,height,12)){const time=r.time*1000;if(time<start||time>end)continue;if(!bins.has(time))bins.set(time,[]);bins.get(time).push({r,d,dh});}
  for(const [time,rows] of bins){const previous=history.get(time),values={...previous?.values};let direct=null,gustInterval=previous?.gustInterval;
   for(const id of [...fields,'snowDepth']){const hit=rows.find(q=>q.d<=1.5&&heightMatches(q,height)&&finite(q.r.values[id]));if(hit){values[id]=hit.r.values[id];if(id==='gust')gustInterval=null;continue;}
    // Only tightly constrained local interpolation; never infer phase from distant sites.
