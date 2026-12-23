@@ -538,7 +538,7 @@ function cellMaskPath(values,nx,ny,level,exact=false){
 }
 function contourMarkup(values,g,missing=false,exactCells=false){
  const [x,y]=project(g.west-g.step/2,g.south-g.step/2),transform=`translate(${x} ${y}) scale(${g.step*MAP_DX} ${-g.step*MAP_DY})`;
- const make=(color,level,exact=false)=>{if(!exactCells&&typeof document!=='undefined'&&complexMask(values,g.nx,g.ny,level,exact)){return rasterMask(values,g,color,level,exact)}const d=exactCells?cellMaskPath(values,g.nx,g.ny,level,exact):gridContour(values,g.nx,g.ny,level,exact);return d?`<path transform="${transform}" fill-rule="evenodd" fill="${color}" d="${d}"/>`:''};
+ const make=(color,level,exact=false)=>{if(typeof document!=='undefined'&&complexMask(values,g.nx,g.ny,level,exact)){const raster=rasterMask(values,g,color,level,exact);if(raster||!exactCells)return raster}const d=exactCells?cellMaskPath(values,g.nx,g.ny,level,exact):gridContour(values,g.nx,g.ny,level,exact);return d?`<path transform="${transform}" fill-rule="evenodd" fill="${color}" d="${d}"/>`:''};
  // An empty severity cannot contribute edges or pixels. Scan once rather than
  // tracing up to six full grids (and complexity masks) for a sparse warning.
  let highest=0,hasMissing=false;
