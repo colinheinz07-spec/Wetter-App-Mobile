@@ -328,6 +328,21 @@ def grid_indices(g):
 def model_handoff_log(model,state,**facts):
     print('warning-model-handoff',json.dumps(dict(model=model,state=state,**facts),separators=(',',':')),flush=True)
 
+def ifs_short_hours(hours):
+    return isinstance(hours,list) and 31<=len(hours)<=49 and hours==list(range(0,3*len(hours),3))
+
+def valid_ifs_short_manifest(m,branch,now,max_age):
+    try:
+        cycle=dt.datetime.fromisoformat(m['run'].replace('Z','+00:00'));generated=dt.datetime.fromisoformat(m['generated'].replace('Z','+00:00'))
+        if cycle.utcoffset()!=dt.timedelta(0) or generated.utcoffset()!=dt.timedelta(0) or cycle.microsecond:return False
+        run=int(cycle.timestamp());built=generated.timestamp()
+        step=.25 if branch=='ifs-short-fallback-de' else .1
+        return (m['schema']==2 and m['model']=='IFS' and abs(m['grid']['step']-step)<1e-8
+                and 0<=now-run<=max_age*3600 and run<=built<=now+300 and cycle.hour in (6,18) and cycle.minute==0 and cycle.second==0
+                and ifs_short_hours(m['hours']) and (branch!='ifs-short-fallback-de' or
+                    m.get('sourceProduct')==branch and m.get('sourceResolutionDegrees')==.25))
+    except (KeyError,ValueError,TypeError,OverflowError):return False
+
 def load_model(name,branch,max_age,now,ends,require_complete=False):
     root=ROOT+branch+'/'
     try:
@@ -344,6 +359,11 @@ def load_model(name,branch,max_age,now,ends,require_complete=False):
     if not valid_manifest or now-run>max_age*3600:
         model_handoff_log(name,'model_stale' if valid_manifest else 'manifest_invalid',run=run,ageSeconds=now-run,limitSeconds=max_age*3600)
         raise ValueError('stale or invalid run')
+    # A fallback is a different original-resolution product, never a renamed native raster.
+    if branch=='ifs-fallback-de' and (name!='IFS' or m.get('sourceProduct')!=branch or m.get('sourceResolutionDegrees')!=.25 or abs(g['step']-.25)>1e-8 or m['hours']!=list(range(0,145,3))+list(range(150,361,6))):
+        raise ValueError('invalid IFS 0.25 degree fallback provenance/horizon')
+    if branch=='ifs-short-fallback-de' and not valid_ifs_short_manifest(m,branch,now,max_age):
+        raise ValueError('invalid IFS short 0.25 degree fallback provenance/horizon')
     idx,valid=grid_indices(g); targets=set(ends)|{e-shift for e in ends for shift in (10800,21600,32400,43200)}
     hourly_rain={e-shift for e in ends if e<=now+48*3600 for shift in (3600,7200)}
     hours={h for h in m['hours'] if run+h*3600 in targets|hourly_rain}
@@ -632,7 +652,12 @@ def build(now,models,ends,watch=False,hail=None,prepared=None,hourly=None,near_h
             if np.isfinite(terrain).all():break
     terrain_packed=pack(np.where(np.isfinite(terrain),np.clip(np.rint(terrain),-32767,32767),-32768).astype('<i2'))
     coarse_ice=[ice_series(m['fields'],ends,10800) for m in models]
+    all_models,all_prepared,all_hourly,all_ice=models,prepared,hourly,coarse_ice
+    used_ifs={}
     for ei,end in enumerate(ends):
+        indices=warning_model_indices(all_models,end)
+        models=[all_models[i] for i in indices];prepared=[all_prepared[i] for i in indices];coarse_ice=[all_ice[i] for i in indices]
+        hourly=[all_hourly[i] for i in indices] if all_hourly else []
         rows=[analyze(m['fields'],end) for m in models]
         for mi,row in enumerate(rows):
             ev=prepared[mi][ei]
@@ -755,9 +780,16 @@ def build(now,models,ends,watch=False,hail=None,prepared=None,hourly=None,near_h
             packed=np.where(np.isfinite(values)&(values>=0)&(values<3276),np.rint(values*10),-32768).astype('<i2')
             metrics[key]=pack(packed)
         refinement=hourly_block(models,hourly,end,codes,pack) if hourly and not watch else {}
-        periods.append(dict(start=end-10800,end=end,layers=layers,metrics=metrics,metricVersion=2,frostThresholdVersion=2,warningVersion=3,hourly=refinement,timing={'snowStart':pack(snow_start),'snowEnd':pack(snow_end),'frostStart':pack(frost_start),'frostEnd':pack(frost_end),'frostDaily':pack(frost_daily)}))
+        ifs=next((m for m in models if m['model']=='IFS' and eligible_ifs_warning_window(m,end)),None)
+        if ifs is not None:used_ifs[(ifs['run'],ifs['step'])]=source_summary(ifs)
+        periods.append(dict(start=end-10800,end=end,layers=layers,metrics=metrics,metricVersion=2,frostThresholdVersion=2,warningVersion=3,hourly=refinement,timing={'snowStart':pack(snow_start),'snowEnd':pack(snow_end),'frostStart':pack(frost_start),'frostEnd':pack(frost_end),'frostDaily':pack(frost_daily)},**({'ifsSource':source_summary(ifs)} if ifs is not None else {})))
     grid=dict(GRID,step=.04,nx=241,ny=206) if watch else GRID
-    return dict(schema=1,warningPolicyVersion=2,generated=now,grid=grid,terrain=terrain_packed,models=[{k:m[k] for k in ('model','run','step','sourceProduct') if k in m} for m in models],periods=periods)
+    summary=[source_summary(m) for m in all_models if m['model']!='IFS']
+    # One family in the packet summary. Exact per-period source remains visible.
+    representatives=sorted(used_ifs.values(),key=lambda m:(-m['run'],m['step']))
+    if not representatives and len([m for m in all_models if m['model']=='IFS'])==1:representatives=[source_summary(m) for m in all_models if m['model']=='IFS']
+    if representatives:summary.insert(next((i for i,m in enumerate(all_models) if m['model']=='IFS'),len(summary)),representatives[0])
+    return dict(schema=1,warningPolicyVersion=2,generated=now,grid=grid,terrain=terrain_packed,models=summary,periods=periods,**({'ifsSources':representatives} if len(representatives)>1 else {}))
 
 def unpack_packet(packet,width,grid):
     dtype=np.dtype('u1' if width==1 else '<i2')
@@ -807,22 +839,74 @@ def write_split_snapshot(data,path,mode,tile_size=64):
 
 def load_warning_model(spec,now,ends):
     name,branch,max_age=spec
-    try:
+    if spec!=('IFS','ifs-de',24):
         return load_model(name,branch,max_age,now,ends)
-    except Exception as primary:
-        if spec!=('IFS','ifs-de',24):
-            raise
-        # Both products are the same family. Never vote twice or merge runs.
-        model_handoff_log(name,'fallback_attempt',branch='ifs-short-de',
-                          primaryFailure=type(primary).__name__)
-        return load_model(name,'ifs-short-de',max_age,now,ends,require_complete=True)
+    primary=None; failure=None
+    try:primary=load_model(name,branch,max_age,now,ends)
+    except Exception as error:failure=error
+    fallback='ifs-fallback-de'
+    try:
+        meta=read(ROOT+fallback+'/index.json');fallback_run=timestamp(meta['run'])
+        if (meta['schema']==2 and meta['model']==name and meta.get('sourceProduct')==fallback and meta.get('sourceResolutionDegrees')==.25 and abs(meta['grid']['step']-.25)<1e-8
+                and 0<=now-fallback_run<=max_age*3600 and meta['hours']==list(range(0,145,3))+list(range(150,361,6))
+                and (primary is None or fallback_run>primary['run'])):
+            model_handoff_log(name,'fallback_attempt',branch=fallback,primaryFailure=type(failure).__name__ if failure else 'newer_available')
+            alternate=load_model(name,fallback,max_age,now,ends,require_complete=True)
+            if primary is None or alternate['run']>primary['run']:primary=alternate
+    except Exception as error:model_handoff_log(name,'fallback_unavailable',branch=fallback,error=type(error).__name__)
+    # Probe short metadata before downloading another full packet. Newer short
+    # sources live separately; never subtract accumulation fields across runs.
+    candidates=[];short_native=None;short_meta=None;short_failure=None
+    try:
+        m=read(ROOT+'ifs-short-de/index.json')
+        if valid_ifs_short_manifest(m,'ifs-short-de',now,max_age) and (primary is None or timestamp(m['run'])>primary.get('run',now)):
+            short_meta=m;short_native=load_model(name,'ifs-short-de',max_age,now,ends,require_complete=True)
+    except Exception as error:short_failure=error
+    # Preserve the pre-existing native short fallback when no main is usable.
+    if primary is None and short_native is None and short_meta is None:
+        try:short_native=load_model(name,'ifs-short-de',max_age,now,ends,require_complete=True)
+        except Exception as error:short_failure=error
+    if short_native is not None:candidates.append(short_native)
+    short_branch='ifs-short-fallback-de'
+    try:
+        m=read(ROOT+short_branch+'/index.json');run=timestamp(m['run'])
+        native_horizon=max(short_meta['hours']) if short_meta is not None else None
+        if (valid_ifs_short_manifest(m,short_branch,now,max_age) and (primary is None or run>primary.get('run',now))
+                and (short_native is None or run>short_native.get('run',now) or (run==short_native.get('run') and native_horizon is not None and m['hours'][-1]>native_horizon))):
+            model_handoff_log(name,'fallback_attempt',branch=short_branch,primaryFailure=type(short_failure).__name__ if short_failure else 'newer_or_extended_available')
+            candidates.append(load_model(name,short_branch,max_age,now,ends,require_complete=True))
+    except Exception as error:model_handoff_log(name,'fallback_unavailable',branch=short_branch,error=type(error).__name__)
+    if primary is not None:candidates.insert(0,primary)
+    if not candidates:raise short_failure or failure or ValueError('No valid IFS source')
+    # Preserve legacy caller contract: the main remains the representative if
+    # present; alternates are consumed only through explicit per-window routing.
+    return dict(candidates[0],**({'variants':candidates[1:]} if len(candidates)>1 else {}))
+
+def expand_warning_sources(models):
+    return [v for m in models for v in [m,*m.get('variants',[])]]
+
+def source_summary(m):
+    return {k:m[k] for k in ('model','run','step','sourceProduct') if k in m}
+
+def eligible_ifs_warning_window(m,end):
+    f=m['fields']
+    return all((end,k) in f for k in ('temp2','gust','rainTotal')) and (end-10800,'rainTotal') in f
+
+def warning_model_indices(models,end):
+    ifs=[i for i,m in enumerate(models) if m['model']=='IFS']
+    if len(ifs)<=1:return list(range(len(models)))
+    # Prefer newest initialization, then native resolution for that same
+    # initialization, but only within a complete single-product 3h window.
+    eligible=[i for i in ifs if eligible_ifs_warning_window(models[i],end)]
+    selected=min(eligible,key=lambda i:(-models[i]['run'],models[i]['step'])) if eligible else None
+    return [i for i in range(len(models)) if i not in ifs or i==selected]
 
 def main():
     now=int(dt.datetime.now(dt.timezone.utc).timestamp());first=(now//10800+1)*10800;ends=list(range(first,now+96*3600+10800,10800))
     def get_model(spec):
         try:return load_warning_model(spec,now,ends)
         except Exception as e:print(spec[0],str(e),flush=True);return None
-    with ThreadPoolExecutor(max_workers=3) as pool:models=[m for m in pool.map(get_model,MODELS) if m]
+    with ThreadPoolExecutor(max_workers=3) as pool:models=expand_warning_sources([m for m in pool.map(get_model,MODELS) if m])
     if not models:raise RuntimeError('No usable model runs')
     import sys
     try:hail=load_hail(now,ends)
@@ -830,11 +914,15 @@ def main():
     prepared=[prepare_events(m,ends) for m in models]
     data=build(now,models,ends,hail=hail,prepared=prepared,near_hours=48,compact=True);path=Path(sys.argv[1] if len(sys.argv)>1 else 'data/national-risks.json.gz');path.parent.mkdir(parents=True,exist_ok=True)
     write_split_snapshot(data,path,'risk')
+    used_sources={ (m['model'],m['run'],m.get('sourceProduct')):m for m in [*data['models'],*data.get('ifsSources',[])]}
     del data
-    write_split_snapshot(build(now,models,ends,watch=True,hail=hail,prepared=prepared,compact=True),path.with_name('national-watches.json.gz'),'watch')
+    watch=build(now,models,ends,watch=True,hail=hail,prepared=prepared,compact=True)
+    write_split_snapshot(watch,path.with_name('national-watches.json.gz'),'watch')
+    used_sources.update({(m['model'],m['run'],m.get('sourceProduct')):m for m in [*watch['models'],*watch.get('ifsSources',[])]})
+    del watch
     print('Regional forecast',[(m['model'],len(m['fields'])) for m in models],len(ends),'windows',path.stat().st_size,flush=True)
-    for model in models:
-        model_handoff_log(model['model'],'warning_snapshot_built',run=model['run'],snapshotGenerated=now)
+    for model in used_sources.values():
+        model_handoff_log(model['model'],'warning_snapshot_built',run=model['run'],sourceProduct=model.get('sourceProduct'),step=model.get('step'),snapshotGenerated=now)
 
 if __name__=='__main__':main()
 
