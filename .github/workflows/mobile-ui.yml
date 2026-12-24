@@ -70,6 +70,7 @@ on:
       - 'scripts/test-history-phase-client.cjs'
       - 'scripts/test-snow-basis-ui.cjs'
       - 'scripts/test-snow-warning-basis.py'
+      - 'scripts/test-warning-static-orography.py'
       - 'scripts/fixtures/snow-gfs-berchtesgaden-20261224.json'
       - 'scripts/history_phase.py'
       - 'scripts/test-phase-summary.py'
@@ -229,6 +230,7 @@ jobs:
           python scripts/test-ruc-history-git.py
       - run: python scripts/test-mobile-warning-ingest.py
       - run: python scripts/test-snow-warning-basis.py
+      - run: python scripts/test-warning-static-orography.py
       - run: python scripts/test-warning-event-spans.py
   satellite-ingest:
     runs-on: ubuntu-latest

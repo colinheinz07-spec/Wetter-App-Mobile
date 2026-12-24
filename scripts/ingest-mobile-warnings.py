@@ -262,7 +262,7 @@ def prepare_hourly(model,ends):
     f=model['fields'];times=list(range(ends[0]-7200,ends[-1]+1,3600))
     if not any((t,'temp2') in f and t%10800!=0 for t in times):return {}
     # Static model orography can be reused at native hours; never synthesize weather.
-    terrain=next((f[(e,'orog')] for e in ends if (e,'orog') in f),np.full(N,np.nan,np.float32))
+    terrain=field_value(f,ends[0],'orog')
     orogs=[terrain]*len(times)
     snow=[hourly_snow(f,t) for t in times];rain=[hourly_liquid(f,t) for t in times]
     sl,_,sl_basis=hourly_precip_levels(snow,orogs,True,with_snow_basis=True);rl,dl,dl_basis=hourly_precip_levels(rain,orogs,with_basis=True)
@@ -465,7 +465,7 @@ def load_model(name,branch,max_age,now,ends,require_complete=False):
         h,k=pair
         try:
             packet=f'{h}-{k}.json.gz'
-            p=decode_packet(bundle.packet(packet)) if bundle is not None else read(root+packet+'?v='+m['generated'])
+            p=decode_packet(bundle.packet(packet)) if bundle is not None and packet in bundle.needed else read(root+packet+'?v='+m['generated'])
             if (p['schema'],p['run'],p['generated'],p['hour'],p['field'])!=(2,m['run'],m['generated'],h,k):raise ValueError('changed run')
             a=np.frombuffer(base64.b64decode(p['values'],validate=True),dtype='<i2')
             if len(a)!=g['nx']*g['ny']:raise ValueError('wrong grid')
@@ -474,10 +474,21 @@ def load_model(name,branch,max_age,now,ends,require_complete=False):
         except Exception as e:
             print(name,h,k,str(e)[:100],flush=True);return (run+h*3600,k),None
     jobs=[(h,k) for h in hours for k in FIELDS if k in m['frames'][str(h)] and (run+h*3600 in ends or run+h*3600 in targets and k in ('rainTotal','convTotal','temp2','ww','ptype','tground','rh2','snowWaterTotal','snowGspTotal','snowConTotal') or run+h*3600 in hourly_rain and k in ('rainTotal','temp2','gust','ww','ptype','tground','rh2','snowWaterTotal','snowGspTotal','snowConTotal'))]
+    # Model surface height is time-invariant and may only be published at
+    # initialization (IFS short 0.25°). Keep it an optional static input:
+    # never fail an otherwise complete native/fallback import for this field.
+    dynamic_jobs=list(jobs)
+    static_job=next(((h,'orog') for h in m['hours'] if 'orog' in m['frames'][str(h)]),None)
+    if static_job is not None and not any(k=='orog' for h,k in jobs):jobs.append(static_job)
     if bundle_enabled and jobs:
         from warning_bundle import WarningBundle
         try:
-            bundle=WarningBundle(read_bulk_bytes,root,native_bytes,[f'{h}-{k}.json.gz' for h,k in jobs])
+            bundle=WarningBundle(read_bulk_bytes,root,native_bytes,[f'{h}-{k}.json.gz' for h,k in dynamic_jobs])
+            # Optional static height is read from the exact shard when present;
+            # otherwise at most one legacy field request, not a bulk fallback.
+            if static_job is not None:
+                packet=f'{static_job[0]}-orog.json.gz'
+                if packet in bundle.files:bundle.needed.add(packet)
             model_handoff_log(name,'bulk_transport_ready',branch=branch,shards=len(bundle.groups))
         except urllib.error.HTTPError as error:
             # Older producer snapshots have no bundle. An explicit rate-limit
@@ -490,8 +501,12 @@ def load_model(name,branch,max_age,now,ends,require_complete=False):
     state=('no_eligible_fields' if not jobs else 'field_processing_failed' if not fields else
            'partial_field_processing' if len(fields)!=len(jobs) else 'loaded_manifest_fields')
     model_handoff_log(name,state,run=run,requestedFields=len(jobs),loadedFields=len(fields))
-    if not fields or require_complete and len(fields)!=len(jobs):
+    loaded_dynamic=sum((run+h*3600,k) in fields for h,k in dynamic_jobs)
+    if not loaded_dynamic or require_complete and loaded_dynamic!=len(dynamic_jobs):
         raise ValueError('no valid fields or incomplete fallback download')
+    if static_job is not None and not any(k=='orog' and np.isfinite(v).any() for (_,k),v in fields.items()):
+        model_handoff_log(name,'static_orography_unavailable',branch=branch,run=run)
+
     if require_complete:
         near=[e for e in ends if e<=now+48*3600]
         if not near or not all(all((e,k) in fields for k in ('temp2','gust','rainTotal'))
@@ -512,7 +527,14 @@ def categorical(valid,signal,level=1):
     return np.where(valid,np.where(signal,level,0),255).astype(np.uint8)
 
 def field_value(fields,t,k):
-    return fields.get((t,k),np.full(N,np.nan,dtype=np.float32))
+    v=fields.get((t,k))
+    if v is not None:return v
+    if k=='orog':
+        # load_model validates every field against the very same run and grid.
+        # Only the static terrain is reusable at arbitrary valid timestamps.
+        for (_,key),value in fields.items():
+            if key=='orog':return value
+    return np.full(N,np.nan,dtype=np.float32)
 
 def delta(fields,end,k,seconds=10800):
     a=field_value(fields,end-seconds,k);b=field_value(fields,end,k)
@@ -662,7 +684,7 @@ def frost_level(temp):
 
 def analyze(fields,end):
     def val(k,t=end):return fields.get((t,k),np.full(N,np.nan,dtype=np.float32))
-    t=val('temp2');gust=maximum_gust(fields,end);v=val('visibility');ww=val('ww');pt=val('ptype');ground=val('tground');rh=val('rh2');orog=val('orog')
+    t=val('temp2');gust=maximum_gust(fields,end);v=val('visibility');ww=val('ww');pt=val('ptype');ground=val('tground');rh=val('rh2');orog=field_value(fields,end,'orog')
     precip=delta(fields,end,'rainTotal')
     snow=np.isin(ww,[70,71,72,73,74,75,77,85,86])|np.isin(pt,[5,6,7,8]);freeze=np.isin(ww,[56,57,66,67])|np.isin(pt,[3,12]);wet=np.isfinite(precip)&(precip>=.1)
     phase_known=np.isfinite(ww)|np.isfinite(pt)
