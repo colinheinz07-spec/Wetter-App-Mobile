@@ -5198,6 +5198,8 @@ const radarTypeNames={0:'Trocken',1:'Niederschlagsart unbestimmt',2:'Sprühregen
 // diagnostic estimate. This helper is not used by observation/radar fusion.
 function modelMapPhaseCode(ww,type,t,td,rh,wet=true){
  if(!wet)return 0;
+ // A conflicting explicit freezing/mixed/solid phase must not be hidden.
+ if([56,57,66,67,68,69,70,71,72,73,74,75,77,83,84,85,86,87,88,89,90,96,99].includes(ww)||[3,5,6,7,8,12].includes(type))return phaseCodeFromModel(ww,type,t,td,rh,wet);
  if([50,51,52,53,54,55,58,59].includes(ww))return 2;
  if([60,61,62,63,64,65,80,81,82].includes(ww))return 3;
  // Never override a recognized frozen or mixed WW with a separate ptype.

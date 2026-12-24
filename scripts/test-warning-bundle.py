@@ -45,3 +45,74 @@ try:ingest.read_bulk_bytes('https://native.invalid/x');raise AssertionError('429
 except urllib.error.HTTPError:pass
 assert len(calls)==1 and waits==[]
 print('Rate-limit backoff bounded; long Retry-After not ignored')
+
+# One original shard can account for dozens of field-specific failures.
+# Deferred retry is shard-scoped, bounded, and honours the provider.
+payload=shard
+for retry_after,repeat in [('1',False),('60',False),('1',True)]:
+    requests=[];delays=[]
+    def transient(url):
+        requests.append(url)
+        if len(requests)==1 or repeat:raise urllib.error.HTTPError(url,429,'rate limited',{'Retry-After':retry_after},None)
+        return shard
+    b=WarningBundle(read,root,native,files,read_shard_bytes=transient)
+    for name in files:
+        try:b.packet(name);raise AssertionError('429 hidden')
+        except urllib.error.HTTPError:pass
+    assert len(requests)==1
+    pending=b.retry_failed(pause=delays.append)
+    if retry_after=='60':
+        assert not pending and not delays and len(requests)==1
+        continue
+    assert pending==set(files) and delays==[1]
+    for name in files:
+        try:assert b.packet(name)==files[name];assert not repeat
+        except urllib.error.HTTPError:assert repeat
+    assert len(requests)==2 and not b.retry_failed(pause=delays.append)
+corrupt=WarningBundle(read,root,native,files,read_shard_bytes=lambda _:b'bad')
+try:corrupt.packet(next(iter(files)));raise AssertionError('corruption accepted')
+except ValueError:pass
+assert not corrupt.retry_failed(pause=lambda _:None)
+print('PASS one deferred shard retry after all initial readers; no retry on corruption, long delay or repeated 429')
+
+# Moving branch/invalid metadata never trigger a legacy stampede.
+import numpy as np,base64,gzip,os,io,zipfile,hashlib,json,urllib.error
+from unittest.mock import patch
+N=1;grid=dict(west=10.,south=47.,step=.02,nx=1,ny=1)
+def native(run):
+ return json.dumps(dict(schema=2,model='ICON-D2',run=run,generated=run,hours=[0],frames={'0':['temp2']},grid=dict(grid,missing=-32768),scales={'temp2':.1})).encode()
+old=native('2026-12-24T09:00:00+00:00');new=native('2026-12-24T12:00:00+00:00')
+def fixture(n,value):
+ m=json.loads(n);p=dict(schema=2,run=m['run'],generated=m['generated'],hour=0,field='temp2',values=base64.b64encode(np.array([value*10],dtype='<i2').tobytes()).decode())
+ buf=io.BytesIO()
+ with zipfile.ZipFile(buf,'w',compression=zipfile.ZIP_STORED) as z:z.writestr('0-temp2.json.gz',gzip.compress(json.dumps(p).encode()))
+ b=buf.getvalue();desc=dict(schema=1,run=m['run'],generated=m['generated'],nativeManifestSha256=hashlib.sha256(n).hexdigest(),shards=[dict(file='000.zip',bytes=len(b),sha256=hashlib.sha256(b).hexdigest(),members=['0-temp2.json.gz'])])
+ return json.dumps(desc).encode(),b,p
+desc,shard,packet=fixture(new,7);old_desc,_,_=fixture(old,3)
+now=ingest.timestamp(json.loads(new)['run']);ends=[ingest.timestamp(json.loads(old)['run']),now]
+for mode in ('branch_switch','persistent','malformed','incomplete','mismatch_then_404','legacy'):
+ calls=[]
+ def rb(u):
+  if '/warning-bundle/index.json' in u:
+   calls.append('bundle')
+   if mode=='legacy' or mode=='mismatch_then_404' and calls.count('bundle')>=2:raise urllib.error.HTTPError(u,404,'missing',{},None)
+   if mode=='malformed':return b'garbage'
+   if mode=='incomplete':return json.dumps({**json.loads(desc),'shards':[]}).encode()
+   if mode=='persistent':return old_desc
+   return desc
+  calls.append('native')
+  if mode in ('branch_switch','mismatch_then_404'):return old if calls.count('native')==1 else new
+  return new
+ def raw(u):
+  calls.append('raw-field');assert mode=='legacy','raw field fanout forbidden';return packet
+ def shardread(u):calls.append('shard');return shard
+ with patch.multiple(ingest,N=N,GRID=grid,read_bulk_bytes=rb,read=raw,read_bytes=shardread),patch.dict(os.environ,{'WETTERNAH_WARNING_BUNDLE':'1'}):
+  if mode in ('branch_switch','legacy'):
+   v=ingest.load_model('ICON-D2','icon-d2-de',18,now,ends)
+   assert len(v['fields'])==1 and abs(next(iter(v['fields'].values()))[0]-7)<1e-5
+  else:
+   try:ingest.load_model('ICON-D2','icon-d2-de',18,now,ends);raise AssertionError('invalid bundle accepted')
+   except (ValueError,urllib.error.HTTPError):pass
+ assert calls.count('native')<=2 and calls.count('bundle')<=2
+ assert calls.count('raw-field')==(1 if mode=='legacy' else 0)
+ print('PASS coherent generation guard',mode,calls)
