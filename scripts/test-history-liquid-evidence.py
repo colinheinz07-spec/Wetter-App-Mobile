@@ -29,3 +29,27 @@ check([(10,3)]*11+[(-32768,255)],65535,65535,65535,2,255)
 # Sentinel is explicit, never an artificially capped amount.
 check([(32767,3)]*12,65535,65535,65535,0,3)
 print('PASS: real Freilingen 1.29mm RY, 1.06mm explicitly classified liquid; legacy exact phase, conflict, missing and extreme unchanged')
+# Serializer compatibility: bound nested evidence so older Live-App clients
+# still accept the exactly unchanged four historical arrays during rollout.
+import history_phase as hp
+import base64,gzip,json,tempfile
+from pathlib import Path
+from unittest.mock import patch
+n=200*200;rng=np.random.default_rng(42)
+phase=np.full(n,255,np.uint8);wet=np.full(n,12,np.uint8);peak=np.ones(n,np.uint16);mean=peak.copy()
+legacy=(phase,wet,peak,mean)
+compressible=(*legacy,np.full(n,83,np.uint16),np.full(n,61,np.uint16),np.full(n,20,np.uint16),np.zeros(n,np.uint8))
+# Transport-only high-entropy fixture exercises optional-data fallback.
+# It is not a forecast and is never published.
+dense=(*legacy,*[rng.integers(0,65535,n,dtype=np.uint16) for _ in range(3)],rng.integers(0,256,n,dtype=np.uint8))
+for fields,omitted in [(compressible,False),(dense,True)]:
+    with tempfile.TemporaryDirectory() as tmp,patch.object(hp,'GRID',dict(west=2.0,south=45.0,step=.01,nx=200,ny=200)),patch.object(hp,'pair',lambda *args:None),patch.object(hp,'summarize',lambda *args,**kwargs:fields):
+        hp.build(Path(tmp),3600)
+        f=Path(tmp)/'hourly-phase/3600/0-0.json.gz';raw=gzip.open(f,'rb').read();doc=json.loads(raw)
+        assert len(raw)<=512*1024 and doc['phaseEvidenceVersion']==2
+        assert bool(doc.get('phaseEvidenceOmitted'))==omitted
+        for key,arr in zip(('phase','wet','peak','mean'),legacy):
+            assert base64.b64decode(doc[key])==arr.tobytes()
+        if not omitted:assert gzip.decompress(base64.b64decode(doc['phaseEvidence']))==b''.join(a.tobytes() for a in fields[4:])
+        else:assert 'phaseEvidence' not in doc
+print('PASS: compatible nested archive packet, unchanged legacy, bounded optional high-entropy fallback')

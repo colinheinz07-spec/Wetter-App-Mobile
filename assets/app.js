@@ -3018,19 +3018,31 @@ const HISTORICAL_PHASE_CACHE_BUDGET=24*1024*1024;
 function pumpHistoricalPhase(){
  while(historicalPhaseActive<3&&historicalPhaseQueue.length){const {end,tx,ty,key}=historicalPhaseQueue.shift();historicalPhaseActive++;
   (async()=>{try{const url='https://raw.githubusercontent.com/colinheinz07-spec/Wetter-App-Mobile/mobile-satellite-archive/hourly-phase/'+end/1000+'/'+tx+'-'+ty+'.json.gz',res=await fetch(url,{signal:AbortSignal.timeout(18000)});if(!res.ok)return;
-   const a=await res.arrayBuffer();if(a.byteLength>768*1024)return;
+   const a=await res.arrayBuffer();if(a.byteLength>512*1024)return;
    const b=new Uint8Array(a);let bytes=b;
-   if(b[0]===31&&b[1]===139){const reader=new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip')).getReader(),chunks=[];let total=0;try{for(;;){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>768*1024)return;chunks.push(value)}bytes=new Uint8Array(await new Blob(chunks).arrayBuffer())}finally{await reader.cancel().catch(()=>{})}}
+   if(b[0]===31&&b[1]===139){const reader=new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip')).getReader(),chunks=[];let total=0;try{for(;;){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>512*1024)return;chunks.push(value)}bytes=new Uint8Array(await new Blob(chunks).arrayBuffer())}finally{await reader.cancel().catch(()=>{})}}
    const d=JSON.parse(new TextDecoder().decode(bytes)),g=d.grid,n=Math.min(200,1601-tx*200)*Math.min(200,1201-ty*200);
    if(d.schema!==1||d.product!=='historical-radar-phase'||d.start!==(end-3600000)/1000||d.end!==end/1000||Math.abs(g?.west-(2+tx*2))>1e-8||Math.abs(g.south-(45+ty*2))>1e-8||g.nx!==Math.min(200,1601-tx*200)||g.ny!==Math.min(200,1201-ty*200)||g.step!==.01||typeof d.phase!=='string'||d.phase.length!==4*Math.ceil(n/3)||typeof d.wet!=='string'||d.wet.length!==4*Math.ceil(n/3)||typeof d.peak!=='string'||d.peak.length!==4*Math.ceil(n*2/3)||typeof d.mean!=='string'||d.mean.length!==4*Math.ceil(n*2/3))return;
    // Old archive packets remain readable while the existing bounded
    // archive job rebuilds the optional evidence fields.
-   const evidenceOk=d.phaseEvidenceVersion===1&&['ryAmount','rainAmount','drizzleAmount'].every(k=>typeof d[k]==='string'&&d[k].length===4*Math.ceil(n*2/3))&&typeof d.phaseFlags==='string'&&d.phaseFlags.length===4*Math.ceil(n/3);
+   let evidenceData=null,evidenceCurrent=false;
+   if(d.phaseEvidenceVersion===2){
+    if(d.phaseEvidenceOmitted===true&&d.phaseEvidence===undefined)evidenceCurrent=true;
+    else if(typeof d.phaseEvidence==='string')try{
+     const packed=Uint8Array.from(atob(d.phaseEvidence),c=>c.charCodeAt(0)),expected=n*7,out=new Uint8Array(expected);
+     const reader=new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip')).getReader();let off=0;
+     try{for(;;){const {done,value}=await reader.read();if(done)break;if(off+value.byteLength>expected)throw Error('Historical phase evidence exceeds tile size');out.set(value,off);off+=value.byteLength;}}finally{await reader.cancel().catch(()=>{});}
+     if(off===expected){evidenceData=out;evidenceCurrent=true;}
+    }catch{}
+   }
    const previous=historicalPhasePackets.get(key);
    if(previous){historicalPhaseBytes-=previous.packedBytes;historicalPhasePackets.delete(key);}
-   historicalPhasePackets.set(key,{...d,phaseEvidenceVersion:evidenceOk?1:0,packedBytes:bytes.byteLength});historicalPhaseBytes+=bytes.byteLength;
+   const packedBytes=bytes.byteLength+(evidenceData?.byteLength||0);
+   // Do not retain both encoded and decoded optional evidence.
+   delete d.phaseEvidence;
+   historicalPhasePackets.set(key,{...d,phaseEvidenceVersion:evidenceCurrent?2:0,evidenceData,packedBytes});historicalPhaseBytes+=packedBytes;
    while(historicalPhasePackets.size>64||historicalPhaseBytes>HISTORICAL_PHASE_CACHE_BUDGET){const oldest=historicalPhasePackets.keys().next().value;historicalPhaseBytes-=historicalPhasePackets.get(oldest).packedBytes;historicalPhasePackets.delete(oldest);}
-   if(evidenceOk)historicalPhaseAttempts.delete(key);else historicalPhaseAttempts.set(key,Date.now());
+   if(evidenceCurrent)historicalPhaseAttempts.delete(key);else historicalPhaseAttempts.set(key,Date.now());
    if(typeof refreshPointUI==='function')refreshPointUI();
   }catch{}finally{historicalPhaseActive--;pumpHistoricalPhase();}})();
  }
@@ -3039,16 +3051,16 @@ function historicalPhaseAt(point,start,end){
  if(!Array.isArray(point)||!point.every(Number.isFinite)||end-start!==3600000||end%3600000!==0||end>Date.now()||Date.now()-start>26*3600000)return null;
  const gx=Math.round((point[0]-2)/.01),gy=Math.round((point[1]-45)/.01);if(gx<0||gx>=1601||gy<0||gy>=1201)return null;
  const tx=Math.floor(gx/200),ty=Math.floor(gy/200),key=end+'/'+tx+'-'+ty,packet=historicalPhasePackets.get(key);
- if(!packet||packet.phaseEvidenceVersion!==1){const now=Date.now();for(const [k,t] of historicalPhaseAttempts)if(now-t>26*3600000)historicalPhaseAttempts.delete(k);if(!historicalPhaseAttempts.has(key)||now-historicalPhaseAttempts.get(key)>=5*60000){if(historicalPhaseQueue.length<24){historicalPhaseAttempts.set(key,now);historicalPhaseQueue.push({end,tx,ty,key});pumpHistoricalPhase();}}if(!packet)return null;}
+ if(!packet||packet.phaseEvidenceVersion!==2){const now=Date.now();for(const [k,t] of historicalPhaseAttempts)if(now-t>26*3600000)historicalPhaseAttempts.delete(k);if(!historicalPhaseAttempts.has(key)||now-historicalPhaseAttempts.get(key)>=5*60000){if(historicalPhaseQueue.length<24){historicalPhaseAttempts.set(key,now);historicalPhaseQueue.push({end,tx,ty,key});pumpHistoricalPhase();}}if(!packet)return null;}
  // Keep cached legacy evidence visible while an upgraded packet is fetched.
  historicalPhasePackets.delete(key);historicalPhasePackets.set(key,packet);
  const n=(gy-ty*200)*packet.grid.nx+gx-tx*200,byte=(s)=>atob(s.slice(Math.floor(n/3)*4,Math.floor(n/3)*4+4)).charCodeAt(n%3),phase=byte(packet.phase),wet=byte(packet.wet),peak=packedCell(packet.peak,n)*.12,rate=packedCell(packet.mean,n)*.12;
  let evidence=null;
  // These are exact unsigned hundredths of a millimetre from RY only.
  // Never mix them into the separately analysed RW water accumulation.
- if(packet.phaseEvidenceVersion===1&&wet>=1&&wet<=12){
-  const u16=s=>{const i=n*2,j=Math.floor(i/3)*4,b=atob(s.slice(j,j+8)),o=i%3;return b.charCodeAt(o)+256*b.charCodeAt(o+1);};
-  const total=u16(packet.ryAmount),r=u16(packet.rainAmount),d=u16(packet.drizzleAmount),flags=byte(packet.phaseFlags);
+ if(packet.phaseEvidenceVersion===2&&packet.evidenceData&&wet>=1&&wet<=12){
+  const b=packet.evidenceData,size=packet.grid.nx*packet.grid.ny,u16=i=>b[i]+256*b[i+1];
+  const total=u16(n*2),r=u16(2*size+n*2),d=u16(4*size+n*2),flags=b[6*size+n];
   if([total,r,d].every(v=>Number.isInteger(v)&&v>=0&&v<65535)&&total>0&&[0,1].includes(flags)&&r+d<=total){
    if(phase===2||phase===3)evidence={total,rain:phase===3?total:0,drizzle:phase===2?total:0,wet,incompatible:false};
    else if(phase===255||phase>=4&&phase<=11)evidence={total,rain:r,drizzle:d,wet,incompatible:flags===1||phase!==255};

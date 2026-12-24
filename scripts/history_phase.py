@@ -61,13 +61,23 @@ def build(dest,end):
         for x in range(0,GRID['nx'],size):
             fields=[a[y:y+size,x:x+size] for a in arrs]
             g={**GRID,'west':GRID['west']+x*.01,'south':GRID['south']+y*.01,'nx':fields[0].shape[1],'ny':fields[0].shape[0]}
-            data=dict(schema=1,product='historical-radar-phase',start=end-3600,end=end,grid=g,phaseEvidenceVersion=1)
-            for k,a in zip(('phase','wet','peak','mean','ryAmount','rainAmount','drizzleAmount','phaseFlags'),fields):data[k]=base64.b64encode(a.astype('<u2' if k in ('peak','mean','ryAmount','rainAmount','drizzleAmount') else 'u1').tobytes()).decode()
+            data=dict(schema=1,product='historical-radar-phase',start=end-3600,end=end,grid=g,phaseEvidenceVersion=2)
+            for k,a in zip(('phase','wet','peak','mean'),fields[:4]):data[k]=base64.b64encode(a.astype('<u2' if k in ('peak','mean') else 'u1').tobytes()).decode()
+            # Preserve the old client's 512 KiB decoded packet budget during
+            # staggered rollout. Nested compressed evidence is optional and
+            # bounded to seven bytes per native cell when decompressed.
+            raw=b''.join(a.astype('<u2' if i<3 else 'u1').tobytes() for i,a in enumerate(fields[4:]))
+            data['phaseEvidence']=base64.b64encode(gzip.compress(raw,compresslevel=3,mtime=0)).decode()
+            payload=json.dumps(data,separators=(',',':')).encode()
+            if len(payload)>512*1024:
+                print('Historical partial phase evidence omitted for legacy packet budget',end,x//size,y//size,len(payload),flush=True)
+                del data['phaseEvidence'];data['phaseEvidenceOmitted']=True
+                payload=json.dumps(data,separators=(',',':')).encode()
             file=root/f'{x//size}-{y//size}.json.gz';temp=file.with_suffix('.tmp')
-            with gzip.open(temp,'wt',compresslevel=3) as f:json.dump(data,f,separators=(',',':'))
+            with gzip.open(temp,'wb',compresslevel=3) as f:f.write(payload)
             os.replace(temp,file)
     (root/'complete').write_text(str(end))
-    (root/'liquid-evidence-v1').write_text(str(end))
+    (root/'liquid-evidence-v2').write_text(str(end))
 
 if __name__=='__main__':
  import sys

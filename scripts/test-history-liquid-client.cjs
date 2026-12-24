@@ -12,7 +12,7 @@ for(const [i,p,w,pk,m,t,r,d,f] of [
  [n+6,255,12,11,7,5,7,0,0], // malformed mass
  [n+7,255,12,11,7,83,61,20,0] // contradictory station snow report
 ]){phase[i]=p;wet[i]=w;peak.writeUInt16LE(pk,i*2);mean.writeUInt16LE(m,i*2);ry.writeUInt16LE(t,i*2);rain.writeUInt16LE(r,i*2);drizzle.writeUInt16LE(d,i*2);flags[i]=f}
-const d={schema:1,product:'historical-radar-phase',start:(end-H)/1000,end:end/1000,grid:{west:6,south:49,step:.01,nx:200,ny:200},phaseEvidenceVersion:1,...Object.fromEntries(Object.entries({phase,wet,peak,mean,ryAmount:ry,rainAmount:rain,drizzleAmount:drizzle,phaseFlags:flags}).map(([k,b])=>[k,b.toString('base64')]))};
+const d={schema:1,product:'historical-radar-phase',start:(end-H)/1000,end:end/1000,grid:{west:6,south:49,step:.01,nx:200,ny:200},phaseEvidenceVersion:2,phaseEvidence:zlib.gzipSync(Buffer.concat([ry,rain,drizzle,flags])).toString('base64'),...Object.fromEntries(Object.entries({phase,wet,peak,mean}).map(([k,b])=>[k,b.toString('base64')]))};
 let refresh;const refreshed=new Promise(r=>refresh=r);
 const ctx=vm.createContext({Date,Math,Number,Map,atob,TextDecoder,Uint8Array,Response,Blob,DecompressionStream,AbortSignal,refreshPointUI:()=>refresh(),packedCell:(s,i)=>Buffer.from(s,'base64').readInt16LE(i*2),fetch:async url=>{requests.push(url);assert.ok(url.endsWith('/2-2.json.gz'));return new Response(zlib.gzipSync(Buffer.from(JSON.stringify(d))))},isNightAt:()=>false,cloudWeather:()=>({icon:'06_bedeckt',condition:'Bedeckt'}),satelliteFrames:{cachedWithin:()=>[]}});
 vm.runInContext(src.slice(src.indexOf('const historicalPhasePackets='),src.indexOf('function localPrecipitationHour(')),ctx);
@@ -46,7 +46,7 @@ vm.runInContext(src.slice(src.indexOf('function dominantSectionWeather('),src.in
  // after five minutes, not looped on every UI redraw.
  let fakeNow=Date.now(),checks=0,wake;
  class FakeDate extends Date{static now(){return fakeNow}}
- const old={...d};for(const k of ['phaseEvidenceVersion','ryAmount','rainAmount','drizzleAmount','phaseFlags'])delete old[k];
+ const old={...d};for(const k of ['phaseEvidenceVersion','phaseEvidence'])delete old[k];
  const upgradeCtx=vm.createContext({Date:FakeDate,Math,Number,Map,atob,TextDecoder,Uint8Array,Response,Blob,DecompressionStream,AbortSignal,refreshPointUI:()=>wake?.(),packedCell:(s,i)=>Buffer.from(s,'base64').readInt16LE(i*2),fetch:async()=>new Response(zlib.gzipSync(Buffer.from(JSON.stringify(++checks===1?old:d)))),isNightAt:()=>false,cloudWeather:()=>({icon:'06_bedeckt',condition:'Bedeckt'}),satelliteFrames:{cachedWithin:()=>[]}});
  vm.runInContext(src.slice(src.indexOf('const historicalPhasePackets='),src.indexOf('function localPrecipitationHour(')),upgradeCtx);
  const readUpgrade=()=>vm.runInContext(`historicalHourWeather([],1.7,[7.84,50.56],${end-H},${end})`,upgradeCtx);
