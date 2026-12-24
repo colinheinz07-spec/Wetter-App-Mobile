@@ -3313,6 +3313,9 @@ function dailySummaryWeather(day,now){
   // rainy day; do not imply simultaneous sleet or derive intensity from totals.
   if(['rain','drizzle'].includes(summaryPhase(w))&&snowBounds?.[0]>=1&&(phaseMass.get('snow')?.amount>0||phaseMass.get('mixed_interval')?.amount>0||phaseMass.get('mixed')?.amount>0))w={...w,icon:'29_schneeregen_2',condition:'Regen und Schnee im Tagesverlauf'};
  }else w=[...entries[0][1].icons.values()].sort((a,b)=>b.duration-a.duration)[0].w;
+ const lightRain=Number.isFinite(day.rain)&&day.rain>0&&day.rain<.5;
+ if(lightRain&&!hazard&&/schauer/.test(w.icon)&&!/schnee|graupel|hagel/.test(w.icon))return {...w,icon:'16_schauer_1',condition:'Leichte Regenschauer'};
+ if(lightRain&&!hazard&&/^1[1-5]_regen/.test(w.icon)&&!/niesel|sprüh/i.test(w.condition))return {...w,icon:'11_regen_1',condition:'Leichter Regen'};
  return {...w,source:day.start<now?'Tagesüberblick aus laufender Analyse und Restprognose':'Vorherrschendes Wetter der Tagesprognose'};
 }
 function dayCardRain(day){
