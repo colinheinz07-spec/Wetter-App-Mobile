@@ -11,6 +11,7 @@ import json
 import os
 import re
 import sys
+import shutil
 import urllib.parse
 import urllib.request
 from xml.etree import ElementTree
@@ -241,6 +242,27 @@ def main(dest):
     if len(cth_all) != len(cth):
         print(len(cth_all)-len(cth), 'saturated CTH captures excluded from index', flush=True)
     phase = retained('*.phase.json.gz', '.phase.json.gz', radar_step)
+    # Server-side summaries use exact complete historical hours, no extra
+    # upstream fetch. Bounded backfill with immutable inputs; independent
+    # failure cannot invalidate the radar or satellite archives.
+    try:
+        build_hour = runpy.run_path(str(Path(__file__).with_name('history_phase.py')))['build']
+        paired = set(radar) & set(phase)
+        candidates = [end for end in sorted(paired, reverse=True)
+                      if end % 3600 == 0 and end - 3600 >= cutoff
+                      and all(t in paired for t in range(end-3300,end+1,300))
+                      and not (dest / 'hourly-phase' / str(end) / 'complete').exists()]
+        for end in candidates[:4]:
+            try:
+                build_hour(dest,end)
+            except Exception as exc:
+                print('Historical phase hour delayed:',end,str(exc)[:160],flush=True)
+        for directory in (dest/'hourly-phase').glob('*'):
+            if directory.is_dir() and directory.name.isdigit() and int(directory.name)-3600 < cutoff:
+                shutil.rmtree(directory)
+    except Exception as exc:
+        print('Historical phase summary delayed:',str(exc)[:160],flush=True)
+
     if not frames and not radar and not cth and not phase:
         raise ValueError('Neither radar nor satellite archive has valid data')
     # Preserve the schema-1 array sizes for app versions already in use.
