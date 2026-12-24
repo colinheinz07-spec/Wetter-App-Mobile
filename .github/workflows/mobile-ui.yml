@@ -66,6 +66,13 @@ on:
       - 'scripts/test-radar-destination.cjs'
       - 'scripts/test-forecast-period-details.cjs'
       - 'scripts/test-precip-consistency.cjs'
+      - 'scripts/test-precip-phase-consistency.cjs'
+      - 'scripts/test-history-phase-client.cjs'
+      - 'scripts/test-snow-basis-ui.cjs'
+      - 'scripts/test-snow-warning-basis.py'
+      - 'scripts/fixtures/snow-gfs-berchtesgaden-20261224.json'
+      - 'scripts/history_phase.py'
+      - 'scripts/test-phase-summary.py'
       - 'scripts/test-local-profile-ground.cjs'
       - 'scripts/test-unified-hourly.cjs'
       - 'scripts/test-home-outlook.cjs'
@@ -169,6 +176,12 @@ jobs:
         if: success() || failure()
       - run: node scripts/test-forecast-period-details.cjs
       - run: node scripts/test-precip-consistency.cjs
+      - run: node scripts/test-precip-phase-consistency.cjs
+        if: success() || failure()
+      - run: node scripts/test-history-phase-client.cjs
+        if: success() || failure()
+      - run: node scripts/test-snow-basis-ui.cjs
+        if: success() || failure()
       - run: node scripts/test-local-profile-ground.cjs
         if: success() || failure()
       - run: node scripts/test-storm-tracking.cjs
@@ -215,6 +228,7 @@ jobs:
           python scripts/test-ruc-day-archive.py
           python scripts/test-ruc-history-git.py
       - run: python scripts/test-mobile-warning-ingest.py
+      - run: python scripts/test-snow-warning-basis.py
       - run: python scripts/test-warning-event-spans.py
   satellite-ingest:
     runs-on: ubuntu-latest
@@ -227,6 +241,7 @@ jobs:
       - run: pip install numpy netCDF4 pillow h5py pyproj
       - run: python scripts/test-satellite-cloud.py
       - run: python scripts/test-satellite-archive.py
+      - run: python scripts/test-phase-summary.py
       - run: python scripts/test-retain-radar-history.py
   browser:
     runs-on: ubuntu-latest

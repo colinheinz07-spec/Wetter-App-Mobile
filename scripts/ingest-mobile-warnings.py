@@ -184,20 +184,26 @@ def prepare_events(model,ends):
         orog=field_value(f,e,'orog')
         base=snow_reference(a,d,orog);total=snow_reference(sa,sh,orog)
         snow_level=np.maximum(np.where(base==255,0,base),np.where(total==255,0,total))
+        use_total=(total<255)&((base==255)|(total>base))
+        snow_basis=np.where(use_total,sa,a);snow_hours=np.where(use_total,sh,d)
         short=reference_level(rain[i],3,SHORT_RAIN)
         for j in (i-1,i):
             if j>=0 and j+1<len(ends) and ends[j+1]-ends[j]==10800:
                 b,c=snow[j],snow[j+1]
                 peak=snow_reference(b[0]+c[0],b[1]+c[1],orog)
-                snow_level=np.maximum(snow_level,np.where((b[0]>=.1)&(c[0]>=.1)&(b[3]==3)&(c[2]==0)&(peak<255),peak,0))
+                pair=(b[0]>=.1)&(c[0]>=.1)&(b[3]==3)&(c[2]==0)&(peak<255)
+                stronger=pair&(peak>snow_level)
+                snow_basis=np.where(stronger,b[0]+c[0],snow_basis);snow_hours=np.where(stronger,b[1]+c[1],snow_hours)
+                snow_level=np.maximum(snow_level,np.where(pair,peak,0))
                 six=reference_level(rain[j]+rain[j+1],6,SHORT_RAIN)
                 short=np.where((rain[i]>=.1)&(rain[j]>=.1)&(rain[j+1]>=.1)&(six<255),np.maximum(np.where(short==255,0,short),six),short)
         long,basis,basis_hours=long_windows[i]
-        result.append(dict(snow=np.where(np.isfinite(a)&(a>=.1),np.maximum(1,snow_level),np.where(np.isfinite(a),0,255)).astype(np.uint8),snowAmount=a,snowDuration=d,snowStart=start,snowEnd=finish,durationrain=long,durationrainBasis=basis,durationrainBasisHours=basis_hours,rain=short,rainStau=stau_signal(f,e,ra,long)))
+        result.append(dict(snow=np.where(np.isfinite(a)&(a>=.1),np.maximum(1,snow_level),np.where(np.isfinite(a),0,255)).astype(np.uint8),snowAmount=a,snowDuration=d,snowBasis=snow_basis,snowBasisHours=snow_hours,snowBasisOrog=orog,snowStart=start,snowEnd=finish,durationrain=long,durationrainBasis=basis,durationrainBasisHours=basis_hours,rain=short,rainStau=stau_signal(f,e,ra,long)))
     return result
 
 # Native hourly event analysis, independent from the 3-hour transport blocks.
 # 254 is an explicit "no hourly refinement" sentinel, not a weather state.
+SNOW_PROVENANCE=('snowBasis','snowBasisHours','snowBasisOrog','snowBasisSource')
 HOURLY_KINDS=('frost','snow','rain','durationrain','wind','freezing','ice')
 def hourly_liquid(fields,end):
     return liquid_amount(fields,end,3600)
@@ -216,14 +222,15 @@ def native_event_totals(amounts):
         out[i]=(np.where(wet,totals[i]+total-a,np.nan),np.where(wet,lengths[i]+length-1,0))
     return out
 
-def hourly_precip_levels(amounts,orogs,snow=False,with_basis=False):
+def hourly_precip_levels(amounts,orogs,snow=False,with_basis=False,with_snow_basis=False):
     events=native_event_totals(amounts)
     long_windows=durationrain_windows(amounts,[i*3600 for i in range(len(amounts))],1) if not snow else []
-    out=[];long=[]
+    out=[];long=[];snow_basis=[]
     for i,(a,h,(total,duration)) in enumerate(zip(amounts,orogs,events)):
         wet=np.isfinite(a)&(a>=.1)
         if snow:
             level=snow_reference(total,duration,h)
+            if with_snow_basis:snow_basis.append((total.copy(),duration.astype(np.float32),h.copy()))
             out.append(np.where(wet,np.maximum(1,np.where(level==255,0,level)),np.where(np.isfinite(a),0,255)).astype(np.uint8))
         else:
             level=reference_level(a,1,SHORT_RAIN)
@@ -244,8 +251,11 @@ def hourly_precip_levels(amounts,orogs,snow=False,with_basis=False):
             peak=snow_reference(total,width,orogs[i]) if snow else reference_level(total,width,SHORT_RAIN)
             for j in range(i-width+1,i+1):
                 hit=complete&(amounts[j]>=.1)&(peak<255)&(out[j]<255)
+                if snow and with_snow_basis:
+                    stronger=hit&(peak>out[j]);old_a,old_h,old_o=snow_basis[j]
+                    snow_basis[j]=(np.where(stronger,total,old_a),np.where(stronger,width,old_h),np.where(stronger,orogs[i],old_o))
                 out[j]=np.where(hit,np.maximum(out[j],peak),out[j]).astype(np.uint8)
-    return (out,long,long_windows) if with_basis else (out,long)
+    return (out,long,snow_basis) if with_snow_basis else (out,long,long_windows) if with_basis else (out,long)
 
 def prepare_hourly(model,ends):
     if not ends:return {}
@@ -255,14 +265,14 @@ def prepare_hourly(model,ends):
     terrain=next((f[(e,'orog')] for e in ends if (e,'orog') in f),np.full(N,np.nan,np.float32))
     orogs=[terrain]*len(times)
     snow=[hourly_snow(f,t) for t in times];rain=[hourly_liquid(f,t) for t in times]
-    sl,_=hourly_precip_levels(snow,orogs,True);rl,dl,dl_basis=hourly_precip_levels(rain,orogs,with_basis=True)
+    sl,_,sl_basis=hourly_precip_levels(snow,orogs,True,with_snow_basis=True);rl,dl,dl_basis=hourly_precip_levels(rain,orogs,with_basis=True)
     result={};ice=ice_series(f,times,3600)
     for i,t in enumerate(times):
         temp=field_value(f,t,'temp2');gust=field_value(f,t,'gust')
         wind=levels(gust,WIND_LOW);high=levels(gust,WIND_HIGH);wind[terrain>=800]=high[terrain>=800]
         causes=ice[t]
         ice_evidence=ice_episode(f,t,3600) if ((causes&4)>0).any() else None
-        result[t]={'frost':(frost_level(temp),temp),'snow':(sl[i],snow[i]),'rain':(rl[i],rain[i]),'durationrain':(dl[i],rain[i]),'wind':(wind,gust),
+        result[t]={'frost':(frost_level(temp),temp),'snow':(sl[i],snow[i]),'snowBasis':sl_basis[i],'rain':(rl[i],rain[i]),'durationrain':(dl[i],rain[i]),'wind':(wind,gust),
                    'freezing':(freezing_level(f,t),delta(f,t,'rainTotal',3600)),
                    'ice':(ice_level(f,t,3600,causes,episode=ice_evidence),causes.astype(np.float32)),
                    'iceEpisode':ice_evidence if ice_evidence is not None and (ice_evidence[0]>=3).any() else None,'durationrainBasis':dl_basis[i]}
@@ -284,7 +294,7 @@ def hourly_block(models,hourly,end,codes,pack):
             if complete.any():usable.append((m,rows,complete))
         if not usable:continue
         refined=np.logical_or.reduce([ok for m,r,ok in usable])
-        blocks=[]
+        blocks=[];snow_extra=[]
         for j in range(3):
             members=[np.where(ok,rows[j][0],255).astype(np.uint8) for m,rows,ok in usable]
             chosen=combine(family_arrays([m for m,r,ok in usable],members),k)
@@ -306,6 +316,7 @@ def hourly_block(models,hourly,end,codes,pack):
             # Don't erase a coarser warning when all hourly models disagree
             # with it completely. Preserve coarse interval, not invented timing.
             values=np.full(N,np.nan,np.float32);lo=np.full(N,np.inf,np.float32);hi=np.full(N,-np.inf,np.float32)
+            extra=[np.full(N,np.nan,np.float32) for _ in SNOW_PROVENANCE] if k=='snow' else [];used={}
             for m,rows,ok in sorted(usable,key=lambda u:u[0]['step']):
                 a,v=rows[j];match=ok&(a>0)&(a<255)&np.isfinite(v)&(a>=chosen%10)
                 if k=='durationrain':
@@ -314,6 +325,15 @@ def hourly_block(models,hourly,end,codes,pack):
                     valid=match&(a==chosen%10)&np.isfinite(amount)&(hours>=12)&~np.isfinite(lo)
                     lo=np.where(valid,amount,lo);hi=np.where(valid,hours,hi)
                 if k=='snow':
+                    # Match the actual family_arrays contributor, not another same-family member.
+                    family='DWD' if m['model'].startswith('ICON') else m['model']
+                    taken=used.get(family,np.zeros(N,bool));contributor=ok&(a!=255)&~taken;used[family]=taken|(ok&(a!=255))
+                    basis=hourly_by_model[id(m)][times[j]].get('snowBasis')
+                    if basis is not None:
+                        sa,sh,so=basis;lev=snow_reference(sa,sh,so)
+                        qualified=match&contributor&(chosen%10>0)&(lev>=chosen%10)&(lev<255)&~np.isfinite(extra[0])
+                        # Coordinates may exceed 3276 m; store metres at 1 m resolution.
+                        for dest,src in zip(extra,(sa,sh,so/10,next(i for i,mm in enumerate(models) if mm is m))):dest[qualified]=np.broadcast_to(src,(N,))[qualified]
                     lo=np.where(match,np.minimum(lo,v),lo);hi=np.where(match,np.maximum(hi,v),hi)
                     match=match&local_snow_metric(v,1,snow_terrain[id(m)],chosen)
                 values=np.where(match&~np.isfinite(values),v,values)
@@ -326,6 +346,7 @@ def hourly_block(models,hourly,end,codes,pack):
             if k=='snow':
                 lo=np.where(np.isfinite(values),lo,np.nan);hi=np.where(np.isfinite(values),hi,np.nan)
             blocks.append((chosen,values,lo,hi))
+            if k=='snow':snow_extra.append(extra)
         any_hit=np.logical_or.reduce([(a>0)&(a<255) for a,v,l,h in blocks])
         parent_hit=(codes[k]>0)&(codes[k]<255)
         if k not in ('freezing','ice'):refined &= ~(parent_hit&~any_hit)
@@ -337,6 +358,8 @@ def hourly_block(models,hourly,end,codes,pack):
         def num(a):return pack(np.where(np.isfinite(a)&(np.abs(a)<3276),np.rint(a*10),-32768).astype('<i2'))
         metrics={'snow':('lo','hi'),'ice':('iceAmount','iceHours'),'durationrain':('durationrainBasis','durationrainBasisHours')}.get(k)
         result[k]=[dict(code=pack(np.where(refined,a,254).astype(np.uint8)),value=num(np.where(refined,v,np.nan)),**({metrics[0]:num(np.where(refined,l,np.nan)),metrics[1]:num(np.where(refined,h,np.nan))} if metrics else {})) for a,v,l,h in blocks]
+        if k=='snow':
+            for row,extra in zip(result[k],snow_extra):row.update({key:num(np.where(refined,x,np.nan)) for key,x in zip(SNOW_PROVENANCE,extra)})
     return result
 
 def load_hail(now,ends):
@@ -873,10 +896,21 @@ def build(now,models,ends,watch=False,hail=None,prepared=None,hourly=None,near_h
         for key,values in [('snowMin',snow_lower),('snowMax',snow_upper)]:
             packed=np.where(np.isfinite(values)&(values>=0)&(values<3276),np.rint(values*10),-32768).astype('<i2')
             metrics[key]=pack(packed)
+        extra=[np.full(N,np.nan,np.float32) for _ in SNOW_PROVENANCE]; target=codes['snow']%10; used={}
+        for model,row in priority:
+            ev=prepared_by_model[id(model)]
+            family='DWD' if model['model'].startswith('ICON') else model['model'];taken=used.get(family,np.zeros(N,bool));contributor=(row['snow']!=255)&~taken;used[family]=taken|(row['snow']!=255)
+            if not all(k in ev for k in SNOW_PROVENANCE[:-1]):continue
+            sa,sh,so=(ev[k] for k in SNOW_PROVENANCE[:-1]);lev=snow_reference(sa,sh,so)
+            # Emergency/trace L1 may have independent categorical evidence but no amount.
+            # Never invent a numeric witness or remove that legitimate signal.
+            ok=(target>0)&(codes['snow']<255)&contributor&(row['snow']>=target)&(lev>=target)&(lev<255)&~np.isfinite(extra[0])
+            for dest,src in zip(extra,(sa,sh,so/10,next(i for i,mm in enumerate(models) if mm is model))):dest[ok]=np.broadcast_to(src,(N,))[ok]
+        for key,x in zip(SNOW_PROVENANCE,extra):metrics[key]=pack(np.where(np.isfinite(x)&(np.abs(x)<3276),np.rint(x*10),-32768).astype('<i2'))
         refinement=hourly_block(models,hourly,end,codes,pack) if hourly and not watch else {}
         ifs=next((m for m in models if m['model']=='IFS' and eligible_ifs_warning_window(m,end)),None)
         if ifs is not None:used_ifs[(ifs['run'],ifs['step'])]=source_summary(ifs)
-        periods.append(dict(start=end-10800,end=end,layers=layers,metrics=metrics,metricVersion=2,frostThresholdVersion=2,warningVersion=3,hourly=refinement,timing={'snowStart':pack(snow_start),'snowEnd':pack(snow_end),'frostStart':pack(frost_start),'frostEnd':pack(frost_end),'frostDaily':pack(frost_daily)},**({'ifsSource':source_summary(ifs)} if ifs is not None else {})))
+        periods.append(dict(start=end-10800,end=end,layers=layers,metrics=metrics,snowBasisSources=[source_summary(m) for m in models],metricVersion=2,frostThresholdVersion=2,warningVersion=3,hourly=refinement,timing={'snowStart':pack(snow_start),'snowEnd':pack(snow_end),'frostStart':pack(frost_start),'frostEnd':pack(frost_end),'frostDaily':pack(frost_daily)},**({'ifsSource':source_summary(ifs)} if ifs is not None else {})))
     grid=dict(GRID,step=.04,nx=241,ny=206) if watch else GRID
     summary=[source_summary(m) for m in all_models if m['model']!='IFS']
     # One family in the packet summary. Exact per-period source remains visible.
