@@ -18,4 +18,11 @@ assert find('coarse','durationrain','warning','qualifying_window_unavailable',2)
 assert find('coarse','durationrain','warning','event_provenance_unavailable',2)['unavailable']==1
 assert find('hourly','freezing','warning','metric_unavailable',2)['cellsTimes']==2
 assert find('hourly','freezing','risk','metric_unavailable',2)['unavailable']==1
+# Adding model total upper bounds does not pretend an exact freezing amount.
+p['metrics']['freezingUpper']=pack([-32768,12,-32768,-32768,-32768,-32768,-32768],2)
+p['hourly']['freezing'][0]['freezingUpper']=pack([-32768,-32768,-32768,-32768,-32768,-32768,7],2)
+rows=audit(data)
+assert find('coarse','freezing','risk','metric_unavailable',2)['unavailable']==1
+assert find('coarse','freezing','risk','exact_or_upper_unavailable',2)['unavailable']==0
+assert find('hourly','freezing','risk','exact_or_upper_unavailable',2)['unavailable']==0
 print('PASS: quantitative audit distinguishes trace/unknown, counts risks separately, does not alter warnings or promote inherited rows')
