@@ -69,6 +69,10 @@ on:
       - 'scripts/test-precip-phase-consistency.cjs'
       - 'scripts/test-history-phase-client.cjs'
       - 'scripts/test-snow-basis-ui.cjs'
+      - 'scripts/test-durationrain-provenance.py'
+      - 'scripts/test-durationrain-provenance-ui.cjs'
+      - 'scripts/fixtures/gfs-durationrain-20261224.json'
+      - 'scripts/test-quantitative-witness.py'
       - 'scripts/test-snow-warning-basis.py'
       - 'scripts/test-warning-static-orography.py'
       - 'scripts/fixtures/snow-gfs-berchtesgaden-20261224.json'
@@ -183,6 +187,8 @@ jobs:
         if: success() || failure()
       - run: node scripts/test-snow-basis-ui.cjs
         if: success() || failure()
+      - run: node scripts/test-durationrain-provenance-ui.cjs
+        if: success() || failure()
       - run: node scripts/test-local-profile-ground.cjs
         if: success() || failure()
       - run: node scripts/test-storm-tracking.cjs
@@ -230,6 +236,8 @@ jobs:
           python scripts/test-ruc-history-git.py
       - run: python scripts/test-mobile-warning-ingest.py
       - run: python scripts/test-snow-warning-basis.py
+      - run: python scripts/test-durationrain-provenance.py
+      - run: python scripts/test-quantitative-witness.py
       - run: python scripts/test-warning-static-orography.py
       - run: python scripts/test-warning-event-spans.py
   satellite-ingest:
