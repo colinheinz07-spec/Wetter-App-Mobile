@@ -43,7 +43,11 @@ def audit(data):
             if kind in ('rain','stormrain'):
                 prefix='shortRain' if kind=='rain' else 'stormRain'
                 checks['qualifying_basis_unavailable']=valid(prefix+'Basis')&(v(prefix+'Basis')>0)&valid(prefix+'Meta')
-            if kind=='freezing':checks['model_ground_unavailable']=finite('freezingGround')
+            if kind=='freezing':
+                checks['model_ground_unavailable']=finite('freezingGround')
+                # Keep exact amount gaps visible; a total upper bound is not
+                # a freezing precipitation accumulation.
+                checks['exact_or_upper_unavailable']=valid('freezing')|(valid('freezingUpper')&(v('freezingUpper')>0))
             if kind=='hail':checks['hail_size_or_ship_unavailable']=(valid('hail')&(v('hail')>0))|(valid('hailShip')&(v('hailShip')>0))
         elif kind=='snow':
             local=valid('snow')
@@ -60,6 +64,7 @@ def audit(data):
             # signals; rime or carried residual wetness does not imply precipitation.
             checks['ice_precip_unavailable']=((v('iceCause')//10)&22)==0
             checks['ice_precip_unavailable']|=valid('icePrecip')&(v('icePrecipHours')>0)
+            checks['ice_precip_or_upper_unavailable']=checks['ice_precip_unavailable']|(((v('iceCause')//10)&4)>0)&valid('iceFreezingUpper')&(v('iceFreezingUpper')>0)
         elif kind=='storm':
             # Secondary quantities are available or missing; the absence of all
             # is NOT evidence that a thunderstorm itself is absent.
@@ -90,6 +95,7 @@ def audit(data):
                 vals={name:unpack(packet,2,g) for name,packet in row.items() if name!='code'}
                 vals[{'ice':'iceCause'}.get(k,k)]=vals['value']
                 if k=='freezing' and 'iceGround' in vals:vals['freezingGround']=vals['iceGround']
+                if k=='ice' and 'freezingUpper' in vals:vals['iceFreezingUpper']=vals['freezingUpper']
                 # 'sta' durations are stage-independent; inherited 254 rows are excluded.
                 row_audit(p,k,c,vals,'hourly',p['start']+i*3600)
     return [{'scope':key[0],'kind':key[1],'level':key[2],'stage':key[3],'check':key[4],'cellsTimes':counts[0],'unavailable':counts[1],**({'example':examples[key]} if key in examples else {})} for key,counts in sorted(totals.items())]

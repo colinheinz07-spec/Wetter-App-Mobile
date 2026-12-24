@@ -73,6 +73,8 @@ on:
       - 'scripts/fixtures/phase-interval-mix.json'
       - 'scripts/fixtures/model-map-phase.json'
       - 'scripts/test-ice-warning-quantity.cjs'
+      - 'scripts/test-freezing-quantitative-bound.cjs'
+      - 'scripts/test-freezing-quantitative-bound.py'
       - 'scripts/test-short-provenance-ui.cjs'
       - 'scripts/test-ice-warning-quantity.py'
       - 'scripts/test-short-provenance.py'
@@ -199,6 +201,7 @@ jobs:
       - run: node scripts/test-phase-interval-mix.cjs
       - run: node scripts/test-model-map-phase.cjs
       - run: node scripts/test-ice-warning-quantity.cjs
+      - run: node scripts/test-freezing-quantitative-bound.cjs
       - run: node scripts/test-short-provenance-ui.cjs
         if: success() || failure()
       - run: node scripts/test-history-phase-client.cjs
@@ -257,6 +260,7 @@ jobs:
       - run: python scripts/test-durationrain-provenance.py
       - run: python scripts/test-quantitative-witness.py
       - run: python scripts/test-ice-warning-quantity.py
+      - run: python scripts/test-freezing-quantitative-bound.py
       - run: python scripts/test-short-provenance.py
       - run: python scripts/test-warning-quantitative-audit.py
       - run: python scripts/test-warning-bundle.py

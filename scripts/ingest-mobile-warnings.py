@@ -369,9 +369,12 @@ def prepare_hourly(model,ends):
         temp=field_value(f,t,'temp2');gust=field_value(f,t,'gust')
         wind=levels(gust,WIND_LOW);high=levels(gust,WIND_HIGH);wind[terrain>=800]=high[terrain>=800]
         causes=ice[t]
+        frozen_amount=freezing_amount(f,t,3600)
+        frozen_upper=freezing_upper(f,t,3600,frozen_amount) if (freezing_level(f,t)==2).any() else None
+        if frozen_upper is not None and not np.isfinite(frozen_upper).any():frozen_upper=None
         ice_evidence=ice_episode(f,t,3600) if ((causes&4)>0).any() else None
         result[t]={'frost':(frost_level(temp),temp),'snow':(sl[i],snow[i]),'snowBasis':sl_basis[i],'rain':(rl[i],short_rain[i]),'shortRainBasis':rl_basis[i],'shortRainClearLevel':clear_rl[i],'shortRainClearBasis':clear_rl_basis[i],'durationrainClearBasis':clear_dl[i],'durationrain':(dl[i],rain[i]),'wind':(wind,gust),
-                   'freezing':(freezing_level(f,t),freezing_amount(f,t,3600)),
+                   'freezing':(freezing_level(f,t),frozen_amount),'freezingUpper':frozen_upper,
                    'ice':(ice_level(f,t,3600,causes,episode=ice_evidence),causes.astype(np.float32)),
                    'iceEpisode':ice_evidence if ice_evidence is not None and (ice_evidence[0]>=3).any() else None,'iceDetails':ice_details(f,t,3600,causes) if (causes>0).any() else None,'freezingGround':field_value(f,t,'tground') if (freezing_level(f,t)==2).any() else None,'durationrainBasis':dl_basis[i]}
     return result
@@ -452,7 +455,7 @@ def hourly_block(models,hourly,end,codes,pack):
             values=np.full(N,np.nan,np.float32);lo=np.full(N,np.inf,np.float32);hi=np.full(N,-np.inf,np.float32)
             extra=[np.full(N,np.nan,np.float32) for _ in SNOW_PROVENANCE] if k=='snow' else [];used={}
             rain_extra=[np.full(N,np.nan,np.float32) for _ in (*RAIN_PROVENANCE,DURATION_AMBIGUITY)] if k=='durationrain' else []
-            surface=[np.full(N,np.nan,np.float32) for _ in range(3)] if k in ('ice','freezing') else [];selected=np.zeros(N,bool)
+            surface=[np.full(N,np.nan,np.float32) for _ in range(4)] if k in ('ice','freezing') else [];selected=np.zeros(N,bool)
             sb=[np.full(N,np.nan,np.float32) for _ in SHORT_BASIS_FIELDS] if k=='rain' else []
             for m,rows,ok in sorted(usable,key=lambda u:u[0]['step']):
                 a,v=rows[j];match=ok&(a>0)&(a<255)&np.isfinite(v)&(a>=chosen%10)
@@ -467,6 +470,10 @@ def hourly_block(models,hourly,end,codes,pack):
                     else:
                         details=evidence.get('freezingGround')
                         if details is not None:surface[0][hit]=details[hit]
+                    upper=evidence.get('freezingUpper')
+                    if upper is not None:
+                        if k=='ice':surface[3][hit&((v.astype(np.uint8)&4)>0)]=upper[hit&((v.astype(np.uint8)&4)>0)]
+                        else:surface[3][hit]=upper[hit]
                     episode_match=match.copy()
                     match&=hit
                 if k=='wind':
@@ -525,7 +532,7 @@ def hourly_block(models,hourly,end,codes,pack):
         metrics={'snow':('lo','hi'),'ice':('iceAmount','iceHours'),'durationrain':('durationrainBasis','durationrainBasisHours')}.get(k)
         result[k]=[dict(code=pack(np.where(refined,a,254).astype(np.uint8)),value=num(np.where(refined,v,np.nan)),**({metrics[0]:num(np.where(refined,l,np.nan)),metrics[1]:num(np.where(refined,h,np.nan))} if metrics else {})) for a,v,l,h in blocks]
         if k in ('ice','freezing'):
-            for row,extra in zip(result[k],ice_extra):row.update({key:num(np.where(refined,x,np.nan)) for key,x in zip(('iceGround','icePrecip','icePrecipHours'),extra)})
+            for row,extra in zip(result[k],ice_extra):row.update({key:num(np.where(refined,x,np.nan)) for key,x in zip(('iceGround','icePrecip','icePrecipHours','freezingUpper'),extra) if key!='freezingUpper' or (refined&np.isfinite(x)).any()})
         if k=='snow':
             for row,extra in zip(result[k],snow_extra):row.update({key:num(np.where(refined,x,np.nan)) for key,x in zip(SNOW_PROVENANCE,extra)})
         if k=='rain':
@@ -787,6 +794,33 @@ def ice_episode(fields,end,seconds=10800):
             level[hit]=severity;amount[hit]=total[hit];duration[hit]=hours
     return level,amount,duration
 
+def freezing_interval_total(fields,end,seconds):
+    # Accumulation over exactly the source interval, never split a coarse
+    # value into invented hourly rates. Reject inconsistent intermediate
+    # cumulative fields where present (a missing intermediate is permissible
+    # for the total, not for confirmed freezing-phase attribution).
+    start=end-seconds
+    total=delta(fields,end,'rainTotal',seconds)
+    if seconds==3600:return total
+    last=field_value(fields,start,'rainTotal').copy()
+    good=np.isfinite(total)
+    for t in range(start+3600,end+1,3600):
+        current=field_value(fields,t,'rainTotal')
+        valid=np.isfinite(current)
+        good&=~valid|((current>=0)&(current-last>=-.05))
+        last=np.where(valid,current,last)
+    return np.where(good,total,np.nan)
+
+def freezing_upper(fields,end,seconds,exact):
+    # Quantify the available *total* when the frozen-liquid share is not
+    # resolved. Preserve the categorical hazard and exact quantities.
+    good=freezing_phase(fields,end)[0]&~np.isfinite(exact)
+    if not good.any():return np.full(N,np.nan,np.float32)
+    total=freezing_interval_total(fields,end,seconds)
+    good&=total>0
+    # Pack an upper bound at 0.1 mm resolution, never round down.
+    return np.where(good,np.ceil(total*10-1e-5)/10,np.nan)
+
 def freezing_amount(fields,end,seconds=10800):
     # Both endpoints of every native hour must independently indicate freezing phase.
     if seconds not in (3600,10800):return np.full(N,np.nan,np.float32)
@@ -797,7 +831,8 @@ def freezing_amount(fields,end,seconds=10800):
         rows.append(np.where(known,a,np.nan))
     # Zero cumulative change resolves no positive amount at source precision,
     # even when an endpoint has a categorical freezing signal.
-    return np.where(delta(fields,end,'rainTotal',seconds)==0,0,np.sum(rows,axis=0))
+    total=freezing_interval_total(fields,end,seconds)
+    return np.where(np.isfinite(total),np.where(total==0,0,np.sum(rows,axis=0)),np.nan)
 
 def ice_details(fields,end,seconds,causes):
     ground=np.where(causes>0,field_value(fields,end,'tground'),np.nan)
@@ -1214,7 +1249,7 @@ def build(now,models,ends,watch=False,hail=None,prepared=None,hourly=None,near_h
             metrics[kind]=pack(packed)
         # Select one actual family contributor for cause, surface and local amount.
         for hazard in ('ice','freezing'):
-            used={};selected=np.zeros(N,bool);ground=np.full(N,np.nan,np.float32);amount=ground.copy();hours=ground.copy();cause=ground.copy()
+            used={};selected=np.zeros(N,bool);ground=np.full(N,np.nan,np.float32);amount=ground.copy();hours=ground.copy();cause=ground.copy();upper=ground.copy()
             c=codes[hazard];target=c%10
             for model,row in priority:
                 a=row[hazard];family='DWD' if model['model'].startswith('ICON') else model['model']
@@ -1226,11 +1261,16 @@ def build(now,models,ends,watch=False,hail=None,prepared=None,hourly=None,near_h
                     causes=coarse_ice[next(i for i,m in enumerate(models) if m is model)][end]
                     g,v,h=ice_details(f,end,10800,causes)
                     cause[hit]=causes[hit];ground[hit]=g[hit];amount[hit]=v[hit];hours[hit]=h[hit]
+                    fz=hit&((causes&4)>0)
+                    if fz.any():upper[fz]=freezing_upper(f,end,10800,v)[fz]
                 else:
                     g=field_value(f,end,'tground');v=freezing_amount(f,end)
                     ground[hit]=g[hit];amount[hit]=v[hit]
-            keys=[('iceGround',ground),('icePrecip',amount),('icePrecipHours',hours),('iceCause',cause)] if hazard=='ice' else [('freezingGround',ground),('freezing',amount)]
-            for key,values in keys:metrics[key]=pack(np.where(np.isfinite(values)&(np.abs(values)<3276),np.rint(values*10),-32768).astype('<i2'))
+                    upper[hit]=freezing_upper(f,end,10800,v)[hit]
+            keys=[('iceGround',ground),('icePrecip',amount),('icePrecipHours',hours),('iceCause',cause),('iceFreezingUpper',upper)] if hazard=='ice' else [('freezingGround',ground),('freezing',amount),('freezingUpper',upper)]
+            for key,values in keys:
+                if key in ('freezingUpper','iceFreezingUpper') and not np.isfinite(values).any():continue
+                metrics[key]=pack(np.where(np.isfinite(values)&(np.abs(values)<3276),np.rint(values*10),-32768).astype('<i2'))
         # Peak qualifying episode amount and duration from a model supporting the agreed severity.
         ice_amount=np.full(N,np.nan,np.float32);ice_hours=np.full(N,np.nan,np.float32)
         for model,row in priority:
@@ -1360,12 +1400,24 @@ def write_split_snapshot(data,path,mode,tile_size=64):
     def write(p,d,limit):
         payload=json.dumps(d,separators=(',',':')).encode()
         if len(payload)>limit:
+            # Drop only the new optional freezing bounds first, not already
+            # published exact warning bases, if a detail tile is oversized.
+            omitted=False
+            for period in d['periods']:
+                for key in ('freezingUpper','iceFreezingUpper'):
+                    if key in period.get('metrics',{}):period['metrics'].pop(key);omitted=True
+                for row in [r for k in ('ice','freezing') for r in period.get('hourly',{}).get(k,[])]:
+                    if 'freezingUpper' in row:row.pop('freezingUpper');omitted=True
+            if omitted:
+                print('Freezing upper bounds omitted for packet size',p,len(payload),flush=True)
+                payload=json.dumps(d,separators=(',',':')).encode()
+        if len(payload)>limit:
             # Optional new provenance must not prevent publication of the
             # original warning and all previously supported quantitative
             # evidence. An oversize tile visibly falls back to legacy basis.
             removed=False
             for period in d['periods']:
-                for key in (*RAIN_PROVENANCE,DURATION_AMBIGUITY,*SHORT_BASIS_FIELDS,'stormRainBasis','stormRainMeta','hailShip','iceGround','icePrecip','icePrecipHours','freezingGround'):
+                for key in (*RAIN_PROVENANCE,DURATION_AMBIGUITY,*SHORT_BASIS_FIELDS,'stormRainBasis','stormRainMeta','hailShip','iceGround','icePrecip','icePrecipHours','freezingGround','freezingUpper','iceFreezingUpper'):
                     if key in period.get('metrics',{}):period['metrics'].pop(key);removed=True
                     for row in [r for k in ('durationrain','rain','ice','freezing') for r in period.get('hourly',{}).get(k,[])]:
                         if key in row:row.pop(key);removed=True
