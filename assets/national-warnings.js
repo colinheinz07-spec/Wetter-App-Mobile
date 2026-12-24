@@ -294,15 +294,21 @@ function metricAt(period,kind,n){
 }
 // The producer carries a single qualifying non-overlapping rolling window;
 // repeated evidence on adjacent slots is never an amount to add.
+const RAIN_PROVENANCE=['durationrainBasisEnd','durationrainEventStart','durationrainEventEnd','durationrainEventAmount','durationrainSource'];
 function durationrainBasis(period,n,code){
  const amount=metricAt(period,'durationrainBasis',n),hours=metricAt(period,'durationrainBasisHours',n);
- return Number.isFinite(amount)&&amount>0&&[12,24,48,72].includes(hours)&&modelStage(code)?{amount,hours,level:modelLevel(code)}:null;
+ if(!(Number.isFinite(amount)&&amount>0&&[12,24,48,72].includes(hours)&&modelStage(code)))return null;
+ const [basisEnd,eventStart,eventEnd,eventAmount,sourceIndex]=RAIN_PROVENANCE.map(k=>metricAt(period,k,n));
+ const source=period.durationrainSources?.[sourceIndex];
+ const end=period.end+basisEnd*3600,start=end-hours*3600,from=period.end+eventStart*3600,to=period.end+eventEnd*3600;
+ const exact=source&&Number.isInteger(basisEnd)&&Number.isInteger(eventStart)&&Number.isInteger(eventEnd)&&from<=start&&end<=to&&to>from&&Number.isFinite(eventAmount)&&eventAmount>=amount-.1;
+ return {amount,hours,level:modelLevel(code),...(exact?{start,end,eventStart:from,eventEnd:to,eventAmount,source}:{} )};
 }
 function strongerRainBasis(a,b){
  if(!a)return b||null;if(!b)return a;
  return b.level>a.level||b.level===a.level&&(b.hours<a.hours||b.hours===a.hours&&b.amount>a.amount)?b:a;
 }
-function rainBasisText(b,level){return b&&b.level===level?' Grundlage für L'+level+': '+b.amount.toLocaleString('de-DE',{maximumFractionDigits:1})+' l/m² in '+b.hours+' h (rollierender Modellzeitraum).':'';}
+function rainBasisText(b,level){return b&&b.level===level?' Grundlage für L'+level+': '+b.amount.toLocaleString('de-DE',{maximumFractionDigits:1})+' l/m² in '+b.hours+' h'+(b.source?' ('+b.source.model+', '+displayWarningWindow(b.start,b.end)+'). Modelliertes Gesamtereignis '+displayWarningWindow(b.eventStart,b.eventEnd)+': '+b.eventAmount.toLocaleString('de-DE',{maximumFractionDigits:1})+' l/m².':' (rollierender Modellzeitraum).'):'';}
 function snowWarningBasis(period,n,code){
  if(!modelStage(code))return null;
  const [amount,hours,orog,sourceIndex]=SNOW_PROVENANCE.map(k=>metricAt(period,k,n));
@@ -367,6 +373,11 @@ function eventSummary(kind,stats,stage,level=1,qualifier='',modern=true,daily=fa
   if(!stats.snowKnown||stats.snowKnown<stats.count)return lead+' Schneefallsignal vorhanden, aber die Neuschneemenge ist nicht ausreichend berechenbar.';
   return lead+' Schneefall signalisiert, aber kein messbarer Neuschneezuwachs berechnet; keine belastbare Zentimeterangabe.';
  }
+ if(kind==='fog'&&Number.isFinite(stats.lo)){
+  // The regional metric uses 0.1 km storage steps, not metre precision.
+  const sight=v=>v===0?'unter 50 m':n(v*1000)+' m';
+  return lead+' Sichtweite: '+(stats.lo===stats.hi?sight(stats.lo):sight(stats.lo)+' bis '+sight(stats.hi))+' (Modellangabe, auf 100 m gerundet).';
+ }
  if(!METRICS[kind])return lead;
  if(!Number.isFinite(stats.lo))return lead+' '+METRICS[kind][2]+': keine verfügbaren Modellwerte.';
  const [unit,digits,label]=METRICS[kind],factor=kind==='fog'?1000:1,num=v=>(v*factor).toLocaleString('de-DE',{maximumFractionDigits:digits});
@@ -378,9 +389,9 @@ function hourlyRows(p,kind){return p.hourlyDecoded?.[kind]||null}
 function pointPeriods(periods,kind,n){
  return periods.flatMap(p=>{
   const rows=hourlyRows(p,kind);if(!rows||rows.every(r=>r.code[n]===254))return [p];
-  return rows.map((row,i)=>{const inherited=row.code[n]===254,r=inherited?{code:p.decoded[kind]}:row;return {hourlyWarningPhase:!inherited,start:p.start+i*3600,end:p.start+(i+1)*3600,warningVersion:3,metricVersion:2,snowBasisSources:p.snowBasisSources,
-   decoded:Object.defineProperty(Object.create(p.decoded),kind,{value:r.code,enumerable:true}),metricValues:{...p.metricValues,[kind]:r.value,...(kind==='snow'?{snowMin:r.lo,snowMax:r.hi,...Object.fromEntries(SNOW_PROVENANCE.map(k=>[k,inherited?p.metricValues?.[k]:r[k+'']]))}:{}),...(kind==='frost'?{frostMax:r.value}:{}),...(kind==='rain'?{rainHour:r.value}:{}),...(kind==='durationrain'?{durationrainBasis:r.durationrainBasis,durationrainBasisHours:r.durationrainBasisHours}:{}),...(kind==='ice'?{iceCause:r.value,iceAmount:r.iceAmount,iceHours:r.iceHours}:{})},
-   metricPackets:{...p.metricPackets,[kind]:r.valuePacket,...(kind==='snow'?{snowMin:r.loPacket,snowMax:r.hiPacket,...Object.fromEntries(SNOW_PROVENANCE.map(k=>[k,inherited?p.metricPackets?.[k]:r[k+'Packet']]))}:{}),...(kind==='frost'?{frostMax:r.valuePacket}:{}),...(kind==='rain'?{rainHour:r.valuePacket}:{}),...(kind==='durationrain'?{durationrainBasis:r.durationrainBasisPacket,durationrainBasisHours:r.durationrainBasisHoursPacket}:{}),...(kind==='ice'?{iceCause:r.valuePacket,iceAmount:r.iceAmountPacket,iceHours:r.iceHoursPacket}:{})},timingDecoded:{frostDaily:p.timingDecoded?.frostDaily}}});
+  return rows.map((row,i)=>{const inherited=row.code[n]===254,r=inherited?{code:p.decoded[kind]}:row;return {hourlyWarningPhase:!inherited,start:p.start+i*3600,end:p.start+(i+1)*3600,warningVersion:3,metricVersion:2,snowBasisSources:p.snowBasisSources,durationrainSources:p.durationrainSources,
+   decoded:Object.defineProperty(Object.create(p.decoded),kind,{value:r.code,enumerable:true}),metricValues:{...p.metricValues,[kind]:r.value,...(kind==='snow'?{snowMin:r.lo,snowMax:r.hi,...Object.fromEntries(SNOW_PROVENANCE.map(k=>[k,inherited?p.metricValues?.[k]:r[k+'']]))}:{}),...(kind==='frost'?{frostMax:r.value}:{}),...(kind==='rain'?{rainHour:r.value}:{}),...(kind==='durationrain'?{durationrainBasis:r.durationrainBasis,durationrainBasisHours:r.durationrainBasisHours,...Object.fromEntries(RAIN_PROVENANCE.map(k=>[k,r[k]]))}:{}),...(kind==='ice'?{iceCause:r.value,iceAmount:r.iceAmount,iceHours:r.iceHours}:{})},
+   metricPackets:{...p.metricPackets,[kind]:r.valuePacket,...(kind==='snow'?{snowMin:r.loPacket,snowMax:r.hiPacket,...Object.fromEntries(SNOW_PROVENANCE.map(k=>[k,inherited?p.metricPackets?.[k]:r[k+'Packet']]))}:{}),...(kind==='frost'?{frostMax:r.valuePacket}:{}),...(kind==='rain'?{rainHour:r.valuePacket}:{}),...(kind==='durationrain'?{durationrainBasis:r.durationrainBasisPacket,durationrainBasisHours:r.durationrainBasisHoursPacket,...Object.fromEntries(RAIN_PROVENANCE.map(k=>[k,r[k+'Packet']]))}:{}),...(kind==='ice'?{iceCause:r.valuePacket,iceAmount:r.iceAmountPacket,iceHours:r.iceHoursPacket}:{})},timingDecoded:{frostDaily:p.timingDecoded?.frostDaily}}});
  });
 }
 function windowBounds(t,window){return window==='now'?[t,t+1]:window==='0-6'?[t,t+21600]:window==='6-12'?[t+21600,t+43200]:window==='12-24'?[t+43200,t+86400]:[t,t+86400]}
@@ -403,14 +414,32 @@ function groupDurationrainRisks(periods,g,n,t,outlook){
   else e.phases.push({start:p.start,end:p.end,category,level,basis:stats.rainBasis,sum:stats.sum,known:stats.known,count:1});
   if(risk){e.riskIntervals.push({start:p.start,end:p.end,level});if(level>modelLevel(e.code))e.code=outlook?level:code;e.stats.rainBasis=strongerRainBasis(e.stats.rainBasis,stats.rainBasis)}
  }
- return episodes.filter(e=>e.code>0&&e.riskIntervals.some(p=>t===null||p.end>t)).map(e=>{
+ // Fold separately coded risk fragments only when the producer proves
+ // the same uninterrupted source-model event. Never use such metadata
+ // to extend a forecast warning or recolor an unqualified time/cell.
+ const qualified=episodes.filter(e=>e.code>0&&e.riskIntervals.some(p=>t===null||p.end>t));
+ const sameEvent=(a,b)=>a?.source&&b?.source&&JSON.stringify(a.source)===JSON.stringify(b.source)&&a.eventStart===b.eventStart&&a.eventEnd===b.eventEnd;
+ const merged=[];
+ for(const current of qualified){
+  const b=current.stats.rainBasis,e=merged.find(x=>sameEvent(x.stats.rainBasis,b));
+  if(!e){merged.push(current);continue;}
+  e.start=Math.min(e.start,current.start);e.end=Math.max(e.end,current.end);
+  e.phases.push(...current.phases);e.riskIntervals.push(...current.riskIntervals);
+  e.stats.sum+=current.stats.sum;e.stats.known+=current.stats.known;e.stats.count+=current.stats.count;e.stats.stau||=current.stats.stau;
+  if(modelLevel(current.code)>modelLevel(e.code))e.code=current.code;
+  e.stats.rainBasis=strongerRainBasis(e.stats.rainBasis,b);
+ }
+ return merged.map(e=>{
   const hours=(e.end-e.start)/3600,level=modelLevel(e.code),basis=e.stats.rainBasis?.level===level?e.stats.rainBasis:null;
-  e.minimumDurationProven=Boolean(basis)||hours>=12;e.horizonLimited=e.end===periods.at(-1)?.end;
+  e.minimumDurationProven=Boolean(basis)||hours>=12;
+  const exact=basis?.source&&basis.eventStart<=e.start&&basis.eventEnd>=e.end&&e.phases.filter(p=>p.category==='risk').every(p=>sameEvent(p.basis,basis));
+  if(exact){e.start=basis.eventStart;e.end=basis.eventEnd;e.sourceEvent=true;}
+  e.horizonLimited=e.end>=periods.at(-1)?.end;
   e.variableSeverity=new Set(e.phases.map(p=>p.level)).size>1;
   // Legacy packets can expose only a clipped interval. Do not silently erase
   // the map signal, but don't diagnose a sub-12h isolated Dauerregen event.
   const nfmt=v=>v.toLocaleString('de-DE',{maximumFractionDigits:1});
-  const duration=e.minimumDurationProven?'Zusammenhängendes Dauerregenereignis möglich ('+(e.horizonLimited?'mindestens ':'')+nfmt(hours)+' h im verfügbaren Zeitraum).':'Dauerregen-Signal – Mindestdauer von 12 h nicht belegt.';
+  const duration=basis?.source?'Zusammenhängendes Dauerregenereignis im Modell möglich; abgedeckte Risikophasen siehe Details.':hours>=12?'Zusammenhängendes Dauerregenereignis möglich ('+(e.horizonLimited?'mindestens ':'')+nfmt(hours)+' h im verfügbaren Zeitraum).':basis?'Dauerregen-Signal; nur '+nfmt(hours)+' h Risikophase in den verfügbaren Zeitabschnitten.':'Dauerregen-Signal – Mindestdauer von 12 h nicht belegt.';
   const sum=e.stats.known===e.stats.count&&e.stats.sum>0?' '+nfmt(e.stats.sum)+' l/m² in den abgedeckten Zeitabschnitten möglich (Teilprognosen).':' Gesamtsumme nicht vollständig verfügbar.';
   e.summary=duration+sum+rainBasisText(basis,level)+(basis?'':' Maßgeblicher Akkumulationszeitraum nicht belegt.');
   return e;
@@ -921,11 +950,11 @@ function decodeRisk(d){
  for(const p of d.periods){
   p.decoded={};p.metricValues={};p.metricPackets={};
   for(const k in TYPES)lazy(p.decoded,k,p.layers[k]);
-  for(const k of [...Object.keys(METRICS),'iceCause','iceAmount','iceHours','stormhour','snowMin','snowMax','rainHour','rainStau','frostMax','durationrainBasis','durationrainBasisHours',...SNOW_PROVENANCE])if(packedShape(p.metrics?.[k],2,size))p.metricPackets[k]=p.metrics[k];
+  for(const k of [...Object.keys(METRICS),'iceCause','iceAmount','iceHours','stormhour','snowMin','snowMax','rainHour','rainStau','frostMax','durationrainBasis','durationrainBasisHours',...SNOW_PROVENANCE,...RAIN_PROVENANCE])if(packedShape(p.metrics?.[k],2,size))p.metricPackets[k]=p.metrics[k];
   if(p.warningVersion===3&&p.timing){p.timingDecoded={};for(const k of ['snowStart','snowEnd','frostStart','frostEnd','frostDaily'])if(packedShape(p.timing[k],1,size))lazy(p.timingDecoded,k,p.timing[k]);}
   p.hourlyDecoded={};for(const k of ['frost','snow','rain','durationrain','wind','freezing','ice']){
    const rows=p.hourly?.[k];if(!Array.isArray(rows)||rows.length!==3||!rows.every(r=>packedShape(r.code,1,size)&&(d.overview||packedShape(r.value,2,size)&&(k!=='snow'||packedShape(r.lo,2,size)&&packedShape(r.hi,2,size)))))continue;
-   p.hourlyDecoded[k]=rows.map(r=>{const a={valuePacket:r.value,...(k==='snow'?{loPacket:r.lo,hiPacket:r.hi,...Object.fromEntries(SNOW_PROVENANCE.filter(k=>packedShape(r[k],2,size)).map(k=>[k+'Packet',r[k]]))}:{}),...(k==='ice'&&packedShape(r.iceAmount,2,size)&&packedShape(r.iceHours,2,size)?{iceAmountPacket:r.iceAmount,iceHoursPacket:r.iceHours}:{}),...(k==='durationrain'&&packedShape(r.durationrainBasis,2,size)&&packedShape(r.durationrainBasisHours,2,size)?{durationrainBasisPacket:r.durationrainBasis,durationrainBasisHoursPacket:r.durationrainBasisHours}:{})};lazy(a,'code',r.code);return a});
+   p.hourlyDecoded[k]=rows.map(r=>{const a={valuePacket:r.value,...(k==='snow'?{loPacket:r.lo,hiPacket:r.hi,...Object.fromEntries(SNOW_PROVENANCE.filter(k=>packedShape(r[k],2,size)).map(k=>[k+'Packet',r[k]]))}:{}),...(k==='ice'&&packedShape(r.iceAmount,2,size)&&packedShape(r.iceHours,2,size)?{iceAmountPacket:r.iceAmount,iceHoursPacket:r.iceHours}:{}),...(k==='durationrain'&&packedShape(r.durationrainBasis,2,size)&&packedShape(r.durationrainBasisHours,2,size)?{durationrainBasisPacket:r.durationrainBasis,durationrainBasisHoursPacket:r.durationrainBasisHours,...Object.fromEntries(RAIN_PROVENANCE.filter(k=>packedShape(r[k],2,size)).map(k=>[k+'Packet',r[k]]))}:{})};lazy(a,'code',r.code);return a});
   }
   if(p.frostThresholdVersion!==2){const a=p.decoded.frost.slice();let metric=null;try{metric=unpackRisk(p.metricPackets.frost,size,2)}catch{}for(let i=0;i<a.length;i++)a[i]=legacyFrostCode(a[i],metric&&metric[i]!==-32768?metric[i]/10:NaN);Object.defineProperty(p.decoded,'frost',{value:a,enumerable:true});}
  }
