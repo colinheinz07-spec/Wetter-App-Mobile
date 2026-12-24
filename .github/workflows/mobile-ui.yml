@@ -75,6 +75,7 @@ on:
       - 'scripts/test-ice-warning-quantity.cjs'
       - 'scripts/test-freezing-quantitative-bound.cjs'
       - 'scripts/test-freezing-quantitative-bound.py'
+      - 'scripts/test-warning-detail-budget.py'
       - 'scripts/test-short-provenance-ui.cjs'
       - 'scripts/test-ice-warning-quantity.py'
       - 'scripts/test-short-provenance.py'
@@ -261,6 +262,7 @@ jobs:
       - run: python scripts/test-quantitative-witness.py
       - run: python scripts/test-ice-warning-quantity.py
       - run: python scripts/test-freezing-quantitative-bound.py
+      - run: python scripts/test-warning-detail-budget.py
       - run: python scripts/test-short-provenance.py
       - run: python scripts/test-warning-quantitative-audit.py
       - run: python scripts/test-warning-bundle.py
