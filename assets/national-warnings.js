@@ -303,7 +303,7 @@ function durationrainBasis(period,n,code){
  const source=period.durationrainSources?.[sourceIndex];
  const end=period.end+basisEnd*3600,start=end-hours*3600,from=period.end+eventStart*3600,to=period.end+eventEnd*3600;
  const exact=source&&Number.isInteger(basisEnd)&&Number.isInteger(eventStart)&&Number.isInteger(eventEnd)&&from<=start&&end<=to&&to>from&&Number.isFinite(eventAmount)&&eventAmount>=amount-.1;
- return {amount,hours,level:modelLevel(code),ambiguous,...(exact?{start,end,eventStart:from,eventEnd:to,eventAmount,source}:{} )};
+ return {amount,hours,level:modelLevel(code),...(ambiguous?{ambiguous:true}:{}),...(exact?{start,end,eventStart:from,eventEnd:to,eventAmount,source}:{} )};
 }
 function strongerRainBasis(a,b){
  if(!a)return b||null;if(!b)return a;
