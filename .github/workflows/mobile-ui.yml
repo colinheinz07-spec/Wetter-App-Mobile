@@ -84,6 +84,8 @@ on:
       - 'scripts/warning_quant_audit.py'
       - 'scripts/test-warning-quantitative-audit.py'
       - 'scripts/test-history-phase-client.cjs'
+      - 'scripts/test-history-liquid-client.cjs'
+      - 'scripts/test-history-liquid-evidence.py'
       - 'scripts/test-snow-basis-ui.cjs'
       - 'scripts/test-durationrain-provenance.py'
       - 'scripts/test-durationrain-provenance-ui.cjs'
@@ -206,6 +208,7 @@ jobs:
       - run: node scripts/test-short-provenance-ui.cjs
         if: success() || failure()
       - run: node scripts/test-history-phase-client.cjs
+      - run: node scripts/test-history-liquid-client.cjs
         if: success() || failure()
       - run: node scripts/test-snow-basis-ui.cjs
         if: success() || failure()
@@ -280,6 +283,7 @@ jobs:
       - run: python scripts/test-satellite-cloud.py
       - run: python scripts/test-satellite-archive.py
       - run: python scripts/test-phase-summary.py
+      - run: python scripts/test-history-liquid-evidence.py
       - run: python scripts/test-retain-radar-history.py
   browser:
     runs-on: ubuntu-latest
