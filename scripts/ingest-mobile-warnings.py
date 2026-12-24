@@ -1370,6 +1370,51 @@ def unpack_packet(packet,width,grid):
     else:a=np.frombuffer(base64.b64decode(packet),dtype=dtype)
     return a.reshape(grid['ny'],grid['nx'])
 
+# Keep the existing 64-cell tile layout and client limits. The two measured
+# Alpine tiles on 24 Dec 17:15 UTC occupied ~9 MB before metadata omission;
+# consumers permit 24 MiB, so preserve that evidence within a 10 MiB guard.
+DETAIL_PACKET_LIMIT=10*1024*1024
+
+def write_warning_payload(p,d,limit,mode):
+    payload=json.dumps(d,separators=(',',':')).encode()
+    initial=len(payload);dropped=False
+    if len(payload)>limit:
+        # Drop only the new optional freezing bounds first, not already
+        # published exact warning bases, if a detail tile is oversized.
+        omitted=False
+        for period in d['periods']:
+            for key in ('freezingUpper','iceFreezingUpper'):
+                if key in period.get('metrics',{}):period['metrics'].pop(key);omitted=True
+            for row in [r for k in ('ice','freezing') for r in period.get('hourly',{}).get(k,[])]:
+                if 'freezingUpper' in row:row.pop('freezingUpper');omitted=True
+        if omitted:
+            dropped=True
+            print('Freezing upper bounds omitted for packet size',p,len(payload),flush=True)
+            payload=json.dumps(d,separators=(',',':')).encode()
+    if len(payload)>limit:
+        # Optional new provenance must not prevent publication of the
+        # original warning and all previously supported quantitative
+        # evidence. An oversize tile visibly falls back to legacy basis.
+        removed=False
+        for period in d['periods']:
+            for key in (*RAIN_PROVENANCE,DURATION_AMBIGUITY,*SHORT_BASIS_FIELDS,'stormRainBasis','stormRainMeta','hailShip','iceGround','icePrecip','icePrecipHours','freezingGround','freezingUpper','iceFreezingUpper'):
+                if key in period.get('metrics',{}):period['metrics'].pop(key);removed=True
+                for row in [r for k in ('durationrain','rain','ice','freezing') for r in period.get('hourly',{}).get(k,[])]:
+                    if key in row:row.pop(key);removed=True
+        if removed:
+            dropped=True
+            print('Durationrain provenance omitted for packet size',p,len(payload),flush=True)
+            payload=json.dumps(d,separators=(',',':')).encode()
+    if len(payload)>limit:raise ValueError('Mobile warning packet exceeds safe size: '+str(p)+' '+str(len(payload)))
+    with gzip.open(p,'wb',compresslevel=3) as f:f.write(payload)
+    # This evidence describes the transmitted tile, not pre-split arrays.
+    # Consumers already enforce 24 MiB. Keep a much smaller 10 MiB limit
+    # and explicitly record the measured 8–10 MiB exceptions.
+    if d.get('tile') is not None and (len(payload)>8*1024*1024 or dropped):
+        print('warning-detail-budget '+json.dumps({'mode':mode,'tile':d['tile'],'initialBytes':initial,'publishedBytes':len(payload),'compressedBytes':p.stat().st_size,'provenanceOmitted':dropped},separators=(',',':')),flush=True)
+        if dropped:log_quantitative_diagnostics(d,mode+'-published-tile-'+str(d['tile'][0])+'-'+str(d['tile'][1]))
+    return len(payload)
+
 def write_split_snapshot(data,path,mode,tile_size=64):
     # The map receives only the codes that it actually displays; all numeric
     # values and 48-hour local timing stay in small independently fetched tiles.
@@ -1397,40 +1442,10 @@ def write_split_snapshot(data,path,mode,tile_size=64):
         if mode=='watch' or p['start']<data['generated']+86400:
             overview.append(dict(meta,layers=p['layers'],hourly={k:[{'code':r['code']} for r in rows] for k,rows in p.get('hourly',{}).items()}))
     out=dict(base,periods=overview,terrain=data.get('terrain'),overview=True,tileSize=tile_size,detailEnd=data['periods'][-1]['end'] if data['periods'] else data['generated'])
-    def write(p,d,limit):
-        payload=json.dumps(d,separators=(',',':')).encode()
-        if len(payload)>limit:
-            # Drop only the new optional freezing bounds first, not already
-            # published exact warning bases, if a detail tile is oversized.
-            omitted=False
-            for period in d['periods']:
-                for key in ('freezingUpper','iceFreezingUpper'):
-                    if key in period.get('metrics',{}):period['metrics'].pop(key);omitted=True
-                for row in [r for k in ('ice','freezing') for r in period.get('hourly',{}).get(k,[])]:
-                    if 'freezingUpper' in row:row.pop('freezingUpper');omitted=True
-            if omitted:
-                print('Freezing upper bounds omitted for packet size',p,len(payload),flush=True)
-                payload=json.dumps(d,separators=(',',':')).encode()
-        if len(payload)>limit:
-            # Optional new provenance must not prevent publication of the
-            # original warning and all previously supported quantitative
-            # evidence. An oversize tile visibly falls back to legacy basis.
-            removed=False
-            for period in d['periods']:
-                for key in (*RAIN_PROVENANCE,DURATION_AMBIGUITY,*SHORT_BASIS_FIELDS,'stormRainBasis','stormRainMeta','hailShip','iceGround','icePrecip','icePrecipHours','freezingGround','freezingUpper','iceFreezingUpper'):
-                    if key in period.get('metrics',{}):period['metrics'].pop(key);removed=True
-                    for row in [r for k in ('durationrain','rain','ice','freezing') for r in period.get('hourly',{}).get(k,[])]:
-                        if key in row:row.pop(key);removed=True
-            if removed:
-                print('Durationrain provenance omitted for packet size',p,len(payload),flush=True)
-                payload=json.dumps(d,separators=(',',':')).encode()
-        if len(payload)>limit:raise ValueError('Mobile warning packet exceeds safe size: '+str(p)+' '+str(len(payload)))
-        with gzip.open(p,'wb',compresslevel=3) as f:f.write(payload)
-        return len(payload)
     path.parent.mkdir(parents=True,exist_ok=True);detail=path.parent/'details';detail.mkdir(exist_ok=True)
-    size=write(path,out,20*1024*1024);maximum=0
+    size=write_warning_payload(path,out,20*1024*1024,mode);maximum=0
     for (x,y),tile in tiles.items():
-        maximum=max(maximum,write(detail/f'{mode}-{x//tile_size}-{y//tile_size}.json.gz',tile,8*1024*1024))
+        maximum=max(maximum,write_warning_payload(detail/f'{mode}-{x//tile_size}-{y//tile_size}.json.gz',tile,DETAIL_PACKET_LIMIT,mode))
     print('Mobile warning transport',mode,'overview bytes',size,'largest detail bytes',maximum,'tiles',len(tiles),flush=True)
 
 def load_warning_model(spec,now,ends):
