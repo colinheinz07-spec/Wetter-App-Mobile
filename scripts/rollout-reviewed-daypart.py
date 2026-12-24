@@ -1,5 +1,6 @@
 """Roll out reviewed main UI assets, preserving existing worker backend and bindings."""
 import gzip, hashlib, io, json, os, pathlib, re, secrets, shutil, subprocess, sys, tempfile, time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from urllib.request import Request, urlopen, HTTPRedirectHandler, build_opener
 from urllib.error import HTTPError
@@ -83,15 +84,39 @@ def public(path, version=None):
         msg='; site challenge' if 'cf-mitigated' in e.headers or 'just a moment' in body else ''
         raise RuntimeError('Public smoke GET '+path+' returned HTTP '+str(e.code)+msg) from None
 
-def matching(expected, version=None):
-    for attempt in range(3):
-        path=''
+def matching(expected, version=None, *, own=None, timeout=90,
+             fetch=public, clock=time.monotonic, pause=time.sleep):
+    # A Cloudflare version override may be ignored until that edge receives
+    # the deployment. Never accept partial or stale bytes, even transiently.
+    # Require two complete consecutive snapshots; log only paths and hashes.
+    end=clock()+timeout
+    stable=0
+    attempt=0
+    def check(item):
+        path,digest=item
         try:
-            for path,digest in expected.items(): require(sha(public(path,version))==digest,'Byte mismatch: '+path)
-            return
+            actual=sha(fetch(path,version))
+            if actual!=digest: return path,digest,actual
         except (RuntimeError,OSError) as exc:
-            if attempt==2: raise RuntimeError('Smoke verification failed: '+path) from None
-            time.sleep(2)
+            return path,digest,'request-failed:'+type(exc).__name__
+        return None
+    while True:
+        attempt+=1
+        if own is not None: own()
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            failures=[v for v in pool.map(check,expected.items()) if v is not None]
+        if own is not None: own()
+        if failures:
+            stable=0
+            for path,digest,actual in failures:
+                print(f'Smoke attempt {attempt} version={version or "active"} {path} expected={digest} actual={actual}',flush=True)
+        else:
+            stable+=1
+            print(f'Smoke attempt {attempt} version={version or "active"} all {len(expected)} byte hashes matched ({stable}/2)',flush=True)
+            if stable==2: return
+        if clock()+5>end:
+            raise RuntimeError('Smoke verification failed: '+(', '.join(v[0] for v in failures) if failures else 'second complete pass not confirmed'))
+        pause(5)
 
 def payload(*pairs): return {'strategy':'percentage','versions':[{'version_id':v,'percentage':p} for v,p in pairs]}
 
@@ -201,14 +226,15 @@ def main():
              'assets':{'directory':'../../../public','run_worker_first':['/api/*']}}
         config=w/'wrangler.jsonc'
         config.write_text(json.dumps(cfg)); config.chmod(0o600)
-        result=subprocess.run([str(runtime/'.bin'/'wrangler'),'versions','upload','--config',str(config),'--message','Reviewed meteorology and station history; unchanged Worker backend'],cwd=w,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=110)
-        if result.returncode:
-            # Do not publish expanded Wrangler or provider logs, which may contain configuration.
-            code=re.search(r'\[code:\s*(\d+)\]',result.stdout)
-            raise RuntimeError('Wrangler upload failed'+(' (Cloudflare code '+code[1]+')' if code else ''))
-        m=re.search(r'Worker Version ID:\s*('+VERSION.pattern+')',result.stdout)
-        require(m,'Unable to verify uploaded version ID')
-        candidate=m[1]
+        # Reuse the exact already uploaded 01:55:30 UTC candidate. It was
+        # staged at 0% and removed on the first attempt; no duplicate upload.
+        # The source/tree, active baseline, bindings and every public byte are
+        # still checked before any production promotion.
+        rows=api('/versions?per_page=20')['items']
+        known=[v for v in rows if VERSION.fullmatch(v.get('id','')) and v['id'].startswith('cc555956-') and v.get('metadata',{}).get('source')=='wrangler' and v.get('metadata',{}).get('created_on','').startswith('2026-12-24T01:55:30')]
+        require(len(known)==1,'Reviewed staged candidate not uniquely present; no upload or deployment attempted')
+        candidate=known[0]['id']
+        print('Reusing the reviewed 0%-traffic candidate '+candidate,flush=True)
         assert_same_bindings(old,api('/versions/'+candidate))
         expected={p:sha((pub/f).read_bytes()) for p,f in (LOCAL|NEW).items()}
         expected.update({p:current[p] for p in (*SAME,CONFIG)})
@@ -218,21 +244,21 @@ def main():
             stage=api('/deployments',payload((PRIOR,100),(candidate,0)))
             stage_id=stage['id']
             require(deployment()==(stage_id,PRIOR),'Zero-traffic staging not confirmed')
-            matching(expected,candidate)
-            matching(versioned,candidate)
+            def stage_owned(): require(deployment()==(stage_id,PRIOR),'Production changed during staging')
+            matching({**expected,**versioned},candidate,own=stage_owned)
             require(deployment()==(stage_id,PRIOR),'Production changed before switch')
             prod=api('/deployments',payload((candidate,100),(PRIOR,0)))
             prod_id=prod['id']
             require(deployment()==(prod_id,candidate),'Production switch not confirmed')
-            matching(expected)
-            matching(versioned)
+            def prod_owned(): require(deployment()==(prod_id,candidate),'Production changed during verification')
+            matching({**expected,**versioned},own=prod_owned)
         except Exception as e:
             # Only roll back a version this run still owns; never overwrite another rollout.
             owner=deployment()
             if owner in [(stage_id,PRIOR),(prod_id,candidate)]:
                 restored=api('/deployments',payload((PRIOR,100)))
                 require(deployment()==(restored['id'],PRIOR),'Rollback could not be verified')
-                matching(current)
+                matching(current,timeout=60)
                 print('Restored reviewed previous version '+PRIOR)
             elif owner[1]==candidate:
                 print('Deployment state uncertain: manual rollback verification required')
@@ -259,6 +285,29 @@ def selftest():
         try: verify_prior_assets(wrong)
         except RuntimeError: pass
         else: raise AssertionError('Changed baseline was accepted: '+name)
+    # Delayed edge propagation: stale bytes must never count as a pass and
+    # a subsequent complete two-pass read is required before promotion.
+    logical=[0.]
+    attempts={}
+    def wait(seconds):logical[0]+=seconds
+    def delayed(path,version):
+        attempts[path]=attempts.get(path,0)+1
+        return b'old' if path=='/b' and attempts[path]<=3 else path.encode()
+    expected={p:sha(p.encode()) for p in ('/a','/b')}
+    matching(expected,'candidate',fetch=delayed,clock=lambda:logical[0],pause=wait,timeout=40)
+    assert attempts=={'/a':5,'/b':5}
+    logical[0]=0
+    try: matching(expected,'candidate',fetch=lambda p,v:b'wrong',clock=lambda:logical[0],pause=wait,timeout=10)
+    except RuntimeError as err: assert 'Smoke verification failed' in str(err)
+    else: raise AssertionError('Persistent wrong bytes accepted')
+    logical[0]=0
+    gate=[0]
+    def stolen():
+        gate[0]+=1
+        if gate[0]>1:raise RuntimeError('Production changed during staging')
+    try: matching(expected,'candidate',own=stolen,fetch=lambda p,v:p.encode(),clock=lambda:logical[0],pause=wait,timeout=20)
+    except RuntimeError as err: assert 'Production changed' in str(err)
+    else: raise AssertionError('Unowned deployment accepted')
     print('Release guard self-test passed: exact reviewed tree, four changed source assets, unchanged runtime (no network)')
 
 if __name__=='__main__':
