@@ -5,7 +5,7 @@ on:
     - cron: '2,7,12,17,22,27,32,37,42,47,52,57 * * * *'
   push:
     branches: [main]
-    paths: ['scripts/ingest-mobile-warnings.py', 'scripts/test-mobile-warning-ingest.py','assets/national-warnings.js', '.github/workflows/mobile-warnings.yml']
+    paths: ['scripts/ingest-mobile-warnings.py', 'scripts/test-mobile-warning-ingest.py', 'scripts/warning_bundle.py', 'scripts/test-warning-bundle.py','assets/national-warnings.js', '.github/workflows/mobile-warnings.yml']
 permissions:
   contents: write
 concurrency:
@@ -19,7 +19,10 @@ jobs:
       - uses: actions/checkout@v4
       - run: pip install numpy
       - run: python scripts/test-mobile-warning-ingest.py
+      - run: python scripts/test-warning-bundle.py
       - run: python scripts/ingest-mobile-warnings.py "$RUNNER_TEMP/warning-snapshot/national-risks.json.gz"
+        env:
+          WETTERNAH_WARNING_BUNDLE: '1'
       - name: Publish the validated rolling warning grid
         run: |
           git config user.name 'Wetter Mobile Data'
