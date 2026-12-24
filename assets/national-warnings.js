@@ -286,7 +286,7 @@ function unpackRisk(s,size,width=1){
 }
 const SNOW_PROVENANCE=['snowBasis','snowBasisHours','snowBasisOrog','snowBasisSource'];
 function metricAt(period,kind,n){
- if((['snow','snowMin','snowMax',...SNOW_PROVENANCE,'durationrain','durationrainBasis','durationrainBasisHours','stormhour','iceCause'].includes(kind))&&period.metricVersion!==2)return NaN;
+ if((['snow','snowMin','snowMax',...SNOW_PROVENANCE,'durationrain','durationrainBasis','durationrainBasisHours','stormhour','iceCause','iceGround','icePrecip','icePrecipHours','freezingGround'].includes(kind))&&period.metricVersion!==2)return NaN;
  const m=period.metricValues?.[kind];if(n<0)return NaN;let v;
  if(m){if(n*2+1>=m.length)return NaN;v=(m.charCodeAt(n*2)|(m.charCodeAt(n*2+1)<<8))<<16>>16;}
  else {const raw=period.metricPackets?.[kind];if(typeof raw!=='string')return NaN;try{v=packedValue(raw,n,2);}catch{return NaN}}
@@ -299,16 +299,17 @@ function durationrainBasis(period,n,code){
  const amount=metricAt(period,'durationrainBasis',n),hours=metricAt(period,'durationrainBasisHours',n);
  if(!(Number.isFinite(amount)&&amount>0&&[12,24,48,72].includes(hours)&&modelStage(code)))return null;
  const [basisEnd,eventStart,eventEnd,eventAmount,sourceIndex]=RAIN_PROVENANCE.map(k=>metricAt(period,k,n));
+ const ambiguous=metricAt(period,'durationrainAmbiguous',n)===1;
  const source=period.durationrainSources?.[sourceIndex];
  const end=period.end+basisEnd*3600,start=end-hours*3600,from=period.end+eventStart*3600,to=period.end+eventEnd*3600;
  const exact=source&&Number.isInteger(basisEnd)&&Number.isInteger(eventStart)&&Number.isInteger(eventEnd)&&from<=start&&end<=to&&to>from&&Number.isFinite(eventAmount)&&eventAmount>=amount-.1;
- return {amount,hours,level:modelLevel(code),...(exact?{start,end,eventStart:from,eventEnd:to,eventAmount,source}:{} )};
+ return {amount,hours,level:modelLevel(code),...(ambiguous?{ambiguous:true}:{}),...(exact?{start,end,eventStart:from,eventEnd:to,eventAmount,source}:{} )};
 }
 function strongerRainBasis(a,b){
  if(!a)return b||null;if(!b)return a;
  return b.level>a.level||b.level===a.level&&(b.hours<a.hours||b.hours===a.hours&&b.amount>a.amount)?b:a;
 }
-function rainBasisText(b,level){return b&&b.level===level?' Grundlage für L'+level+': '+b.amount.toLocaleString('de-DE',{maximumFractionDigits:1})+' l/m² in '+b.hours+' h'+(b.source?' ('+b.source.model+', '+displayWarningWindow(b.start,b.end)+'). Modelliertes Gesamtereignis '+displayWarningWindow(b.eventStart,b.eventEnd)+': '+b.eventAmount.toLocaleString('de-DE',{maximumFractionDigits:1})+' l/m².':' (rollierender Modellzeitraum).'):'';}
+function rainBasisText(b,level){return b&&b.level===level?' Grundlage für L'+level+': '+b.amount.toLocaleString('de-DE',{maximumFractionDigits:1})+' l/m² in '+b.hours+' h'+(b.ambiguous?' (mögliche Obergrenze des Flüssiganteils; Niederschlagsphase nicht durchgehend eindeutig)':'')+(b.source?' ('+b.source.model+', '+displayWarningWindow(b.start,b.end)+'). Modelliertes Gesamtereignis '+displayWarningWindow(b.eventStart,b.eventEnd)+': '+b.eventAmount.toLocaleString('de-DE',{maximumFractionDigits:1})+' l/m².':' (rollierender Modellzeitraum).'):'';}
 function snowWarningBasis(period,n,code){
  if(!modelStage(code))return null;
  const [amount,hours,orog,sourceIndex]=SNOW_PROVENANCE.map(k=>metricAt(period,k,n));
@@ -321,6 +322,23 @@ function snowBasisText(b,level){
  const n=v=>v.toLocaleString('de-DE',{maximumFractionDigits:1});
  return ' Grundlage für L'+level+': '+n(b.amount)+' cm geschätzter Neuschnee in '+n(b.hours)+' h ('+b.source.model+(Number.isFinite(b.orog)?', Modellgelände '+n(b.orog)+' m':'')+').';
 }
+const SHORT_BASIS_FIELDS=['shortRainBasis','shortRainMeta','stormRainBasis','stormRainMeta','hailShip'];
+function shortRainEvidence(period,n,kind){
+ const k=kind==='stormrain'?'stormRain':'shortRain',amount=metricAt(period,k+'Basis',n),meta=metricAt(period,k+'Meta',n),code=period.decoded[kind]?.[n];
+ if(!Number.isFinite(amount)||amount<=0||!Number.isInteger(meta)||meta<0||!modelStage(code))return null;
+ const source=period.durationrainSources?.[Math.floor(meta/100)],rest=meta%100,cls=Math.floor(rest/20),hours=[1,3,6][cls],offset=Math.floor((rest%20)/2)-3,uncertain=!!(rest%2);
+ const end=(period.shortBasisAnchor??period.end)+offset*3600,start=end-hours*3600;
+ if(!source||!hours||offset< -2||offset>5||start>=period.end||end<=period.start)return null;
+ return {amount,hours,level:modelLevel(code),source,start,end,uncertain};
+}
+function strongerShortBasis(a,b){
+ if(!a)return b||null;if(!b)return a;
+ return b.level>a.level||b.level===a.level&&(a.uncertain&&!b.uncertain||a.uncertain===b.uncertain&&(b.hours<a.hours||b.hours===a.hours&&b.amount>a.amount))?b:a;
+}
+function shortBasisText(b){
+ if(!b)return '';
+ return b.amount.toLocaleString('de-DE',{maximumFractionDigits:1})+' l/m² in '+b.hours+' h ('+b.source.model+', '+displayWarningWindow(b.start,b.end)+')'+(b.uncertain?'; mögliche Obergrenze des Flüssiganteils; Phase im Zeitraum nicht lückenlos belegt':'');
+}
 function areaStats(period,g,kind,n,stage){
  const v=metricAt(period,kind,n),known=Number.isFinite(v),maxFrost=kind==='frost'?metricAt(period,'frostMax',n):NaN;
  const signal=k=>modelStage(period.decoded[k]?.[n])!==null;
@@ -330,12 +348,13 @@ function areaStats(period,g,kind,n,stage){
  const snowMin=kind==='snow'?metricAt(period,'snowMin',n):NaN,snowMax=kind==='snow'?metricAt(period,'snowMax',n):NaN;
  const hailCm=signal('hail')&&period.warningVersion===3?metricAt(period,'hail',n):NaN;
  const rainHour=kind==='rain'?metricAt(period,'rainHour',n):NaN,stau=kind==='durationrain'&&metricAt(period,'rainStau',n)>0;
+ const ground=kind==='ice'?metricAt(period,'iceGround',n):kind==='freezing'?metricAt(period,'freezingGround',n):NaN;
  const snowKnown=Number.isFinite(snowMin)&&Number.isFinite(snowMax)&&snowMin>=0&&snowMax>=snowMin;
  return {lo:known?v:Infinity,hi:known?(Number.isFinite(maxFrost)?Math.max(v,maxFrost):v):-Infinity,sum:known?v:0,known:+known,count:1,
   snowLo:snowKnown?snowMin:0,snowHi:snowKnown?snowMax:0,snowKnown:+snowKnown,...(kind==='snow'?{snowBasis:snowWarningBasis(period,n,period.decoded[kind]?.[n])}:{}),
-  iceCause:metricAt(period,'iceCause',n)||0,iceAmount:metricAt(period,'iceAmount',n),iceHours:metricAt(period,'iceHours',n),gust:Number.isFinite(gust)?gust:-Infinity,
+  groundLo:Number.isFinite(ground)?ground:Infinity,groundHi:Number.isFinite(ground)?ground:-Infinity,icePrecip:metricAt(period,'icePrecip',n),icePrecipHours:metricAt(period,'icePrecipHours',n),iceCause:metricAt(period,'iceCause',n)||0,iceAmount:metricAt(period,'iceAmount',n),iceHours:metricAt(period,'iceHours',n),gust:Number.isFinite(gust)?gust:-Infinity,
   hour:Number.isFinite(hour)?hour:-Infinity,rain3:Number.isFinite(rain3)?rain3:-Infinity,
-  rainHour:Number.isFinite(rainHour)?rainHour:-Infinity,stau,...(kind==='durationrain'?{rainBasis:durationrainBasis(period,n,period.decoded[kind]?.[n])}:{}),hail:signal('hail'),hailCm:Number.isFinite(hailCm)?hailCm:-Infinity,windRisk:signal('stormwind'),rainRisk:signal('stormrain')};
+  rainHour:Number.isFinite(rainHour)?rainHour:-Infinity,shortRainBasis:kind==='rain'?shortRainEvidence(period,n,'rain'):null,stormRainBasis:signal('stormrain')?shortRainEvidence(period,n,'stormrain'):null,hailShip:signal('hail')?metricAt(period,'hailShip',n):NaN,stau,...(kind==='durationrain'?{rainBasis:durationrainBasis(period,n,period.decoded[kind]?.[n])}:{}),hail:signal('hail'),hailCm:Number.isFinite(hailCm)?hailCm:-Infinity,windRisk:signal('stormwind'),rainRisk:signal('stormrain')};
 }
 function iceCauseLabels(bits){return [[1,'überfrierende Nässe'],[2,'Schneeglätte'],[4,'Eisregen / gefrierender Sprühregen'],[8,'Reifglätte'],[16,'Schneematsch']].filter(([b])=>bits&b).map(([,s])=>s)}
 function wholeTemperature(v){return Number.isFinite(v)?String(Math.sign(v)*Math.round(Math.abs(v))||0):'—'}
@@ -346,20 +365,26 @@ function eventSummary(kind,stats,stage,level=1,qualifier='',modern=true,daily=fa
  if(modern&&kind==='frost'&&Number.isFinite(stats.lo)){const a=wholeTemperature(stats.hi),b=wholeTemperature(stats.lo),label=daily&&level===1?'leichter Dauerfrost':title==='Luftfrost'?'Luftfrost':title[0].toLowerCase()+title.slice(1);return prefix+(qualifier?'wird ':'Es wird ')+label+' mit Temperaturen '+(a===b?'von '+a:'zwischen '+a+' und '+b)+' °C '+(stage!=='risk'?'erwartet.':'für möglich gehalten.');}
  if(modern&&kind==='snow'&&stats.snowKnown===stats.count&&stats.snowHi>0){const lo=Math.floor(stats.snowLo),hi=Math.max(1,Math.ceil(stats.snowHi));return prefix+range(lo,hi)+' cm Neuschnee '+(stage==='risk'?'möglich.':'werden erwartet.')+snowBasisText(stats.snowBasis,level);}
  if(modern&&kind==='hail'&&Number.isFinite(stats.hi)&&stats.hi>0)return 'Hagel bis '+n(stats.hi)+' cm möglich (modellierte maximale Korngröße).';
+ if(kind==='hail'&&Number.isFinite(stats.hailShip)&&stats.hailShip>=1)return 'Hagelpotenzial: Modellindex SHIP '+n(stats.hailShip)+' (dimensionslos). Korngröße nicht belastbar ableitbar.';
  if(kind==='wind'||kind==='stormwind'){if(Number.isFinite(stats.hi))return prefix+'Böen bis '+n(stats.hi)+' km/h '+(stage==='risk'?'möglich.':'werden erwartet.');}
  if(kind==='durationrain'&&stats.known===stats.count&&stats.sum>0)return (stats.stau?'In Staulagen ':'')+n(stats.sum)+' l/m² Niederschlag im '+(stage==='risk'?'angegebenen Zeitraum möglich.':'Warnzeitraum werden erwartet.')+rainBasisText(stats.rainBasis,level)+(stats.rainBasis?.level===level?'':' Maßgeblicher Akkumulationszeitraum nicht belegt.');
  if(kind==='durationrain'&&rainBasisText(stats.rainBasis,level))return 'Dauerregen im Zeitraum '+(stage==='risk'?'möglich.':'wird erwartet.')+' Gesamtsumme nicht vollständig verfügbar.'+rainBasisText(stats.rainBasis,level);
+ if(kind==='rain'||kind==='stormrain'){
+  const b=kind==='rain'?stats.shortRainBasis:stats.stormRainBasis;
+  if(b&&b.level===level)return (kind==='rain'?'Starkregen':'Konvektiver Starkregen')+' '+(stage==='risk'?'möglich.':'wird erwartet.')+' Grundlage für L'+level+': '+shortBasisText(b)+'.'+(kind==='stormrain'?' Konvektionssignal im Warnabschnitt; Menge nicht durchgehend konvektiv belegt.':'');
+ }
  if(kind==='rain'&&Number.isFinite(stats.rainHour)&&stats.rainHour>=15)return 'Starkregen mit Mengen bis '+n(stats.rainHour)+' l/m² innerhalb einer Stunde '+verb+'.'+(stats.known===stats.count?' Im Warnzeitraum insgesamt '+n(stats.sum)+' l/m².':'');
  const subject=kind==='frost'?'Luftfrost':TYPES[kind];let lead=stage!=='risk'?'Am ausgewählten Ort wird '+subject+' erwartet.':'Am ausgewählten Ort besteht die Möglichkeit für '+subject+'.';
- if(kind==='freezing')lead='Glättegefahr durch gefrierenden Regen oder Sprühregen am ausgewählten Ort.';
+ const groundText=Number.isFinite(stats.groundLo)&&Number.isFinite(stats.groundHi)?' Modellierte Bodentemperatur: '+range(stats.groundLo,stats.groundHi)+' °C (keine direkte Fahrbahnmessung).':'';
+ if(kind==='freezing')return 'Glättegefahr durch gefrierenden Regen oder Sprühregen am ausgewählten Ort.'+groundText+(stats.known===stats.count&&stats.sum>0?' Modellierter Niederschlag mit durchgehend belegter Gefrierphase: '+n(stats.sum)+' l/m² im Zeitraum.':stats.known===stats.count&&stats.sum===0?' Gefrierphase signalisiert, keine positive Menge in der Modellauflösung nachgewiesen.':' Quantitative Eisregenmenge nicht vollständig belegt.');
  if(kind==='ice'){
   const causes=iceCauseLabels(stats.iceCause);
-  return 'Glättegefahr am ausgewählten Ort.'+(causes.length?' Mögliche Ursache: '+causes.join(', ')+'.':' Ursache nicht aus den verfügbaren Modelldaten ableitbar.')+(Number.isFinite(stats.iceAmount)&&Number.isFinite(stats.iceHours)&&stats.iceAmount>0&&stats.iceHours>0?' Modelliertes Eisregenereignis: '+n(stats.iceAmount)+' l/m² in '+n(stats.iceHours)+' h. Eisansatz möglich; keine gemessene Eisdicke.':'');
+  return 'Glättegefahr am ausgewählten Ort.'+(causes.length?' Mögliche Ursache: '+causes.join(', ')+'.':' Ursache nicht aus den verfügbaren Modelldaten ableitbar.')+(Number.isFinite(stats.iceAmount)&&Number.isFinite(stats.iceHours)&&stats.iceAmount>0&&stats.iceHours>0?' Modelliertes Eisregenereignis: '+n(stats.iceAmount)+' l/m² in '+n(stats.iceHours)+' h. Eisansatz möglich; keine gemessene Eisdicke.':'')+groundText+(Number.isFinite(stats.icePrecip)&&stats.icePrecip>0&&Number.isFinite(stats.icePrecipHours)&&stats.icePrecipHours>0?' Modellierter Intervallniederschlag bis '+n(stats.icePrecip)+' l/m² in '+n(stats.icePrecipHours)+' h (keine Eisdicke).':(stats.iceCause&4)&&stats.icePrecip===0?' Gefrierphase signalisiert, keine positive Menge in der Modellauflösung nachgewiesen.':'');
  }
  if(kind==='storm'){
   const hints=[];if(stats.windRisk)hints.push('Gefahr von Sturmböen'+(Number.isFinite(stats.gust)?' bis '+Math.round(stats.gust)+' km/h':''));
-  if(stats.hail)hints.push(Number.isFinite(stats.hailCm)?'Hagel bis '+stats.hailCm.toLocaleString('de-DE')+' cm (RUC-Modellpotenzial)':'Hagel möglich');
-  if(stats.rainRisk)hints.push('Starkregen'+(Number.isFinite(stats.hour)?' bis '+stats.hour.toLocaleString('de-DE')+' l/m² in einer Stunde (Modellmaximum)':Number.isFinite(stats.rain3)?' bis '+stats.rain3.toLocaleString('de-DE')+' l/m² in 3 Stunden':''));
+  if(stats.hail)hints.push(Number.isFinite(stats.hailCm)?'Hagel bis '+stats.hailCm.toLocaleString('de-DE')+' cm (RUC-Modellpotenzial)':Number.isFinite(stats.hailShip)&&stats.hailShip>=1?'Hagelpotenzial (SHIP '+n(stats.hailShip)+', Korngröße nicht ableitbar)':'Hagel möglich');
+  if(stats.rainRisk)hints.push('Starkregen'+(stats.stormRainBasis?' '+shortBasisText(stats.stormRainBasis):Number.isFinite(stats.hour)?' bis '+stats.hour.toLocaleString('de-DE')+' l/m² in einer Stunde (Modellmaximum)':Number.isFinite(stats.rain3)?' bis '+stats.rain3.toLocaleString('de-DE')+' l/m² in 3 Stunden':''));
   return lead+(hints.length?' Begleitgefahren: '+hints.join(' · ')+'.':'');
  }
  if(kind==='snow'){
@@ -389,9 +414,9 @@ function hourlyRows(p,kind){return p.hourlyDecoded?.[kind]||null}
 function pointPeriods(periods,kind,n){
  return periods.flatMap(p=>{
   const rows=hourlyRows(p,kind);if(!rows||rows.every(r=>r.code[n]===254))return [p];
-  return rows.map((row,i)=>{const inherited=row.code[n]===254,r=inherited?{code:p.decoded[kind]}:row;return {hourlyWarningPhase:!inherited,start:p.start+i*3600,end:p.start+(i+1)*3600,warningVersion:3,metricVersion:2,snowBasisSources:p.snowBasisSources,durationrainSources:p.durationrainSources,
-   decoded:Object.defineProperty(Object.create(p.decoded),kind,{value:r.code,enumerable:true}),metricValues:{...p.metricValues,[kind]:r.value,...(kind==='snow'?{snowMin:r.lo,snowMax:r.hi,...Object.fromEntries(SNOW_PROVENANCE.map(k=>[k,inherited?p.metricValues?.[k]:r[k+'']]))}:{}),...(kind==='frost'?{frostMax:r.value}:{}),...(kind==='rain'?{rainHour:r.value}:{}),...(kind==='durationrain'?{durationrainBasis:r.durationrainBasis,durationrainBasisHours:r.durationrainBasisHours,...Object.fromEntries(RAIN_PROVENANCE.map(k=>[k,r[k]]))}:{}),...(kind==='ice'?{iceCause:r.value,iceAmount:r.iceAmount,iceHours:r.iceHours}:{})},
-   metricPackets:{...p.metricPackets,[kind]:r.valuePacket,...(kind==='snow'?{snowMin:r.loPacket,snowMax:r.hiPacket,...Object.fromEntries(SNOW_PROVENANCE.map(k=>[k,inherited?p.metricPackets?.[k]:r[k+'Packet']]))}:{}),...(kind==='frost'?{frostMax:r.valuePacket}:{}),...(kind==='rain'?{rainHour:r.valuePacket}:{}),...(kind==='durationrain'?{durationrainBasis:r.durationrainBasisPacket,durationrainBasisHours:r.durationrainBasisHoursPacket,...Object.fromEntries(RAIN_PROVENANCE.map(k=>[k,r[k+'Packet']]))}:{}),...(kind==='ice'?{iceCause:r.valuePacket,iceAmount:r.iceAmountPacket,iceHours:r.iceHoursPacket}:{})},timingDecoded:{frostDaily:p.timingDecoded?.frostDaily}}});
+  return rows.map((row,i)=>{const inherited=row.code[n]===254,r=inherited?{code:p.decoded[kind]}:row;return {hourlyWarningPhase:!inherited,start:p.start+i*3600,end:p.start+(i+1)*3600,warningVersion:3,metricVersion:2,snowBasisSources:p.snowBasisSources,durationrainSources:p.durationrainSources,shortBasisAnchor:inherited?p.end:p.start+(i+1)*3600,
+   decoded:Object.defineProperty(Object.create(p.decoded),kind,{value:r.code,enumerable:true}),metricValues:{...p.metricValues,[kind]:r.value,...(kind==='snow'?{snowMin:r.lo,snowMax:r.hi,...Object.fromEntries(SNOW_PROVENANCE.map(k=>[k,inherited?p.metricValues?.[k]:r[k+'']]))}:{}),...(kind==='frost'?{frostMax:r.value}:{}),...(kind==='rain'?{rainHour:r.value,...Object.fromEntries(SHORT_BASIS_FIELDS.slice(0,2).map(k=>[k,inherited?p.metricValues?.[k]:r[k]]))}:{}),...(kind==='durationrain'?{durationrainBasis:r.durationrainBasis,durationrainBasisHours:r.durationrainBasisHours,durationrainAmbiguous:r.durationrainAmbiguous,...Object.fromEntries(RAIN_PROVENANCE.map(k=>[k,r[k]]))}:{}),...(kind==='ice'?{iceCause:inherited?p.metricValues?.iceCause:r.value,iceAmount:inherited?p.metricValues?.iceAmount:r.iceAmount,iceHours:inherited?p.metricValues?.iceHours:r.iceHours,iceGround:inherited?p.metricValues?.iceGround:r.iceGround,icePrecip:inherited?p.metricValues?.icePrecip:r.icePrecip,icePrecipHours:inherited?p.metricValues?.icePrecipHours:r.icePrecipHours}:{})},
+   metricPackets:{...p.metricPackets,[kind]:r.valuePacket,...(kind==='snow'?{snowMin:r.loPacket,snowMax:r.hiPacket,...Object.fromEntries(SNOW_PROVENANCE.map(k=>[k,inherited?p.metricPackets?.[k]:r[k+'Packet']]))}:{}),...(kind==='frost'?{frostMax:r.valuePacket}:{}),...(kind==='rain'?{rainHour:r.valuePacket,...Object.fromEntries(SHORT_BASIS_FIELDS.slice(0,2).map(k=>[k,inherited?p.metricPackets?.[k]:r[k+'Packet']]))}:{}),...(kind==='durationrain'?{durationrainBasis:r.durationrainBasisPacket,durationrainBasisHours:r.durationrainBasisHoursPacket,durationrainAmbiguous:r.durationrainAmbiguousPacket,...Object.fromEntries(RAIN_PROVENANCE.map(k=>[k,r[k+'Packet']]))}:{}),...(kind==='freezing'?{freezingGround:inherited?p.metricPackets?.freezingGround:r.iceGroundPacket}:{}),...(kind==='ice'?{iceCause:inherited?p.metricPackets?.iceCause:r.valuePacket,iceAmount:inherited?p.metricPackets?.iceAmount:r.iceAmountPacket,iceHours:inherited?p.metricPackets?.iceHours:r.iceHoursPacket,iceGround:inherited?p.metricPackets?.iceGround:r.iceGroundPacket,icePrecip:inherited?p.metricPackets?.icePrecip:r.icePrecipPacket,icePrecipHours:inherited?p.metricPackets?.icePrecipHours:r.icePrecipHoursPacket}:{})},timingDecoded:{frostDaily:p.timingDecoded?.frostDaily}}});
  });
 }
 function windowBounds(t,window){return window==='now'?[t,t+1]:window==='0-6'?[t,t+21600]:window==='6-12'?[t+21600,t+43200]:window==='12-24'?[t+43200,t+86400]:[t,t+86400]}
@@ -469,7 +494,7 @@ function groupWarnings(periods,g,kind,n,stage,t=null,outlook=false,trackSeverity
  // keeps its previous severity/daytime partition unchanged.
  const joins=last&&last.end===from&&modelStage(last.code)===modelStage(c)&&
   (kind!=='frost'||p.warningVersion!==3||modelLevel(last.code)===modelLevel(c)&&last.daily===daily);
- if(joins){if(trackSeverity){const phase=last.severityPhases.at(-1),level=modelLevel(c);if(phase.level===level&&phase.end===from)phase.end=to;else last.severityPhases.push({start:from,end:to,level});}if(kind!=='frost'&&modelLevel(last.code)!==modelLevel(c))last.variableSeverity=true;last.end=to;extendCausePhases(last,from,to,cause);last.code=modelLevel(c)>modelLevel(last.code)?c:last.code;const s=last.stats;last.stats={lo:Math.min(s.lo,stats.lo),hi:Math.max(s.hi,stats.hi),sum:s.sum+stats.sum,known:s.known+stats.known,count:s.count+stats.count,snowLo:s.snowLo+stats.snowLo,snowHi:s.snowHi+stats.snowHi,snowKnown:s.snowKnown+stats.snowKnown,...(kind==='snow'?{snowBasis:strongerSnowBasis(s.snowBasis,stats.snowBasis)}:{}),iceCause:s.iceCause|stats.iceCause,iceAmount:(stats.iceAmount>(s.iceAmount||0)||!Number.isFinite(s.iceAmount))?stats.iceAmount:s.iceAmount,iceHours:(stats.iceAmount>(s.iceAmount||0)||!Number.isFinite(s.iceAmount))?stats.iceHours:s.iceHours,gust:Math.max(s.gust,stats.gust),hour:Math.max(s.hour,stats.hour),rain3:Math.max(s.rain3,stats.rain3),rainHour:Math.max(s.rainHour??-Infinity,stats.rainHour??-Infinity),stau:s.stau||stats.stau,...(kind==='durationrain'?{rainBasis:strongerRainBasis(s.rainBasis,stats.rainBasis)}:{}),hail:s.hail||stats.hail,hailCm:Math.max(s.hailCm??-Infinity,stats.hailCm??-Infinity),windRisk:s.windRisk||stats.windRisk,rainRisk:s.rainRisk||stats.rainRisk}}
+ if(joins){if(trackSeverity){const phase=last.severityPhases.at(-1),level=modelLevel(c);if(phase.level===level&&phase.end===from)phase.end=to;else last.severityPhases.push({start:from,end:to,level});}if(kind!=='frost'&&modelLevel(last.code)!==modelLevel(c))last.variableSeverity=true;last.end=to;extendCausePhases(last,from,to,cause);last.code=modelLevel(c)>modelLevel(last.code)?c:last.code;const s=last.stats;last.stats={lo:Math.min(s.lo,stats.lo),hi:Math.max(s.hi,stats.hi),sum:s.sum+stats.sum,known:s.known+stats.known,count:s.count+stats.count,snowLo:s.snowLo+stats.snowLo,snowHi:s.snowHi+stats.snowHi,snowKnown:s.snowKnown+stats.snowKnown,...(kind==='snow'?{snowBasis:strongerSnowBasis(s.snowBasis,stats.snowBasis)}:{}),groundLo:Math.min(s.groundLo,stats.groundLo),groundHi:Math.max(s.groundHi,stats.groundHi),icePrecip:(Number.isFinite(stats.icePrecip)&&(!Number.isFinite(s.icePrecip)||stats.icePrecip>s.icePrecip))?stats.icePrecip:s.icePrecip,icePrecipHours:(Number.isFinite(stats.icePrecip)&&(!Number.isFinite(s.icePrecip)||stats.icePrecip>s.icePrecip))?stats.icePrecipHours:s.icePrecipHours,iceCause:s.iceCause|stats.iceCause,iceAmount:(stats.iceAmount>(s.iceAmount||0)||!Number.isFinite(s.iceAmount))?stats.iceAmount:s.iceAmount,iceHours:(stats.iceAmount>(s.iceAmount||0)||!Number.isFinite(s.iceAmount))?stats.iceHours:s.iceHours,gust:Math.max(s.gust,stats.gust),hour:Math.max(s.hour,stats.hour),rain3:Math.max(s.rain3,stats.rain3),rainHour:Math.max(s.rainHour??-Infinity,stats.rainHour??-Infinity),shortRainBasis:strongerShortBasis(s.shortRainBasis,stats.shortRainBasis),stormRainBasis:strongerShortBasis(s.stormRainBasis,stats.stormRainBasis),hailShip:Math.max(s.hailShip||0,stats.hailShip||0),stau:s.stau||stats.stau,...(kind==='durationrain'?{rainBasis:strongerRainBasis(s.rainBasis,stats.rainBasis)}:{}),hail:s.hail||stats.hail,hailCm:Math.max(s.hailCm??-Infinity,stats.hailCm??-Infinity),windRisk:s.windRisk||stats.windRisk,rainRisk:s.rainRisk||stats.rainRisk}}
  else events.push({kind,code:c,start:from,end:to,stats,modern:p.warningVersion===3,daily,...(trackSeverity?{severityPhases:[{start:from,end:to,level:modelLevel(c)}]}:{}),...(cause!==null?{causePhases:[{start:from,end:to,cause}]}:{})})}
  return events.filter(e=>t===null||timedStage(e.code,e.start,e.end,t,outlook)===stage).map(e=>({...e,summary:eventSummary(kind,e.stats,stage,modelLevel(e.code),'',e.modern,e.daily)}));
 }
@@ -950,11 +975,11 @@ function decodeRisk(d){
  for(const p of d.periods){
   p.decoded={};p.metricValues={};p.metricPackets={};
   for(const k in TYPES)lazy(p.decoded,k,p.layers[k]);
-  for(const k of [...Object.keys(METRICS),'iceCause','iceAmount','iceHours','stormhour','snowMin','snowMax','rainHour','rainStau','frostMax','durationrainBasis','durationrainBasisHours',...SNOW_PROVENANCE,...RAIN_PROVENANCE])if(packedShape(p.metrics?.[k],2,size))p.metricPackets[k]=p.metrics[k];
+  for(const k of [...Object.keys(METRICS),'iceCause','iceAmount','iceHours','iceGround','icePrecip','icePrecipHours','freezingGround','stormhour','snowMin','snowMax','rainHour','rainStau','frostMax','durationrainBasis','durationrainBasisHours',...SNOW_PROVENANCE,...RAIN_PROVENANCE,'durationrainAmbiguous',...SHORT_BASIS_FIELDS])if(packedShape(p.metrics?.[k],2,size))p.metricPackets[k]=p.metrics[k];
   if(p.warningVersion===3&&p.timing){p.timingDecoded={};for(const k of ['snowStart','snowEnd','frostStart','frostEnd','frostDaily'])if(packedShape(p.timing[k],1,size))lazy(p.timingDecoded,k,p.timing[k]);}
   p.hourlyDecoded={};for(const k of ['frost','snow','rain','durationrain','wind','freezing','ice']){
    const rows=p.hourly?.[k];if(!Array.isArray(rows)||rows.length!==3||!rows.every(r=>packedShape(r.code,1,size)&&(d.overview||packedShape(r.value,2,size)&&(k!=='snow'||packedShape(r.lo,2,size)&&packedShape(r.hi,2,size)))))continue;
-   p.hourlyDecoded[k]=rows.map(r=>{const a={valuePacket:r.value,...(k==='snow'?{loPacket:r.lo,hiPacket:r.hi,...Object.fromEntries(SNOW_PROVENANCE.filter(k=>packedShape(r[k],2,size)).map(k=>[k+'Packet',r[k]]))}:{}),...(k==='ice'&&packedShape(r.iceAmount,2,size)&&packedShape(r.iceHours,2,size)?{iceAmountPacket:r.iceAmount,iceHoursPacket:r.iceHours}:{}),...(k==='durationrain'&&packedShape(r.durationrainBasis,2,size)&&packedShape(r.durationrainBasisHours,2,size)?{durationrainBasisPacket:r.durationrainBasis,durationrainBasisHoursPacket:r.durationrainBasisHours,...Object.fromEntries(RAIN_PROVENANCE.filter(k=>packedShape(r[k],2,size)).map(k=>[k+'Packet',r[k]]))}:{})};lazy(a,'code',r.code);return a});
+   p.hourlyDecoded[k]=rows.map(r=>{const a={valuePacket:r.value,...(k==='rain'?Object.fromEntries(SHORT_BASIS_FIELDS.slice(0,2).filter(k=>packedShape(r[k],2,size)).map(k=>[k+'Packet',r[k]])):{}),...(k==='snow'?{loPacket:r.lo,hiPacket:r.hi,...Object.fromEntries(SNOW_PROVENANCE.filter(k=>packedShape(r[k],2,size)).map(k=>[k+'Packet',r[k]]))}:{}),...(['ice','freezing'].includes(k)?Object.fromEntries(['iceGround','icePrecip','icePrecipHours'].filter(k=>packedShape(r[k],2,size)).map(k=>[k+'Packet',r[k]])):{}),...(k==='ice'&&packedShape(r.iceAmount,2,size)&&packedShape(r.iceHours,2,size)?{iceAmountPacket:r.iceAmount,iceHoursPacket:r.iceHours}:{}),...(k==='durationrain'&&packedShape(r.durationrainBasis,2,size)&&packedShape(r.durationrainBasisHours,2,size)?{durationrainBasisPacket:r.durationrainBasis,durationrainBasisHoursPacket:r.durationrainBasisHours,durationrainAmbiguousPacket:r.durationrainAmbiguous,...Object.fromEntries(RAIN_PROVENANCE.filter(k=>packedShape(r[k],2,size)).map(k=>[k+'Packet',r[k]]))}:{})};lazy(a,'code',r.code);return a});
   }
   if(p.frostThresholdVersion!==2){const a=p.decoded.frost.slice();let metric=null;try{metric=unpackRisk(p.metricPackets.frost,size,2)}catch{}for(let i=0;i<a.length;i++)a[i]=legacyFrostCode(a[i],metric&&metric[i]!==-32768?metric[i]/10:NaN);Object.defineProperty(p.decoded,'frost',{value:a,enumerable:true});}
  }
