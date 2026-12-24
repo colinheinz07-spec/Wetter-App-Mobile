@@ -7,11 +7,11 @@ from urllib.error import HTTPError
 
 WORKER='wetter-warning-preview'
 ORIGIN='https://wetter-warning-preview.colinheinz07-f9f.workers.dev'
-PRIOR_PREFIX='6359b332-ba83-49ac-aa75-be0ffdcf9506'
-PRIOR_UI_SOURCE='650de4f6e6358082bca93f6c3922c34bb4059cac'
+PRIOR_PREFIX='cc555956-9c80-4c12-8ebd-956f264c2216'
+PRIOR_UI_SOURCE='0c56d2cefcfe1ad7057541c399e82b0b286c098f'
 PRIOR_SOURCE='c5b617bd3e56c07bcf3eb6d1f618bcb909600c40'
-UI='0c56d2cefcfe1ad7057541c399e82b0b286c098f'
-UI_TREE='517008eb3304886d3df884f3e337012c554e681a'
+UI='b619d9cf8e420f784e62a29e53d563e6ca5ca891'
+UI_TREE='a8ad73ae966bd72cb68397ffeae10fb336c533e8'
 VERSION=re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
 CHANGED=('app.js','mobile-design.css','national-warnings.js','observations.js','satellite-timeline.js','weather-icons.js')
 LOCAL={'/'+('assets/'+name):'assets/'+name for name in CHANGED}
@@ -142,7 +142,7 @@ def live_data_ready():
 def verify_reviewed_tree():
     require(re.fullmatch('[a-f0-9]{40}',UI_TREE),'Tree pin is not a full SHA-1')
     require(run_git('rev-parse',UI+'^{tree}').decode().strip()==UI_TREE,'Reviewed UI tree not present')
-    require(run_git('diff','--name-only',PRIOR_UI_SOURCE,UI,'--','assets','index.html','manifest.webmanifest','warning-sw.js').decode().splitlines()==['assets/app.js','assets/national-warnings.js','assets/observations.js','assets/weather-icons.js'],
+    require(run_git('diff','--name-only',PRIOR_UI_SOURCE,UI,'--','assets','index.html','manifest.webmanifest','warning-sw.js').decode().splitlines()==['assets/app.js','assets/national-warnings.js'],
             'Public UI scope differed from reviewed meteorological repair')
     require(not run_git('diff','--name-only',UI,'HEAD','--','assets','index.html','manifest.webmanifest','warning-sw.js').strip(),'Main does not contain exactly the reviewed public UI (or newer change needs review)')
     html=run_git('show',UI+':index.html')
@@ -226,15 +226,14 @@ def main():
              'assets':{'directory':'../../../public','run_worker_first':['/api/*']}}
         config=w/'wrangler.jsonc'
         config.write_text(json.dumps(cfg)); config.chmod(0o600)
-        # Reuse the exact already uploaded 01:55:30 UTC candidate. It was
-        # staged at 0% and removed on the first attempt; no duplicate upload.
-        # The source/tree, active baseline, bindings and every public byte are
-        # still checked before any production promotion.
-        rows=api('/versions?per_page=20')['items']
-        known=[v for v in rows if VERSION.fullmatch(v.get('id','')) and v['id'].startswith('cc555956-') and v.get('metadata',{}).get('source')=='wrangler' and v.get('metadata',{}).get('created_on','').startswith('2026-12-24T01:55:30')]
-        require(len(known)==1,'Reviewed staged candidate not uniquely present; no upload or deployment attempted')
-        candidate=known[0]['id']
-        print('Reusing the reviewed 0%-traffic candidate '+candidate,flush=True)
+        result=subprocess.run([str(runtime/'.bin'/'wrangler'),'versions','upload','--config',str(config),'--message','Reviewed snow-warning basis and precipitation consistency; unchanged Worker backend'],cwd=w,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=110)
+        if result.returncode:
+            # Do not publish expanded Wrangler or provider logs, which may contain configuration.
+            code=re.search(r'\[code:\s*(\d+)\]',result.stdout)
+            raise RuntimeError('Wrangler upload failed'+(' (Cloudflare code '+code[1]+')' if code else ''))
+        m=re.search(r'Worker Version ID:\s*('+VERSION.pattern+')',result.stdout)
+        require(m,'Unable to verify uploaded version ID')
+        candidate=m[1]
         assert_same_bindings(old,api('/versions/'+candidate))
         expected={p:sha((pub/f).read_bytes()) for p,f in (LOCAL|NEW).items()}
         expected.update({p:current[p] for p in (*SAME,CONFIG)})
@@ -308,7 +307,7 @@ def selftest():
     try: matching(expected,'candidate',own=stolen,fetch=lambda p,v:p.encode(),clock=lambda:logical[0],pause=wait,timeout=20)
     except RuntimeError as err: assert 'Production changed' in str(err)
     else: raise AssertionError('Unowned deployment accepted')
-    print('Release guard self-test passed: exact reviewed tree, four changed source assets, unchanged runtime (no network)')
+    print('Release guard self-test passed: exact reviewed tree, two changed source assets, unchanged runtime (no network)')
 
 if __name__=='__main__':
     try: selftest() if sys.argv[1:]==['--self-test'] else main()
