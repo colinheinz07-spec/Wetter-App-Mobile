@@ -251,7 +251,7 @@ def main(dest):
         candidates = [end for end in sorted(paired, reverse=True)
                       if end % 3600 == 0 and end - 3600 >= cutoff
                       and all(t in paired for t in range(end-3300,end+1,300))
-                      and not (dest / 'hourly-phase' / str(end) / 'complete').exists()]
+                      and not (dest / 'hourly-phase' / str(end) / 'liquid-evidence-v1').exists()]
         for end in candidates[:4]:
             try:
                 build_hour(dest,end)

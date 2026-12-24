@@ -3013,16 +3013,25 @@ function temperatureForecastAt(point,target,now){
 // whole-day raster sequences or model-derived phase.
 // The archive publishes precomputed, observed hourly phase summaries. Home
 // requests only elapsed wet hours, never the full five-minute raster sequence.
-const historicalPhasePackets=new Map(),historicalPhaseAttempts=new Map(),historicalPhaseQueue=[];let historicalPhaseActive=0;
+const historicalPhasePackets=new Map(),historicalPhaseAttempts=new Map(),historicalPhaseQueue=[];let historicalPhaseActive=0,historicalPhaseBytes=0;
+const HISTORICAL_PHASE_CACHE_BUDGET=24*1024*1024;
 function pumpHistoricalPhase(){
  while(historicalPhaseActive<3&&historicalPhaseQueue.length){const {end,tx,ty,key}=historicalPhaseQueue.shift();historicalPhaseActive++;
   (async()=>{try{const url='https://raw.githubusercontent.com/colinheinz07-spec/Wetter-App-Mobile/mobile-satellite-archive/hourly-phase/'+end/1000+'/'+tx+'-'+ty+'.json.gz',res=await fetch(url,{signal:AbortSignal.timeout(18000)});if(!res.ok)return;
-   const a=await res.arrayBuffer();if(a.byteLength>512*1024)return;
+   const a=await res.arrayBuffer();if(a.byteLength>768*1024)return;
    const b=new Uint8Array(a);let bytes=b;
-   if(b[0]===31&&b[1]===139){const reader=new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip')).getReader(),chunks=[];let total=0;try{for(;;){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>512*1024)return;chunks.push(value)}bytes=new Uint8Array(await new Blob(chunks).arrayBuffer())}finally{await reader.cancel().catch(()=>{})}}
+   if(b[0]===31&&b[1]===139){const reader=new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip')).getReader(),chunks=[];let total=0;try{for(;;){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>768*1024)return;chunks.push(value)}bytes=new Uint8Array(await new Blob(chunks).arrayBuffer())}finally{await reader.cancel().catch(()=>{})}}
    const d=JSON.parse(new TextDecoder().decode(bytes)),g=d.grid,n=Math.min(200,1601-tx*200)*Math.min(200,1201-ty*200);
    if(d.schema!==1||d.product!=='historical-radar-phase'||d.start!==(end-3600000)/1000||d.end!==end/1000||Math.abs(g?.west-(2+tx*2))>1e-8||Math.abs(g.south-(45+ty*2))>1e-8||g.nx!==Math.min(200,1601-tx*200)||g.ny!==Math.min(200,1201-ty*200)||g.step!==.01||typeof d.phase!=='string'||d.phase.length!==4*Math.ceil(n/3)||typeof d.wet!=='string'||d.wet.length!==4*Math.ceil(n/3)||typeof d.peak!=='string'||d.peak.length!==4*Math.ceil(n*2/3)||typeof d.mean!=='string'||d.mean.length!==4*Math.ceil(n*2/3))return;
-   historicalPhasePackets.set(key,d);while(historicalPhasePackets.size>64)historicalPhasePackets.delete(historicalPhasePackets.keys().next().value);historicalPhaseAttempts.delete(key);if(typeof refreshPointUI==='function')refreshPointUI();
+   // Old archive packets remain readable while the existing bounded
+   // archive job rebuilds the optional evidence fields.
+   const evidenceOk=d.phaseEvidenceVersion===1&&['ryAmount','rainAmount','drizzleAmount'].every(k=>typeof d[k]==='string'&&d[k].length===4*Math.ceil(n*2/3))&&typeof d.phaseFlags==='string'&&d.phaseFlags.length===4*Math.ceil(n/3);
+   const previous=historicalPhasePackets.get(key);
+   if(previous){historicalPhaseBytes-=previous.packedBytes;historicalPhasePackets.delete(key);}
+   historicalPhasePackets.set(key,{...d,phaseEvidenceVersion:evidenceOk?1:0,packedBytes:bytes.byteLength});historicalPhaseBytes+=bytes.byteLength;
+   while(historicalPhasePackets.size>64||historicalPhaseBytes>HISTORICAL_PHASE_CACHE_BUDGET){const oldest=historicalPhasePackets.keys().next().value;historicalPhaseBytes-=historicalPhasePackets.get(oldest).packedBytes;historicalPhasePackets.delete(oldest);}
+   if(evidenceOk)historicalPhaseAttempts.delete(key);else historicalPhaseAttempts.set(key,Date.now());
+   if(typeof refreshPointUI==='function')refreshPointUI();
   }catch{}finally{historicalPhaseActive--;pumpHistoricalPhase();}})();
  }
 }
@@ -3030,9 +3039,22 @@ function historicalPhaseAt(point,start,end){
  if(!Array.isArray(point)||!point.every(Number.isFinite)||end-start!==3600000||end%3600000!==0||end>Date.now()||Date.now()-start>26*3600000)return null;
  const gx=Math.round((point[0]-2)/.01),gy=Math.round((point[1]-45)/.01);if(gx<0||gx>=1601||gy<0||gy>=1201)return null;
  const tx=Math.floor(gx/200),ty=Math.floor(gy/200),key=end+'/'+tx+'-'+ty,packet=historicalPhasePackets.get(key);
- if(!packet){const now=Date.now();for(const [k,t] of historicalPhaseAttempts)if(now-t>26*3600000)historicalPhaseAttempts.delete(k);if(!historicalPhaseAttempts.has(key)||now-historicalPhaseAttempts.get(key)>=5*60000){if(historicalPhaseQueue.length<24){historicalPhaseAttempts.set(key,now);historicalPhaseQueue.push({end,tx,ty,key});pumpHistoricalPhase();}}return null;}
+ if(!packet||packet.phaseEvidenceVersion!==1){const now=Date.now();for(const [k,t] of historicalPhaseAttempts)if(now-t>26*3600000)historicalPhaseAttempts.delete(k);if(!historicalPhaseAttempts.has(key)||now-historicalPhaseAttempts.get(key)>=5*60000){if(historicalPhaseQueue.length<24){historicalPhaseAttempts.set(key,now);historicalPhaseQueue.push({end,tx,ty,key});pumpHistoricalPhase();}}if(!packet)return null;}
+ // Keep cached legacy evidence visible while an upgraded packet is fetched.
+ historicalPhasePackets.delete(key);historicalPhasePackets.set(key,packet);
  const n=(gy-ty*200)*packet.grid.nx+gx-tx*200,byte=(s)=>atob(s.slice(Math.floor(n/3)*4,Math.floor(n/3)*4+4)).charCodeAt(n%3),phase=byte(packet.phase),wet=byte(packet.wet),peak=packedCell(packet.peak,n)*.12,rate=packedCell(packet.mean,n)*.12;
- return phase>=2&&phase<=11&&wet>=1&&wet<=12&&peak>0&&rate>0&&rate<=peak?{phase,wet,peak,rate}:{phase:null};
+ let evidence=null;
+ // These are exact unsigned hundredths of a millimetre from RY only.
+ // Never mix them into the separately analysed RW water accumulation.
+ if(packet.phaseEvidenceVersion===1&&wet>=1&&wet<=12){
+  const u16=s=>{const i=n*2,j=Math.floor(i/3)*4,b=atob(s.slice(j,j+8)),o=i%3;return b.charCodeAt(o)+256*b.charCodeAt(o+1);};
+  const total=u16(packet.ryAmount),r=u16(packet.rainAmount),d=u16(packet.drizzleAmount),flags=byte(packet.phaseFlags);
+  if([total,r,d].every(v=>Number.isInteger(v)&&v>=0&&v<65535)&&total>0&&[0,1].includes(flags)&&r+d<=total){
+   if(phase===2||phase===3)evidence={total,rain:phase===3?total:0,drizzle:phase===2?total:0,wet,incompatible:false};
+   else if(phase===255||phase>=4&&phase<=11)evidence={total,rain:r,drizzle:d,wet,incompatible:flags===1||phase!==255};
+  }
+ }
+ return phase>=2&&phase<=11&&wet>=1&&wet<=12&&peak>0&&rate>0&&rate<=peak?{phase,wet,peak,rate,evidence}:{phase:null,evidence};
 }
 function cachedHistoricalWeatherEvidence(point,start,end){
  let phase=null,opaque=false;try{
@@ -3044,15 +3066,35 @@ function cachedHistoricalWeatherEvidence(point,start,end){
   for(const {value:f} of satelliteFrames.cachedWithin('cth',start,end)){const g=f.grid,x=Math.round((point[0]-g.west)/g.step),y=Math.round((point[1]-g.south)/g.step);if(x<1||y<1||x>=g.nx-1||y>=g.ny-1)continue;let all=true;for(let j=y-1;j<=y+1;j++)for(let i=x-1;i<=x+1;i++)if(!(f.values[j*g.nx+i]>=90))all=false;if(all){opaque=true;break;}}
  }catch{}return {phase,opaque};
 }
+// A representative liquid phase is distinct from an exact all-wet-scan
+// classification. Require all valid RY rates, at least 80% of measured RY
+// mass explicitly classified as ordinary rain/drizzle, and no competing
+// observed non-liquid phase. The missing share stays unknown.
+function representativeHistoricalLiquid(e){
+ if(!e||e.incompatible||!(e.total>0)||!(e.wet>0)||e.rain+e.drizzle<.8*e.total)return null;
+ const pct=Math.floor((e.rain+e.drizzle)*100/e.total),rate=e.total*.12/e.wet;
+ const source='Historische RY/HymecNG-Analyse · '+pct+' % der RY-Menge als Regen/Sprühregen klassifiziert'+(pct<100?' · Restphase offen':'')+' · mittlere Radarrate der nassen Scans '+rate.toLocaleString('de-DE',{maximumFractionDigits:2})+' mm/h';
+ if(e.drizzle>e.rain)return {icon:'11_regen_1',condition:'Überwiegend Nieselregen',source,phaseEvidence:e};
+ const i=rate>=8?3:rate>=3?2:rate>=1?1:0;
+ return {icon:['11_regen_1','12_regen_2','13_regen_3','14_regen_4'][i],condition:'Überwiegend '+['leichter','mäßiger','kräftiger','starker'][i]+' Regen',source,phaseEvidence:e};
+}
+function historicalSectionLiquid(hours){
+ // Only completed observed wet hours; no future/model water reallocation.
+ if(!hours.length||hours.some(h=>!h.historical||!Number.isFinite(h.rain)||h.rain<0))return null;
+ const wet=hours.filter(h=>h.rain>0);if(!wet.length||wet.some(h=>!h.weather?.phaseEvidence))return null;
+ const evidence=wet.reduce((a,h)=>{const e=h.weather.phaseEvidence;return {total:a.total+e.total,rain:a.rain+e.rain,drizzle:a.drizzle+e.drizzle,wet:a.wet+e.wet,incompatible:a.incompatible||e.incompatible};},{total:0,rain:0,drizzle:0,wet:0,incompatible:false});
+ return representativeHistoricalLiquid(evidence);
+}
 function historicalHourWeather(rows,rain,point,start,end){
  const local=rows.filter(r=>r.time>=start&&r.time<end),clouds=local.map(r=>r.values.cloud).filter(Number.isFinite),cloud=clouds.length?clouds.reduce((a,b)=>a+b)/clouds.length:NaN;
  const cached=cachedHistoricalWeatherEvidence(point,start,end);
  if(Number.isFinite(rain)&&rain>0){const archived=typeof historicalPhaseAt==='function'?historicalPhaseAt(point,start,end):null,reportedCodes=[...new Set(local.map(r=>r.values.phase).filter(v=>Number.isInteger(v)&&v>=2&&v<=11))],reported=reportedCodes.length===1?reportedCodes[0]:null,observed=archived?archived.phase:cached.phase,phase=reportedCodes.length>1||reported&&observed&&reported!==observed?null:(observed??reported);
-  if(!phase)return {icon:'69_niederschlag_unbestimmt',condition:'Niederschlag · Art nicht bestätigt',source:'Radaranalyse; keine historische Phasenbeobachtung'};
+  const evidence=archived?.evidence?{...archived.evidence,incompatible:archived.evidence.incompatible||reportedCodes.some(c=>c!==2&&c!==3)}:null;
+  if(!phase)return representativeHistoricalLiquid(evidence)||{icon:'69_niederschlag_unbestimmt',condition:'Niederschlag · Art nicht bestätigt',source:'Radaranalyse; keine durchgehende historische Phasenbeobachtung',phaseEvidence:evidence};
   const table={2:['11_regen_1','Sprühregen'],3:['11_regen_1','Leichter Regen'],4:['33_gefrierender_regen','Gefrierender Sprühregen'],5:['33_gefrierender_regen','Gefrierender Regen'],6:['28_schneeregen_1','Schneeregen'],7:['20_schnee_1','Schneefall'],8:['31_graupel','Graupel'],9:['32_hagel','Hagel'],10:['32_hagel','Großer Hagel'],11:['31_graupel','Eiskörner']};
   const [icon,condition]=table[phase],rate=archived?.phase===phase?archived.rate:NaN;
   const intensity=phase===3&&Number.isFinite(rate)?rate>=8?{icon:'14_regen_4',condition:'Starker Regen'}:rate>=3?{icon:'13_regen_3',condition:'Kräftiger Regen'}:rate>=1?{icon:'12_regen_2',condition:'Mäßiger Regen'}:{icon:'11_regen_1',condition:'Leichter Regen'}:phase===3?{icon:'11_regen_1',condition:'Regen'}:{icon,condition};
-  return {...intensity,source:reported&&reported===phase?'Lokale Beobachtung + Radaranalyse':archived?'Historische HymecNG-Klassifikation · 12 zeitgleiche RY-Messungen':'Historischer HymecNG-Ausschnitt · zeitgleich mit RY'};
+  return {...intensity,phaseEvidence:evidence,source:reported&&reported===phase?'Lokale Beobachtung + Radaranalyse':archived?'Historische HymecNG-Klassifikation · 12 zeitgleiche RY-Messungen':'Historischer HymecNG-Ausschnitt · zeitgleich mit RY'};
  }
  if(rain===0){const fog=local.find(r=>r.values.fog===1&&(!Number.isFinite(r.values.visibility)||r.values.visibility<=1000));if(fog)return {icon:fog.values.fogRime===1?'66_gefrierender_nebel':'43_nebel',condition:fog.values.fogRime===1?'Gefrierender Nebel':'Nebel',source:'Örtliche Nebelmeldung'};if(cached.opaque&&cloud<30)return {icon:null,condition:'Bewölkung im Satellitenbild · örtlicher Bedeckungsgrad unklar',source:'Historischer Meteosat-CTH-Ausschnitt'};return {...cloudWeather(cloud,isNightAt((start+end)/2,point)),source:'Historische Bewölkungsanalyse'};}
  return {icon:null,condition:'Wetter nicht vollständig erfasst',source:'Historische Analyse unvollständig'};
@@ -3235,7 +3277,14 @@ function dominantSectionWeather(hours){
  const tally=new Map();let total=0;for(const h of hours){const w=h.weather;if(!w||(!w.icon&&w.condition==='Wetter nicht vollständig erfasst'))continue;const key=w.icon||w.condition;const a=tally.get(key)||{w,duration:0,rain:0};a.duration+=h.end-h.start;if(Number.isFinite(h.rain)){a.rain+=h.rain;total+=h.rain;}tally.set(key,a);}
  const ranked=[...tally.values()].sort((a,b)=>b.duration-a.duration),hazard=ranked.find(r=>/gefrierender_regen|gewitter|hagel/.test(r.w.icon||''));
  const wet=total>=2?ranked.find(r=>r.rain>0&&/regen|schnee|niederschlag|graupel|hagel|eiskörner|schauer/.test((r.w.icon||'')+' '+(r.w.condition||'').toLowerCase())):null;
- return (hazard||wet||ranked[0])?.w||{icon:null,condition:'Wetter nicht vollständig erfasst'};
+ const selected=(hazard||wet||ranked[0])?.w;
+ // Do not change the existing dry-period or hazardous-phase selection.
+ // For a completed wet section, use the actual observed RY phase mass
+ // (including the unknown share) instead of counting unknown hours.
+ const wetEvidence=hours.filter(h=>h.rain>0).map(h=>h.weather?.phaseEvidence).filter(Boolean);
+ const partialOrVaried=wetEvidence.some(e=>e.rain+e.drizzle<e.total)||(wetEvidence.some(e=>e.rain>0)&&wetEvidence.some(e=>e.drizzle>0));
+ const liquid=!hazard&&partialOrVaried&&(total>=2||/regen|niederschlag/.test(selected?.icon||''))?historicalSectionLiquid(hours):null;
+ return liquid||selected||{icon:null,condition:'Wetter nicht vollständig erfasst'};
 }
 function harmonizeLocalPeriod(p,point,now,current=null){
  const first=Math.floor(now/HOUR_MS)*HOUR_MS,ledger=typeof WeatherObservation!=='undefined'&&point&&p.start>=dailyBoundaries(now,0)[0];if((p.end<=first&&!ledger)||p.start>=first+24*HOUR_MS||!Number.isInteger(p.duration))return p;

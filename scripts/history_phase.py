@@ -16,34 +16,58 @@ def pair(dest,t):
     if a.size!=N or c.size!=N:raise ValueError('wrong grid size')
     return a,c
 
-def summarize(pairs):
+def summarize(pairs,with_evidence=False):
     # All twelve rate scans must have valid pixels. Require positive rates
     # and phase agreement for every wet scan. Unknown cannot become dry.
     amount,phase=pairs[0]; n=len(amount); code=np.zeros(n,dtype='u1');invalid=np.zeros(n,dtype=bool);wetcount=np.zeros(n,dtype='u1');peak=np.zeros(n,dtype='u2');total=np.zeros(n,dtype='u4')
+    if with_evidence:
+        # Preserve true drizzle/rain observations independently from the
+        # strict all-scans phase. The accumulated RY amounts remain raw
+        # hundredths of a millimetre, NOT estimated RW totals.
+        rain=np.zeros(n,dtype='u4');drizzle=np.zeros(n,dtype='u4');flags=np.zeros(n,dtype='u1')
     for a,c in pairs:
         wet=a>0; known=wet&(c>=2)&(c<=11); invalid|=(a<0)|(wet&~known)|(known&(code!=0)&(code!=c));code[(code==0)&known]=c[(code==0)&known];wetcount+=wet;total+=np.where(wet,a,0).astype('u4');np.maximum(peak,np.where(wet,a,0).astype('u2'),out=peak)
+        if with_evidence:
+            rain+=np.where(wet&(c==3),a,0).astype('u4')
+            drizzle+=np.where(wet&(c==2),a,0).astype('u4')
+            flags|=(known&~np.isin(c,[2,3])).astype('u1')
+            flags|=((a<0).astype('u1')<<1)
     code[invalid]=255
     mean=np.rint(np.divide(total,wetcount,out=np.zeros(n,dtype='f4'),where=wetcount>0)).astype('u2')
-    return code,wetcount,peak,mean
+    if not with_evidence:return code,wetcount,peak,mean
+    # 65535 is a missing evidence sentinel, never a clipped amount.
+    # This leaves even exceptionally high observed amounts unchanged in
+    # the existing accumulation product, which has its own wider fields.
+    unavailable=((flags&2)>0)|(total>=65535)
+    flags[unavailable]|=2
+    # Exact uniform phases already contain the subtype; do not copy the
+    # same full raster twice. Explicit partial subtype amounts are needed
+    # only where the legacy phase is unknown.
+    rain=np.where(code==255,rain,0)
+    drizzle=np.where(code==255,drizzle,0)
+    flags=np.where(code==255,flags,0).astype('u1')
+    amounts=[np.where(unavailable,65535,v).astype('u2') for v in (total,rain,drizzle)]
+    return code,wetcount,peak,mean,*amounts,flags
 
 def build(dest,end):
     # end is the scan endpoint of the hour ending at end; exclude start.
     pairs=[pair(dest,t) for t in range(end-3300,end+1,300)]
-    phase,wet,peak,mean=summarize(pairs)
+    summaries=summarize(pairs,with_evidence=True)
     # At most 200x200 cells per requested point tile, preserving native grid
     # alignment. A compact manifest marker is placed only after all tiles.
     size=200; root=dest/'hourly-phase'/str(end);root.mkdir(parents=True,exist_ok=True)
-    arrs=[a.reshape(GRID['ny'],GRID['nx']) for a in [phase,wet,peak,mean]]
+    arrs=[a.reshape(GRID['ny'],GRID['nx']) for a in summaries]
     for y in range(0,GRID['ny'],size):
         for x in range(0,GRID['nx'],size):
             fields=[a[y:y+size,x:x+size] for a in arrs]
             g={**GRID,'west':GRID['west']+x*.01,'south':GRID['south']+y*.01,'nx':fields[0].shape[1],'ny':fields[0].shape[0]}
-            data=dict(schema=1,product='historical-radar-phase',start=end-3600,end=end,grid=g)
-            for k,a in zip(('phase','wet','peak','mean'),fields):data[k]=base64.b64encode(a.astype('<u2' if k in ('peak','mean') else 'u1').tobytes()).decode()
+            data=dict(schema=1,product='historical-radar-phase',start=end-3600,end=end,grid=g,phaseEvidenceVersion=1)
+            for k,a in zip(('phase','wet','peak','mean','ryAmount','rainAmount','drizzleAmount','phaseFlags'),fields):data[k]=base64.b64encode(a.astype('<u2' if k in ('peak','mean','ryAmount','rainAmount','drizzleAmount') else 'u1').tobytes()).decode()
             file=root/f'{x//size}-{y//size}.json.gz';temp=file.with_suffix('.tmp')
             with gzip.open(temp,'wt',compresslevel=3) as f:json.dump(data,f,separators=(',',':'))
             os.replace(temp,file)
     (root/'complete').write_text(str(end))
+    (root/'liquid-evidence-v1').write_text(str(end))
 
 if __name__=='__main__':
  import sys
