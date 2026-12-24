@@ -11,6 +11,9 @@ import gzip
 import json
 from pathlib import Path
 import urllib.request
+import urllib.error
+import os
+import time
 import numpy as np
 
 ROOT='https://raw.githubusercontent.com/colinheinz07-spec/Wetter-App/generated-native-'
@@ -358,10 +361,30 @@ def hail_level(size):
     return np.where(np.isfinite(size),np.where(size>8,5,np.where(size>=5,4,np.where(size>=3,3,np.where(size>=2,2,np.where(size>0,1,0))))),255).astype(np.uint8)
 
 def timestamp(s):return int(dt.datetime.fromisoformat(s.replace('Z','+00:00')).timestamp())
-def read(url):
+def read_bytes(url):
     req=urllib.request.Request(url,headers={'User-Agent':'WetterApp/1.0'})
-    with urllib.request.urlopen(req,timeout=30) as r:b=r.read()
+    with urllib.request.urlopen(req,timeout=30) as r:return r.read()
+
+def read_bulk_bytes(url):
+    # Retry a single bounded request, never hammer the service with one
+    # request per missing shard member. Respect a longer Retry-After by
+    # letting this cycle finish with remaining models.
+    try:return read_bytes(url)
+    except urllib.error.HTTPError as error:
+        if error.code not in (429,502,503,504):raise
+        raw=error.headers.get('Retry-After') if error.headers else None
+        if raw is not None:
+            try:delay=max(1,float(raw))
+            except ValueError:raise error
+            if delay>15:raise error
+        else:delay=3
+        time.sleep(delay)
+        return read_bytes(url)
+
+def decode_packet(b):
     return json.loads(gzip.decompress(b) if b[:2]==b'\x1f\x8b' else b)
+
+def read(url):return decode_packet(read_bytes(url))
 
 def grid_indices(g):
     x,y=np.meshgrid(GRID['west']+GRID['step']*np.arange(GRID['nx']),GRID['south']+GRID['step']*np.arange(GRID['ny']))
@@ -389,8 +412,12 @@ def valid_ifs_short_manifest(m,branch,now,max_age):
 
 def load_model(name,branch,max_age,now,ends,require_complete=False):
     root=ROOT+branch+'/'
+    bundle_enabled=os.environ.get('WETTERNAH_WARNING_BUNDLE')=='1'
+    native_bytes=None;bundle=None
     try:
-        m=read(root+'index.json')
+        if bundle_enabled:
+            native_bytes=read_bulk_bytes(root+'index.json');m=decode_packet(native_bytes)
+        else:m=read(root+'index.json')
     except Exception:
         model_handoff_log(name,'manifest_unreadable')
         raise
@@ -414,7 +441,8 @@ def load_model(name,branch,max_age,now,ends,require_complete=False):
     def load(pair):
         h,k=pair
         try:
-            p=read(root+f'{h}-{k}.json.gz?v='+m['generated'])
+            packet=f'{h}-{k}.json.gz'
+            p=decode_packet(bundle.packet(packet)) if bundle is not None else read(root+packet+'?v='+m['generated'])
             if (p['schema'],p['run'],p['generated'],p['hour'],p['field'])!=(2,m['run'],m['generated'],h,k):raise ValueError('changed run')
             a=np.frombuffer(base64.b64decode(p['values'],validate=True),dtype='<i2')
             if len(a)!=g['nx']*g['ny']:raise ValueError('wrong grid')
@@ -423,6 +451,18 @@ def load_model(name,branch,max_age,now,ends,require_complete=False):
         except Exception as e:
             print(name,h,k,str(e)[:100],flush=True);return (run+h*3600,k),None
     jobs=[(h,k) for h in hours for k in FIELDS if k in m['frames'][str(h)] and (run+h*3600 in ends or run+h*3600 in targets and k in ('rainTotal','convTotal','temp2','ww','ptype','tground','rh2','snowWaterTotal','snowGspTotal','snowConTotal') or run+h*3600 in hourly_rain and k in ('rainTotal','temp2','gust','ww','ptype','tground','rh2','snowWaterTotal','snowGspTotal','snowConTotal'))]
+    if bundle_enabled and jobs:
+        from warning_bundle import WarningBundle
+        try:
+            bundle=WarningBundle(read_bulk_bytes,root,native_bytes,[f'{h}-{k}.json.gz' for h,k in jobs])
+            model_handoff_log(name,'bulk_transport_ready',branch=branch,shards=len(bundle.groups))
+        except urllib.error.HTTPError as error:
+            # Older producer snapshots have no bundle. An explicit rate-limit
+            # response is not a reason to fan out hundreds of legacy requests.
+            if error.code!=404:raise
+            model_handoff_log(name,'bulk_transport_legacy',branch=branch,error='HTTP404')
+        except Exception as error:
+            model_handoff_log(name,'bulk_transport_legacy',branch=branch,error=type(error).__name__)
     with ThreadPoolExecutor(max_workers=10) as pool:fields={k:v for k,v in pool.map(load,jobs) if v is not None}
     state=('no_eligible_fields' if not jobs else 'field_processing_failed' if not fields else
            'partial_field_processing' if len(fields)!=len(jobs) else 'loaded_manifest_fields')
