@@ -65,3 +65,16 @@ diese Schätzung. 55 Einzelmodellintervalle bleiben ohne belastbare Phase,
 nicht notwendigerweise 55 sichtbare App-Prognosen. Kein Fall mit explizitem
 Flüssigcode und T2 ≤ −2 °C in dieser Stichprobe; Frostprofile werden
 mit synthetischen Kontrollen geprüft, nicht als reale Fälle ausgegeben.
+
+## Nachkontrolle in der veröffentlichten Live-App (16:18–16:20 MEZ)
+Alle 56 Tageskarten Freilingen, Brockenplateau, Reykjavík und Athen trugen
+bestehende Symbole, ohne Fragezeichen oder unbestimmte Niederschlagstexte.
+Dabei wurde eine weitere, konkret sichtbare Inkonsistenz entdeckt:
+Athen 28.12. „Leicht bewölkt“ mit dem Schlüssel 04_wolkig, Reykjavík 07.01.
+„Stark bewölkt“ mit 06_bedeckt. Die zusammengefassten Nachtsymbole hatten
+die feinere numerische Bewölkungsklasse beim Übergang zur Tageskarte
+verloren. Die Nachkorrektur erhält die tatsächliche Klasse aus dem
+vorher bereits korrekt bestimmten Wetterzustand; geprüft werden alle sechs
+Himmelsklassen. Hochnebel/Dunst als Prognoseklasse nur bei geeigneter
+Modellsichtweite bzw. tiefer Modellbewölkung; reine Feuchtesignale bleiben
+separates Nebelpotenzial, die bestehende Risiko-/Warnlogik unverändert.

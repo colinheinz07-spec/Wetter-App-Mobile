@@ -89,3 +89,22 @@ const start=Date.parse(date+'T00:00:00+01:00'),periods=[],periodsNew=[];let tota
  assert.doesNotMatch(globalThis.WeatherIcons.render('35_gewitterregen','Gewitter','',0,2),/wx-storm-warning/);
  console.log('PASS all 69 existing artwork recipes; 18 rate/phase cross-product cases across frame, summary and observed display; frost/melting layer, actual phase, tie and temporal transition, thunder and warning decoration.');
 }
+
+// Live regression 26 Dec (Athens/Reykjavík): the night artwork merges two
+// cloud grades but the daily artwork must recover the actual existing class.
+{
+ for(const [key,condition,expected] of [
+  ['07_klare_nacht','Klar','01_sonnig'],['08_nachts_leicht_bewoelkt','Heiter','02_heiter'],
+  ['09_nachts_wolkig','Leicht bewölkt','03_leicht_bewoelkt'],['09_nachts_wolkig','Wolkig','04_wolkig'],
+  ['10_nachts_bedeckt','Stark bewölkt','05_stark_bewoelkt'],['10_nachts_bedeckt','Bedeckt','06_bedeckt']
+ ]){
+  const weather={icon:key,condition},day={start:0,rain:0,periods:[{start:0,end:24,weather,rain:0}]};
+  const actual=ap.dailySummaryWeather(day,-1);assert.equal(actual.icon,expected);assert.equal(actual.condition,condition==='Klar'?'Sonnig':condition);
+ }
+ const fog=values=>ap.frameWeather(makeRow({rainTotal:0,...values},0).frame,true);
+ assert.equal(fog({temp2:4,dew:3.5,rh2:97,cloud:99,lowcloud:90}).condition,'Hochnebel');
+ assert.equal(fog({temp2:4,dew:3.5,rh2:97,cloud:99}).condition,'Bedeckt');
+ assert.equal(fog({temp2:4,dew:3.5,rh2:97,cloud:20,visibility:3}).condition,'Dunst');
+ assert.equal(fog({temp2:-2,dew:-2.2,rh2:99,cloud:99,visibility:.5}).condition,'Gefrierender Nebel');
+ console.log('PASS exact night-to-day cloud category mapping; evidenced fog/dunst, humidity-only fallback to sky');
+}
