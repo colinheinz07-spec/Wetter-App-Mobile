@@ -468,7 +468,26 @@ function combineDayTemperature(observed,future,now){
  const samples=[...observed.filter(x=>x.time<=now).map(x=>({start:x.time,end:x.time,temperature:x.temperature,observed:true})),...future.filter(x=>x.end>now&&finite(x.temperature)&&!x.observed)];
  const valid=samples.filter(x=>finite(x.temperature));return {hi:valid.length?Math.max(...valid.map(x=>x.temperature)):NaN,lo:valid.length?Math.min(...valid.map(x=>x.temperature)):NaN,maxHour:valid.reduce((a,b)=>!a||b.temperature>a.temperature?b:a,null),minHour:valid.reduce((a,b)=>!a||b.temperature<a.temperature?b:a,null),observedCount:observed.length};
 }
-async function fetchPacket(branch,file,decode){const r=await fetch(URL+branch+'/'+file+'?t='+Math.floor(Date.now()/MIN),{signal:AbortSignal.timeout(18000),cache:'default'});if(!r.ok)throw Error('HTTP '+r.status);const a=await r.arrayBuffer(),b=new Uint8Array(a),d=b[0]===31&&b[1]===139?await new Response(new Blob([a]).stream().pipeThrough(new DecompressionStream('gzip'))).json():JSON.parse(new TextDecoder().decode(a));return decode(d,Date.now());}
+async function decodedPacket(bytes,decode){const b=new Uint8Array(bytes),d=b[0]===31&&b[1]===139?await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).json():JSON.parse(new TextDecoder().decode(bytes));return decode(d,Date.now());}
+async function fetchPacket(branch,file,decode,withBytes=false){const r=await fetch(URL+branch+'/'+file+'?t='+Math.floor(Date.now()/MIN),{signal:AbortSignal.timeout(18000),cache:'default'});if(!r.ok)throw Error('HTTP '+r.status);const bytes=await r.arrayBuffer(),data=await decodedPacket(bytes,decode);return withBytes?{data,bytes}:data}
+// Reuse only the last validated observation packet when GitHub is slow or
+// unavailable on reload. It has its original scientific times and missing
+// mask; the interval ledger still marks any newer uncovered slots missing.
+// No extra HTTP request, no forecast as observation, no location cache.
+const radarHistoryCacheKey='/__radar-cache/history-v1';
+let radarHistoryCacheStarted=false;
+async function restoreRadarHistory(accept){
+ if(radarHistoryCacheStarted||typeof caches==='undefined')return;
+ radarHistoryCacheStarted=true;
+ try{const c=await caches.open('wetter-live-radar-v1'),r=await c.match(radarHistoryCacheKey);if(!r)return;const bytes=await r.arrayBuffer();if(bytes.byteLength>32*1024*1024)return;accept('radar',await decodedPacket(bytes,radarPacket));}catch{}
+}
+async function persistRadarHistory(data,bytes){
+ if(typeof caches==='undefined'||bytes.byteLength>32*1024*1024)return;
+ try{const c=await caches.open('wetter-live-radar-v1'),old=await c.match(radarHistoryCacheKey),end=observationSnapshotTime('radar',data),prior=Number(old?.headers.get('X-WetterNah-Data-Time')),generated=Number(old?.headers.get('X-WetterNah-Generated'));
+  if(radar!==data||prior>end||prior===end&&generated>=data.generated)return;
+  await c.put(radarHistoryCacheKey,new Response(bytes,{headers:{'X-WetterNah-Data-Time':String(end),'X-WetterNah-Generated':String(data.generated)}}));
+ }catch{}
+}
 // Compare identical products by observation/run time before arrival time.
 // Ordered RADOLAN intervals are validated before the newest end is used.
 function observationSnapshotTime(kind,d){
@@ -486,8 +505,8 @@ function acceptSnapshot(kind,next,previous){
 }
 function refresh(onChange,force=false){
  if(request)return request;if(!force&&Date.now()-lastCheck<2*MIN)return;lastCheck=Date.now();
- const accept=(kind,d)=>{const old={surface,radar,analysis,satellite}[kind];if(!acceptSnapshot(kind,d,old))return;if(kind==='surface'){surface=d;grids.clear();}else if(kind==='radar')radar=d;else if(kind==='analysis'){analysis=d;analysisGust=null;mapGrids.clear();}else{satellite=d;cloudGrid=null;}revision++;memo.clear();onChange?.();};
- request=Promise.allSettled([fetchPacket('mobile-observed-surface','surface-observations.json.gz',surfacePacket).then(d=>accept('surface',d)),fetchPacket('mobile-radar-history','radar-history.json.gz',radarPacket).then(d=>accept('radar',d)),fetchPacket('mobile-live-data','analysis-map.json.gz',analysisPacket).then(async d=>{accept('analysis',d);await refreshAnalysisGust(onChange)}),fetchPacket('mobile-satellite-cloud','satellite-cloud.json.gz',satellitePacket).then(d=>accept('satellite',d))]).then(results=>{for(let i=0;i<results.length;i++){const r=results[i],name=sourceNames[i];if(r.status==='fulfilled')delete loadErrors[name];else loadErrors[name]={at:Date.now(),message:String(r.reason?.message||r.reason).slice(0,180)};}}).finally(()=>{request=null});return request;
+ const accept=(kind,d)=>{const old={surface,radar,analysis,satellite}[kind];if(!acceptSnapshot(kind,d,old))return false;if(kind==='surface'){surface=d;grids.clear();}else if(kind==='radar')radar=d;else if(kind==='analysis'){analysis=d;analysisGust=null;mapGrids.clear();}else{satellite=d;cloudGrid=null;}revision++;memo.clear();onChange?.();return true;};
+ request=Promise.allSettled([fetchPacket('mobile-observed-surface','surface-observations.json.gz',surfacePacket).then(d=>accept('surface',d)),fetchPacket('mobile-radar-history','radar-history.json.gz',radarPacket,true).then(async({data,bytes})=>{if(accept('radar',data))await persistRadarHistory(data,bytes)}),fetchPacket('mobile-live-data','analysis-map.json.gz',analysisPacket).then(async d=>{accept('analysis',d);await refreshAnalysisGust(onChange)}),fetchPacket('mobile-satellite-cloud','satellite-cloud.json.gz',satellitePacket).then(d=>accept('satellite',d)),restoreRadarHistory(accept)]).then(results=>{for(let i=0;i<sourceNames.length;i++){const r=results[i],name=sourceNames[i];if(r.status==='fulfilled')delete loadErrors[name];else loadErrors[name]={at:Date.now(),message:String(r.reason?.message||r.reason).slice(0,180)};}}).finally(()=>{request=null});return request;
 }
 function diagnostics(now=Date.now()){
  const packets={surface,radar,analysis,satellite};
