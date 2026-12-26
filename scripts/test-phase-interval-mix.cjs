@@ -3,7 +3,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
 const appPath=process.argv[2]||path.resolve(__dirname,'../assets/app.js');
 const s=fs.readFileSync(appPath,'utf8');
 const slice=(a,b)=>{const i=s.indexOf(a),j=s.indexOf(b,i);assert(i>=0&&j>i,a);return s.slice(i,j);};
-const tested=slice('function cloudWeather','// Some hourly ICON packets')+slice('function precipitationWaterTolerance','function dailyWeatherFrame')+slice('const iconRainThresholds','const HOUR_MS')+slice('function newSnowInterval','function sumFreshSnow');
+const tested=slice('function frameHumidity','function fogCondition')+slice('function radarProfilePhase','function radarModelPhase')+slice('function cloudWeather','// Some hourly ICON packets')+slice('function precipitationWaterTolerance','function dailyWeatherFrame')+slice('const iconRainThresholds','const HOUR_MS')+slice('function newSnowInterval','function sumFreshSnow');
 const frameVal=(f,k)=>{
  if(!f)return NaN;
  if(k==='rainrate'){
@@ -30,11 +30,11 @@ function sixHour(id,start){
 }
 const near=(a,b)=>assert(Math.abs(a-b)<1e-6,`${a} vs ${b}`);
 const cases=[
- ['Balderschwang-IFS','2026-12-24T11:00:00Z',5.583333333333334,1.4666666666666668,'Regen und Schnee im Modellintervall'],
- ['Balderschwang-IFS','2026-12-24T23:00:00Z',10.916666666666666,3.033333333333333,'Regen und Schnee im Modellintervall'],
- ['Fischen-IFS','2026-12-25T05:00:00Z',7.483333333333333,1.922133333333334,'Regen und Schnee im Modellintervall'],
- ['Fischen-GFS','2026-12-25T05:00:00Z',11.81666666666667,1.7482333333333333,'Regen und Schnee im Zeitraum'],
- ['Balderschwang-ICON','2026-12-25T05:00:00Z',13.5,1.8850000000000002,'Regen und Schnee im Zeitraum']
+ ['Balderschwang-IFS','2026-12-24T11:00:00Z',5.583333333333334,1.4666666666666668,'Regen und Schnee'],
+ ['Balderschwang-IFS','2026-12-24T23:00:00Z',10.916666666666666,3.033333333333333,'Regen und Schnee'],
+ ['Fischen-IFS','2026-12-25T05:00:00Z',7.483333333333333,1.922133333333334,'Regen und Schnee'],
+ ['Fischen-GFS','2026-12-25T05:00:00Z',11.81666666666667,1.7482333333333333,'Regen und Schnee'],
+ ['Balderschwang-ICON','2026-12-25T05:00:00Z',13.5,1.8850000000000002,'Regen und Schnee']
 ];
 for(const [id,t,rain,snow,text] of cases){
  const x=sixHour(id,t);near(x.rain,rain);near(x.snow,snow);assert.equal(x.weather.condition,text);assert.equal(w.summaryPhase(x.weather),'mixed_interval');assert.equal(x.weather.icon,'29_schneeregen_2');
