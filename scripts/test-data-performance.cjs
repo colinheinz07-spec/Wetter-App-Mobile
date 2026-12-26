@@ -78,11 +78,11 @@ const server=http.createServer((req,res)=>{
   assert.match(await page.locator('.hero .live-temp-source').innerText(),/ICON-D2-RUC/);
   assert.ok(!requests.some(s=>/api\.brightsky\.dev\/(sources|synop)/.test(s)),'must never query a nearby station');
   await page.waitForFunction(()=>[...document.querySelectorAll('.hour-scroll .hour strong')].some(e=>e.textContent.trim()==='10°'));
-  await page.waitForFunction(()=>document.querySelector('.hero .condition')?.textContent==='Schneefall');
+  await page.waitForFunction(()=>document.querySelector('.hero .condition')?.textContent==='Leichter Schneefall');
   assert.equal((await page.locator('.hour-scroll .hour strong').first().innerText()).trim(),'-1°');
   assert.match(await page.locator('.hour-scroll .hour').first().innerText(),/Schneefall/);
   assert.match(await page.locator('#hour-detail').innerText(),/Temperatur\s*-1 °C/);
-  assert.match(await page.locator('#hour-detail').innerText(),/Wetter\s*Schneefall/);
+  assert.match(await page.locator('#hour-detail').innerText(),/Wetter\s*Leichter Schneefall/);
   assert.ok(Number.parseInt(await page.locator('.hour-scroll .hour strong').nth(1).innerText(),10)<10,'fresh local temperature bias must carry into the next forecast hour');
   await page.locator('[data-page="expert"]').click();
   await page.waitForFunction(()=>document.querySelector('[data-expert-availability="ICON-D2"]')?.textContent.includes('Originalraster verfügbar'));
@@ -169,7 +169,7 @@ const server=http.createServer((req,res)=>{
   groundFallback=true;
   await page.evaluate(async()=>{await caches.delete('wetter-live-radar-v1')});
   await page.reload();
-  await page.waitForFunction(()=>document.querySelector('.hero .condition')?.textContent==='Schneefall'&&document.querySelector('.hero').textContent.includes('Bodenbeobachtung Berlin'));
+  await page.waitForFunction(()=>document.querySelector('.hero .condition')?.textContent==='Leichter Schneefall'&&document.querySelector('.hero').textContent.includes('Bodenbeobachtung Berlin'));
   await page.waitForFunction(()=>document.querySelector('.hour-scroll .hour strong')?.textContent.trim()==='-1°');
   assert.match(await page.locator('.hour-scroll .hour').first().innerText(),/Schneefall/);
   await page.locator('.hero-sources summary').click();assert.match(await page.locator('.hero-sources').innerText(),/Bodenbeobachtung Berlin/);

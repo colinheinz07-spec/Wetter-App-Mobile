@@ -2738,13 +2738,18 @@ function precipitationWaterTolerance(f,components=false){
  const scale=id=>{const s=f?.d?.scales?.[id];return Number.isFinite(s)&&s>0?s:.1;};
  return scale('rainTotal')+(components?scale('snowGspTotal')+scale('snowConTotal'):scale('snowWaterTotal'))+1e-8;
 }
-function modelSnowFraction(f){
+function modelSnowFraction(f,resolveAnchors=false){
  if(!f?.d||f.interpolated)return NaN;
  const previous=f.d.hours?.filter(h=>h<f.hour).at(-1);
  if(!Number.isFinite(previous))return NaN;
  const before={...f,hour:previous,time:Date.parse(f.d.run)+previous*3600000};
  const delta=id=>{const a=frameVal(before,id),b=frameVal(f,id);return a>=0&&b>=0&&b-a>=-.05?Math.max(0,b-a):NaN;};
- const total=delta('rainTotal'),snow=delta('snowWaterTotal'),components=delta('snowGspTotal')+delta('snowConTotal'),water=Number.isFinite(snow)?snow:components;
+ const total=delta('rainTotal'),snow=delta('snowWaterTotal'),components=delta('snowGspTotal')+delta('snowConTotal');
+ let water=Number.isFinite(snow)?snow:components;
+ // The same validated same-run anchor partition used for new-snow amounts
+ // is also phase evidence. No second snowfall calculation or accumulation.
+ if(resolveAnchors&&!Number.isFinite(water)&&total>0&&f.hour-previous===1&&['ICON-D2','ICON-EU'].includes(f.d.model)&&typeof newSnowInterval==='function')
+  water=newSnowInterval({frame:f,before,hours:1,amount:total},true);
  return total>0&&Number.isFinite(water)&&water<=total+precipitationWaterTolerance(f,!Number.isFinite(snow))?Math.min(1,water/total):NaN;
 }
 // Thermodynamic evidence supplements missing model phase codes; never substitute for explicit codes or warning input.
@@ -2757,6 +2762,14 @@ function forecastPhaseThermodynamics(f,snowFraction){
  const coldProfile=contiguous.length>=2&&z>=800&&contiguous.every(l=>l.t<=0);
  if(tw>=1.5&&snowFraction===0)return {kind:'rain',reason:'Flüssigwasseranteil und Feuchttemperatur'};
  if(tw>=1.5&&warmProfile)return {kind:'rain',reason:'Feuchttemperatur und durchgehend positive untere Luftschicht'};
+ // A dry endpoint code is not an interval precipitation phase. When solid
+ // mass/profile is absent, use temporally adjacent explicit liquid evidence
+ // only with warm wetbulb and positive ground; contrary phases abstain.
+ if(!Number.isFinite(snowFraction)&&tw>=1.5&&frameVal(f,'tground')>=1&&!f?.interpolated){
+  const hours=f.d?.hours||[],i=hours.indexOf(f.hour),near=[hours[i-1],hours[i+1]].filter(h=>Number.isFinite(h)&&Math.abs(h-f.hour)<=6);
+  const codes=near.map(h=>{const n={...f,hour:h},ww=frameVal(n,'ww'),pt=frameVal(n,'ptype');return {liquid:[50,51,52,53,54,55,58,59,60,61,62,63,64,65,80,81,82].includes(ww)||pt===1,contrary:[56,57,66,67,68,69,70,71,72,73,74,75,77,83,84,85,86,87,88,89,90,95,96,99].includes(ww)||[3,5,6,7,8,12].includes(pt)};});
+  if(codes.some(c=>c.liquid)&&!codes.some(c=>c.contrary))return {kind:'rain',reason:'Explizite zeitlich benachbarte Flüssigphase im selben Modelllauf, Feuchttemperatur und positive Bodentemperatur'};
+ }
  if(tw<=-.3&&coldProfile&&snowFraction!==0)return {kind:'snow',reason:'Feuchttemperatur und durchgehend kalte untere Luftschicht'};
  if(tw<=-.3&&snowFraction===0&&radarProfilePhase(id=>frameVal(f,id),1)===5)return {kind:'freezing',reason:'Flüssigwasseranteil und modellierte Warmluftschicht über Frost'};
  return null;
@@ -2832,7 +2845,7 @@ function frameWeather(f,daytime=false,estimatePhase=true){
  if(type===7)return make(rain>=4?'30_schneeregen_3':rain>0&&rain<1?'28_schneeregen_1':'29_schneeregen_2','Schneeregen',4,phaseSource);
  if(type===8)return make('31_graupel','Eiskörner',5,phaseSource);
  
- const snowFraction=modelSnowFraction(f);
+ const snowFraction=modelSnowFraction(f,estimatePhase);
  if(!estimatePhase&&snowFraction===0&&rain>0)return make('69_niederschlag_unbestimmt','Überwiegend flüssiger Niederschlag',2,(f.d.model||'Modell')+' · kein aufgelöster Schnee-Wasseranteil; genaue Niederschlagsphase nicht bestimmbar');
  if(snowFraction>0&&rain>0){
   const source=(f.d.model||'Modell')+' · Schnee-Wasseräquivalent im Modellintervall';
@@ -2992,7 +3005,7 @@ function forecastCandidates(start,end,now,point=null){
 // Fresh snowfall is an interval accumulation, never a change in snow cover.
 // Snow water (mm) is converted to fresh snow (cm) with a deliberately rough
 // temperature-dependent ratio; settling, melting and crystal type are uncertain.
-function newSnowInterval(r){
+function newSnowInterval(r,waterOnly=false){
  // Hourly ICON point packets publish cumulative SWE every three hours, even
  // when hourly precipitation and WW are available. Recover the same-run
  // solid-water mass from those anchors; the hourly partition is estimated,
@@ -3053,7 +3066,7 @@ function newSnowInterval(r){
   if(water>allWater+tolerance)return NaN;
   water=Math.min(water,allWater);
  }
- if(water===0)return 0;
+ if(waterOnly||water===0)return water;
  const temps=[frameVal(b,'temp2'),frameVal(f,'temp2')].filter(Number.isFinite);
  if(!temps.length)return NaN;
  const t=temps.reduce((s,v)=>s+v,0)/temps.length;

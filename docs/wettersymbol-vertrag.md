@@ -50,3 +50,18 @@ Die vorhandenen Rohdaten-Fixtures `phase-interval-mix.json`,
 `phase-compatible-liquid-20261229.json` und `model-map-phase.json` werden
 weiterhin geprüft. Keine Aussage über die globale Verfügbarkeit der Daten
 oder abgeschlossene 48h/7d-Betriebsabnahme.
+
+Nachprüfung mit fünf produktiv veröffentlichten, unveränderlich gepinnten
+Modellpaketen vom 26.12. (AIFS/GFS/IFS/ICON-D2/ICON-EU), zehn europäischen
+Standorten: 2.119 gültige Modellintervalle, davon 1.100 mit Niederschlag; 379
+einzelmodellbezogene 24-Stunden-Fenster. Unaufgelöste Phasenschätzung bei
+nassen Intervallen 100 → 55. Keine Änderung der Neuschneeberechnung im
+Wiederholungstest. Zusätzlich wurde die bereits validierte
+dreistündige ICON-SWE-Verankerung für die Phasenentscheidung genutzt;
+der GFS-Fall Freilingen +72 h (0,1 mm, vorher PTYPE Regen, am Endpunkt
+trocken, Feuchttemperatur und Boden positiv) erhält eine gekennzeichnete
+Flüssigphasen-Bestschätzung. Entgegengesetzte benachbarte Festphase verhindert
+diese Schätzung. 55 Einzelmodellintervalle bleiben ohne belastbare Phase,
+nicht notwendigerweise 55 sichtbare App-Prognosen. Kein Fall mit explizitem
+Flüssigcode und T2 ≤ −2 °C in dieser Stichprobe; Frostprofile werden
+mit synthetischen Kontrollen geprüft, nicht als reale Fälle ausgegeben.
