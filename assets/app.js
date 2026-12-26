@@ -5385,9 +5385,8 @@ function phaseCodeFromModel(ww,type,t,td,rh,wet=true){
  if(Number.isFinite(tw)&&tw<=.5)return 7;
  if(Number.isFinite(tw)&&tw<=1.5)return 6;
  if(tw>1.5)return drizzle?2:3;
- // A sufficiently cold/warm 2 m value can constrain phase even without RH.
- if(Number.isFinite(t)&&t<=-2)return 7;
- if(Number.isFinite(t)&&t>=4)return drizzle?2:3;
+ // Temperature alone cannot establish the phase when humidity and
+ // explicit phase evidence are unavailable. Keep unknown until inputs arrive.
  // A warm-rain code alone cannot reliably resolve the near-freezing
  // transition layer. Without temperature corroboration show unknown.
  return 1;
