@@ -2679,11 +2679,13 @@ function isNightAt(time,point){
 }
 function frameHumidity(f){const rh=frameVal(f,'rh2');if(Number.isFinite(rh)&&rh>=0&&rh<=100)return rh;const t=frameVal(f,'temp2'),td=frameVal(f,'dew');return Number.isFinite(t)&&Number.isFinite(td)?Math.min(100,Math.max(0,100*Math.exp(17.625*td/(243.04+td)-17.625*t/(243.04+t)))):NaN}
 function fogCondition(f){const v=frameVal(f,'visibility'),t=frameVal(f,'temp2'),td=frameVal(f,'dew'),rh=frameHumidity(f),low=frameVal(f,'lowcloud'),cloud=frameVal(f,'cloud'),wind=frameVal(f,'wind');
- if(Number.isFinite(v)&&v>=0&&v<1)return {icon:v<.2?'44_dichter_nebel':t<=0?'66_gefrierender_nebel':'43_nebel',condition:v<.2?'Dichter Nebel':'Nebel',rank:2,source:'Ortsraster · Modellsichtweite'};
- if(Number.isFinite(v)&&v>=1&&v<5&&rh>=88)return {icon:'41_dunst',condition:'Dunstig',rank:1,source:'Ortsraster · Feuchte und Sichtweite'};
+ if(Number.isFinite(v)&&v>=0&&v<1)return {icon:v<.2?'44_dichter_nebel':t<=0?'66_gefrierender_nebel':'43_nebel',condition:v<.2?'Dichter Nebel':t<=0?'Gefrierender Nebel':'Nebel',rank:2,source:'Ortsraster · Modellsichtweite; Prognose, keine Beobachtung'};
+ if(Number.isFinite(v)&&v>=1&&v<5&&rh>=88)return {icon:'41_dunst',condition:'Dunst',rank:1,source:'Ortsraster · Feuchte und Sichtweite'};
  if(rh>=94&&Number.isFinite(t)&&Number.isFinite(td)&&t-td<=1.2&&t-td>=-.3){
-  if(low>=70||(Number.isNaN(low)&&cloud>=90&&(!Number.isFinite(wind)||wind<=18)))return {icon:'47_hochnebel',condition:'Hochnebel / Dunst wahrscheinlich',rank:1,source:'Abgeleitet: bodennahe Feuchte und tiefe Wolken'};
-  if((!Number.isFinite(v)||v<=8)&&(!Number.isFinite(wind)||wind<=15))return {icon:'41_dunst',condition:'Dunst möglich',rank:1,source:'Abgeleitet: geringe Taupunktdifferenz'};
+  if(low>=70)return {icon:'47_hochnebel',condition:'Hochnebel',rank:1,source:'Modellgestützte Bestschätzung: bodennahe Feuchte und tiefe Modellbewölkung; keine Beobachtung'};
+  // Humidity alone indicates fog potential, not a meteorological fog class.
+  // Independent fog-risk logic stays unchanged; show the actual sky.
+
  }return null;
 }
 function cloudWeather(cloud,night=false){
@@ -3642,7 +3644,7 @@ function retainClosedRadarAmounts(day,point,now){
 function dailySummaryWeather(day,now){
  const tally=new Map(),phaseMass=new Map(),phaseIntervals=[];let knownWater=0;
  function mass(w,amount,start,end){if(!Number.isFinite(amount)||amount<=0)return;knownWater+=amount;const phase=summaryPhase(w),g=phaseMass.get(phase)||{amount:0,icons:new Map()};phaseIntervals.push({phase,amount,start,end});g.amount+=amount;const key=w?.icon||'69_niederschlag_unbestimmt',r=g.icons.get(key)||{w,amount:0};r.amount+=amount;g.icons.set(key,r);phaseMass.set(phase,g);}
- const toDay=w=>{if(!w?.icon)return w;const dayIcons={'07_klare_nacht':'01_sonnig','08_nachts_leicht_bewoelkt':'02_heiter','09_nachts_wolkig':'04_wolkig','10_nachts_bedeckt':'06_bedeckt','19_schauer_nacht':'17_schauer_2','27_schneeschauer_nacht':'25_schneeschauer_1','46_mond_nebel':'43_nebel','52_schneegewitter_nacht':'50_schneegewitter','55_gewitterregenschauer_nacht':'54_gewitterregenschauer_tag','56_gewitter_nacht':'34_nur_gewitter','59_schneeregenschauer_nacht':'58_schneeregenschauer_tag','63_nebel_schnee_nacht':'49_nebel_schnee','64_schneefall_nacht':'21_schnee_2','65_regen_nacht':'12_regen_2'};return { ...w,icon:dayIcons[w.icon]||w.icon,condition:w.icon==='07_klare_nacht'?'Sonnig / klar':w.condition};};
+ const toDay=w=>{if(!w?.icon)return w;const dayIcons={'07_klare_nacht':'01_sonnig','08_nachts_leicht_bewoelkt':'02_heiter','09_nachts_wolkig':'04_wolkig','10_nachts_bedeckt':'06_bedeckt','19_schauer_nacht':'17_schauer_2','27_schneeschauer_nacht':'25_schneeschauer_1','46_mond_nebel':'43_nebel','52_schneegewitter_nacht':'50_schneegewitter','55_gewitterregenschauer_nacht':'54_gewitterregenschauer_tag','56_gewitter_nacht':'34_nur_gewitter','59_schneeregenschauer_nacht':'58_schneeregenschauer_tag','63_nebel_schnee_nacht':'49_nebel_schnee','64_schneefall_nacht':'21_schnee_2','65_regen_nacht':'12_regen_2'};const skyLabels={'Klar':['01_sonnig','Sonnig'],'Heiter':['02_heiter','Heiter'],'Leicht bewölkt':['03_leicht_bewoelkt','Leicht bewölkt'],'Wolkig':['04_wolkig','Wolkig'],'Stark bewölkt':['05_stark_bewoelkt','Stark bewölkt'],'Bedeckt':['06_bedeckt','Bedeckt']};const sky=/^0[789]_|^10_/.test(w.icon)?skyLabels[w.condition]:null;return { ...w,icon:sky?.[0]||dayIcons[w.icon]||w.icon,condition:sky?.[1]||w.condition};};
  function add(w,duration){
   if(!w?.icon||duration<=0)return;w=toDay(w);
   const sky=/^0[1-6]_/.test(w.icon),group=sky?'sky':/schneeschauer/.test(w.icon)?'snow_shower':/schneeregenschauer/.test(w.icon)?'mixed_shower':/schauer/.test(w.icon)?'shower':w.icon.replace(/_\d+$/,'');
