@@ -14,3 +14,5 @@ export async function reserveRecoverySlot(db,workflow,slot){
   return null;
  }catch{return null;}
 }
+
+export async function readRecoverySlot(db,workflow){if(typeof db?.prepare!=='function')throw Error('recovery lock unavailable'); const row=await db.prepare('SELECT slot_ms FROM model_recovery_slots WHERE workflow=?').bind(workflow).first();if(row===null)return null;if(!Number.isSafeInteger(row?.slot_ms)||row.slot_ms<0)throw Error('invalid recovery slot');return row.slot_ms;}

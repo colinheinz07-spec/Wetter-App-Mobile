@@ -4,6 +4,6 @@
   "main": "wetter-model-hourly.mjs",
   "compatibility_date": "2026-11-23",
   "triggers": { "crons": ["0 * * * *"] },
-  "vars": { "MODEL_HOURLY_ENABLED": "false" },
+  "vars": { "MODEL_HOURLY_ENABLED": "false", "MODEL_SOURCE_PROBE_ENABLED": "false", "MODEL_SOURCE_PROBE_SHADOW": "false" },
   "observability": { "enabled": true }
 }

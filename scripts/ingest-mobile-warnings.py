@@ -632,6 +632,16 @@ def decode_packet(b):
 
 def read(url):return decode_packet(read_bytes(url))
 
+# Mutable publication refs may return a coherent previous generation from
+# raw GitHub's 300s cache, even after the producer has atomically published.
+# Give only the small native index a shared five-minute cycle key. Shards
+# and bundle metadata remain generation/hash bound; no extra HTTP calls.
+def native_manifest_url(root,now,coherence_retry=False):
+    url=root+'index.json'
+    if coherence_retry:return url+'?coherence='+str(now)
+    if os.environ.get('WETTERNAH_WARNING_BUNDLE')=='1':return url+'?warning-cycle='+str(now//300)
+    return url
+
 def grid_indices(g):
     x,y=np.meshgrid(GRID['west']+GRID['step']*np.arange(GRID['nx']),GRID['south']+GRID['step']*np.arange(GRID['ny']))
     ix=np.rint((x-g['west'])/g['step']).astype(int).ravel();iy=np.rint((y-g['south'])/g['step']).astype(int).ravel()
@@ -662,7 +672,7 @@ def load_model(name,branch,max_age,now,ends,require_complete=False,_coherence_re
     native_bytes=None;bundle=None
     try:
         if bundle_enabled:
-            native_bytes=read_bulk_bytes(root+'index.json'+('?coherence='+str(now) if _coherence_retry else ''));m=decode_packet(native_bytes)
+            native_bytes=read_bulk_bytes(native_manifest_url(root,now,_coherence_retry));m=decode_packet(native_bytes)
         else:m=read(root+'index.json')
     except Exception:
         model_handoff_log(name,'manifest_unreadable')
@@ -1511,7 +1521,7 @@ def load_warning_model(spec,now,ends):
     except Exception as error:failure=error
     fallback='ifs-fallback-de'
     try:
-        meta=read(ROOT+fallback+'/index.json');fallback_run=timestamp(meta['run'])
+        meta=read(native_manifest_url(ROOT+fallback+'/',now));fallback_run=timestamp(meta['run'])
         if (meta['schema']==2 and meta['model']==name and meta.get('sourceProduct')==fallback and meta.get('sourceResolutionDegrees')==.25 and abs(meta['grid']['step']-.25)<1e-8
                 and 0<=now-fallback_run<=max_age*3600 and meta['hours']==list(range(0,145,3))+list(range(150,361,6))
                 and (primary is None or fallback_run>primary['run'])):
@@ -1523,7 +1533,7 @@ def load_warning_model(spec,now,ends):
     # sources live separately; never subtract accumulation fields across runs.
     candidates=[];short_native=None;short_meta=None;short_failure=None
     try:
-        m=read(ROOT+'ifs-short-de/index.json')
+        m=read(native_manifest_url(ROOT+'ifs-short-de/',now))
         if valid_ifs_short_manifest(m,'ifs-short-de',now,max_age) and (primary is None or timestamp(m['run'])>primary.get('run',now)):
             short_meta=m;short_native=load_model(name,'ifs-short-de',max_age,now,ends,require_complete=True)
     except Exception as error:short_failure=error
@@ -1534,7 +1544,7 @@ def load_warning_model(spec,now,ends):
     if short_native is not None:candidates.append(short_native)
     short_branch='ifs-short-fallback-de'
     try:
-        m=read(ROOT+short_branch+'/index.json');run=timestamp(m['run'])
+        m=read(native_manifest_url(ROOT+short_branch+'/',now));run=timestamp(m['run'])
         native_horizon=max(short_meta['hours']) if short_meta is not None else None
         if (valid_ifs_short_manifest(m,short_branch,now,max_age) and (primary is None or run>primary.get('run',now))
                 and (short_native is None or run>short_native.get('run',now) or (run==short_native.get('run') and native_horizon is not None and m['hours'][-1]>native_horizon))):
