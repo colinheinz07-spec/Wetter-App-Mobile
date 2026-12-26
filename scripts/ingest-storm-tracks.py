@@ -5,6 +5,10 @@ import math
 import re
 import sys
 import urllib.request
+import urllib.error
+import http.client
+import time
+from email.utils import parsedate_to_datetime
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -101,6 +105,32 @@ def get(url):
     with urllib.request.urlopen(req,timeout=40) as response:
         return response.read()
 
+def get_official(fetch=get, wait=time.sleep, clock=lambda:dt.datetime.now(dt.timezone.utc)):
+    """One bounded retry of the same official WFS after transient transport.
+    Storm tracking remains independent and retained data are never retimed.
+    """
+    try:
+        return fetch(WFS)
+    except urllib.error.HTTPError as error:
+        if error.code not in (408,500,502,503,504):
+            raise
+        delay=3
+        value=error.headers.get('Retry-After') if error.headers else None
+        if value is not None:
+            try: delay=max(delay,int(value) if value.isdigit() else (parsedate_to_datetime(value)-clock()).total_seconds())
+            except (ValueError,TypeError,OverflowError):raise error
+        if not math.isfinite(delay) or delay>15:
+            raise
+    except (TimeoutError,http.client.RemoteDisconnected):
+        delay=3
+    except urllib.error.URLError as error:
+        if not isinstance(error.reason,(TimeoutError,ConnectionResetError,http.client.RemoteDisconnected)):
+            raise
+        delay=3
+    print(f'Official WFS transient transport; one deferred retry after {delay:g}s',flush=True)
+    wait(delay)
+    return fetch(WFS)
+
 def main():
     output=Path(sys.argv[1]); output.mkdir(parents=True,exist_ok=True)
     now=int(dt.datetime.now(dt.timezone.utc).timestamp())
@@ -109,7 +139,7 @@ def main():
         if not names: raise ValueError('No KONRAD3D files')
         return parse_storms(get(RADAR+names[-1]),now)
     successes=0
-    for name, fn in [('storm-tracks.json',storms),('official-alerts.json',lambda:parse_alerts(json.loads(get(WFS)),now))]:
+    for name, fn in [('storm-tracks.json',storms),('official-alerts.json',lambda:parse_alerts(json.loads(get_official()),now))]:
         try:
             data=fn(); target=output/name
             target.write_text(json.dumps(data,ensure_ascii=False,separators=(',',':'),allow_nan=False),encoding='utf8')
