@@ -5,7 +5,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
  try{
   const context=await browser.newContext({viewport:{width:768,height:1024},timezoneId:'Europe/Berlin',colorScheme:'dark',reducedMotion:'reduce'}),page=await context.newPage(),errors=[];
   page.on('pageerror',e=>errors.push(e.message));const now=Math.floor(Date.now()/60000)*60;
-  const station={id:'fixture-berlin',name:'Berlin Testmessstelle',lon:13.405,lat:52.52,height:40,time:now,values:{temp2:-2,dew:-2.3,phase:7,cloud:100,wind:10,gust:20,rh2:95},gustEvidence:{durationMinutes:10,hourlyKmh:22}};
+  const station={id:'fixture-berlin',name:'Berlin Testmessstelle',lon:13.405,lat:52.52,height:40,time:now,values:{temp2:-2,dew:-2.3,phase:7,cloud:100,wind:10,gust:20,rh2:95},gustEvidence:{durationMinutes:10,hourlyKmh:22},windSensorHeightsM:{wind:27,gust:27,gustHourly:27}};
   const g={west:5.5,south:47,step:.02,nx:481,ny:411,scale:.1,missing:-32768},pack=v=>{const b=Buffer.alloc(g.nx*g.ny*2);for(let i=0;i<b.length;i+=2)b.writeInt16LE(-32768,i);for(let y=270;y<280;y++)for(let x=390;x<400;x++)b.writeInt16LE(v,(y*g.nx+x)*2);return b.toString('base64')};
   const historicDay=new Date(now*1000);historicDay.setUTCHours(Math.min(23,historicDay.getUTCHours()+1),0,0,0);historicDay.setUTCDate(historicDay.getUTCDate()-1);
   const old=historicDay.getTime()/1000;
@@ -71,7 +71,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
   await tap(13.4,52.52);
   await stationDetail.waitFor();
   assert.match(await page.locator('#map-sample>b').innerText(),/^5 km\/h.*ICON-D2-RUC/);
-  assert.match(await stationDetail.innerText(),/Berlin Testmessstelle · 10 km\/h.*UTC/s);
+  assert.match(await stationDetail.innerText(),/Berlin Testmessstelle · 10 km\/h · Messhöhe 27 m über Grund.*UTC/s);
   await page.locator('#map-full-open').click();
   // The supplemental row may scroll rather than clip the measurement in a narrow fullscreen view.
   assert.ok(await page.locator('#map-sample').evaluate(e=>getComputedStyle(e).overflowY==='auto'||e.scrollHeight<=e.clientHeight+1));
