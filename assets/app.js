@@ -664,7 +664,7 @@ const imageLayers=new Set(['reflectivity','satellite','doppler','sunshine','sola
 const solarLayers=new Set(['sunshine','solar']);
 function liveHasDayTabs(){return ['temperature','wind','gust'].includes(liveLayer)||nowcastLayers.has(liveLayer)}
 function liveHourlyMode(){return liveHasDayTabs()&&(!nowcastLayers.has(liveLayer)||liveRadarDaily)}
-function liveMaxMinute(){if(liveLayer==='satellite'&&realLiveEnabled)return 120;return nowcastLayers.has(liveLayer)?90:0}
+function liveMaxMinute(){if(liveLayer==='satellite'&&realLiveEnabled)return 120;return nowcastLayers.has(liveLayer)?(realLiveEnabled?120:90):0}
 function liveBaseHour(){return typeof realLiveEnabled!=='undefined'&&realLiveEnabled?new Date().getUTCHours():liveScenario==='summer'?14:12}
 function liveDisplayMinute(){return liveHourlyMode()?liveTempDay*1440+(liveTempHour-liveBaseHour())*60:clamp(liveMinute,liveLayer==='satellite'&&realLiveEnabled?-1440:-120,liveMaxMinute())}
 function liveIsFuture(){return liveDisplayMinute()>0}
@@ -672,7 +672,7 @@ function liveTimeKind(){return liveIsFuture()?(liveLayer==='temperature'?'Temper
 function resetLiveTime(){satelliteTimelineAnchor=null;liveMinute=0;liveTempDay=0;liveTempHour=liveBaseHour();liveRadarDaily=false}
 function firstLiveDay(){return liveLayer==='temperature'&&realLiveEnabled?-1:0}
 function selectLiveDay(day){stopPlay();liveTempDay=clamp(day,firstLiveDay(),2);if(nowcastLayers.has(liveLayer))liveRadarDaily=true;scheduleMap()}
-function selectLiveNowcast(minute=0){stopPlay();liveRadarDaily=false;liveMinute=clamp(minute,-120,90);scheduleMap()}
+function selectLiveNowcast(minute=0){stopPlay();liveRadarDaily=false;liveMinute=clamp(minute,-120,liveMaxMinute());scheduleMap()}
 const liveGrid=.025;
 const liveGauss=(x,y,cx,cy,sx,sy)=>Math.exp(-.5*((x-cx)/sx)**2-.5*((y-cy)/sy)**2);
 let thermalShiftMinute=null,thermalShiftScenario='',thermalShiftValue=0;
@@ -912,6 +912,7 @@ function selectLiveLayer(id){
 function syncLiveTimeControls(){
  const enabled=mapSource==='live'&&terrainMode!=='topo',days=enabled&&liveHasDayTabs(),hourly=enabled&&liveHourlyMode(),radar=enabled&&nowcastLayers.has(liveLayer),nowcast=radar&&!hourly;
  el('map-temperature-days').hidden=!days;el('map-nowcast-key').hidden=!nowcast;
+ if(nowcast){const max=liveMaxMinute(),end=el('map-nowcast-forward');end.textContent='+'+max+' Min. · Prognose';end.setAttribute('aria-label',max+' Minuten in die Radarprognose springen');}
  const radarButton=el('map-radar-nowcast');radarButton.hidden=!radar;radarButton.classList.toggle('active',nowcast);radarButton.setAttribute('aria-pressed',String(nowcast));
   el('map-time-controls').hidden=terrainMode==='topo'||enabled&&imageLayers.has(liveLayer)&&!(liveLayer==='satellite'&&realLiveEnabled);el('doppler-site-control').hidden=!(enabled&&liveLayer==='doppler'&&realLiveEnabled);
  el('satellite-now').hidden=!(enabled&&liveLayer==='satellite'&&realLiveEnabled);
@@ -938,7 +939,7 @@ function syncLiveTimeControls(){
   slider.min=0;slider.max=23;slider.step=1;slider.value=liveTempHour;slider.setAttribute('aria-label','Stunde der Wetterkarte (UTC)');
  }else{
   slider.min=-120;slider.max=liveMaxMinute();slider.step=5;slider.value=clamp(liveMinute,-120,liveMaxMinute());
-  slider.setAttribute('aria-label',nowcast?'Radarzeit: zwei Stunden zurück bis 90 Minuten voraus (Demo)':'Beobachtungszeit (Demo)');
+  slider.setAttribute('aria-label',nowcast?'Radarzeit: zwei Stunden zurück bis '+liveMaxMinute()+' Minuten voraus'+(realLiveEnabled?'':' (Demo)'):'Beobachtungszeit'+(realLiveEnabled?'':' (Demo)'));
  }
 }
 function advanceLiveTime(){
@@ -5485,13 +5486,29 @@ function radarTransportFor(frame){
   return v>=0?Math.log1p(v*factor*grid.scale):NaN;
  });
  const m=radarPhaseMotion(down(source.amount,source.rateFactor,source.grid),down(frame.amount,frame.rateFactor??12,g),w,h,lead);
- const transport=m.valid.some(Boolean)?{...m,classes:phase.classes,phaseGrid:phase.grid,lead,key}:null;
+ // Sparse echoes may contain no comparable coarse block even at the first
+ // lead. Permit strictly co-timed, stationary wet-cell phase evidence for
+ // +5 only; this does not change radar rates or claim a measurement.
+ const sg=source.grid,pg=phase.grid,sameGrid=['nx','ny','west','south','step'].every(k=>Math.abs(sg[k]-pg[k])<1e-8);
+ const cells=sg.nx*sg.ny,national=source.priority===0||source.product==='RY'||/DWD RY|DWD RADOLAN/.test(source.source||'');
+ const stationaryAmount=lead===5&&national&&source.time===phaseTime&&sameGrid&&Number.isSafeInteger(cells)&&cells>0&&cells<=3000000&&typeof source.amount==='string'&&source.amount.length===4*Math.ceil(cells*2/3)?source.amount:null;
+ const transport=m.valid.some(Boolean)||stationaryAmount?{...m,classes:phase.classes,phaseGrid:phase.grid,lead,key,stationaryAmount}:null;
  radarTransportCache.set(key,transport);while(radarTransportCache.size>3)radarTransportCache.delete(radarTransportCache.keys().next().value);return transport;
 }
 function transportedRadarPhase(frame,x,y,modelCode,decoded=null){
  const t=frame.transport,g=frame.grid;if(!t)return modelCode;
  const ix=Math.min(t.nx-1,Math.floor(x/g.nx*t.nx)),iy=Math.min(t.ny-1,Math.floor(y/g.ny*t.ny)),k=iy*t.nx+ix;
- if(!t.valid[k])return modelCode;
+ if(!t.valid[k]){
+  if(modelCode!==1||t.lead!==5||!t.stationaryAmount)return modelCode;
+  const pg=t.phaseGrid,px=Math.round((g.west+x*g.step-pg.west)/pg.step),py=Math.round((g.south+y*g.step-pg.south)/pg.step);
+  if(px<0||py<0||px>=pg.nx||py>=pg.ny)return modelCode;
+  const n=py*pg.nx+px,off=2*n,shift=off%3,b=atob(t.stationaryAmount.slice(Math.floor(off/3)*4,Math.floor(off/3)*4+(shift===2?8:4)));
+  if(((b.charCodeAt(shift)|b.charCodeAt(shift+1)<<8)<<16>>16)<=0)return modelCode;
+  const code=decoded?decoded.charCodeAt(n):atob(t.classes.slice(Math.floor(n/3)*4,Math.floor(n/3)*4+4)).charCodeAt(n%3);
+  // Only common precipitating categories; do not extend freezing or hail
+  // solely from stationary overlap where the motion fit failed.
+  return [2,3,6,7].includes(code)?code:modelCode;
+ }
  const X=Math.round(x-t.flow[2*k]*g.nx/t.w),Y=Math.round(y-t.flow[2*k+1]*g.ny/t.h);
  if(X<0||Y<0||X>=g.nx||Y>=g.ny)return modelCode;
  const pg=t.phaseGrid||g,px=Math.round((g.west+X*g.step-pg.west)/pg.step),py=Math.round((g.south+Y*g.step-pg.south)/pg.step);
@@ -5743,7 +5760,7 @@ function drawRealRadar(ctx,b,date,onChange=scheduleMap,allowOlder=false,mode='ra
  return 'loading';
 }
 function prefetchNextRadar(date){
- if(document.hidden||navigator.connection?.saveData||liveMinute>=90)return;
+ if(document.hidden||navigator.connection?.saveData||liveMinute>=liveMaxMinute())return;
  const next=new Date(date.getTime()+300000),frame=ownRadarFrame(next);if(frame&&!radarRasterJob)ownRadarRaster(frame,liveLayer);else if(!frame&&!brightRadarPending.size)fetchNowcastMapFrame(next);
 }
 function smoothGust(d,p,pos,h){const g=d.grid,x=(pos[0]-g.west)/g.step,y=(pos[1]-g.south)/g.step,i=Math.floor(x),j=Math.floor(y),u=x-i,v=y-j;const a=[[i,j,(1-u)*(1-v)],[i+1,j,u*(1-v)],[i,j+1,(1-u)*v],[i+1,j+1,u*v]];let sum=0;for(const [k,l,w] of a){if(w<1e-8)continue;const z=realModelValue(d,p,g.west+k*g.step,g.south+l*g.step,h);if(!Number.isFinite(z))return realModelValue(d,p,...pos,h);sum+=z*w;}return sum;}
@@ -6413,7 +6430,7 @@ el('map-live-scenario').addEventListener('change',e=>{stopPlay();liveScenario=e.
 document.querySelectorAll('[data-temperature-day]').forEach(b=>b.addEventListener('click',()=>selectLiveDay(+b.dataset.temperatureDay)));
 el('map-radar-nowcast').addEventListener('click',()=>selectLiveNowcast());
 el('map-nowcast-now').addEventListener('click',()=>selectLiveNowcast());
-el('map-nowcast-forward').addEventListener('click',()=>selectLiveNowcast(90));
+el('map-nowcast-forward').addEventListener('click',()=>selectLiveNowcast(liveMaxMinute()));
 el('map-live-lightning').addEventListener('change',e=>{liveLightning=e.target.checked;scheduleMap()});
 el('map-live-symbols').addEventListener('change',e=>{liveSymbols=e.target.checked;scheduleMap()});
 bindFullMap();
