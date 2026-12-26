@@ -14,7 +14,7 @@ def readgz(b,cap=80*1024*1024):
  assert len(raw)<=cap
  return json.loads(raw)
 def validate(r):
- assert set(r) in ({'id','name','lon','lat','height','time','values'},{'id','name','lon','lat','height','time','values','gustEvidence'})
+ required={'id','name','lon','lat','height','time','values'};assert required<=set(r)<=required|{'gustEvidence','windSensorHeightsM'}
  assert isinstance(r['id'],str) and 0<len(r['id'])<=128 and isinstance(r['name'],str) and len(r['name'])<=256
  assert all(fin(r[k]) for k in ('lon','lat','height')) and 4<=r['lon']<=17 and 46<=r['lat']<=56 and -100<=r['height']<=3200 and type(r['time']) is int
  assert isinstance(r['values'],dict) and r['values'] and all(k in FIELDS and fin(v) and FIELDS[k][0]<=v<=FIELDS[k][1] for k,v in r['values'].items())
@@ -26,6 +26,11 @@ def validate(r):
   assert 'durationMinutes' not in e or type(e['durationMinutes']) is int and e['durationMinutes'] in (10,30,60)
   assert 'hourlyKmh' not in e or fin(e['hourlyKmh']) and 0<=e['hourlyKmh']<=300
   assert e.get('durationMinutes')!=60 or 'hourlyKmh' not in e or e['hourlyKmh']==r['values']['gust']
+ if 'windSensorHeightsM' in r:
+  h=r['windSensorHeightsM'];assert isinstance(h,dict) and h and set(h)<={'wind','winddir','gust','gustHourly'}
+  assert all(fin(v) and .1<=v<=100 for v in h.values())
+  assert all(k in r['values'] for k in h if k!='gustHourly')
+  assert 'gustHourly' not in h or 'hourlyKmh' in r.get('gustEvidence',{})
  return r
 def encode(t,rows):return gzip.compress(js(dict(schema=1,product='DWD-SYNOP-station-history-tile',tile=t,rows=rows)),compresslevel=5,mtime=0)
 def load_old(root,now):
@@ -64,6 +69,14 @@ def build(packet,old,prior,now):
    if 'gust' in r['values']:
     p.pop('gustEvidence',None)
     if 'gustEvidence' in r:p['gustEvidence']=r['gustEvidence']
+   heights=dict(p.get('windSensorHeightsM',{}))
+   for k in ('wind','winddir','gust'):
+    if k not in r['values']:continue
+    for field in (('gust','gustHourly') if k=='gust' else (k,)):
+     heights.pop(field,None)
+     if field in r.get('windSensorHeightsM',{}):heights[field]=r['windSensorHeightsM'][field]
+   if heights:p['windSensorHeightsM']=heights
+   else:p.pop('windSensorHeightsM',None)
    p['values'].update(r['values'])
   else:rows[k]={**r,'values':dict(r['values'])}
  assert rows and len(rows)<=LIMIT
