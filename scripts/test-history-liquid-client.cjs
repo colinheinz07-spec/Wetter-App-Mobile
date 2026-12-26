@@ -18,15 +18,15 @@ const ctx=vm.createContext({Date,Math,Number,Map,atob,TextDecoder,Uint8Array,Res
 vm.runInContext(src.slice(src.indexOf('const historicalPhasePackets='),src.indexOf('function localPrecipitationHour(')),ctx);
 vm.runInContext(src.slice(src.indexOf('function dominantSectionWeather('),src.indexOf('function harmonizeLocalPeriod(')),ctx);
 (async()=>{const weather=(lon,rows=[])=>{ctx.stationRows=rows;return vm.runInContext(`historicalHourWeather(stationRows,3,[${lon},50.56],${end-H},${end})`,ctx)};
- assert.equal(weather(7.84).condition,'Niederschlag · Art nicht bestätigt');await Promise.race([refreshed,new Promise((_,r)=>{const t=setTimeout(()=>r(Error('not refreshed')),2000);t.unref()})]);
+ assert.equal(weather(7.84).condition,'Phasendaten fehlen');await Promise.race([refreshed,new Promise((_,r)=>{const t=setTimeout(()=>r(Error('not refreshed')),2000);t.unref()})]);
  const a=weather(7.84),b=weather(7.85),c=weather(7.86);
- assert.equal(a.condition,'Überwiegend leichter Regen');assert.match(a.source,/97 %.*Restphase offen/);
- assert.equal(b.condition,'Überwiegend Nieselregen');assert.match(b.source,/84 %.*Restphase offen/);
- assert.equal(c.condition,'Niederschlag · Art nicht bestätigt');assert.equal(c.phaseEvidence.total,33);
- assert.equal(weather(7.87).condition,'Niederschlag · Art nicht bestätigt');
+ assert.equal(a.condition,'Leichter Regen');assert.match(a.source,/97 %.*Restphase offen/);
+ assert.equal(b.condition,'Nieselregen');assert.match(b.source,/84 %.*Restphase offen/);
+ assert.equal(c.condition,'Phasendaten fehlen');assert.equal(c.phaseEvidence.total,33);
+ assert.equal(weather(7.87).condition,'Phasendaten fehlen');
  assert.equal(weather(7.88).condition,'Mäßiger Regen');
- assert.equal(weather(7.89).condition,'Niederschlag · Art nicht bestätigt');
- assert.equal(weather(7.90).condition,'Niederschlag · Art nicht bestätigt');
+ assert.equal(weather(7.89).condition,'Phasendaten fehlen');
+ assert.equal(weather(7.90).condition,'Phasendaten fehlen');
  const conflict=weather(7.91,[{time:end-H,values:{phase:7}}]);assert.equal(conflict.condition,'Schneefall');assert.equal(conflict.phaseEvidence.incompatible,true);
  assert.equal(requests.length,1);
  // The actual RW afternoon accumulations 1.7 + .4 + .3 = 2.4 mm
@@ -34,7 +34,7 @@ vm.runInContext(src.slice(src.indexOf('function dominantSectionWeather('),src.in
  const rows=[a,b,null,null,c,null].map((w,i)=>({start:end-(6-i)*H,end:end-(5-i)*H,historical:true,rain:[1.7,.4,0,0,.3,0][i],weather:w||{icon:'06_bedeckt',condition:'Bedeckt'}}));
  ctx.rows=rows;
  const section=vm.runInContext('dominantSectionWeather(rows)',ctx);
- assert.equal(section.condition,'Überwiegend leichter Regen');assert.match(section.source,/82 %.*Restphase offen/);
+ assert.equal(section.condition,'Leichter Regen');assert.match(section.source,/82 %.*Restphase offen/);
  assert.equal(rows.reduce((s,r)=>s+r.rain,0),2.4);
  // No inferred liquid when a true nonliquid phase, uncovered wet hour,
  // or uncompleted forecast is part of the interval.
@@ -50,10 +50,10 @@ vm.runInContext(src.slice(src.indexOf('function dominantSectionWeather('),src.in
  const upgradeCtx=vm.createContext({Date:FakeDate,Math,Number,Map,atob,TextDecoder,Uint8Array,Response,Blob,DecompressionStream,AbortSignal,refreshPointUI:()=>wake?.(),packedCell:(s,i)=>Buffer.from(s,'base64').readInt16LE(i*2),fetch:async()=>new Response(zlib.gzipSync(Buffer.from(JSON.stringify(++checks===1?old:d)))),isNightAt:()=>false,cloudWeather:()=>({icon:'06_bedeckt',condition:'Bedeckt'}),satelliteFrames:{cachedWithin:()=>[]}});
  vm.runInContext(src.slice(src.indexOf('const historicalPhasePackets='),src.indexOf('function localPrecipitationHour(')),upgradeCtx);
  const readUpgrade=()=>vm.runInContext(`historicalHourWeather([],1.7,[7.84,50.56],${end-H},${end})`,upgradeCtx);
- let changed=new Promise(r=>wake=r);assert.equal(readUpgrade().condition,'Niederschlag · Art nicht bestätigt');await changed;
- assert.equal(readUpgrade().condition,'Niederschlag · Art nicht bestätigt');assert.equal(checks,1);
- fakeNow+=6*60000;changed=new Promise(r=>wake=r);assert.equal(readUpgrade().condition,'Niederschlag · Art nicht bestätigt');await changed;
- assert.equal(readUpgrade().condition,'Überwiegend leichter Regen');assert.equal(checks,2);
- fakeNow+=6*60000;assert.equal(readUpgrade().condition,'Überwiegend leichter Regen');assert.equal(checks,2);
+ let changed=new Promise(r=>wake=r);assert.equal(readUpgrade().condition,'Phasendaten fehlen');await changed;
+ assert.equal(readUpgrade().condition,'Phasendaten fehlen');assert.equal(checks,1);
+ fakeNow+=6*60000;changed=new Promise(r=>wake=r);assert.equal(readUpgrade().condition,'Phasendaten fehlen');await changed;
+ assert.equal(readUpgrade().condition,'Leichter Regen');assert.equal(checks,2);
+ fakeNow+=6*60000;assert.equal(readUpgrade().condition,'Leichter Regen');assert.equal(checks,2);
  console.log('PASS actual phase replay: 83/13/33 cmm original RY, 82% liquid across 2.4mm RW afternoon, no mass replacement, conflict/unknown/legacy controls');
 })().catch(e=>{console.error(e);process.exitCode=1;});
