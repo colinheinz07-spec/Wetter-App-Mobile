@@ -319,13 +319,13 @@ function snowWarningBasis(period,n,code){
  const result={amount,hours,orog:Number.isFinite(orog)?orog*10:null,source,level:modelLevel(code)};
  // Only native hourly evidence carries exact window timing. An inherited
  // coarse envelope (or a legacy packet) cannot reconstruct these offsets.
- if(!period.hourlyWarningPhase||!Number.isInteger(hours))return result;
+ if(!period.hourlyWarningPhase||!Number.isInteger(hours)||!Number.isInteger(source.run)||source.run<=0||!Number.isFinite(source.step)||source.step<=0)return result;
  const [basisEnd,eventStart,eventEnd]=SNOW_TIMING_PROVENANCE.map(k=>metricAt(period,k,n));
  const end=period.end+basisEnd*3600,start=end-hours*3600;
- if(Number.isInteger(basisEnd)&&basisEnd>=0&&start<=period.start&&end>=period.end){
+ if(Number.isInteger(basisEnd)&&basisEnd>=0&&start>=source.run&&start<=period.start&&end>=period.end){
   result.start=start;result.end=end;
   const from=period.end+eventStart*3600,to=period.end+eventEnd*3600;
-  if(Number.isInteger(eventStart)&&Number.isInteger(eventEnd)&&from<=start&&to>=end&&to>from){result.eventStart=from;result.eventEnd=to;}
+  if(Number.isInteger(eventStart)&&Number.isInteger(eventEnd)&&from>=source.run&&from<=start&&to>=end&&to>from){result.eventStart=from;result.eventEnd=to;}
  }
  return result;
 }
