@@ -9,6 +9,11 @@ MAX_SHARD=8*1024*1024
 def backend_max_conn(error):
     return isinstance(error,urllib.error.HTTPError) and error.code==503 and str(error.reason).strip().lower()=='backend.max_conn reached'
 
+def read_timeout(error):
+    # A stalled exact shard read is retryable; other IO/corruption failures
+    # and provider HTTP errors retain their existing handling.
+    return isinstance(error,TimeoutError) or isinstance(error,urllib.error.URLError) and isinstance(error.reason,TimeoutError)
+
 def warning_retry_delay(error):
     if not isinstance(error,urllib.error.HTTPError) or error.code not in (429,502,503,504):return None
     raw=error.headers.get('Retry-After') if error.headers else None
@@ -21,7 +26,7 @@ def warning_retry_delay(error):
 
 class WarningBundle:
     def __init__(self,read_bytes,root,native_bytes,needed,read_shard_bytes=None):
-        self.read_bytes=read_bytes; self.read_shard_bytes=read_shard_bytes or read_bytes;self.retried=set(); self.root=root; self.version=json.loads(native_bytes)['generated']
+        self.read_bytes=read_bytes; self.read_shard_bytes=read_shard_bytes or read_bytes;self.retried=set(); self.timeout_retry_used=False; self.root=root; self.version=json.loads(native_bytes)['generated']
         native=json.loads(native_bytes); meta=json.loads(read_bytes(root+'warning-bundle/index.json?v='+self.version))
         if meta['schema']!=1 or meta['run']!=native['run'] or meta['generated']!=self.version or meta['nativeManifestSha256']!=hashlib.sha256(native_bytes).hexdigest():raise ValueError('bundle manifest differs from native generation')
         self.files={};self.groups={};self.data={};self.locks={};self.failures={}
@@ -50,12 +55,20 @@ class WarningBundle:
 
     def retry_failed(self,pause=time.sleep):
         """One deferred re-read of a transiently failed shard, after workers join."""
-        ready=[];wait=0
+        ready=[];timeout_candidates=[];wait=0
         for n,e in self.failures.items():
             if n in self.retried:continue
+            if read_timeout(e):
+                timeout_candidates.append(n);continue
             delay=warning_retry_delay(e)
             if delay is None:continue
             ready.append(n);wait=max(wait,delay)
+        # One extra timeout shard per model, not an unrestricted slow-read
+        # retry storm. Prefer the one with the most requested fields.
+        if timeout_candidates and not self.timeout_retry_used:
+            candidate=min(timeout_candidates,key=lambda n:(-sum(k in self.needed for k in self.groups[n]['members']),n))
+            ready.append(candidate);self.timeout_retry_used=True;wait=max(wait,3)
+            print('warning-transport-backoff',json.dumps({'stage':'shards','readTimeoutShard':candidate,'delaySeconds':wait},separators=(',',':')),flush=True)
         if not ready:return set()
         saturated=sum(backend_max_conn(self.failures[n]) for n in ready)
         if saturated:
