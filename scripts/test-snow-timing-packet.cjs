@@ -19,4 +19,13 @@ assert.equal(v[0].stats.snowBasis.start,root+3600);assert.equal(v[0].stats.snowB
 assert.equal(v[0].stats.snowBasis.eventStart,root+3600);assert.equal(v[0].stats.snowBasis.eventEnd,root+5*3600);
 assert.equal(old[0].stats.snowBasis.start,undefined);assert.equal(bad[0].stats.snowBasis.eventStart,undefined);
 assert.match(v[0].summary,/Grundlage für L1: 2,6 cm/);assert.match(v[0].summary,/Zusammenhängende Schneefallphase in diesem Modell/);
-console.log('Native warning packet timing replay 11 assertions passed; legacy and malformed timing controls');
+// Exact source event metadata is contextual, not a reason to promote
+// risk or bridge independent forecast windows.
+const mixed=packet(true);mixed.periods[0].hourly.snow[2].code=b1(1);decodeRisk(mixed);
+assert.equal(groupWarnings(mixed.periods,mixed.grid,'snow',0,'upcoming',root-1).length,2);
+assert.equal(groupWarnings(mixed.periods,mixed.grid,'snow',0,'risk',root-1).length,1);
+const invalidSource=packet(true);for(const p of invalidSource.periods)p.snowBasisSources=[{...source,run:undefined}];decodeRisk(invalidSource);
+assert.equal(groupWarnings(invalidSource.periods,invalidSource.grid,'snow',0,'upcoming',root-1)[0].stats.snowBasis.start,undefined);
+const missingOffset=packet(true);for(const p of missingOffset.periods)for(const r of p.hourly.snow)delete r.snowBasisEnd;decodeRisk(missingOffset);
+assert.equal(groupWarnings(missingOffset.periods,missingOffset.grid,'snow',0,'upcoming',root-1)[0].stats.snowBasis.eventStart,undefined);
+console.log('Native warning packet timing replay 15 assertions passed; legacy, malformed timing, split confidence, and source controls');
