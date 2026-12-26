@@ -141,3 +141,31 @@ merge=merge_observation_row if 'merge_observation_row' in globals() else api['me
 row={**got[0],'values':dict(got[0]['values'])};merge(row,{'temp2':3},None);assert row['gustEvidence']==got[0]['gustEvidence']
 merge(row,{'gust':7},None);assert 'gustEvidence' not in row and row['values']['gust']==7
 print('PASS DWD original explicit gust windows, unchanged primary speed, unknown ordinary-wind group, metadata correction')
+
+# Actual wind-height and first gust descriptors from DWD MW_094 26 Dec
+# 01:31Z: Brocken WIGOS10453 01:30Z 12.3m/s, gust14.1m/s, all 27m.
+# The explicit 60min tail is a synthetic interval-validation case; the
+# simplified wind-speed-first sequence reflects the observed format.
+hk='heightOfSensorAboveLocalGroundOrDeckOfMarinePlatform'
+main=[prop(hk,27.,'m'),prop('instrumentationForWindMeasurement','CERTIFIED INSTRUMENTS'),prop('timeSignificance','TIME AVERAGED (SEE NOTE 1)'),prop('timePeriod',-10,'min'),prop('windDirection',260,'deg'),prop('windSpeed',12.3,'m/s'),prop('timeSignificance',None)]
+std=feat('Brocken','10453',10.61828,51.79861,1134.7,main+group(10,14.1)+group(60,14.2)+[prop(hk,None,'m')])
+simp=feat('Helgoland','10015',7.89199,54.17497,4.4,[prop(hk,10.,'m'),prop('timePeriod',-10,'min'),prop('timeSignificance','TIME AVERAGED (SEE NOTE 1)'),prop('windSpeed',6.,'m/s'),prop('windDirection',220,'deg'),prop('timeSignificance',None),prop('maximumWindGustSpeed',8.9,'m/s'),prop(hk,None,'m')])
+# A reset/unrelated field must not carry a wind sensor height into a gust group.
+reset=feat('Reset test','reset',10.,50.,500.,main+[prop(hk,None,'m')]+group(60,14.1))
+unrelated=feat('Unknown test','unknown',10.,50.,500.,[prop(hk,2.,'m'),prop('airTemperature',280.,'K')]+group(60,14.1))
+rows=api['decode']({'features':[std,simp,reset,unrelated]},at)
+assert rows[0]['values']['wind']==44.28 and rows[0]['values']['gust']==50.76
+assert rows[0]['windSensorHeightsM']=={'wind':27.,'winddir':27.,'gust':27.,'gustHourly':27.}
+assert rows[0]['gustEvidence']=={'durationMinutes':10,'hourlyKmh':51.12}
+assert rows[1]['values']['wind']==21.6 and rows[1]['values']['gust']==32.04
+assert rows[1]['windSensorHeightsM']=={'wind':10.,'winddir':10.,'gust':10.} and 'gustEvidence' not in rows[1]
+assert rows[2]['windSensorHeightsM']=={'wind':27.,'winddir':27.} and rows[2]['gustEvidence']['hourlyKmh']==50.76
+assert 'windSensorHeightsM' not in rows[3]
+for f in [std,simp,reset,unrelated]:f['properties']=dict(reversed(list(f['properties'].items())))
+assert api['decode']({'features':[std,simp,reset,unrelated]},at)==rows
+r={**rows[0],'values':dict(rows[0]['values'])};merge(r,{'temp2':3},None)
+assert r['windSensorHeightsM']==rows[0]['windSensorHeightsM']
+merge(r,{'wind':40},None);assert r['windSensorHeightsM']=={'winddir':27.,'gust':27.,'gustHourly':27.}
+merge(r,{'gust':7},None);assert r['windSensorHeightsM']=={'winddir':27.} and 'gustEvidence' not in r
+merge(r,{'winddir':220},None);assert 'windSensorHeightsM' not in r
+print('PASS: actual BUFR wind-group sensor height, context reset, unknown periods, no numeric change on provenance corrections')

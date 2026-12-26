@@ -34,6 +34,7 @@ const legacy={...gb};delete legacy.gustEvidence;
 assert.ok(Number.isNaN(obs.interpolate([ga,legacy],betweenSites,810,'gust')));
 Object.assign(rows[0],ga);Object.assign(rows[1],gb);
 rows[0].values.wind=0; // a qualified calm observation is not a missing value
+rows[0].windSensorHeightsM={wind:27,gust:27,gustHourly:27};
 surface.rows=[...rows,{...rows[0],id:'zz-alias'}, // identical physical site, not another measurement
  {id:'hourly-only',name:'Other station in the same raster cell',lon:10.267,lat:47.404,height:820,time:t,values:{gust:19},gustEvidence:{hourlyKmh:24}},
  {id:'unknown-gust',name:'Unknown gust reporting period',lon:10.264,lat:47.405,height:820,time:t,values:{gust:25}},
@@ -49,7 +50,7 @@ const oldFetch=global.fetch;global.fetch=async url=>new Response(JSON.stringify(
  assert.equal(obs.localTemperatureSeries([10.65,47.3984],810,(t-900)*1000,t*1000).length,0,'regional stations cannot establish exact remote daily extrema');
  assert.equal(obs.current(point,810,now).temp2.value,-.3);assert.match(obs.current(point,810,now).temp2.source,/Messstation Oberstdorf/);
  assert.equal(obs.current(point,810,now).temp2.provenance,'station');
- const gDirect=obs.current(point,810,now).gust;assert.equal(gDirect.value,8.64);assert.equal(gDirect.gustInterval,10);assert.match(gDirect.source,/letzten 10 Min/);assert.equal(obs.current(betweenSites,810,now).gust,undefined);
+ const gDirect=obs.current(point,810,now).gust;assert.equal(gDirect.value,8.64);assert.equal(gDirect.gustInterval,10);assert.match(gDirect.source,/letzten 10 Min/);assert.match(gDirect.source,/Messhöhe 27 m über Grund/);assert.equal(gDirect.sensorHeightM,27);assert.equal(gDirect.nominal10m,false);assert.equal(obs.current(betweenSites,810,now).gust,undefined);
  const between=obs.current([10.3059,47.3984],810,now).temp2;
  assert.ok(Number.isFinite(between.value));
  assert.equal(between.kind,'observation','interpolation retains the internal blend category');
@@ -68,7 +69,7 @@ const oldFetch=global.fetch;global.fetch=async url=>new Response(JSON.stringify(
  assert.deepEqual(obs.stationCellMeasurements(mapGrid,sameCell,'wind',now).map(r=>r.value),[0],'calm retained, stale/future stations rejected');
  const cellGust=obs.stationCellMeasurements(mapGrid,sameCell,'gust',now);
  assert.equal(cellGust.length,2,'unknown/conflicting intervals are not displayed');
- assert.deepEqual(cellGust.find(r=>r.id==='Oberstdorf'),{id:'Oberstdorf',name:'Oberstdorf',lon:10.27588,lat:point[1],height:806,time:t*1000,value:8.64,intervalMinutes:10,hourlyKmh:9.36});
+ assert.deepEqual(cellGust.find(r=>r.id==='Oberstdorf'),{id:'Oberstdorf',name:'Oberstdorf',lon:10.27588,lat:point[1],height:806,time:t*1000,value:8.64,intervalMinutes:10,sensorHeightM:27,hourlyKmh:9.36,hourlyHeightM:27});
  assert.equal(cellGust.find(r=>r.id==='hourly-only').value,24);
  assert.equal(cellGust.find(r=>r.id==='hourly-only').intervalMinutes,60);
  assert.deepEqual(obs.stationCellMeasurements(mapGrid,sameCell,'gust',t*1000+75*60000+1),[],'a cached cell is filtered again at actual request time');
@@ -110,6 +111,18 @@ const oldFetch=global.fetch;global.fetch=async url=>new Response(JSON.stringify(
  const failed=obs.diagnostics(now);
  assert.match(failed.sources.satellite.error.message,/HTTP 503/,'failed imports must be diagnosable');
  assert.equal(failed.sources.satellite.loaded,true,'last validated snapshot is retained on fetch failure');
+ // A mixed-height stations-only raster is retained, but is never
+ // silently presented as a verified 10-m quantitative analysis.
+ delete require.cache[require.resolve('../assets/observations.js')];
+ const mixed=require('../assets/observations.js');
+ const gg={west:5.5,south:47,step:.02,nx:481,ny:411,scale:.1,missing:-32768},n=gg.nx*gg.ny;
+ const packed=Buffer.alloc(n*2);for(let i=0;i<n;i++)packed.writeInt16LE(50,i*2);
+ const mixPacket={...surface,grid:{...gg,fields:{temp2:packed.toString('base64'),wind:packed.toString('base64'),cloud:packed.toString('base64')},times:{temp2:t,wind:t,cloud:t},windHeightProvenance:{stations:3,known:3,minM:10,maxM:27}}};
+ global.fetch=async url=>url.includes('surface-observations')?new Response(JSON.stringify(mixPacket)):new Response('no model', {status:404});
+ await mixed.refresh(null,true);
+ assert.equal(mixed.mapValue('wind',[10,51],now),5);
+ assert.equal(mixed.mapField('wind',now).nominal10m,false);
+ assert.match(mixed.mapField('wind',now).source,/Messhöhen 10–27 m über Grund/);
  // Exact original air and visibility values from the published DWD SYNOP
  // packet: 100 m alone doesn't identify fog, but Meiningen did report rime.
  delete require.cache[require.resolve('../assets/observations.js')];

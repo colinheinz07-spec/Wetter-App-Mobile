@@ -79,10 +79,65 @@ def gust_evidence(properties, selected):
     if len(set(hourly))==1 and hourly:evidence['hourlyKmh']=hourly[0]
     return evidence
 
-def merge_observation_row(row, values, evidence=None):
+def wind_sensor_evidence(properties, fields, gust):
+    """Height of the exact selected wind/gust descriptors, not station elevation.
+    Only the two observed contiguous BUFR wind groups establish height;
+    a later/reset height, a temperature height or an unrelated field never does.
+    The simplified group supplies gust height but no gust reporting period.
+    """
+    vals=[v for _,v in properties if isinstance(v,dict)]
+    key='heightOfSensorAboveLocalGroundOrDeckOfMarinePlatform'
+    short=lambda v:v.get('shortname')
+    h_by_descriptor={}
+    for i,v in enumerate(vals):
+        if short(v)!=key:continue
+        h=number({key:v},key,'m',limits=(.1,100))
+        if h is None:continue
+        tail=[short(q) for q in vals[i+1:i+6]]
+        if tail==['instrumentationForWindMeasurement','timeSignificance','timePeriod','windDirection','windSpeed']:
+            if vals[i+3].get('unit')!='min' or vals[i+3].get('value')!=-10 or not str(vals[i+2].get('value','')).startswith('TIME AVERAGED'):continue
+            for q in vals[i+4:i+6]:h_by_descriptor[id(q)]=h
+            j=i+6
+            if j<len(vals) and short(vals[j])=='timeSignificance':j+=1
+            while j+2<len(vals) and [short(q) for q in vals[j:j+3]]==['timePeriod','maximumWindGustDirection','maximumWindGustSpeed']:
+                if vals[j].get('unit')=='min' and vals[j].get('value') in (-10,-30,-60):h_by_descriptor[id(vals[j+2])]=h
+                j+=3
+        elif tail[:4]==['timePeriod','timeSignificance','windSpeed','windDirection']:
+            if vals[i+1].get('unit')!='min' or vals[i+1].get('value')!=-10 or not str(vals[i+2].get('value','')).startswith('TIME AVERAGED'):continue
+            for q in vals[i+3:i+5]:h_by_descriptor[id(q)]=h
+            if i+6<len(vals) and [short(q) for q in vals[i+5:i+7]]==['timeSignificance','maximumWindGustSpeed']:
+                h_by_descriptor[id(vals[i+6])]=h
+    out={}
+    for dst,src in (('wind','windSpeed'),('winddir','windDirection'),('gust','maximumWindGustSpeed')):
+        h=h_by_descriptor.get(id(fields.get(src)))
+        if h is not None:out[dst]=h
+    if 'hourlyKmh' in gust:
+        # The existing hourly value may be shared by multiple explicit
+        # periods; require every contributing 60-minute descriptor to
+        # prove one and the same sensor height.
+        heights=[]
+        for i,v in enumerate(vals):
+            if i<2 or short(v)!='maximumWindGustSpeed':continue
+            period,direction=vals[i-2:i]
+            if short(period)!='timePeriod' or period.get('unit')!='min' or period.get('value')!=-60 or short(direction)!='maximumWindGustDirection' or direction.get('unit')!='deg':continue
+            if number({'gust':v},'gust','m/s',lambda x:x*3.6,(0,300))==gust['hourlyKmh']:
+                heights.append(h_by_descriptor.get(id(v)))
+        if heights and None not in heights and len(set(heights))==1:out['gustHourly']=heights[0]
+    return out
+
+
+def merge_observation_row(row, values, evidence=None, wind_heights=None):
     if 'gust' in values:
         row.pop('gustEvidence',None)
         if evidence:row['gustEvidence']=evidence
+    heights=dict(row.get('windSensorHeightsM',{}))
+    for k in ('wind','winddir','gust'):
+        if k not in values:continue
+        for field in (('gust','gustHourly') if k=='gust' else (k,)):
+            heights.pop(field,None)
+            if wind_heights and field in wind_heights:heights[field]=wind_heights[field]
+    if heights:row['windSensorHeightsM']=heights
+    else:row.pop('windSensorHeightsM',None)
     row['values'].update(values)
 
 def decode(doc, now):
@@ -142,7 +197,9 @@ def decode(doc, now):
             v={k:v for k,v in values.items() if v is not None}
             if not v:continue
             key=(identity,time); row=rows.setdefault(key,dict(id=identity,name=str(field('stationOrSiteName') or identity).strip(),lon=round(lon,5),lat=round(lat,5),height=round(h,1),time=time,values={}))
-            merge_observation_row(row,v,gust_evidence(properties,fields.get('maximumWindGustSpeed')) if 'gust' in v else None)
+            gust=gust_evidence(properties,fields.get('maximumWindGustSpeed')) if 'gust' in v else {}
+            heights=wind_sensor_evidence(properties,fields,gust)
+            merge_observation_row(row,v,gust,heights)
         except (KeyError,TypeError,ValueError,OverflowError):continue
     return list(rows.values())
 
@@ -173,9 +230,17 @@ def spatial_grid(rows, now):
     z=np.frombuffer(base64.b64decode(geo['values']),dtype='<i2').reshape(geo['height'],geo['width'])
     ix=np.rint((x-geo['west'])/geo['step']).astype(int);iy=np.rint((geo['north']-y)/geo['step']).astype(int)
     height=z[iy,ix].ravel();pts=np.column_stack((x.ravel()*70,y.ravel()*111))
-    fields={};times={}
+    fields={};times={};wind_heights={}
     for key,limit in [('temp2',45),('wind',45),('cloud',65)]:
         a=current_field_sites(rows, now, key);out=np.full(len(pts),-32768,dtype='<i2')
+        if key=='wind':
+            # Describe the actual available station pool, not each pixel.
+            # Do not silently drop >40% of coverage or call mixed heights
+            # 10 m. The existing model RUC +0 field remains the 10-m map.
+            hs=[r.get('windSensorHeightsM',{}).get('wind') for r in a]
+            known=[h for h in hs if h is not None]
+            wind_heights=dict(stations=len(a),known=len(known))
+            if known:wind_heights.update(minM=min(known),maxM=max(known))
         if len(a)>=2:
             d,i=cKDTree([(r['lon']*70,r['lat']*111) for r in a]).query(pts,k=min(12,len(a)))
             vals=np.array([r['values'][key] for r in a])[i];dh=np.abs(np.array([r['height'] for r in a])[i]-height[:,None]);valid=(d<=limit)
@@ -185,7 +250,7 @@ def spatial_grid(rows, now):
             out[good]=np.rint((vals*weights).sum(axis=1)[good]/weights.sum(axis=1)[good]*10).astype('<i2')
             times[key]=min(r['time'] for r in a)
         fields[key]=base64.b64encode(out.tobytes()).decode()
-    return dict(grid,fields=fields,times=times)
+    return dict(grid,fields=fields,times=times,windHeightProvenance=wind_heights)
 
 def retain_report(delivery, now):
     if not now-30*3600<=delivery<=now:return False
@@ -221,7 +286,7 @@ def main():
         for batch in pool.map(get,files):
             for r in batch:
                 key=(r['id'],r['time'])
-                if key in rows:merge_observation_row(rows[key],r['values'],r.get('gustEvidence'))
+                if key in rows:merge_observation_row(rows[key],r['values'],r.get('gustEvidence'),r.get('windSensorHeightsM'))
                 else:rows[key]=r
     if not any(now-75*60<=r['time']<=now and 'temp2' in r['values'] for r in rows.values()):raise RuntimeError('No fresh SYNOP temperatures')
     # Publish hourly history and recent subhourly measurements; the date is

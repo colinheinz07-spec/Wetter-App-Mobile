@@ -39,6 +39,19 @@ assert 'gustEvidence' not in gCorrection and gCorrection['values']['gust']==7
 reject(lambda:validate({**g,'gustEvidence':{'durationMinutes':15}}))
 reject(lambda:validate({**g,'gustEvidence':{'hourlyKmh':-1}}))
 print('PASS: additive gust window metadata, no stale provenance on corrections')
+h={**row(values={'wind':44.28,'winddir':260,'gust':50.76}),'gustEvidence':{'durationMinutes':10,'hourlyKmh':51.12},'windSensorHeightsM':{'wind':27.,'winddir':27.,'gust':27.,'gustHourly':27.}}
+hArchived=decode(build(packet([h]),[],None,now)[1]);assert hArchived==[h]
+hOther=decode(build(packet([row(values={'temp2':2})],now+300),hArchived,now,now+300)[1])[0]
+assert hOther['windSensorHeightsM']==h['windSensorHeightsM']
+hWind=decode(build(packet([row(values={'wind':5})],now+600),[hOther],now+300,now+600)[1])[0]
+assert hWind['windSensorHeightsM']=={'winddir':27.,'gust':27.,'gustHourly':27.}
+hGust=decode(build(packet([row(values={'gust':7})],now+900),[hWind],now+600,now+900)[1])[0]
+assert hGust['windSensorHeightsM']=={'winddir':27.} and 'gustEvidence' not in hGust
+for height in [-1,0,101,True,None]:
+ reject(lambda height=height:validate({**h,'windSensorHeightsM':{'wind':height}}))
+reject(lambda:validate({**row(values={'wind':10}),'windSensorHeightsM':{'gustHourly':10}}))
+print('PASS: station archive sensor heights, old/partial reports and correction semantics')
+
 
 # Exercise the exact publication step against a temporary LOCAL bare Git
 # repository. No network, source API, GitHub dispatch or credentials.
