@@ -167,6 +167,13 @@ async function legacyFrameUrls(urls,now,time){
 
 self.onmessage=async({data:m})=>{
  try{
+  // Metadata is enough to expose the actual published endpoint, even for
+  // a selected location outside the German RV grid. Never load a full
+  // legacy packet just to discover its horizon.
+  if(m.type==='horizon'){
+   const idx=typeof m.frameRoot==='string'?await loadSplitIndex(m.frameRoot,m.now):null;
+   self.postMessage({id:m.id,result:idx?{time:idx.time,leadMinutes:idx.leads.at(-1)}:null});return;
+  }
   if(typeof m.frameRoot==='string'){
    const result=m.type==='frame'?await splitFrame(m.frameRoot,m.now,m.time):m.type==='point'?await splitPoint(m.frameRoot,m.now,m.point):null;
    if(result){self.postMessage({id:m.id,result});return;}
