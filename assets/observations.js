@@ -256,6 +256,40 @@ function opaqueSatelliteCloudAt(point,now=Date.now()){
  return {time,source:'DWD / EUMETSAT · Meteosat CTH · zusammenhängende Wolken im Satellitenbild'};
 }
 function sampleField(f,point){if(!f)return NaN;const g=f.grid,x=Math.round((point[0]-g.west)/g.step),y=Math.round((point[1]-g.south)/g.step);return x>=0&&x<g.nx&&y>=0&&y<g.ny?f.values[y*g.nx+x]:NaN;}
+// Separate, actual station reports for the clicked raster cell. This uses
+// the same cell selection as sampleField/realModelValue, not a nearest-site
+// search. It neither changes the grid nor calls the spatial interpolator.
+function stationCellMeasurements(grid,point,id,now=Date.now()){
+ if(!surface||!validGrid(grid)||!Array.isArray(point)||point.length!==2||!point.every(finite)||!finite(now)||
+  surface.generated*1000>now||now-surface.generated*1000>3*H||!['temp2','wind','gust'].includes(id)||
+  id==='temp2'&&surface.temperatureSensorHeightM!==2)return [];
+ const ix=lon=>Math.round((lon-grid.west)/grid.step),iy=lat=>Math.round((lat-grid.south)/grid.step),x=ix(point[0]),y=iy(point[1]);
+ if(x<0||x>=grid.nx||y<0||y>=grid.ny)return [];
+ // Cache only the rows physically in this cell (not their age-dependent
+ // values), so repeated map repaints avoid scanning the rolling archive.
+ const key=['station-cell',revision,grid.west,grid.south,grid.step,grid.nx,grid.ny,x,y].join('/');
+ let rows=memo.get(key);
+ if(rows===undefined){rows=surface.rows.filter(r=>ix(r.lon)===x&&iy(r.lat)===y).sort((a,b)=>b.time-a.time||a.id.localeCompare(b.id));memo.set(key,rows);if(memo.size>24)memo.delete(memo.keys().next().value);}
+ const found=[],seenIds=new Set(),seenSites=new Set();
+ const limits=stationFields[id];
+ for(const r of rows){
+  const time=r.time*1000,site=[r.lon,r.lat,r.height].join('/');
+  if(time>now||now-time>75*MIN||r.height< -100||r.height>3200||seenIds.has(r.id)||seenSites.has(site))continue;
+  let value=r.values[id],intervalMinutes=null;
+  const e=r.gustEvidence;
+  if(id==='gust'){
+   if(!e||!gustEvidenceValid(r))continue;
+   if([10,30,60].includes(e.durationMinutes))intervalMinutes=e.durationMinutes;
+   else if(finite(e.hourlyKmh)){value=e.hourlyKmh;intervalMinutes=60;}
+   else continue; // An unidentified report interval is not a map measurement comparison.
+  }
+  if(!finite(value)||value<limits[0]||value>limits[1])continue;
+  const hourlyKmh=id==='gust'&&intervalMinutes!==60&&finite(e?.hourlyKmh)?e.hourlyKmh:undefined;
+  found.push({id:r.id,name:r.name,lon:r.lon,lat:r.lat,height:r.height,time,value,intervalMinutes,...(hourlyKmh===undefined?{}:{hourlyKmh})});
+  seenIds.add(r.id);seenSites.add(site);
+ }
+ return found;
+}
 function mapValue(id,point,now=Date.now()){return sampleField(mapField(id,now),point);}
 function dewpointFromHumidity(t,rh){
  if(!finite(t)||!finite(rh)||t< -60||t>60||rh<1||rh>100)return NaN;
@@ -366,6 +400,6 @@ function diagnostics(now=Date.now()){
  }));
  return {lastCheckedAt:lastCheck||null,pending:!!request,sources};
 }
-const api={refresh,refreshPointHistory,pointHistory,historyPacket,historyManifest,localHistoricalSurface,diagnostics,current,snowDepthAt,phaseAt,series,localTemperatureSeries,temperatureAt,gridField,gridValue,mapField,mapValue,cloudField,opaqueSatelliteCloudAt,sampleField,analysisPacket,satellitePacket,fogPotential,dewpointFromHumidity,fogAt,fogStations,reportedFreezingPrecipitation,freezingPrecipitationStations,stationFog,observedIntervals,accumulation,combineDayTemperature,interpolate,latestRows,surfacePacket,radarPacket,cellAmount,get revision(){return revision},get surface(){return surface},get radar(){return radar}};
+const api={refresh,refreshPointHistory,pointHistory,historyPacket,historyManifest,localHistoricalSurface,diagnostics,current,snowDepthAt,phaseAt,series,localTemperatureSeries,temperatureAt,gridField,gridValue,mapField,mapValue,stationCellMeasurements,cloudField,opaqueSatelliteCloudAt,sampleField,analysisPacket,satellitePacket,fogPotential,dewpointFromHumidity,fogAt,fogStations,reportedFreezingPrecipitation,freezingPrecipitationStations,stationFog,observedIntervals,accumulation,combineDayTemperature,interpolate,latestRows,surfacePacket,radarPacket,cellAmount,get revision(){return revision},get surface(){return surface},get radar(){return radar}};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.WeatherObservation=api;
 })(globalThis);
