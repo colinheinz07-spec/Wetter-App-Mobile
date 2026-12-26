@@ -37,7 +37,7 @@
   ["30_schneeregen_3","Starker Schneeregen",5,"",3,3,4,false,false,"",false],
   ["31_graupel","Graupel / Eiskörner",3,"",0,0,0,false,false,"",false],
   ["32_hagel","Hagel",4,"",0,0,0,false,false,"",false],
-  ["69_niederschlag_unbestimmt","Niederschlag · Art nicht bestimmt",3,"",0,0,0,false,false,"",false],
+  ["69_niederschlag_unbestimmt","Phasendaten fehlen",3,"",0,0,0,false,false,"",false],
   ["33_gefrierender_regen","Gefrierender Regen",4,"",2,0,4,false,false,"",true],
   ["34_nur_gewitter","Gewitter",3,"",0,0,0,true,false,"",false],
   ["35_gewitterregen","Gewitter mit Regen",4,"",2,0,4,true,false,"",false],
@@ -129,7 +129,7 @@
    const [x,cy]=positions[i];
    out+=kind==='rain'?drop(x,cy,r,rainGrade):snow(x,cy,flakeR,Math.max(1,Math.min(5,grade)));
   });
-  if(key==='69_niederschlag_unbestimmt')out+='<g class="wx-phase-unknown" fill="none" stroke="var(--wx-fog)" stroke-width="4.5" stroke-linecap="round"><path d="M40 68C40 58 61 57 61 68C61 74 50 76 50 82"/><circle cx="50" cy="91" r="1.5"/></g>';
+  if(key==='69_niederschlag_unbestimmt')out+='<g class="wx-phase-unknown" fill="none" stroke="var(--wx-fog)" stroke-width="4.5" stroke-linecap="round"><path stroke-dasharray="4.5 5.5" d="M28 66v25M50 66v25M72 66v25"/></g>';
   if(key==='31_graupel'||key==='32_hagel')out+=[25,50,75].map(x=>`<circle class="wx-ice-pellet" cx="${x}" cy="78" r="${key==='32_hagel'?9:5}" fill="var(--wx-snow-3)" stroke="var(--wx-fog)" stroke-width="2"/>`).join('');
   if(thunder)out+=bolt(count?25:50);
   return out;
