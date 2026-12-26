@@ -10,8 +10,8 @@ ORIGIN='https://wetter-warning-preview.colinheinz07-f9f.workers.dev'
 PRIOR_PREFIX='6424b829-3e07-49e4-9c74-91bb0463a71f'
 PRIOR_UI_SOURCE='2683bff4319290ee7a6b11e81e7971720f8ad297'
 PRIOR_SOURCE='c5b617bd3e56c07bcf3eb6d1f618bcb909600c40'
-UI='0229eeeea6cc3fc155e877e3124677dbab1fa510'
-UI_TREE='9b937826f8a05aa20a31cd1be5df2dc05014269f'
+UI='624699f43580badddfc59e646a452d69c49c25fd'
+UI_TREE='6d0b173321510c49d52abd5e65dc33c918243ea7'
 VERSION=re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
 CHANGED=('app.js','mobile-design.css','national-warnings.js','observations.js','satellite-timeline.js','weather-icons.js')
 # Browser worker is referenced by app.js, not directly by index.html.
