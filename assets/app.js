@@ -2795,11 +2795,46 @@ function forecastCandidates(start,end,now,point=null){
 // Snow water (mm) is converted to fresh snow (cm) with a deliberately rough
 // temperature-dependent ratio; settling, melting and crystal type are uncertain.
 function newSnowInterval(r){
+ // Hourly ICON point packets publish cumulative SWE every three hours, even
+ // when hourly precipitation and WW are available. Recover the same-run
+ // solid-water mass from those anchors; the hourly partition is estimated,
+ // never an additional accumulation or an extrapolation from endpoint WW.
+ // null means no suitable anchor, NaN means a contradictory/missing ledger.
+ function iconHourlySnowWater(r){
+  const f=r.frame,b=r.before,ds=f?.d;
+  if(!b||b.d!==ds||!['ICON-D2','ICON-EU'].includes(ds?.model)||ds.hours?.[1]!==1||r.hours!==1||f.hour!==b.hour+1)return null;
+  const at=h=>({...f,hour:h,time:Date.parse(ds.run)+h*3600000});
+  const value=(h,id)=>frameVal(at(h),id);
+  const solid=h=>{const x=value(h,'snowWaterTotal'),g=value(h,'snowGspTotal'),c=value(h,'snowConTotal');return Number.isFinite(x)&&x>=0?x:Number.isFinite(g)&&g>=0&&Number.isFinite(c)&&c>=0?g+c:NaN;};
+  const has=h=>Number.isFinite(solid(h));
+  const lo=ds.hours.filter(h=>h<=b.hour&&has(h)).at(-1),hi=ds.hours.find(h=>h>=f.hour&&has(h));
+  if(!Number.isFinite(lo)||!Number.isFinite(hi)||hi-lo>3||hi<=lo)return null;
+  // Both anchor values must come from the same field representation.
+  const totals=[value(lo,'snowWaterTotal'),value(hi,'snowWaterTotal')],g=[value(lo,'snowGspTotal'),value(hi,'snowGspTotal')],c=[value(lo,'snowConTotal'),value(hi,'snowConTotal')];
+  const valid=a=>a.every(v=>Number.isFinite(v)&&v>=0);
+  const totalField=valid(totals),water=totalField?totals[1]-totals[0]:valid(g)&&valid(c)?g[1]+c[1]-g[0]-c[0]:NaN;
+  if(!Number.isFinite(water)||water<-.05)return NaN;
+  const intervals=[];let all=0,eligible=0;
+  for(let h=lo+1;h<=hi;h++){
+   const a=value(h-1,'rainTotal'),z=value(h,'rainTotal'),ww=value(h,'ww');
+   if(!Number.isFinite(a)||!Number.isFinite(z)||a<0||z<0||z-a<-.05)return NaN;
+   const amount=Math.max(0,z-a),liquid=ww>=50&&ww<=67||[80,81,82].includes(ww);
+   intervals.push({h,amount,liquid});all+=amount;if(!liquid)eligible+=amount;
+  }
+  if(water>all+precipitationWaterTolerance(f,!totalField)||water>eligible+precipitationWaterTolerance(f,!totalField)||water>0&&eligible===0)return NaN;
+  const interval=intervals.find(x=>x.h===f.hour);if(!interval)return NaN;
+  return interval.liquid||water<=0?0:Math.min(water,eligible)*interval.amount/eligible;
+ }
+
  const f=r.frame,b=r.before||{...f,hour:f?.hour-r.hours,time:r.start};
  if(!f?.d||b.d!==f.d||!(r.hours>0))return NaN;
  const delta=id=>{const a=frameVal(b,id),z=frameVal(f,id);return a>=0&&z>=0&&z-a>=-.05?Math.max(0,z-a):NaN};
  const total=delta('snowWaterTotal'),components=delta('snowGspTotal')+delta('snowConTotal');
  let water=Number.isFinite(total)?total:components;
+ if(!Number.isFinite(water)){
+  const anchored=iconHourlySnowWater(r);
+  if(anchored!==null){if(!Number.isFinite(anchored))return NaN;water=anchored;}
+ }
  if(!Number.isFinite(water)){
   if(r.amount===0)return 0;
   if(!Number.isFinite(r.amount)||r.amount<0)return NaN;
