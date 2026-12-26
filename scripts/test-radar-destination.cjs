@@ -492,3 +492,149 @@ if(require.main===module){
   assert.match(js,/liveMinute>=liveMaxMinute\(\)/,'prefetch continues through +120');
   console.log('PASS: sparse observed phase and unchanged RV intensity across point/radar/types/snowfall, national/time/bounds, worker clone, no phase beyond +5, and +120 real/+90 demo controls.');
  }
+
+ // The actual mode tab itself must agree with the selectable forecast horizon.
+ {
+  const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
+  const js=fs.readFileSync(process.env.RADAR_APP||'assets/app.js','utf8');
+  const cut=(a,b)=>{const x=js.indexOf(a),y=js.indexOf(b,x);assert.ok(x>=0&&y>x);return js.slice(x,y)};
+  const nodes=new Map(),el=id=>{
+   if(!nodes.has(id))nodes.set(id,{classList:{toggle(){}},attrs:{},setAttribute(name,value){this.attrs[name]=value},removeAttribute(name){delete this.attrs[name]}});
+   return nodes.get(id);
+  };
+  const ctx=vm.createContext({el,document:{querySelectorAll:()=>[]},Date,mapSource:'live',terrainMode:'weather-relief',liveHasDayTabs:()=>true,liveHourlyMode:()=>false,nowcastLayers:new Set(['radar','types','snowfall']),imageLayers:new Set(['satellite']),liveLayer:'types',realLiveEnabled:true,liveMinute:0,liveScenario:'winter',liveTimeBases:{winter:Date.UTC(2026,11,26)},clamp:(v,a,b)=>Math.max(a,Math.min(v,b))});
+  vm.runInContext(cut('function liveMaxMinute(','function liveBaseHour(')+cut('function syncLiveTimeControls(){','function advanceLiveTime(){')+';this.sync=syncLiveTimeControls;',ctx);
+  for(const layer of ['radar','types','snowfall']){
+   ctx.liveLayer=layer;
+   for(const real of [true,false]){
+    ctx.realLiveEnabled=real;ctx.sync();const minutes=real?120:90;
+    assert.equal(el('map-radar-nowcast').innerHTML,'Kurzfrist<br>'+minutes+' Min.');
+    assert.equal(el('map-nowcast-forward').textContent,'+'+minutes+' Min. · Prognose');
+    assert.equal(el('map-time').max,minutes);
+   }
+  }
+  console.log('PASS: radar mode tab, forward label and slider agree in all three modes (+120 live/+90 demo).');
+ }
+
+ // Short persistence beyond +5 requires homogeneous observed wet support
+ // throughout a 9x9 source neighbourhood. It remains an estimate only.
+ {
+  const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
+  const js=fs.readFileSync(process.env.RADAR_APP||'assets/app.js','utf8');
+  const cut=(a,b)=>{const x=js.indexOf(a),y=js.indexOf(b,x);assert.ok(x>=0&&y>x);return js.slice(x,y)};
+  const defs=cut('function phaseCodeFromModel(','const radarTypeNames=')+
+   cut('function radarProfilePhase(','const radarTransportCache=')+
+   cut('const radarTransportCache=','function observationOnlyRadar(')+
+   cut('function radarAdvectedIndex(','let radarMotionState=')+
+   cut('function radarPackedSelection(','function rememberRadarRaster(')+
+   cut('const RADAR_SOURCE_TOLERANCE_MS=','function radarPacketPhase(')+
+   cut('function radarSourceCell(','function pointRadarAt(')+
+   cut('function ownRadarPixel(','function drawOwnRadarSymbols(')+
+   cut('const ownRadarColors=','function ownRadarFresh(');
+  const g={west:2,south:45,step:.01,nx:11,ny:11,scale:.01,missing:-32768},n=g.nx*g.ny,now=Date.parse('2026-12-24T14:10:00Z'),base=now-900000;
+  const pack=a=>{const b=Buffer.alloc(a.length*2);a.forEach((v,i)=>b.writeInt16LE(v,i*2));return b.toString('base64')};
+  const source={grid:g,time:base,priority:0,source:'DWD RADOLAN',rateFactor:12,amount:pack(Array(n).fill(10))};
+  const phase={grid:g,time:new Date(base).toISOString(),classes:Buffer.alloc(n,3).toString('base64')};
+  const ctx=vm.createContext({atob,Date:class extends Date{static now(){return now;}},radarPhaseData:phase,ownRadarObservation:()=>({rateSources:[source]}),satelliteFrames:{file:()=>null},withinObservedRadarPhaseHorizon:()=>true,
+    packedCell:(s,i)=>Buffer.from(s,'base64').readInt16LE(i*2)});
+  vm.runInContext(defs+';this.api={radarTransportFor,transportedRadarPhase,radarStablePhaseMask,ownRadarPixel,radarWorkerPaint,ownRadarColors};',ctx);
+  const {api}=ctx;
+  ctx.radarPhaseMotion=()=>({nx:1,ny:1,w:11,h:11,flow:new Int8Array(2),valid:new Uint8Array(1)});
+  const point=(x,y)=>[g.west+x*g.step,g.south+y*g.step];
+  const baseFrame={grid:g,phaseAnchor:base,key:'rv',forecast:true,observationOnly:true,amount:pack(Array(n).fill(10))};
+  for(const lead of [10,15]){
+   const f={...baseFrame,key:'rv/'+lead,time:base+lead*60000};
+   const t=api.radarTransportFor(f);assert.ok(t?.stationaryAmount,'co-timed national stationary support');
+   assert.ok(t.stationaryKey,'cache key includes source time and grid');
+   const frame={...f,transport:t},raw=atob(t.stationaryAmount),phaseRaw=atob(t.classes),mask=api.radarStablePhaseMask(t.stationaryAmount,phaseRaw,t.phaseGrid,t.stationaryKey);
+   assert.equal(mask.byteLength,n,'one byte per source cell, bounded cache');assert.equal(api.radarStablePhaseMask(t.stationaryAmount,phaseRaw,t.phaseGrid,t.stationaryKey),mask,'same immutable source shares one mask');
+   for(let y=0;y<g.ny;y++)for(let x=0;x<g.nx;x++){
+    const expected=x>=4&&y>=4&&x<g.nx-4&&y<g.ny-4?3:1;
+    assert.equal(api.transportedRadarPhase(frame,x,y,1),expected,'point lookup');
+    assert.equal(api.transportedRadarPhase(frame,x,y,1,phaseRaw,raw),expected,'chunked painting fallback');
+    assert.equal(api.transportedRadarPhase(frame,x,y,1,phaseRaw,null,mask),expected,'worker mask');
+    const pixel=api.ownRadarPixel(frame,point(x,y));assert.equal(pixel.code,expected);assert.equal(Math.round(pixel.rate*100),120);if(expected===3)assert.equal(pixel.estimated,true);
+   }
+   for(const mode of ['radar','types','snowfall']){
+    const pixels=new Uint32Array(api.radarWorkerPaint(frame,mode,api.ownRadarColors,300000));
+    for(let y=0;y<g.ny;y++)for(let x=0;x<g.nx;x++){const out=(g.ny-1-y)*g.nx+x,code=x>=4&&y>=4&&x<g.nx-4&&y<g.ny-4?3:1;
+     const rgb=parseInt(api.ownRadarColors[code][mode==='types'?2:1].slice(1),16),want=mode==='snowfall'?0:new Uint32Array(new Uint8Array([rgb>>16,rgb>>8&255,rgb&255,224]).buffer)[0];assert.equal(pixels[out],want);
+    }
+   }
+   assert.equal(api.transportedRadarPhase({...frame,observationOnly:false},5,5,7),7,'valid model classification preserved');
+   assert.equal(api.ownRadarPixel({...frame,amount:pack(Array.from({length:n},(_,i)=>i===60?0:10))},point(5,5)).code,0,'no precipitation created');
+   assert.equal(api.ownRadarPixel({...frame,amount:pack(Array.from({length:n},(_,i)=>i===60?-32768:10))},point(5,5)),null,'no missing data filled');
+  }
+  assert.equal(api.radarTransportFor({...baseFrame,key:'rv/20',time:base+20*60000}),null,'no stationary support beyond +15');
+  assert.equal(api.radarTransportFor({...baseFrame,key:'rv/unanchored',phaseAnchor:NaN,time:base+10*60000}),null,'no longer stationary support without exact forecast origin');
+  const wetDry=pack(Array.from({length:n},(_,i)=>i===12?0:10));
+  const unknown=Buffer.alloc(n,3);unknown[12]=255;
+  const conflict=Buffer.alloc(n,3);conflict[12]=7;
+  for(const [amount,classes] of [[wetDry,phase.classes],[source.amount,unknown.toString('base64')],[source.amount,conflict.toString('base64')],[source.amount,Buffer.alloc(n,5).toString('base64')]]){
+   const f={...baseFrame,time:base+600000,transport:{nx:1,ny:1,w:11,h:11,valid:new Uint8Array(1),flow:new Int8Array(2),phaseGrid:g,lead:10,stationaryAmount:amount,classes}};
+   const mask=api.radarStablePhaseMask(amount,atob(classes),g);
+   assert.equal(api.transportedRadarPhase(f,5,5,1),1,'dry, unknown, phase boundary or freezing stays unknown');
+   assert.equal(mask[60],0,'worker agrees');
+  }
+  const snowy=Buffer.alloc(n,7).toString('base64'), snowMask=api.radarStablePhaseMask(source.amount,atob(snowy),g,'new-source');
+  assert.equal(snowMask[60],7,'new source invalidates mask; snow remains snow');
+  const corrected=api.radarStablePhaseMask(source.amount,atob(phase.classes),g,'new-source');assert.equal(corrected[60],3,'same timestamp/key with changed source phase invalidates mask');assert.notEqual(corrected,snowMask);
+  assert.equal(api.radarStablePhaseMask(wetDry,atob(phase.classes),g,'new-source')[60],0,'same timestamp/key with changed observed rain-rate invalidates mask');
+  console.log('PASS: homogeneous 9x9 observed phase at +10/+15; point, worker and chunked fallback agree; no extrapolation across phase boundaries or missing/dry data; no model override, +20 remains unsupported.');
+ }
+
+ // A matched displacement is not proof of unchanged ground phase when
+ // the original wet RY/Hymec pair independently shows a liquid/solid
+ // phase boundary at the destination. Reject only that conflicting estimate.
+ {
+  const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
+  const js=fs.readFileSync(process.env.RADAR_APP||'assets/app.js','utf8');
+  const cut=(a,b)=>{const x=js.indexOf(a),y=js.indexOf(b,x);assert.ok(x>=0&&y>x);return js.slice(x,y)};
+  const defs=cut('function phaseCodeFromModel(','const radarTypeNames=')+
+   cut('function radarProfilePhase(','const radarTransportCache=')+
+   cut('const radarTransportCache=','function observationOnlyRadar(')+
+   cut('function radarAdvectedIndex(','let radarMotionState=')+
+   cut('function radarPackedSelection(','function rememberRadarRaster(')+
+   cut('const RADAR_SOURCE_TOLERANCE_MS=','function radarPacketPhase(')+
+   cut('function radarSourceCell(','function pointRadarAt(')+
+   cut('function ownRadarPixel(','function drawOwnRadarSymbols(')+
+   cut('const ownRadarColors=','function ownRadarFresh(');
+  const g={west:2,south:45,step:.01,nx:11,ny:11,scale:.01,missing:-32768},n=g.nx*g.ny,now=Date.parse('2026-12-24T14:10:00Z'),base=now-900000;
+  const pack=a=>{const b=Buffer.alloc(a.length*2);a.forEach((v,i)=>b.writeInt16LE(v,i*2));return b.toString('base64')};
+  const source={grid:g,time:base,priority:0,source:'DWD RADOLAN',rateFactor:12,amount:pack(Array(n).fill(10))};
+  const phase={grid:g,time:new Date(base).toISOString(),classes:Buffer.from(Array.from({length:n},(_,i)=>i%g.nx<5?3:7)).toString('base64')};
+  const ctx=vm.createContext({atob,Date:class extends Date{static now(){return now;}},radarPhaseData:phase,ownRadarObservation:()=>({rateSources:[source]}),satelliteFrames:{file:()=>null},withinObservedRadarPhaseHorizon:()=>true,
+    packedCell:(s,i)=>Buffer.from(s,'base64').readInt16LE(i*2)});
+  vm.runInContext(defs+';this.api={radarTransportFor,transportedRadarPhase,ownRadarPixel,radarWorkerPaint,ownRadarColors};',ctx);
+  const {api}=ctx;
+  ctx.radarPhaseMotion=()=>({nx:1,ny:1,w:11,h:11,flow:new Int8Array([2,0]),valid:new Uint8Array([1])});
+  const point=(x,y)=>[g.west+x*g.step,g.south+y*g.step];
+  const baseFrame={grid:g,phaseAnchor:base,key:'rv',forecast:true,observationOnly:true,amount:pack(Array(n).fill(10))};
+  for(const lead of [10,15,20,25,30]){
+   const f={...baseFrame,key:'rv/'+lead,time:base+lead*60000};
+   const t=api.radarTransportFor(f);assert.equal(t.boundaryGuard,true,'exact national co-timed source at +'+lead);assert.equal(t.boundaryAmount,source.amount);assert.equal(t.stationaryAmount,null,'no duplicate source packet when all motion blocks good');
+   const frame={...f,transport:t},raw=atob(t.boundaryAmount),phaseRaw=atob(t.classes);
+   const p=api.ownRadarPixel(frame,point(6,5));
+   assert.equal(p.code,1,'incompatible liquid/solid source phases stay unknown');assert.equal(Math.round(p.rate*100),120,'RV rate untouched');
+   assert.equal(api.transportedRadarPhase(frame,6,5,1,phaseRaw,raw),1,'chunked painting agrees');
+   assert.equal(api.ownRadarPixel(frame,point(3,5)).code,3,'same phase over displacement is preserved');
+   assert.equal(api.ownRadarPixel({...frame,transport:{...t,boundaryGuard:false}},point(6,5)).code,3,'guard is only changed output');
+   for(const mode of ['radar','types','snowfall']){
+    const pixels=new Uint32Array(api.radarWorkerPaint(frame,mode,api.ownRadarColors,300000));
+    const out=(g.ny-1-5)*g.nx+6,rgb=parseInt(api.ownRadarColors[1][mode==='types'?2:1].slice(1),16),want=mode==='snowfall'?0:new Uint32Array(new Uint8Array([rgb>>16,rgb>>8&255,rgb&255,224]).buffer)[0];assert.equal(pixels[out],want,'worker has same uncertain phase and keeps rain-rate tier');
+   }
+   assert.equal(api.transportedRadarPhase({...frame,observationOnly:false},6,5,3),3,'known model phase is never overridden by the guard');
+   const dry=pack(Array.from({length:n},(_,i)=>i===61?0:10)),missing=pack(Array.from({length:n},(_,i)=>i===61?-32768:10));
+   for(const amount of [dry,missing])assert.equal(api.transportedRadarPhase({...frame,transport:{...t,boundaryAmount:amount}},6,5,1),3,'no conflict inferred from dry/missing destination observation');
+   const unknown=Buffer.from(t.classes,'base64');unknown[61]=255;assert.equal(api.transportedRadarPhase({...frame,transport:{...t,classes:unknown.toString('base64')}},6,5,1),3,'no conflict inferred from unknown phase');
+   const freezing=Buffer.from(t.classes,'base64');freezing[59]=5;assert.equal(api.transportedRadarPhase({...frame,transport:{...t,classes:freezing.toString('base64')}},6,5,1),5,'freezing rain handling unchanged');
+   assert.equal(api.ownRadarPixel({...frame,amount:pack(Array.from({length:n},(_,i)=>i===61?0:10))},point(6,5)).code,0,'no precipitation created');
+   assert.equal(api.ownRadarPixel({...frame,amount:pack(Array.from({length:n},(_,i)=>i===61?-32768:10))},point(6,5)),null,'no missing data filled');
+  }
+  assert.equal(api.radarTransportFor({...baseFrame,key:'rv/5',time:base+300000}).boundaryGuard,false,'existing +5 output preserved');
+  assert.equal(api.radarTransportFor({...baseFrame,key:'rv/35',time:base+35*60000}).boundaryGuard,false,'guard limited to observed phase horizon');
+  assert.equal(api.radarTransportFor({...baseFrame,key:'rv/unanchored',phaseAnchor:NaN,time:base+10*60000}).boundaryGuard,false,'exact origin required');
+  source.priority=1;source.source='OPERA';
+  assert.equal(api.radarTransportFor({...baseFrame,key:'rv/opera',phaseAnchor:NaN,time:base+10*60000}).boundaryGuard,false,'non-national source cannot establish conflict');
+  console.log('PASS: independently measured wet phase boundary rejects only conflicting estimated liquid/solid motion; same phase, valid model, freezing, dry/missing and +5 controls preserved.');
+ }

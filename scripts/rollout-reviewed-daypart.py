@@ -7,20 +7,22 @@ from urllib.error import HTTPError
 
 WORKER='wetter-warning-preview'
 ORIGIN='https://wetter-warning-preview.colinheinz07-f9f.workers.dev'
-PRIOR_PREFIX='f96e58ab-313e-47d0-9b34-9f29f2c31a59'
-PRIOR_UI_SOURCE='539593541588baa48f2ecc5636f93a27a5556411'
+PRIOR_PREFIX='ba525813-3f54-45a0-bfec-d066591dc559'
+PRIOR_UI_SOURCE='83132ab6f12126495d71de70550f8231fa0916ce'
 PRIOR_SOURCE='c5b617bd3e56c07bcf3eb6d1f618bcb909600c40'
-UI='83132ab6f12126495d71de70550f8231fa0916ce'
-UI_TREE='459704d5019f5feb1197780907f655a497b587a5'
+UI='02feb9e668efdd9767b224242b15353e42ffc335'
+UI_TREE='dbd0eea1adb98a2fd7b3bb805f1b4f9865b9344f'
 VERSION=re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
 CHANGED=('app.js','mobile-design.css','national-warnings.js','observations.js','satellite-timeline.js','weather-icons.js')
-LOCAL={'/'+('assets/'+name):'assets/'+name for name in CHANGED}
+# Browser worker is referenced by app.js, not directly by index.html.
+WORKER_ASSETS=('nowcast-worker.js',)
+LOCAL={'/'+('assets/'+name):'assets/'+name for name in (*CHANGED,*WORKER_ASSETS)}
 LOCAL['/']='index.html'
 NEW={}
 SAME={'/manifest.webmanifest':'manifest.webmanifest','/warning-sw.js':'warning-sw.js'}
 for name in 'app-icon.svg base.css basemap.js geography.js hazards.js icon-d2-eps.js observations.js mobile-design.css national-map.svg national-warnings.js national-warnings.css nowcast-worker.js satellite-timeline.js warning-push.js warning-terrain.js weather-icons.js'.split():
     f='assets/'+name
-    if name not in CHANGED: SAME['/'+f]=f
+    if name not in (*CHANGED,*WORKER_ASSETS): SAME['/'+f]=f
 CONFIG='/api/weather-push/config'
 OPERA='https://raw.githubusercontent.com/colinheinz07-spec/Wetter-App-Mobile/mobile-radar-opera-wide/opera-wide.json.gz'
 
@@ -142,11 +144,15 @@ def live_data_ready():
 def verify_reviewed_tree():
     require(re.fullmatch('[a-f0-9]{40}',UI_TREE),'Tree pin is not a full SHA-1')
     require(run_git('rev-parse',UI+'^{tree}').decode().strip()==UI_TREE,'Reviewed UI tree not present')
-    require(run_git('diff','--name-only',PRIOR_UI_SOURCE,UI,'--','assets','index.html','manifest.webmanifest','warning-sw.js').decode().splitlines()==['assets/app.js'],
+    require(run_git('diff','--name-only',PRIOR_UI_SOURCE,UI,'--','assets','index.html','manifest.webmanifest','warning-sw.js').decode().splitlines()==['assets/app.js','assets/national-warnings.js','assets/nowcast-worker.js','assets/observations.js'],
             'Public UI scope differed from reviewed meteorological repair')
     require(not run_git('diff','--name-only',UI,'HEAD','--','assets','index.html','manifest.webmanifest','warning-sw.js').strip(),'Main does not contain exactly the reviewed public UI (or newer change needs review)')
     html=run_git('show',UI+':index.html')
     render_html(html,{name:run_git('show',UI+':assets/'+name) for name in CHANGED})
+    app=run_git('show',UI+':assets/app.js')
+    for name in WORKER_ASSETS:
+        token=sha(run_git('show',UI+':assets/'+name))[:16]
+        require(app.count(('assets/'+name+'?v='+token).encode())==1,'Versioned browser worker not pinned to exact bytes: '+name)
 
 
 def render_html(html, changed):
@@ -168,6 +174,9 @@ def verify_prior_assets(current):
     for name in CHANGED:
         path='/assets/'+name
         require(sha(assets[name])==current[path],'Public baseline asset differs: '+path)
+    for name in WORKER_ASSETS:
+        path='/assets/'+name
+        require(sha(run_git('show',PRIOR_UI_SOURCE+':assets/'+name))==current[path],'Public baseline browser worker differs: '+path)
 
 def main():
     key=os.environ.get('CLOUDFLARE_API_TOKEN','')
@@ -226,7 +235,7 @@ def main():
              'assets':{'directory':'../../../public','run_worker_first':['/api/*']}}
         config=w/'wrangler.jsonc'
         config.write_text(json.dumps(cfg)); config.chmod(0o600)
-        result=subprocess.run([str(runtime/'.bin'/'wrangler'),'versions','upload','--config',str(config),'--message','Reviewed historical radar phase evidence; unchanged Worker backend'],cwd=w,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=110)
+        result=subprocess.run([str(runtime/'.bin'/'wrangler'),'versions','upload','--config',str(config),'--message','Reviewed snow-event, gust and radar provenance; unchanged Worker backend'],cwd=w,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=110)
         if result.returncode:
             # Do not publish expanded Wrangler or provider logs, which may contain configuration.
             code=re.search(r'\[code:\s*(\d+)\]',result.stdout)
@@ -237,7 +246,7 @@ def main():
         assert_same_bindings(old,api('/versions/'+candidate))
         expected={p:sha((pub/f).read_bytes()) for p,f in (LOCAL|NEW).items()}
         expected.update({p:current[p] for p in (*SAME,CONFIG)})
-        versioned={ '/assets/'+n+'?v='+expected['/assets/'+n][:16]:expected['/assets/'+n] for n in CHANGED }
+        versioned={ '/assets/'+n+'?v='+expected['/assets/'+n][:16]:expected['/assets/'+n] for n in (*CHANGED,*WORKER_ASSETS) }
         require(deployment()==start,'Production changed before staging')
         try:
             stage=api('/deployments',payload((PRIOR,100),(candidate,0)))
@@ -273,11 +282,12 @@ def selftest():
     try: active(test)
     except RuntimeError: pass
     else: raise AssertionError('Multiple live versions were accepted')
-    assert len(LOCAL)==7 and len(SAME)==13 and all(p.startswith('/') for p in (*LOCAL,*NEW,*SAME,CONFIG))
+    assert len(LOCAL)==8 and len(SAME)==12 and all(p.startswith('/') for p in (*LOCAL,*NEW,*SAME,CONFIG))
     verify_reviewed_tree()
     assets={name:run_git('show',PRIOR_UI_SOURCE+':assets/'+name) for name in CHANGED}
     expected={'/assets/'+name:sha(content) for name,content in assets.items()}
     expected['/']=sha(render_html(run_git('show',PRIOR_UI_SOURCE+':index.html'),assets))
+    expected.update({'/assets/'+name:sha(run_git('show',PRIOR_UI_SOURCE+':assets/'+name)) for name in WORKER_ASSETS})
     verify_prior_assets(expected)
     for name in expected:
         wrong={**expected,name:'0'*64}
@@ -307,7 +317,7 @@ def selftest():
     try: matching(expected,'candidate',own=stolen,fetch=lambda p,v:p.encode(),clock=lambda:logical[0],pause=wait,timeout=20)
     except RuntimeError as err: assert 'Production changed' in str(err)
     else: raise AssertionError('Unowned deployment accepted')
-    print('Release guard self-test passed: exact reviewed tree, one changed source asset, unchanged runtime (no network)')
+    print('Release guard self-test passed: exact reviewed tree, four changed source assets, exact browser-worker hash, unchanged server runtime (no network)')
 
 if __name__=='__main__':
     try: selftest() if sys.argv[1:]==['--self-test'] else main()

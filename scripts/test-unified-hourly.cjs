@@ -109,3 +109,24 @@ console.log('PASS: shared current/hourly values; night through 06:00; daytime ma
  assert.equal(call.temperatureForecastAt(p,now+50*hour,now).blended,true);
  console.log('PASS: valid D2 outranks other families within original limits, including coarse and missing-amount cases');
 }
+
+
+// Original DWD MW_081, Bad Lauchstaedt 26 Dec00 UTC: 9.36 km/h
+// explicitly reported maximum over previous 60 min, selected shorter
+// observation 8.64 over ten minutes. Both known windows are contained
+// in 23–00 UTC. Cross-boundary controls below are deliberately synthetic.
+{
+ const f=vm.runInNewContext(source.slice(source.indexOf('function historicalGustForHour('),source.indexOf('function localPrecipitationHour('))+'\nhistoricalGustForHour');
+ const end=Date.parse('2026-12-26T00:00:00Z'),start=end-hour;
+ const row=(t,n,value)=>({time:t,gustInterval:n,values:{gust:value}});
+ const actual=row(end,60,9.36),short=row(end,10,8.64);
+ const crossing=row(start+10*60000,60,100),unknown=row(start+20*60000,null,90),instant=row(end,0,110);
+ assert.equal(f([actual,short,crossing,instant],start,end).value,9.36,'contained maxima only');
+ assert.equal(f([crossing,instant],start,end),null,'must not attribute maxima from preceding hour');
+ assert.equal(f([crossing,actual,unknown],start,end).value,9.36,'do not compare unknown duration against contained maxima');
+ const legacy=f([unknown,crossing],start,end);assert.equal(legacy.value,90);assert.equal(legacy.unverified,true);
+ assert.equal(f([row(start,10,80)],start,end),null,'previous-hour endpoint');
+ assert.equal(f([row(end+60000,10,80)],start,end),null,'later-hour endpoint');
+ assert.equal(f([row(start+10*60000,10,30)],start,end).value,30,'exact boundary containment');
+}
+console.log('PASS historical gust interval containment, separate unknown legacy fallback');

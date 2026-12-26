@@ -87,6 +87,8 @@ on:
       - 'scripts/test-history-liquid-client.cjs'
       - 'scripts/test-history-liquid-evidence.py'
       - 'scripts/test-snow-basis-ui.cjs'
+      - 'scripts/test-snow-timing-packet.cjs'
+      - 'scripts/test-snow-timing-provenance.py'
       - 'scripts/test-durationrain-provenance.py'
       - 'scripts/test-durationrain-provenance-ui.cjs'
       - 'scripts/fixtures/gfs-durationrain-20261224.json'
@@ -212,6 +214,8 @@ jobs:
         if: success() || failure()
       - run: node scripts/test-snow-basis-ui.cjs
         if: success() || failure()
+      - run: node scripts/test-snow-timing-packet.cjs
+        if: success() || failure()
       - run: node scripts/test-durationrain-provenance-ui.cjs
         if: success() || failure()
       - run: node scripts/test-local-profile-ground.cjs
@@ -261,6 +265,7 @@ jobs:
           python scripts/test-ruc-history-git.py
       - run: python scripts/test-mobile-warning-ingest.py
       - run: python scripts/test-snow-warning-basis.py
+      - run: python scripts/test-snow-timing-provenance.py
       - run: python scripts/test-durationrain-provenance.py
       - run: python scripts/test-quantitative-witness.py
       - run: python scripts/test-ice-warning-quantity.py

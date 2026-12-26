@@ -62,6 +62,29 @@ def freezing_report_period(properties):
             rule(vals[i+2],'timePeriod',-1) and rule(vals[i+3],'timeIncrement',1)):return None
     return 10 if any(is_freezing(vals[j]) for j in marks) else None
 
+def gust_evidence(properties, selected):
+    """Only explicit adjacent BUFR period/direction/speed groups qualify.
+    The preceding ordinary-wind averaging period is NOT a gust period."""
+    vals=[v for _,v in properties if isinstance(v,dict)]
+    evidence={};hourly=[]
+    for i,v in enumerate(vals):
+        if i<2 or v.get('shortname')!='maximumWindGustSpeed':continue
+        period,direction=vals[i-2:i]
+        minutes=period.get('value')
+        if period.get('shortname')!='timePeriod' or period.get('unit')!='min' or type(minutes) is not int or minutes not in (-10,-30,-60) or direction.get('shortname')!='maximumWindGustDirection' or direction.get('unit')!='deg':continue
+        speed=number({'gust':v},'gust','m/s',lambda x:x*3.6,(0,300))
+        if speed is None:continue
+        if v is selected:evidence['durationMinutes']=-minutes
+        if minutes==-60:hourly.append(speed)
+    if len(set(hourly))==1 and hourly:evidence['hourlyKmh']=hourly[0]
+    return evidence
+
+def merge_observation_row(row, values, evidence=None):
+    if 'gust' in values:
+        row.pop('gustEvidence',None)
+        if evidence:row['gustEvidence']=evidence
+    row['values'].update(values)
+
 def decode(doc, now):
     rows={}
     screen_fields={'airTemperature','dewpointTemperature','relativeHumidity'}
@@ -119,7 +142,7 @@ def decode(doc, now):
             v={k:v for k,v in values.items() if v is not None}
             if not v:continue
             key=(identity,time); row=rows.setdefault(key,dict(id=identity,name=str(field('stationOrSiteName') or identity).strip(),lon=round(lon,5),lat=round(lat,5),height=round(h,1),time=time,values={}))
-            row['values'].update(v)
+            merge_observation_row(row,v,gust_evidence(properties,fields.get('maximumWindGustSpeed')) if 'gust' in v else None)
         except (KeyError,TypeError,ValueError,OverflowError):continue
     return list(rows.values())
 
@@ -198,7 +221,7 @@ def main():
         for batch in pool.map(get,files):
             for r in batch:
                 key=(r['id'],r['time'])
-                if key in rows:rows[key]['values'].update(r['values'])
+                if key in rows:merge_observation_row(rows[key],r['values'],r.get('gustEvidence'))
                 else:rows[key]=r
     if not any(now-75*60<=r['time']<=now and 'temp2' in r['values'] for r in rows.values()):raise RuntimeError('No fresh SYNOP temperatures')
     # Publish hourly history and recent subhourly measurements; the date is
