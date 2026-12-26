@@ -28,7 +28,7 @@ function sixHour(id,start){
  const rain=rows.reduce((n,r)=>n+r.amount,0),snow=rows.reduce((n,r)=>n+w.newSnowInterval({...r,hours:(r.en-r.st)/HOUR_MS,amount:r.raw})*r.hours/((r.en-r.st)/HOUR_MS),0);
  return {d,rows,rain,snow,weather:w.forecastIcon(rows,rain,6,99)};
 }
-const near=(a,b)=>assert(Math.abs(a-b)<1e-6,`${a} vs ${b}`);
+const near=(a,b)=>assert(Math.abs(a-b)<1e-6,`${a} vs ${b}`);require('../assets/weather-icons.js');
 const cases=[
  ['Balderschwang-IFS','2026-12-24T11:00:00Z',5.583333333333334,1.4666666666666668,'Regen und Schnee'],
  ['Balderschwang-IFS','2026-12-24T23:00:00Z',10.916666666666666,3.033333333333333,'Regen und Schnee'],
@@ -37,7 +37,7 @@ const cases=[
  ['Balderschwang-ICON','2026-12-25T05:00:00Z',13.5,1.8850000000000002,'Regen und Schnee']
 ];
 for(const [id,t,rain,snow,text] of cases){
- const x=sixHour(id,t);near(x.rain,rain);near(x.snow,snow);assert.equal(x.weather.condition,text);assert.equal(w.summaryPhase(x.weather),'mixed_interval');assert.equal(x.weather.icon,'29_schneeregen_2');
+ const x=sixHour(id,t);near(x.rain,rain);near(x.snow,snow);assert.equal(x.weather.condition,text);assert.equal(w.summaryPhase(x.weather),'mixed_interval');assert.equal(x.weather.icon,'29_schneeregen_2');const asset=globalThis.WeatherIcons.registeredAsset(x.weather);assert.ok(asset&&/^(rain|snow)_/.test(asset),JSON.stringify({loc:x.d.point,t,asset,w:x.weather}));
 }
 const ib=fixture['Balderschwang-IFS'],end18={d:ib,hour:18,time:Date.parse(ib.run)+18*HOUR_MS};
 assert.equal(ib.vals[18].ptype,1);near(ib.vals[18].snowWaterTotal-ib.vals[12].snowWaterTotal,4.4);assert.match(w.frameWeather(end18,true).source,/Intervallende: Regen/);
