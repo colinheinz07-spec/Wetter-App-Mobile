@@ -156,3 +156,33 @@ const uncertainty=nw.forecastIcon([{...warm,family:'ECMWF'},{...solid,family:'DW
 assert.equal(nw.summaryPhase(uncertainty),'snow');
 assert.match(uncertainty.source,/Abweichende Phasensignale/);
 console.log('PASS warm zero SWE, genuinely unresolved cold liquid, positive-temperature snow, independent weighted strength controls');
+
+// Actual original point cells, ICON-EU 26 Dec 09Z,
+// immutable Git data ref a8eaaed95601f836354fb09c1a7502ccc82890cc.
+// Three-hour solid-water anchors h21/h24/h27 all zero, but h24/25
+// weather codes describe dry endpoints despite accumulated 0.1/0.2 mm.
+{
+ const d={model:'ICON-EU',run:'2026-12-26T09:00:00Z',hours:Array.from({length:28},(_,h)=>h),scales:{rainTotal:.1,snowGspTotal:.1,snowConTotal:.1},vals:{}};
+ for(const [h,r,t,dew,rh2,tground,ww] of [[21,2.8,3.4,2,90.9,2.6,3],[22,3,3.3,2,91.6,2.7,61],[23,3.5,3.5,2.7,94.5,3,61],[24,3.6,3.7,3,95.2,3.6,3],[25,3.8,4,2.9,91.9,4.2,2],[26,4,4.3,2.7,89.7,4.6,80],[27,4.1,4.4,2.5,87.6,4.7,2]])d.vals[h]={rainTotal:r,temp2:t,dew,rh2,tground,ww};
+ for(const h of [21,24,27])Object.assign(d.vals[h],{snowGspTotal:0,snowConTotal:0});
+ for(const h of [24,25]){d.vals[h].rainrate=d.vals[h].rainTotal-d.vals[h-1].rainTotal;
+  const frame={d,hour:h},row={frame,before:{d,hour:h-1},amount:d.vals[h].rainrate,hours:1};
+  assert.equal(nw.newSnowInterval(row,true),0);assert.equal(nw.newSnowInterval(row),0);
+  assert.equal(nw.modelSnowFraction(frame,true),0);
+  assert.equal(nw.summaryPhase(nw.frameWeather(frame)), 'rain');
+ }
+}
+// Actual native GFS 26 Dec 06Z point cell, Freilingen at +72,
+// immutable data ref 42fb7e07e9af6ccdcd308123b529d69a4703c1eb.
+// The prior endpoint explicitly describes rain; current SWF absent, ptype=0
+// is dry endpoint, not evidence that the measured interval total was dry.
+{
+ const d={model:'GFS',run:'2026-12-26T06:00:00Z',hours:[66,72,78],vals:{66:{ptype:1,rainTotal:5.5,temp2:3.6,dew:2,rh2:89.3,tground:2.8},72:{ptype:0,rainTotal:5.6,temp2:2.7,dew:1.6,rh2:92.8,tground:1.7,rainrate:.1/6},78:{ptype:0,rainTotal:5.6,temp2:5.3,dew:.8,rh2:72.7,tground:4.7}}};
+ const frame={d,hour:72};
+ const w=nw.frameWeather(frame);
+ assert.equal(nw.summaryPhase(w),'rain');assert.match(w.source,/benachbarte Flüssigphase/);
+ assert.equal(w.estimatedPhase,true);
+ d.vals[78].ptype=5;
+ assert.equal(nw.summaryPhase(nw.frameWeather(frame)),'unknown','contrary solid evidence prevents liquid estimate');
+}
+console.log('PASS actual ICON-EU anchor, GFS dry endpoint plus same-run explicit neighboring liquid and contradictory-solid control');

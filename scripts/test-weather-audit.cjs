@@ -95,11 +95,11 @@ class Clock extends Date {constructor(...args){super(...(args.length?args:[now])
  }};
  get('const f={d:model,hour:1,time:Date.now(),point:[10,48]}');
  assert.equal(get('modelSnowFraction(f)'),1);
- assert.equal(get('frameWeather(f).condition'),'Schneefall');
+ assert.equal(get('frameWeather(f).condition'),'Mäßiger Schneefall');
  assert.match(get('forecastIcon([{frame:f,amount:1,hours:1}],1,1,100).icon'),/schnee/);
  assert.match(get('frameWeather({...f,hour:2}).icon'),/schneeregen/);
  get('model.rows[1].ww=68');
- assert.equal(get('frameWeather(f).icon'),'28_schneeregen_1','light sleet uses its own symbol');
+ assert.equal(get('frameWeather(f).icon'),'29_schneeregen_2','the observed model rate of 1 mm/h uses moderate sleet');
  get('model.rows[1].ww=69');
  assert.equal(get('frameWeather(f).icon'),'29_schneeregen_2');
  for(const [amount,key] of [[.5,'28_schneeregen_1'],[2,'29_schneeregen_2'],[9,'30_schneeregen_3']]){

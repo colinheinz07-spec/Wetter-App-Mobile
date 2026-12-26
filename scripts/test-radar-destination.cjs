@@ -4,7 +4,7 @@ function testRadarDestination(source, decode){
  const cut=(a,b)=>{const x=source.indexOf(a),y=source.indexOf(b,x);if(x<0||y<=x)throw Error('Missing '+a);return source.slice(x,y);};
  let count=0;const eq=(a,b,name)=>{if(!Object.is(a,b))throw Error(name+': expected '+b+', got '+a);count++;};
  new Function(source);
- const defs=cut('function phaseCodeFromModel(','const radarTypeNames=')+
+ const defs=cut('function diagnoseLiquidPhase(','function precipitationTier(')+cut('function phaseCodeFromModel(','const radarTypeNames=')+
  cut('function radarProfilePhase(','const radarTransportCache=')+
  cut('function transportedRadarPhase(','function observationOnlyRadar(')+
  cut('function radarAdvectedIndex(','let radarMotionState=')+
@@ -440,7 +440,7 @@ if(require.main===module){
   const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
   const js=fs.readFileSync(process.env.RADAR_APP||'assets/app.js','utf8');
   const cut=(a,b)=>{const x=js.indexOf(a),y=js.indexOf(b,x);assert.ok(x>=0&&y>x);return js.slice(x,y)};
-  const defs=cut('function phaseCodeFromModel(','const radarTypeNames=')+
+  const defs=cut('function diagnoseLiquidPhase(','function precipitationTier(')+cut('function phaseCodeFromModel(','const radarTypeNames=')+
    cut('function radarProfilePhase(','const radarTransportCache=')+
    cut('const radarTransportCache=','function observationOnlyRadar(')+
    cut('function radarAdvectedIndex(','let radarMotionState=')+
@@ -518,7 +518,7 @@ if(require.main===module){
   const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
   const js=fs.readFileSync(process.env.RADAR_APP||'assets/app.js','utf8');
   const cut=(a,b)=>{const x=js.indexOf(a),y=js.indexOf(b,x);assert.ok(x>=0&&y>x);return js.slice(x,y)};
-  const defs=cut('function phaseCodeFromModel(','const radarTypeNames=')+
+  const defs=cut('function diagnoseLiquidPhase(','function precipitationTier(')+cut('function phaseCodeFromModel(','const radarTypeNames=')+
    cut('function radarProfilePhase(','const radarTransportCache=')+
    cut('const radarTransportCache=','function observationOnlyRadar(')+
    cut('function radarAdvectedIndex(','let radarMotionState=')+
@@ -586,7 +586,7 @@ if(require.main===module){
   const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
   const js=fs.readFileSync(process.env.RADAR_APP||'assets/app.js','utf8');
   const cut=(a,b)=>{const x=js.indexOf(a),y=js.indexOf(b,x);assert.ok(x>=0&&y>x);return js.slice(x,y)};
-  const defs=cut('function phaseCodeFromModel(','const radarTypeNames=')+
+  const defs=cut('function diagnoseLiquidPhase(','function precipitationTier(')+cut('function phaseCodeFromModel(','const radarTypeNames=')+
    cut('function radarProfilePhase(','const radarTransportCache=')+
    cut('const radarTransportCache=','function observationOnlyRadar(')+
    cut('function radarAdvectedIndex(','let radarMotionState=')+
