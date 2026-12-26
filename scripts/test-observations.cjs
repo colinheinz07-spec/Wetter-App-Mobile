@@ -23,6 +23,17 @@ const betweenSites=[10.3059,47.3984];
 assert.ok(Number.isNaN(obs.interpolate([rows[0],alias],betweenSites,810,'temp2')),'an alias is not a second independent station');
 assert.equal(obs.interpolate([rows[0],alias,rows[1]],betweenSites,810,'temp2'),obs.interpolate(rows.slice(0,2),betweenSites,810,'temp2'));
 
+// Real DWD MW_081's 10min 8.64km/h and distinct 60min 9.36km/h
+// quantities are metadata, not one interchangeable maximum. The second
+// site below uses a synthetic different window to exercise rejection.
+const ga={...rows[0],values:{...rows[0].values,gust:8.64},gustEvidence:{durationMinutes:10,hourlyKmh:9.36}};
+const gb={...rows[1],values:{...rows[1].values,gust:14},gustEvidence:{durationMinutes:60,hourlyKmh:14}};
+assert.ok(Number.isNaN(obs.interpolate([ga,gb],betweenSites,810,'gust')));
+assert.ok(Number.isFinite(obs.interpolate([ga,{...gb,gustEvidence:{durationMinutes:10}}],betweenSites,810,'gust')));
+const legacy={...gb};delete legacy.gustEvidence;
+assert.ok(Number.isNaN(obs.interpolate([ga,legacy],betweenSites,810,'gust')));
+Object.assign(rows[0],ga);Object.assign(rows[1],gb);
+
 const oldFetch=global.fetch;global.fetch=async url=>new Response(JSON.stringify(url.includes('analysis-map')?analysis:url.includes('satellite-cloud')?satellite:url.includes('surface')?surface:radar));
 (async()=>{try{
  await obs.refresh(null,true);
@@ -31,6 +42,7 @@ const oldFetch=global.fetch;global.fetch=async url=>new Response(JSON.stringify(
  assert.equal(obs.localTemperatureSeries([10.65,47.3984],810,(t-900)*1000,t*1000).length,0,'regional stations cannot establish exact remote daily extrema');
  assert.equal(obs.current(point,810,now).temp2.value,-.3);assert.match(obs.current(point,810,now).temp2.source,/Messstation Oberstdorf/);
  assert.equal(obs.current(point,810,now).temp2.provenance,'station');
+ const gDirect=obs.current(point,810,now).gust;assert.equal(gDirect.value,8.64);assert.equal(gDirect.gustInterval,10);assert.match(gDirect.source,/letzten 10 Min/);assert.equal(obs.current(betweenSites,810,now).gust,undefined);
  const between=obs.current([10.3059,47.3984],810,now).temp2;
  assert.ok(Number.isFinite(between.value));
  assert.equal(between.kind,'observation','interpolation retains the internal blend category');
