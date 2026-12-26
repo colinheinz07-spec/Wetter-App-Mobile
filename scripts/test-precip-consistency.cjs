@@ -34,3 +34,36 @@ let mixedPeriod={start,end:start+HOUR_MS,rain:1,radarUsed:true,localHours:[wet],
 // Bad snow-water cannot exceed the same native interval total water.
 const wrong={d:{...d,values:{2:{temp2:-2,rainTotal:8,snowWaterTotal:8},3:{temp2:-2,rainTotal:9,snowWaterTotal:14}}},hour:3};assert.ok(Number.isNaN(f.newSnowInterval({frame:wrong,before:{...wrong,hour:2},hours:1,amount:1})));
 console.log('PASS production forecast selection, one model per family, equal water evidence, open radar interval, snow overrides and true gaps');
+
+
+// Real same-run ICON-D2 Balderschwang (10.10 E, 47.46 N), parent run
+// 2026-12-25 21Z, point-index.json generated 22:02:51.889810Z (tile13-2).
+// The separate 3h native packet generated 23:03:04.343060Z agrees.
+// At +36h the actual precipitation is 3.2 mm and only 1.5 mm is solid,
+// even though both preceding wet hours report WW73. At +39h the actual
+// cumulative precipitation is 5.3 mm and solid SWE 3.4 mm, with hourly
+// WW unavailable. These are native model accumulations, not observations.
+const anchored={model:'ICON-D2',run:'2026-12-25T21:00:00Z',hours:Array.from({length:41},(_,i)=>i),scales:{rainTotal:.1,snowGspTotal:.1,snowConTotal:.1},values:{
+ 33:{rainTotal:0,snowGspTotal:0,snowConTotal:0,temp2:1},34:{rainTotal:.1,ww:51,temp2:.8},
+ 35:{rainTotal:1.3,ww:73,temp2:0},36:{rainTotal:3.2,ww:73,temp2:-.5,snowGspTotal:1.5,snowConTotal:0},
+ 37:{rainTotal:4.8,temp2:-.7},38:{rainTotal:5.2,temp2:-.6},39:{rainTotal:5.3,temp2:-.6,snowGspTotal:3.4,snowConTotal:0}
+}};
+const hourlySnow=api([anchored]);
+const obtain=(h,d=anchored)=>({frame:{d,hour:h},before:{d,hour:h-1},hours:1,amount:d.values[h].rainTotal-d.values[h-1].rainTotal});
+const ratio=h=>Math.max(4,Math.min(16,7-1.2*(anchored.values[h].temp2+anchored.values[h-1].temp2)/2));
+const inferredWater=h=>hourlySnow.newSnowInterval(obtain(h))*10/ratio(h);
+close(inferredWater(34),0); // explicitly liquid drizzle
+close(inferredWater(35)+inferredWater(36),1.5); // not 3.1 mm
+close(inferredWater(37)+inferredWater(38)+inferredWater(39),1.9);
+assert.equal(anchored.values[37].ww,undefined,'never invent a phase code');
+const period=hourlySnow.forecastPeriod([10.10,47.46],Date.parse(anchored.run)+33*HOUR_MS,Date.parse(anchored.run)+2*HOUR_MS,Date.parse(anchored.run)+39*HOUR_MS,anchored);
+close(period.rain,5.3); // SWE repair does not alter total precipitation
+const oldValue=anchored.values[36].snowGspTotal;
+anchored.values[36].snowGspTotal=8;assert.ok(Number.isNaN(hourlySnow.newSnowInterval(obtain(35))),'contradictory SWE anchor cannot fall through to guessed phase');
+anchored.values[36].snowGspTotal=0;close(hourlySnow.newSnowInterval(obtain(35)),0);
+anchored.values[36].snowGspTotal=oldValue;
+const ww35=anchored.values[35].ww,ww36=anchored.values[36].ww;anchored.values[35].ww=61;anchored.values[36].ww=61;
+assert.ok(Number.isNaN(hourlySnow.newSnowInterval(obtain(35))),'all-liquid codes conflict with positive SWE, do not manufacture a snowfall interval');
+anchored.values[35].ww=ww35;anchored.values[36].ww=ww36;
+assert.ok(Number.isNaN(hourlySnow.newSnowInterval({...obtain(35),before:{d:{...anchored},hour:34}})),'never subtract across run objects');
+console.log('PASS actual hourly ICON solid-water anchors; conservation, explicit liquid, unavailable WW, contradictory anchor, unchanged total precipitation');

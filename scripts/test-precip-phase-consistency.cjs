@@ -34,3 +34,41 @@ for(const [name,b,c,expected,snow] of [
  const frame={d,hour:6},r={frame,before:{d,hour:0},hours:6,amount:c[0]-b[0]},n=nw.frameWeather(frame);
  console.log(name,n.condition,nw.newSnowInterval(r));assert.equal(nw.summaryPhase(n),expected);assert(Object.is(nw.newSnowInterval(r),snow));if(expected==='liquid_interval')assert.equal(n.icon,'69_niederschlag_unbestimmt');
 }
+
+ // Day-level phase evidence is the resolved phase of each disjoint card
+ // (one physical precipitation amount), never competing family amounts
+ // concatenated into a synthetic 24h vote.
+ const drizzle={icon:'11_regen_1',condition:'Leichter Nieselregen'},unknown={icon:'69_niederschlag_unbestimmt',condition:'Niederschlag · Art nicht bestimmt'},sleet={icon:'29_schneeregen_2',condition:'Mäßiger Schneeregen'};
+ function futureDay(parts,weather=unknown){
+  return {start:0,rain:parts.reduce((s,p)=>s+p[1],0),weather,periods:parts.map(([weather,rain],i)=>({start:i*6,end:(i+1)*6,weather,rain}))};
+ }
+ for(const [name,parts,expected] of [
+  ['Known temporal rain/snow/drizzle, neutral day vote',[[snow,9],[rain,5],[drizzle,2],[rain,4]],'mixed_interval'],
+  ['Actual unknown phase still dominates',[[snow,1],[unknown,20],[rain,1],[cloud,0]],'unknown'],
+  ['Drizzle/rain liquid subcategories',[[rain,4],[drizzle,4],[cloud,0],[unknown,1]],'rain'],
+  ['Sleet alone is never called temporal rain/snow',[[sleet,3],[sleet,3],[sleet,3],[cloud,0]],'mixed'],
+  ['Dry skies still valid',[[cloud,0],[night,0],[cloud,0],[cloud,0]],'unknown']
+ ]){const day=futureDay(parts),actual=nw.dailySummaryWeather(day,-1);assert.equal(nw.summaryPhase(actual),expected,name);assert(!/nacht|mond/.test(actual.icon),name);if(expected==='mixed_interval')assert.equal(actual.condition,'Regen und Schnee im Tagesverlauf');}
+ // Exact DWD WW code table 4677: 58/59 = drizzle WITH rain, 51 = drizzle.
+ function wwRow(ww,amount,family){
+  const d={model:'ICON-D2',run:'2026-12-25T18:00:00Z',hours:[0,1],vals:{1:{ww,rainrate:amount,cloud:100}}};return {frame:{d,hour:1},hours:1,amount,family};
+ }
+ for(const ww of [58,59])assert.equal(nw.summaryPhase(nw.frameWeather(wwRow(ww,.5,'ICON').frame)),'rain');
+ assert.equal(nw.summaryPhase(nw.frameWeather(wwRow(51,.5,'ICON').frame)),'drizzle');
+ assert.equal(nw.summaryPhase(nw.forecastIcon([wwRow(61,.5,'ICON'),wwRow(51,.5,'other')],.5,1,100)),'rain');
+ assert.equal(nw.summaryPhase(nw.forecastIcon([wwRow(61,.5,'ICON'),wwRow(71,.5,'other')],.5,1,100)),'unknown');
+ assert.equal(nw.summaryPhase(nw.forecastIcon([wwRow(51,.5,'ICON'),wwRow(53,.5,'other')],.5,1,100)),'drizzle');
+ console.log('PASS 5 daily phase regressions and 6 code/family vote controls');
+
+ // Live data replay: IFS 0.1°, run 25 Dec 12 UTC, generated
+ // 25 Dec 23:04:14.077322 UTC, Freilingen [7.84,50.56].
+ // Packed source fields: accumulation mm, SWE mm, ptype, t2m C, cloud %.
+ const raw=[[126,23.2,0,0,2.9,0],[132,23.2,0,1,2.3,100],[138,23.7,.1,1,2,100],[144,26.1,.6,1,2.4,100],[150,27.6,1.5,6,0,28.1],[156,28.3,2.2,6,.8,100]];
+ const ifs={model:'IFS',run:'2026-12-25T12:00:00Z',hours:raw.map(r=>r[0]),scales:{rainTotal:.1,snowWaterTotal:.1},vals:{}};
+ for(const [i,[h,r,s,ptype,temp2,cloud]] of raw.entries())ifs.vals[h]={rainTotal:r,snowWaterTotal:s,ptype,temp2,cloud,rainrate:i?(r-raw[i-1][1])/6:NaN};
+ const nativeIntervals=ifs.hours.slice(1).map(h=>({frame:{d:ifs,hour:h},amount:ifs.vals[h].rainTotal-ifs.vals[h-6].rainTotal,hours:6,start:h-6,end:h}));
+ const ifsPeriods=Array.from({length:4},(_,i)=>{const start=131+i*6,end=start+6;const intervals=nativeIntervals.filter(r=>r.end>start&&r.start<end).map(r=>{const lo=Math.max(r.start,start),hi=Math.min(r.end,end);return {...r,amount:r.amount*(hi-lo)/6,hours:hi-lo,start:lo,end:hi};});const rain=intervals.reduce((s,r)=>s+r.amount,0);return {start,end,intervals,rain,weather:nw.forecastIcon(intervals,rain,6,90)};});
+ const ifsTotal=ifsPeriods.reduce((s,p)=>s+p.rain,0),ifsDay={start:131,rain:ifsTotal,periods:ifsPeriods,weather:nw.forecastIcon(ifsPeriods.flatMap(p=>p.intervals),ifsTotal,24,90)};
+ console.log('Actual IFS Freilingen Dec31 Berlin local day',ifsTotal,ifsPeriods.map(p=>p.weather.condition),nw.dailySummaryWeather(ifsDay,130).condition);
+ assert.equal(nw.summaryPhase(nw.dailySummaryWeather(ifsDay,130)),'mixed_interval');
+ assert(Math.abs(ifsTotal-4.983333333333335)<1e-8);
