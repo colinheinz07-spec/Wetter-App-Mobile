@@ -436,3 +436,58 @@ if(require.main===module){
  assert.equal(ctx.compute(anchored),null,'outside the co-time limit stays unknown');
  console.log('PASS: independently updated scans restore matched observed phase without using later or out-of-window observations.');
 }
+
+ // Sparse RV echoes: a failed coarse match no longer erases all short-lead
+ // phase support. The forecast's own quantitative wet mask stays decisive.
+ {
+  const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
+  const js=fs.readFileSync(process.env.RADAR_APP||'assets/app.js','utf8');
+  const cut=(a,b)=>{const x=js.indexOf(a),y=js.indexOf(b,x);assert.ok(x>=0&&y>x);return js.slice(x,y)};
+  const defs=cut('function phaseCodeFromModel(','const radarTypeNames=')+
+   cut('function radarProfilePhase(','const radarTransportCache=')+
+   cut('const radarTransportCache=','function observationOnlyRadar(')+
+   cut('function radarAdvectedIndex(','let radarMotionState=')+
+   cut('function radarPackedSelection(','function rememberRadarRaster(')+
+   cut('const RADAR_SOURCE_TOLERANCE_MS=','function radarPacketPhase(')+
+   cut('function radarSourceCell(','function pointRadarAt(')+
+   cut('function ownRadarPixel(','function drawOwnRadarSymbols(')+
+   cut('const ownRadarColors=','function ownRadarFresh(')+
+   cut('function liveMaxMinute(','function liveBaseHour(')+cut('function selectLiveNowcast(','const liveGrid=');
+  const g={west:2,south:45,step:.01,nx:4,ny:2,scale:.01,missing:-32768},now=Date.parse('2026-12-25T23:55:00Z'),base=now-300000;
+  const pack=a=>{const b=Buffer.alloc(a.length*2);a.forEach((v,i)=>b.writeInt16LE(v,i*2));return b.toString('base64')};
+  const source={grid:g,time:base,priority:0,source:'DWD RADOLAN',rateFactor:12,amount:pack([10,20,0,-32768,5,10,10,10])};
+  const phase={grid:g,time:new Date(base).toISOString(),classes:Buffer.from([3,7,3,7,5,6,255,2]).toString('base64')};
+  const ctx=vm.createContext({atob,Date:class extends Date{static now(){return now;}},radarPhaseData:phase,ownRadarObservation:()=>({rateSources:[source]}),satelliteFrames:{file:()=>null},withinObservedRadarPhaseHorizon:()=>true,
+    packedCell:(s,i)=>Buffer.from(s,'base64').readInt16LE(i*2),nowcastLayers:new Set(['radar','types','snowfall']),realLiveEnabled:true,liveLayer:'radar',clamp:(v,a,b)=>Math.max(a,Math.min(v,b)),stopPlay:()=>{},scheduleMap:()=>{}});
+  vm.runInContext(defs+';this.api={radarTransportFor,transportedRadarPhase,ownRadarPixel,radarWorkerPaint,ownRadarColors,liveMaxMinute,selectLiveNowcast};',ctx);
+  const {api}=ctx;
+  ctx.radarPhaseMotion=()=>({nx:1,ny:1,w:4,h:2,flow:new Int8Array(2),valid:new Uint8Array(1)});
+  const fc={grid:g,time:now,phaseAnchor:base,key:'rv/5',forecast:true,observationOnly:true,amount:pack([10,10,10,10,10,10,0,-32768])};
+  const t=api.radarTransportFor(fc);assert.ok(t?.stationaryAmount,'co-timed national RY supports first lead');
+  assert.equal(t.stationaryAmount.length,4*Math.ceil(g.nx*g.ny*2/3),'only one original bounded rate packet');
+  const cloned=structuredClone(t);assert.equal(cloned.stationaryAmount,t.stationaryAmount,'worker can clone bounded evidence');
+  const f={...fc,transport:t},expected=[3,7,1,1,1,6,0,null];
+  for(let i=0;i<8;i++){const point=[g.west+i%4*g.step,g.south+Math.floor(i/4)*g.step],pixel=api.ownRadarPixel(f,point);
+   if(expected[i]===null){assert.equal(pixel,null);continue;}
+   assert.equal(pixel.code,expected[i],'point phase '+i);assert.equal(Math.round(pixel.rate*100),i===6?0:120,'rate unchanged '+i);
+   if(expected[i]>1)assert.equal(pixel.estimated,true,'forecast phase marked estimated');
+  }
+  for(const mode of ['radar','types','snowfall']){
+   const p=new Uint32Array(api.radarWorkerPaint(f,mode,api.ownRadarColors,300000));
+   for(let i=0;i<8;i++){let out=(1-Math.floor(i/4))*4+i%4;
+    if(expected[i]===null||expected[i]===0||mode==='snowfall'&&![6,7].includes(expected[i]))assert.equal(p[out],0,mode+' transparent '+i);
+    else{const rgb=parseInt(api.ownRadarColors[expected[i]][mode==='types'?2:1].slice(1),16),want=new Uint32Array(new Uint8Array([rgb>>16,rgb>>8&255,rgb&255,224]).buffer)[0];assert.equal(p[out],want,mode+' phase colour '+i);}
+   }
+  }
+  assert.equal(api.transportedRadarPhase({...f,observationOnly:false},0,0,7),7,'valid model phase never overwritten');
+  assert.equal(api.radarTransportFor({...fc,time:base+15*60000,key:'rv/15'}),null,'later leads not anchored by stationary overlap');
+  source.priority=1;source.source='OPERA';
+  assert.equal(api.radarTransportFor({...fc,key:'rv/opera',phaseAnchor:NaN}),null,'non-national source cannot construct stationary evidence');
+  source.priority=0;source.source='DWD RADOLAN';source.time=base-300000;
+  assert.equal(api.radarTransportFor({...fc,key:'rv/skew'}),null,'noncoincident observations cannot construct stationary evidence');
+  for(const layer of ['radar','types','snowfall']){ctx.liveLayer=layer;ctx.realLiveEnabled=true;assert.equal(api.liveMaxMinute(),120);api.selectLiveNowcast(120);assert.equal(ctx.liveMinute,120);ctx.realLiveEnabled=false;assert.equal(api.liveMaxMinute(),90);api.selectLiveNowcast(120);assert.equal(ctx.liveMinute,90);}
+  assert.match(js,/end\.textContent='\+'\+max\+' Min\. · Prognose'/,'jump label follows actual controls');
+  assert.match(js,/selectLiveNowcast\(liveMaxMinute\(\)\)/,'forward jump supports +120');
+  assert.match(js,/liveMinute>=liveMaxMinute\(\)/,'prefetch continues through +120');
+  console.log('PASS: sparse observed phase and unchanged RV intensity across point/radar/types/snowfall, national/time/bounds, worker clone, no phase beyond +5, and +120 real/+90 demo controls.');
+ }
