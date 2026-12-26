@@ -1,7 +1,7 @@
 'use strict';
 const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
 const src=fs.readFileSync('assets/app.js','utf8');const chunk=(a,b,s=src)=>s.slice(s.indexOf(a),s.indexOf(b,s.indexOf(a)));
-const make=(source)=>{const context=vm.createContext({Number,Math,Date,Map,Set,HOUR_MS:3600000,localDay:t=>new Date(t).toLocaleDateString('en-CA',{timeZone:'Europe/Berlin'}),localTime:t=>new Date(t).toISOString().slice(11,13),frameVal:(f,id)=>{if(!f?.d)return NaN;const r=f.d.rows[f.hour]||{};if(id==='rainrate'){const prev=f.d.hours.filter(h=>h<f.hour).at(-1);return prev===undefined?NaN:(r.rainTotal-f.d.rows[prev].rainTotal)/(f.hour-prev)}return r[id]??NaN},currentWeatherDisplay:w=>w});vm.runInContext((source.includes('function solarAltitudeSin(')?chunk('const dateFormats=','const realPoint=',source)+chunk('const HOUR_MS=','const frameAt=',source):chunk('function localSolarTimes(','const realPoint=',source))+chunk('function isNightAt(','const HOUR_MS=',source)+chunk('function radarProfilePhase(','function radarModelPhase(',source)+chunk('function dailySummaryWeather(','function dayCardRain(',source),context);return vm.runInContext('({frameWeather,forecastIcon,dailySummaryWeather,isNightAt,localSolarTimes})',context);};
+const make=(source)=>{const context=vm.createContext({Number,Math,Date,Map,Set,HOUR_MS:3600000,localDay:t=>new Date(t).toLocaleDateString('en-CA',{timeZone:'Europe/Berlin'}),localTime:t=>new Date(t).toISOString().slice(11,13),frameVal:(f,id)=>{if(!f?.d)return NaN;const r=f.d.rows[f.hour]||{};if(id==='rainrate'){const prev=f.d.hours.filter(h=>h<f.hour).at(-1);return prev===undefined?NaN:(r.rainTotal-f.d.rows[prev].rainTotal)/(f.hour-prev)}return r[id]??NaN},currentWeatherDisplay:w=>w,periodNewSnowBounds:p=>p.newSnowBounds??null});vm.runInContext((source.includes('function solarAltitudeSin(')?chunk('const dateFormats=','const realPoint=',source)+chunk('const HOUR_MS=','const frameAt=',source):chunk('function localSolarTimes(','const realPoint=',source))+chunk('function isNightAt(','const HOUR_MS=',source)+chunk('function radarProfilePhase(','function radarModelPhase(',source)+chunk('function dailySummaryWeather(','function dayCardRain(',source),context);return vm.runInContext('({frameWeather,forecastIcon,dailySummaryWeather,summaryPhase,isNightAt,localSolarTimes})',context);};
 // en-CA date formatting may produce yyyy-mm-dd depending host ICU. Current app
 // uses formatToParts; the test makes the same ISO date independent of locale.
 const ap=make(src); const t=Date.parse('2026-12-24T11:00:00Z'),point=[10.27,47.46];
@@ -107,4 +107,20 @@ const start=Date.parse(date+'T00:00:00+01:00'),periods=[],periodsNew=[];let tota
  assert.equal(fog({temp2:4,dew:3.5,rh2:97,cloud:20,visibility:3}).condition,'Dunst');
  assert.equal(fog({temp2:-2,dew:-2.2,rh2:99,cloud:99,visibility:.5}).condition,'Gefrierender Nebel');
  console.log('PASS exact night-to-day cloud category mapping; evidenced fog/dunst, humidity-only fallback to sky');
+}
+
+// The daily snow amount may promote a meaningful assessed snow-containing
+// phase, but cannot turn simultaneous sleet into a sequential phase switch.
+{
+ const H=3600000, rain={phase:'rain',icon:'13_regen_3',condition:'Mäßiger Regen',intensity:2};
+ const sleet={phase:'mixed',icon:'28_schneeregen_1',condition:'Leichter Schneeregen',intensity:1};
+ const snow={phase:'snow',icon:'21_schnee_2',condition:'Leichter Schneefall',intensity:1};
+ const build=(phase,water=1.5,bounds=[1,1.3])=>({start:0,rain:30+water,newSnowBounds:bounds,periods:[rain,phase,rain,rain].map((weather,i)=>({weather,start:i*6*H,end:(i+1)*6*H,rain:i===1?water:10}))});
+ const actual=ap.dailySummaryWeather(build(sleet),-1);
+ assert.equal(actual.phase,'mixed');assert.equal(ap.summaryPhase(actual),'mixed');
+ assert.equal(actual.condition,'Leichter Schneeregen');assert.equal(actual.icon,'28_schneeregen_1');assert.equal(actual.intensity,1);
+ const drySnow=ap.dailySummaryWeather(build(sleet,1.5,[.9,1.3]),-1);assert.equal(drySnow.phase,'rain');
+ const switchWeather=ap.dailySummaryWeather(build(snow),-1);assert.equal(switchWeather.phase,'mixed_interval');assert.equal(switchWeather.condition,'Regen und Schnee');assert.equal(switchWeather.icon,'29_schneeregen_2');
+ const unknown=ap.dailySummaryWeather(build({icon:'69_niederschlag_unbestimmt',condition:'Phasendaten fehlen',phaseUnavailable:true}),-1);assert.equal(unknown.phase,'rain');
+ console.log('PASS daily snow quantity never independently changes phase, text, artwork or intensity; separate sleet/temporal-switch/unknown evidence');
 }

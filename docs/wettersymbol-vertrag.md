@@ -78,3 +78,24 @@ vorher bereits korrekt bestimmten Wetterzustand; geprüft werden alle sechs
 Himmelsklassen. Hochnebel/Dunst als Prognoseklasse nur bei geeigneter
 Modellsichtweite bzw. tiefer Modellbewölkung; reine Feuchtesignale bleiben
 separates Nebelpotenzial, die bestehende Risiko-/Warnlogik unverändert.
+
+## Zusätzliche Regression: Tages-Schneemenge und Phasenmetadaten
+
+Der nachgelagerte Neuschnee-Override konnte ab 1 cm allein Text und
+Symbol zu „Regen und Schnee“ umstellen, obwohl die Phase weiterhin Regen
+war. Testfall: vier disjunkte Sechsstundenabschnitte mit 10 mm Regen,
+1,5 mm gleichzeitigem Schneeregen, 10 mm Regen, 10 mm Regen; 1–1,3 cm
+Neuschnee. Die Mengen dürfen eine bereits diagnostizierte relevante Phase
+hervorheben, aber keinen zeitlichen Regen-/Schneewechsel belegen. Bei
+ausschließlich gleichzeitigem Schneeregen wird dessen tatsächliches
+Symbol samt Phase und Intensität übernommen. Ein zeitlicher Wechsel
+erfordert disjunkte diagnostizierte Phasen; unbekannte Phasen werden
+nicht durch die Neuschneemenge erfunden. Die vorhandene Symbolbibliothek,
+Mengenberechnung und Warnlogik bleiben unverändert.
+
+Der erneute Vergleich der fünf gepinnten Originalpakete (2.119 Intervalle,
+379 vollständige einzelmodellbezogene 24-Stunden-Fenster, davon 107 mit
+mindestens 1 cm berechenbarem Neuschnee) einschließlich abgeleiteter
+Neuschneespannen ergab keine geänderten Ergebnisse in dieser Stichprobe.
+Der Fehler ist mit synthetischen Kontrollen nachgewiesen, nicht als
+Anomalie eines konkreten veröffentlichten Ortsfalls.

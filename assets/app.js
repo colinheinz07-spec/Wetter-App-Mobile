@@ -3706,7 +3706,14 @@ function dailySummaryWeather(day,now){
     w=toDay(day.weather);
   }
   if(!w?.icon)return {icon:'69_niederschlag_unbestimmt',condition:'Phasendaten fehlen',phaseUnavailable:true,source:'Tagesmengen und Phasenabdeckung erlauben keine belastbare Hauptphase'};
-  if(['rain','drizzle'].includes(summaryPhase(w))&&snowBounds?.[0]>=1&&(amount('snow')>0||mixed>0||amount('mixed')>0))w={...w,icon:'29_schneeregen_2',condition:'Regen und Schnee'};
+  // The snow amount can make an already assessed phase worth displaying,
+  // but cannot establish a temporal phase change or override intensity.
+  if(['rain','drizzle'].includes(summaryPhase(w))&&snowBounds?.[0]>=1&&disjoint){
+   if(mixed>=.1||rain>=.1&&snow>=.1)
+    w=precipitationWeather('mixed_interval',NaN,{tier:Math.max(1,...['rain','drizzle','snow','mixed_interval'].flatMap(k=>[...(phaseMass.get(k)?.icons||[])].map(([,v])=>v.w?.intensity||2)))});
+   else if(amount('mixed')>=.1)
+    w=toDay([...phaseMass.get('mixed').icons.values()].sort((a,b)=>b.amount-a.amount)[0].w);
+  }
   w={...w,source:[w.source,'Phasengrundlage '+(total>0?Math.round(100*resolved/total):0)+'% der Tagesmenge'].filter(Boolean).join(' · ')};
  }else {
   w=[...entries[0][1].icons.values()].sort((a,b)=>b.duration-a.duration)[0].w;
