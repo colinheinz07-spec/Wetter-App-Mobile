@@ -3351,7 +3351,14 @@ function historicalPhaseAt(point,start,end){
    else if(phase===255||phase>=4&&phase<=11)evidence={total,rain:r,drizzle:d,wet,incompatible:flags===1||phase!==255};
   }
  }
- return phase>=2&&phase<=11&&wet>=1&&wet<=12&&peak>0&&rate>0&&rate<=peak?{phase,wet,peak,rate,evidence}:{phase:null,evidence};
+ // Strict uniform phase proves all twelve RY pixels were valid. For an
+ // unknown/mixed phase the v2 evidence separately proves rate completeness;
+ // do not infer dry time from missing pixels or an unknown legacy phase.
+ const validWet=Number.isInteger(wet)&&wet>=1&&wet<=12&&peak>0&&rate>0&&rate<=peak;
+ const uniform=phase>=2&&phase<=11&&validWet;
+ const completeRate=uniform||phase===255&&validWet&&evidence&&evidence.total>=wet&&evidence.total<=wet*(peak/.12)+1e-6;
+ const wetFraction=completeRate?wet/12:null;
+ return uniform?{phase,wet,peak,rate,evidence,wetFraction}:{phase:null,evidence,wetFraction};
 }
 function cachedHistoricalWeatherEvidence(point,start,end){
  let phase=null,opaque=false;try{
@@ -3385,10 +3392,11 @@ function historicalHourWeather(rows,rain,point,start,end){
  const cached=cachedHistoricalWeatherEvidence(point,start,end);
  if(Number.isFinite(rain)&&rain>0){const archived=typeof historicalPhaseAt==='function'?historicalPhaseAt(point,start,end):null,reportedCodes=[...new Set(local.map(r=>r.values.phase).filter(v=>Number.isInteger(v)&&v>=2&&v<=11))],reported=reportedCodes.length===1?reportedCodes[0]:null,observed=archived?archived.phase:cached.phase,phase=reportedCodes.length>1||reported&&observed&&reported!==observed?null:(observed??reported);
   const evidence=archived?.evidence?{...archived.evidence,incompatible:archived.evidence.incompatible||reportedCodes.some(c=>c!==2&&c!==3)}:null;
-  if(!phase)return representativeHistoricalLiquid(evidence)||{icon:'69_niederschlag_unbestimmt',condition:'Phasendaten fehlen',phaseUnavailable:true,source:'Radaranalyse; keine durchgehende historische Phasenbeobachtung',phaseEvidence:evidence};
+  const support=Number.isFinite(archived?.wetFraction)?{wetSupportFraction:archived.wetFraction}:{};
+  if(!phase)return {...(representativeHistoricalLiquid(evidence)||{icon:'69_niederschlag_unbestimmt',condition:'Phasendaten fehlen',phaseUnavailable:true,source:'Radaranalyse; keine durchgehende historische Phasenbeobachtung',phaseEvidence:evidence}),...support};
   const rate=archived?.phase===phase?archived.rate:NaN;
   const intensity=measuredPrecipWeather(phase,rate,isNightAt((start+end)/2,point));
-  return {...intensity,phaseEvidence:evidence,source:reported&&reported===phase?'Lokale Beobachtung + Radaranalyse':archived?'Historische HymecNG-Klassifikation · 12 zeitgleiche RY-Messungen':'Historischer HymecNG-Ausschnitt · zeitgleich mit RY'};
+  return {...intensity,phaseEvidence:evidence,...support,source:reported&&reported===phase?'Lokale Beobachtung + Radaranalyse':archived?'Historische HymecNG-Klassifikation · 12 zeitgleiche RY-Messungen':'Historischer HymecNG-Ausschnitt · zeitgleich mit RY'};
  }
  if(rain===0){const fog=local.find(r=>r.values.fog===1&&(!Number.isFinite(r.values.visibility)||r.values.visibility<=1000));if(fog)return {icon:fog.values.fogRime===1?'66_gefrierender_nebel':'43_nebel',condition:fog.values.fogRime===1?'Gefrierender Nebel':'Nebel',source:'Örtliche Nebelmeldung'};if(cached.opaque&&cloud<30)return {icon:null,condition:'Bewölkung im Satellitenbild · örtlicher Bedeckungsgrad unklar',source:'Historischer Meteosat-CTH-Ausschnitt'};return {...cloudWeather(cloud,isNightAt((start+end)/2,point)),source:'Historische Bewölkungsanalyse'};}
  return {icon:null,condition:'Wetter nicht vollständig erfasst',source:'Historische Analyse unvollständig'};
@@ -4350,7 +4358,13 @@ function weatherSymbolEvidence(product,point,now){
   if(p.periods?.length){p.periods.forEach(collect);return;}
   if(p.localHours?.length){p.localHours.forEach(collect);return;}
   const cloud=Number.isFinite(p.cloud)?p.cloud:NaN,fog=p.weather?.icon&&!p.weather.fogRisk?/nebel|dunst/.test(p.weather.icon):null;
-  if(p.segments?.length){for(const r of p.segments)rows.push({start:r.start,end:r.end,amount:r.amount,cloud:Number.isFinite(r.cloud)?r.cloud:cloud,fog,weight:1});return;}
+  if(p.segments?.length){for(const r of p.segments){
+   // RW supplies the water total, not the within-hour wet duration. A complete
+   // co-located hourly summary of 12 RY scans may refine only the graphic time
+   // support; it must never change the RW amount or precipitation phase.
+   const fraction=p.historical&&r.source==='DWD RADOLAN RW'&&r.start===p.start&&r.end===p.end&&r.amount>0?p.weather?.wetSupportFraction:NaN;
+   rows.push({start:r.start,end:r.end,amount:r.amount,cloud:Number.isFinite(r.cloud)?r.cloud:cloud,fog,weight:1,wetFraction:Number.isFinite(fraction)&&fraction>0&&fraction<=1?fraction:NaN});
+  }return;}
   if(p.intervals?.length){for(const r of p.intervals)rows.push({start:r.start,end:r.end,amount:r.amount,cloud:Number.isFinite(frameVal(r.frame,'cloud'))?frameVal(r.frame,'cloud'):cloud,fog,weight:finiteGraphicWeight(r.weight)});return;}
   rows.push({start:p.start,end:p.end,amount:p.rain,cloud,fog,weight:1});
  };
@@ -4363,7 +4377,7 @@ function weatherSymbolEvidence(product,point,now){
   const cw=active.filter(r=>Number.isFinite(r.cloud)&&r.cloud>=0&&r.cloud<=100),rw=active.filter(r=>Number.isFinite(r.amount)&&r.amount>=0);
   const sum=arr=>arr.reduce((s,r)=>s+r.weight,0),allWeight=sum(active),rainWeight=sum(rw),cloudWeight=sum(cw),fw=active.filter(r=>typeof r.fog==='boolean');
   if(fw.length&&Math.abs(sum(fw)-allWeight)<1e-8){fogCover+=len;fogTime+=len*sum(fw.filter(r=>r.fog))/allWeight;}
-  if(rainWeight>0&&Math.abs(rainWeight-allWeight)<1e-8){cover+=len;wet+=len*sum(rw.filter(r=>r.amount>0))/rainWeight;}
+  if(rainWeight>0&&Math.abs(rainWeight-allWeight)<1e-8){cover+=len;wet+=len*rw.reduce((n,r)=>n+(r.amount>0?r.weight*(Number.isFinite(r.wetFraction)?r.wetFraction:1):0),0)/rainWeight;}
   if(cloudWeight>0&&Math.abs(cloudWeight-allWeight)<1e-8){const c=cw.reduce((s,r)=>s+r.cloud*r.weight,0)/cloudWeight;cloudCover+=len;cloudSum+=c*len;
    // This is a cloud-cover proxy, not an observed sunshine-duration value.
    // Only existing below-85% cloud category supplies meaningful openings.
@@ -4755,8 +4769,35 @@ function periodWindDirection(p){
  const deg=(Math.atan2(x,y)*180/Math.PI+360)%360;
  return plainWindDirection(deg,p.wind,true);
 }
+// The water amount is independent of the duration support. A wet RW hour
+// cannot establish 60 wet minutes; use the complete RY scan count, if it
+// exists. For RY/RV and model segments the threshold is a rate, not a sum.
+function localHourWetHours(h){
+ if(!Number.isFinite(h?.rain)||h.rain<0||!Number.isFinite(h.start)||!Number.isFinite(h.end)||h.end<=h.start||!h.segments?.length)return NaN;
+ let cursor=h.start,wet=0;
+ for(const r of h.segments){
+  if(r.start!==cursor||!Number.isFinite(r.end)||r.end<=r.start||r.end>h.end||!Number.isFinite(r.amount)||r.amount<0)return NaN;
+  const hours=(r.end-r.start)/HOUR_MS;cursor=r.end;
+  if(r.amount===0)continue;
+  if(r.source==='DWD RADOLAN RW'){
+   const fraction=h.historical&&r.start===h.start&&r.end===h.end?h.weather?.wetSupportFraction:NaN;
+   if(!Number.isFinite(fraction)||fraction<=0||fraction>1)return NaN;
+   wet+=hours*fraction;
+  }else if(['DWD RADOLAN RY','DWD RV','Modell'].includes(r.source)){
+   if(r.amount/hours>=.1)wet+=hours;
+  }else return NaN;
+ }
+ return cursor===h.end?wet:NaN;
+}
 function periodWetHours(p){
- if(p.hasHistory){if(!p.localHours?.length||!p.localHours.every(h=>Number.isFinite(h.rain)))return NaN;return p.localHours.reduce((sum,h)=>sum+(h.rain>=.1?1:0),0);}
+ if(!Number.isFinite(p.rain)||p.rain<0)return NaN;
+ if(p.rain===0&&p.elapsedSection&&p.closedRadarWaterComplete)return 0;
+ if(p.localHours?.length){
+  let cursor=p.start,wet=0;
+  for(const h of p.localHours){if(h.start!==cursor||h.end>p.end)return NaN;const hours=localHourWetHours(h);if(!Number.isFinite(hours))return NaN;wet+=hours;cursor=h.end;}
+  return cursor===p.end?wet:NaN;
+ }
+ if(p.hasHistory||p.elapsedSection)return NaN;
  if(p.members?.length){
   const vals=p.members.map(periodWetHours);
   if(!vals.every(Number.isFinite))return NaN;
@@ -4769,6 +4810,7 @@ function periodWetHours(p){
     !intervals.every(r=>Number.isFinite(r.amount)&&r.hours===1&&!r.estimated))return NaN;
  return intervals.filter(r=>r.amount>=.1).length;
 }
+function wetDurationText(hours){const minutes=Math.round(hours*60),h=Math.floor(minutes/60),m=minutes%60;return [h?h+' h':'',m?m+' Min.':''].filter(Boolean).join(' ')||'0 Min.';}
 function periodPrecipChance(p,point,now){
  const unavailable=(short,note)=>({short,label:'Niederschlagswahrscheinlichkeit',value:'—',note});
  // A forecast for a completed or already started interval is not evidence of
@@ -4837,11 +4879,11 @@ function periodRainDetailAmount(p){
 function periodDetailHTML(p,j,chance,details,levels={},now=Date.now()){
  const humidity=Number.isFinite(p.rh2)?p.rh2:periodDetailMean(p,frameHumidity),dew=Number.isFinite(p.dew)?p.dew:periodDetailMean(p,f=>frameVal(f,'dew'));
  const comfort=modelComfort(periodDisplay(p,'mean'),p.wind,humidity),wet=periodWetHours(p),snowWater=periodSnowfallWater(p);
- const wetText=Number.isFinite(wet)?(p.blended?'≈ ':'')+localFormat(wet,1)+' h von '+p.duration+' h':Number.isFinite(p.rain)?'Nicht stündlich aufgelöst':'—';
+ const wetText=Number.isFinite(wet)?(wet>0?'≈ ':'')+(wet>0?wetDurationText(wet):'0 h')+' von '+p.duration+' h':Number.isFinite(p.rain)?'Zeitlicher Verlauf nicht ausreichend aufgelöst':'—';
  const temperature=representativeSectionTemperature(p,j,now);
  const items=[['Temperatur · '+sectionTemperatureLabels[j],temperature?temperatureText(temperature.value)+' °C · '+temperature.source:'—'],['Niederschlagsart',p.rain===0?'Kein Niederschlag':p.weather?.condition||'—'],['Phasengrundlage',liveEscape(p.weather?.source||'Keine belastbare Phasengrundlage')],[chance.label,chance.value],['Niederschlagsdauer (≥ 0,1 mm/h)',wetText],['Neuschnee ('+p.duration+' h)',snowfallRangeText(p)],['Niederschlagsmenge (Wasseräquivalent)',periodRainDetailAmount(p)],['Gefühlt (Näherung)',Number.isFinite(comfort.value)?temperatureText(comfort.value)+' °C':'Kein gültiger Index'],['Wind (Mittel)',localFormat(p.wind,0)+' km/h'],['Windrichtung (Mittel)',periodWindDirection(p)],['Böen (max.)',localFormat(p.gust,0)+' km/h'+(p.gustWindowUnverified?' · Meldeintervall teils nicht belegt':'')],...warningDetailItems(levels),['Relative Feuchte (Mittel)',localFormat(humidity,0)+' %'],['Taupunkt (Mittel)',temperatureText(dew)+' °C'],['Luftdruck NN (Mittel)',localFormat(p.slp,0)+' hPa'],['Bewölkung (Mittel)',localFormat(p.cloud,0)+' %']];
  if(snowWater>0)items.splice(7,0,['Schneefall (Wasseräquivalent)',forecastAmountText(snowWater)]);
- return '<section class="period-detail-panel" id="period-details"><div class="period-detail-heading"><h3>'+forecastPeriodNames[j]+' – '+(representativeWeatherDisplay(p.weather)?.condition||'Wetterdetails')+'</h3><button type="button" data-close-period aria-label="Zeitabschnitt schließen">×</button></div><p class="small muted period-detail-time">'+localIntervalLabel(p.start,p.end)+' Uhr · Ortszeit</p>'+(sectionTimeCopy(p,now)?'<p class="small muted">'+sectionTimeCopy(p,now)+'</p>':'')+'<div class="hour-detail period-detail-grid">'+details(items)+'</div><p class="small muted">'+(chance.note||'Maximale Intervallwahrscheinlichkeit, nicht die Wahrscheinlichkeit für den gesamten Zeitabschnitt.')+' Mengenklassen beruhen auf ungerundeten Werten. Wenn die mögliche Neuschneemenge mehrere Klassen umfasst, wird sie als unsicher gekennzeichnet. — = keine passenden Daten.</p><p class="small muted">'+liveEscape('Allgemeine Zeitabschnittsdaten: '+(p.model||'Kein Modell verfügbar')+(p.radarUsed?' · RV-Niederschlag':''))+'</p><p class="small muted forecast-origin">'+liveEscape('Temperaturdaten: '+periodTemperatureOrigin(p))+'</p></section>';
+ return '<section class="period-detail-panel" id="period-details"><div class="period-detail-heading"><h3>'+forecastPeriodNames[j]+' – '+(representativeWeatherDisplay(p.weather)?.condition||'Wetterdetails')+'</h3><button type="button" data-close-period aria-label="Zeitabschnitt schließen">×</button></div><p class="small muted period-detail-time">'+localIntervalLabel(p.start,p.end)+' Uhr · Ortszeit</p>'+(sectionTimeCopy(p,now)?'<p class="small muted">'+sectionTimeCopy(p,now)+'</p>':'')+'<div class="hour-detail period-detail-grid">'+details(items)+'</div><p class="small muted">'+(chance.note||'Maximale Intervallwahrscheinlichkeit, nicht die Wahrscheinlichkeit für den gesamten Zeitabschnitt.')+' Niederschlagsdauer aus Radar- und Modellintervallen, kein minutengenauer Ereignisbeginn. Mengenklassen beruhen auf ungerundeten Werten. Wenn die mögliche Neuschneemenge mehrere Klassen umfasst, wird sie als unsicher gekennzeichnet. — = keine passenden Daten.</p><p class="small muted">'+liveEscape('Allgemeine Zeitabschnittsdaten: '+(p.model||'Kein Modell verfügbar')+(p.radarUsed?' · RV-Niederschlag':''))+'</p><p class="small muted forecast-origin">'+liveEscape('Temperaturdaten: '+periodTemperatureOrigin(p))+'</p></section>';
 }
 function actualAmount(v){return !Number.isFinite(v)?'—':v>0&&v<.5?'Unter 1 l/m²':localFormat(v)+' l/m²'}
 function balanceTemperatureValue(sample){

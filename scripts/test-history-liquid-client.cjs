@@ -57,3 +57,38 @@ vm.runInContext(src.slice(src.indexOf('function dominantSectionWeather('),src.in
  fakeNow+=6*60000;assert.equal(readUpgrade().condition,'Leichter Regen');assert.equal(checks,2);
  console.log('PASS actual phase replay: 83/13/33 cmm original RY, 82% liquid across 2.4mm RW afternoon, no mass replacement, conflict/unknown/legacy controls');
 })().catch(e=>{console.error(e);process.exitCode=1;});
+
+// Original immutable archive: f0927ff29dc091c4a1adb81c54cd2a29de004398,
+// four actual completed hours 26 Dec 2026 01/02/07/09 UTC. RW water from
+// the existing independently pinned observed-history fixture (18:00 UTC).
+(async()=>{
+ const path=require('node:path'),obs=require('../assets/observations.js');
+ const radar=JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(__dirname,'fixtures/radar-history-dry-snow-20261226.json.gz'))));
+ const files=['1798246800-5-1','1798250400-5-1','1798268400-5-2','1798275600-5-2'];
+ const exactNow=1798309860000;class RealDate extends Date{static now(){return exactNow;}}
+ const fixtureByUrl=new Map(),fixtureDocs=[];
+ for(const name of files){const buf=fs.readFileSync(path.join(__dirname,'fixtures/wet-duration-20261226',name+'.json.gz')),d=JSON.parse(zlib.gunzipSync(buf)),[t,x,y]=name.split('-');assert.equal(d.end,+t);fixtureByUrl.set('/'+t+'/'+x+'-'+y+'.json.gz',buf);fixtureDocs.push(d);}
+ let wake;const box=vm.createContext({Date:RealDate,Math,Number,Map,Set,HOUR_MS:H,atob,TextDecoder,Uint8Array,Response,Blob,DecompressionStream,AbortSignal,refreshPointUI:()=>wake?.(),packedCell:(s,i)=>Buffer.from(s,'base64').readInt16LE(i*2),fetch:async url=>{const key=[...fixtureByUrl.keys()].find(k=>url.endsWith(k));assert.ok(key);return new Response(fixtureByUrl.get(key));},isNightAt:()=>false,cloudWeather:()=>({icon:'06_bedeckt',condition:'Bedeckt'}),satelliteFrames:{cachedWithin:()=>[]},astronomicalSymbolDaylight:()=>0,observedSunshineForProduct:()=>null,frameVal:()=>NaN});
+ const part=(a,b)=>src.slice(src.indexOf(a),src.indexOf(b,src.indexOf(a)));
+ vm.runInContext(part('function diagnoseLiquidPhase(','// Some hourly ICON packets')+part('const historicalPhasePackets=','function localPrecipitationHour(')+part('function weatherSymbolEvidence(','function currentWeatherSymbolEvidence(')+part('function localHourWetHours(','function periodPrecipChance('),box);
+ let positive=0,unknown=0,dryControl=0,oneScan=0;
+ for(const d of fixtureDocs){const g=d.grid,w=Buffer.from(d.wet,'base64'),p=Buffer.from(d.phase,'base64'),e=zlib.gunzipSync(Buffer.from(d.phaseEvidence,'base64')),start=d.start*1000,end=d.end*1000,raw=radar.intervals.find(r=>r.product==='RW'&&r.end===d.end);assert.ok(raw);
+  const ready=new Promise(r=>wake=r);box.historicalPhaseAt([g.west+.5,g.south+.5],start,end);await ready;
+  for(let i=0;i<w.length;i++){
+   if(!(w[i]>0&&w[i]<12&&(p[i]>=2&&p[i]<=11||[0,1].includes(e[6*w.length+i])&&e.readUInt16LE(i*2)<65535)))continue;
+   const point=[g.west+(i%g.nx)*g.step,g.south+Math.floor(i/g.nx)*g.step],rainAmount=obs.cellAmount(radar,raw,point);
+   if(rainAmount===0){dryControl++;continue;}if(!(rainAmount>0))continue;
+   const weather=box.historicalHourWeather([],rainAmount,point,start,end),h={start,end,historical:true,rain:rainAmount,weather,cloud:100,segments:[{start,end,amount:rainAmount,source:'DWD RADOLAN RW'}]},period={start,end,rain:rainAmount,hasHistory:true,localHours:[h]};
+   assert.equal(weather.wetSupportFraction,w[i]/12);assert.ok(Math.abs(box.periodWetHours(period)-w[i]/12)<1e-9);assert.ok(Math.abs(box.weatherSymbolEvidence(h,point,exactNow).eventFraction-w[i]/12)<1e-9);assert.equal(box.weatherSymbolEvidence(h,point,exactNow).amount,rainAmount,'RW water is unchanged');
+   if(p[i]===255)unknown++;if(w[i]===1)oneScan++;positive++;
+  }
+ }
+ assert.equal(positive,524);assert.equal(unknown,26);assert.ok(dryControl>0&&oneScan>0);
+ const start=exactNow,end=start+H,segments=Array.from({length:12},(_,i)=>({start:start+i*300000,end:start+(i+1)*300000,amount:i===0?.01:0,source:'DWD RADOLAN RY'})),h={start,end,rain:.01,historical:true,segments};
+ assert.ok(Math.abs(box.localHourWetHours(h)-1/12)<1e-9,'0.01 mm / 5 min = 0.12 mm/h, not a dry hour');assert.equal(box.wetDurationText(1/12),'5 Min.');assert.equal(box.wetDurationText(13/12),'1 h 5 Min.');
+ assert.ok(Math.abs(box.localHourWetHours({...h,historical:false,segments:segments.map(r=>({...r,source:'DWD RV'}))})-1/12)<1e-9);
+ assert.ok(Number.isNaN(box.localHourWetHours({...h,segments:segments.slice(1)})),'no duration over missing scan');
+ assert.ok(Number.isNaN(box.localHourWetHours({...h,rain:.2,segments:[{start,end,amount:.2,source:'DWD RADOLAN RW'}]})),'RW positive amount alone is not 60 wet minutes');
+ assert.equal(box.periodWetHours({start,end,rain:0,elapsedSection:true,closedRadarWaterComplete:true}),0);
+ console.log('PASS actual '+positive+' wet RW cells / 4 complete RY hours, '+unknown+' phase-unknown but complete rate cells, '+oneScan+' one-scan wet cases; amount conserved, incomplete and dry controls');
+})().catch(e=>{console.error(e);process.exitCode=1;});
