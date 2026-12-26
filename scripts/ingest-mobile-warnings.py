@@ -274,6 +274,7 @@ def prepare_events(model,ends):
 # Native hourly event analysis, independent from the 3-hour transport blocks.
 # 254 is an explicit "no hourly refinement" sentinel, not a weather state.
 SNOW_PROVENANCE=('snowBasis','snowBasisHours','snowBasisOrog','snowBasisSource')
+SNOW_TIMING_PROVENANCE=('snowBasisEnd','snowEventStart','snowEventEnd')
 RAIN_PROVENANCE=('durationrainBasisEnd','durationrainEventStart','durationrainEventEnd','durationrainEventAmount','durationrainSource')
 DURATION_AMBIGUITY='durationrainAmbiguous'
 SHORT_BASIS_FIELDS=('shortRainBasis','shortRainMeta')
@@ -292,29 +293,47 @@ HOURLY_KINDS=('frost','snow','rain','durationrain','wind','freezing','ice')
 def hourly_liquid(fields,end):
     return liquid_amount(fields,end,3600)
 
-def native_event_totals(amounts):
+def native_event_totals(amounts, with_bounds=False):
     # Forward/backward continuous wet run; a dry or missing hour breaks it.
-    totals=[];lengths=[];total=np.zeros(N,np.float32);length=np.zeros(N,np.uint16)
+    # A full source event is certified only when both adjacent hours are
+    # actually finite and dry. A missing hour or forecast edge is not a
+    # meteorological end. Basis timing itself remains exact for the known run.
+    totals=[];lengths=[];start_closed=[];total=np.zeros(N,np.float32);length=np.zeros(N,np.uint16)
+    closed=np.zeros(N,bool);prev=np.full(N,np.nan,np.float32)
     for a in amounts:
         wet=np.isfinite(a)&(a>=.1)
+        if with_bounds:
+            closed=np.where(wet,np.where(length>0,closed,np.isfinite(prev)&(prev>=0)&(prev<.1)),False)
+            start_closed.append(closed)
+            prev=a
         total=np.where(wet,total+a,0);length=np.where(wet,length+1,0).astype(np.uint16)
         totals.append(total);lengths.append(length)
     out=[None]*len(amounts);total=np.zeros(N,np.float32);length=np.zeros(N,np.uint16)
+    closed=np.zeros(N,bool);nxt=np.full(N,np.nan,np.float32)
     for i in range(len(amounts)-1,-1,-1):
         a=amounts[i];wet=np.isfinite(a)&(a>=.1)
+        if with_bounds:
+            closed=np.where(wet,np.where(length>0,closed,np.isfinite(nxt)&(nxt>=0)&(nxt<.1)),False)
+            nxt=a
         total=np.where(wet,total+a,0);length=np.where(wet,length+1,0).astype(np.uint16)
         out[i]=(np.where(wet,totals[i]+total-a,np.nan),np.where(wet,lengths[i]+length-1,0))
+        if with_bounds:
+            complete=wet&closed&start_closed[i]
+            end=length.astype(np.int16)-1
+            start=-lengths[i].astype(np.int16)
+            out[i]+=tuple(np.where(mask,v,np.nan).astype(np.float16) for mask,v in ((wet,end),(complete,start),(complete,end)))
     return out
 
-def hourly_precip_levels(amounts,orogs,snow=False,with_basis=False,provenance=False,with_snow_basis=False,with_short_basis=False,short_only=False,short_uncertain=None,clear_only=False):
-    events=native_event_totals(amounts)
+def hourly_precip_levels(amounts,orogs,snow=False,with_basis=False,provenance=False,with_snow_basis=False,with_short_basis=False,short_only=False,short_uncertain=None,clear_only=False,with_snow_timing=False):
+    events=native_event_totals(amounts,with_bounds=snow and with_snow_basis and with_snow_timing)
     long_windows=durationrain_windows(amounts,[i*3600 for i in range(len(amounts))],1,provenance=provenance) if not snow and not short_only else []
     out=[];long=[];snow_basis=[];short_basis=[]
-    for i,(a,h,(total,duration)) in enumerate(zip(amounts,orogs,events)):
+    for i,(a,h,event) in enumerate(zip(amounts,orogs,events)):
+        total,duration=event[:2]
         wet=np.isfinite(a)&(a>=.1)
         if snow:
             level=snow_reference(total,duration,h)
-            if with_snow_basis:snow_basis.append((total.copy(),duration.astype(np.float32),h.copy()))
+            if with_snow_basis:snow_basis.append((total.copy(),duration.astype(np.float32),h.copy(),*event[2:]))
             out.append(np.where(wet,np.maximum(1,np.where(level==255,0,level)),np.where(np.isfinite(a),0,255)).astype(np.uint8))
         else:
             level=reference_level(a,1,SHORT_RAIN)
@@ -340,8 +359,11 @@ def hourly_precip_levels(amounts,orogs,snow=False,with_basis=False,provenance=Fa
             for j in range(i-width+1,i+1):
                 hit=complete&(amounts[j]>=.1)&(peak<255)&(out[j]<255)
                 if snow and with_snow_basis:
-                    stronger=hit&(peak>out[j]);old_a,old_h,old_o=snow_basis[j]
-                    snow_basis[j]=(np.where(stronger,total,old_a),np.where(stronger,width,old_h),np.where(stronger,orogs[i],old_o))
+                    stronger=hit&(peak>out[j]);old_a,old_h,old_o,*timing=snow_basis[j]
+                    if timing:
+                        old_end,event_start,event_end=timing
+                        timing=(np.where(stronger,i-j,old_end).astype(np.float16),event_start,event_end)
+                    snow_basis[j]=(np.where(stronger,total,old_a),np.where(stronger,width,old_h),np.where(stronger,orogs[i],old_o),*timing)
                 if not snow and with_short_basis:
                     stronger=hit&(peak>out[j]);old_a,old_h,old_e,old_phase=short_basis[j]
                     short_basis[j]=(np.where(stronger,total,old_a),np.where(stronger,width,old_h),np.where(stronger,i-j,old_e),np.where(stronger,bad>0,old_phase))
@@ -356,7 +378,7 @@ def prepare_hourly(model,ends):
     terrain=field_value(f,ends[0],'orog')
     orogs=[terrain]*len(times)
     snow=[hourly_snow(f,t) for t in times];native=[native_rain_inputs(f,t) for t in times];short_rain=[v[0] for v in native];rain=[duration_rain_amount(f,t,short_rain[i],3600) for i,t in enumerate(times)]
-    sl,_,sl_basis=hourly_precip_levels(snow,orogs,True,with_snow_basis=True)
+    sl,_,sl_basis=hourly_precip_levels(snow,orogs,True,with_snow_basis=True,with_snow_timing=True)
     ambiguity=[v[1] for v in native]
     dl_basis=durationrain_windows(rain,times,1,provenance=True,uncertain=ambiguity);dl=[row[0] for row in dl_basis]
     rl,_,_,rl_basis=hourly_precip_levels(short_rain,orogs,with_short_basis=True,short_only=True,short_uncertain=ambiguity)
@@ -453,7 +475,7 @@ def hourly_block(models,hourly,end,codes,pack):
             # Don't erase a coarser warning when all hourly models disagree
             # with it completely. Preserve coarse interval, not invented timing.
             values=np.full(N,np.nan,np.float32);lo=np.full(N,np.inf,np.float32);hi=np.full(N,-np.inf,np.float32)
-            extra=[np.full(N,np.nan,np.float32) for _ in SNOW_PROVENANCE] if k=='snow' else [];used={}
+            extra=[np.full(N,np.nan,np.float32) for _ in (*SNOW_PROVENANCE,*SNOW_TIMING_PROVENANCE)] if k=='snow' else [];used={}
             rain_extra=[np.full(N,np.nan,np.float32) for _ in (*RAIN_PROVENANCE,DURATION_AMBIGUITY)] if k=='durationrain' else []
             surface=[np.full(N,np.nan,np.float32) for _ in range(4)] if k in ('ice','freezing') else [];selected=np.zeros(N,bool)
             sb=[np.full(N,np.nan,np.float32) for _ in SHORT_BASIS_FIELDS] if k=='rain' else []
@@ -500,10 +522,10 @@ def hourly_block(models,hourly,end,codes,pack):
                     taken=used.get(family,np.zeros(N,bool));contributor=ok&(a!=255)&~taken;used[family]=taken|(ok&(a!=255))
                     basis=hourly_by_model[id(m)][times[j]].get('snowBasis')
                     if basis is not None:
-                        sa,sh,so=basis;lev=snow_reference(sa,sh,so)
+                        sa,sh,so,*timing=basis;lev=snow_reference(sa,sh,so)
                         qualified=match&contributor&(chosen%10>0)&(lev>=chosen%10)&(lev<255)&~np.isfinite(extra[0])
                         # Coordinates may exceed 3276 m; store metres at 1 m resolution.
-                        for dest,src in zip(extra,(sa,sh,so/10,next(i for i,mm in enumerate(models) if mm is m))):dest[qualified]=np.broadcast_to(src,(N,))[qualified]
+                        for dest,src in zip(extra,(sa,sh,so/10,next(i for i,mm in enumerate(models) if mm is m),*timing)):dest[qualified]=np.broadcast_to(src,(N,))[qualified]
                     lo=np.where(match,np.minimum(lo,v),lo);hi=np.where(match,np.maximum(hi,v),hi)
                     match=match&local_snow_metric(v,1,snow_terrain[id(m)],chosen)
                 values=np.where(match&~np.isfinite(values),v,values)
@@ -534,7 +556,7 @@ def hourly_block(models,hourly,end,codes,pack):
         if k in ('ice','freezing'):
             for row,extra in zip(result[k],ice_extra):row.update({key:num(np.where(refined,x,np.nan)) for key,x in zip(('iceGround','icePrecip','icePrecipHours','freezingUpper'),extra) if key!='freezingUpper' or (refined&np.isfinite(x)).any()})
         if k=='snow':
-            for row,extra in zip(result[k],snow_extra):row.update({key:num(np.where(refined,x,np.nan)) for key,x in zip(SNOW_PROVENANCE,extra)})
+            for row,extra in zip(result[k],snow_extra):row.update({key:num(np.where(refined,x,np.nan)) for key,x in zip((*SNOW_PROVENANCE,*SNOW_TIMING_PROVENANCE),extra) if key not in SNOW_TIMING_PROVENANCE or (refined&np.isfinite(x)).any()})
         if k=='rain':
             for row,extra in zip(result[k],short_extra):row.update({key:num(np.where(refined,x,np.nan)) for key,x in zip(SHORT_BASIS_FIELDS,extra)})
         if k=='durationrain':
@@ -1378,6 +1400,17 @@ DETAIL_PACKET_LIMIT=10*1024*1024
 def write_warning_payload(p,d,limit,mode):
     payload=json.dumps(d,separators=(',',':')).encode()
     initial=len(payload);dropped=False
+    if len(payload)>limit:
+        # New snow timing is optional, never displace the existing quantities.
+        removed=False
+        for period in d['periods']:
+            for row in period.get('hourly',{}).get('snow',[]):
+                for key in SNOW_TIMING_PROVENANCE:
+                    if key in row:row.pop(key);removed=True
+        if removed:
+            dropped=True
+            print('Snow timing provenance omitted for packet size',p,len(payload),flush=True)
+            payload=json.dumps(d,separators=(',',':')).encode()
     if len(payload)>limit:
         # Drop only the new optional freezing bounds first, not already
         # published exact warning bases, if a detail tile is oversized.
