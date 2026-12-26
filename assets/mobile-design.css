@@ -414,3 +414,10 @@ a{color:var(--accent2)}
 @media(max-width:500px){
  .day-open>.hour-detail{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+
+/* Keep the separately labeled station readout visible on narrow/fullscreen maps. */
+.map-sample.station-cell-selected{flex-wrap:wrap;align-items:flex-start}
+.map-sample.station-cell-selected>b{white-space:normal;overflow-wrap:anywhere;min-width:0}
+.map-sample.station-cell-selected>.station-cell-reading{flex:1 1 100%;min-width:0;white-space:normal;overflow-wrap:anywhere}
+.map-fullscreen .map-sample.station-cell-selected{height:auto;max-height:min(28vh,145px);overflow-y:auto;overflow-x:hidden}
+.map-fullscreen .map-sample.station-cell-selected>.station-cell-reading{flex:1 1 100%;overflow:visible;text-overflow:clip;white-space:normal}
