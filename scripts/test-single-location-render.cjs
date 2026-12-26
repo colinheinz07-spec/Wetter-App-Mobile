@@ -7,7 +7,7 @@ const context=vm.createContext({
  clamp:n=>n, window:{scrollTo(){}}, document:{querySelectorAll:()=>[]}
 });
 const run=code=>vm.runInContext(code,context);
-run(read('function setPage(', '\n')+read('function selectWeatherPlace(', 'function cancelPlaceLookup')+`
+run(read('const europeanZones=','const localTime=')+read('function setPage(', '\n')+read('function selectWeatherPlace(', 'function cancelPlaceLookup')+`
 const stopPlay=()=>calls.push('stop');const renderQuickPlaces=()=>calls.push('quick');const renderPreferenceControls=()=>calls.push('prefs');
 const renderWeather=()=>calls.push('render:'+location.name);const closeDialog=()=>calls.push('close');const rememberWeatherPlace=(l,g)=>calls.push('remember:'+l.name+':'+g);
 `);
