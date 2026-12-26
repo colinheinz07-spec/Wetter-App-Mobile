@@ -35,6 +35,8 @@ const cases=[
     await page.waitForFunction(({main,note})=>document.querySelector('.hero .condition')?.textContent===main&&(!note||document.querySelector('.hero .weather-evidence')?.textContent===note),{main:hero,note:evidence},{timeout:20000});
     assert.equal(await page.locator('.hero .condition').innerText(),hero);
     if(evidence)assert.equal(await page.locator('.hero .weather-evidence').innerText(),evidence);
+    if(hero==='Gefrierender Nebel'){assert.equal(await page.locator('.hero .weather-symbol').getAttribute('data-asset'),'freezingfog');assert.equal(await page.locator('.hero .wx-ice-warning').count(),1);await page.locator('.hero').screenshot({path:'ui-symbols-observed-freezingfog.png'});}
+    if(hero==='Dichter Nebel'){assert.equal(await page.locator('.hero .weather-symbol').getAttribute('data-asset'),'densefog');await page.locator('.hero').screenshot({path:'ui-symbols-observed-densefog.png'});}
     assert.match(await page.locator('.hour[data-hour="0"]').innerText(),new RegExp(hero));
     const group=page.locator('details.parameter-group').filter({hasText:'Wolken, Nebel & Sicht'});
     await group.locator('summary').click();

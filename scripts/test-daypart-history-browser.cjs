@@ -58,4 +58,5 @@ function radar(){const g={west:9,south:52,step:5,nx:2,ny:2,scale:.01,missing:-32
  assert.doesNotMatch(await page.locator('#period-details').innerText(),/Vergangener Abschnitt/);
  await page.locator('#period-details [data-close-period]').click();
  assert.deepEqual(errors,[]);await context.close();console.log('PASS '+engine+': actual app day temperatures/precipitation, model change and reload, Hamburg/Berlin location isolation, local midnight reset');
+ if(engine!=='chromium')await require('./test-dynamic-weather-browser.cjs').run(browser,engine);
  }finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1});

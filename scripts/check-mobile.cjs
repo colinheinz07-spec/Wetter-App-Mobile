@@ -68,32 +68,33 @@ const {render,keys}=globalThis.WeatherIcons;
 assert.equal(keys.length,69,'Weather symbol catalogue must retain all variants');
 assert.ok(html.indexOf('assets/weather-icons.js')<html.indexOf('assets/app.js'),'Load icon renderer before app');
 const occurrences=(svg,cls)=>svg.split('class="'+cls+'"').length-1;
+assert.equal(globalThis.WeatherIcons.assetKeys.length,56,'Approved package assets');
 for(const key of keys){
  const svg=render(key);
+ if(key==='69_niederschlag_unbestimmt'){assert.equal(svg,'','Technical phase-data status has no invented weather glyph');continue;}
  assert.ok(svg.startsWith('<svg class="weather-symbol"')&&svg.endsWith('</svg>')&&svg.includes('aria-label='),'Invalid weather glyph '+key);
- for(const variable of svg.matchAll(/var\((--wx-[\w-]+)\)/g))assert.ok(css.includes(variable[1]+':'),'Missing palette colour '+variable[1]);
+ assert.match(svg,/viewBox="0 0 160 145"/);
+ assert.doesNotMatch(svg,/<text[^>]*>\s*\?\s*<\/text>/);
 }
 for(let tier=1;tier<=5;tier++){
- const rain=render((10+tier)+'_regen_'+tier),snow=render((19+tier)+'_schnee_'+tier);
+ const rain=render('14_regen_4','','',0,0,{phase:'rain',intensity:tier}),snow=render('23_schnee_4','','',0,0,{phase:'snow',intensity:tier});
  assert.equal(occurrences(rain,'wx-drop'),tier);assert.equal(occurrences(rain,'wx-flake'),0);
  assert.equal(occurrences(snow,'wx-flake'),tier);assert.equal(occurrences(snow,'wx-drop'),0);
+ assert.match(rain,new RegExp('data-asset="rain_'+tier+'"'));assert.match(snow,new RegExp('data-asset="snow_'+tier+'"'));
 }
-const loneFlake=render('20_schnee_1').match(/<g class="wx-flake"[^>]*><path d="([^"]+)"[^>]*\/><path d="([^"]+)"/);
-assert.ok(loneFlake,'Snow crystal must have separate arms and forks');
-assert.equal((loneFlake[1].match(/M/g)||[]).length,6,'Snow crystal must have six arms');
-assert.equal((loneFlake[2].match(/M/g)||[]).length,12,'Snow crystal must have twelve branches');
-const endpoints=[...loneFlake[1].matchAll(/L([\d.]+) ([\d.]+)/g)].map(m=>Number(m[2]));
-assert.ok(Math.max(...endpoints)-Math.min(...endpoints)>=34,'Single flake must be legible in compact tiles');
-for(let tier=1;tier<=3;tier++){
- const mixed=render((27+tier)+'_schneeregen_'+tier);
+const loneFlake=render('20_schnee_1');assert.equal(occurrences(loneFlake,'wx-flake'),1);for(const angle of [0,60,120])assert.match(loneFlake,new RegExp('rotate\\('+angle+'\\)'),'Six armed crystal retains three mirrored axes');
+for(let tier=1;tier<=4;tier++){
+ const mixed=render('30_schneeregen_3','','',0,0,{phase:'mixed',intensity:tier});
  assert.equal(occurrences(mixed,'wx-drop'),tier);assert.equal(occurrences(mixed,'wx-flake'),tier);
 }
 const freezingRain=render('33_gefrierender_regen');
-assert.equal(occurrences(freezingRain,'wx-drop'),2);
+assert.equal(occurrences(freezingRain,'wx-drop'),3);
 assert.equal(occurrences(freezingRain,'wx-ice-warning'),1);
 assert.equal(occurrences(freezingRain,'wx-ice-line'),0);
-assert.match(freezingRain,/class="wx-ice-warning"><path[^>]+fill="#ffffff" stroke="#d51f32"/);
-assert.match(freezingRain,/stroke="#111111"/);
+assert.match(freezingRain,/polygon points="13,0 26,22.51666 0,22.51666" fill="white" stroke="#d52229"/);
+assert.match(freezingRain,/stroke="#151515"/);
+assert.match(render('66_gefrierender_nebel'),/wx-ice-warning/);
+assert.match(render('33_gefrierender_regen','','',0,0,{phase:'freezing_drizzle'}),/data-asset="freezingdrizzle"/);
 for(const key of ['01_sonnig','14_regen_4','28_schneeregen_1','33_gefrierender_regen','36_starkes_gewitter']){
  assert.equal(occurrences(render(key),'wx-windsock'),0,key);
  for(let level=1;level<=5;level++){
@@ -112,7 +113,7 @@ for(let level=0;level<=5;level++){
  assert.equal(occurrences(ice,'wx-ice-warning'),1);
  assert.equal(occurrences(ice,'wx-storm-warning'),0,'No duplicated triangle when ice and storm coincide');
  assert.equal(occurrences(ice,'wx-windsock-flag'),1);
- assert.equal(occurrences(ice,'wx-drop'),2);
+ assert.equal(occurrences(ice,'wx-drop'),3);
 }
 const iconFn=source.slice(source.indexOf('function warningSymbolLevels('),source.indexOf('async function fetchStationData('));
 const {summaryWeatherIcon:summary,warningSymbolLevels:levels,warningDetailItems:warningDetails}=require('node:vm').runInNewContext(iconFn+'\n({summaryWeatherIcon,warningSymbolLevels,warningDetailItems})',{weather:render,Math,Number});
@@ -130,7 +131,7 @@ assert.match(summary(null,80,{wind:2}),/wx-windsock-flag/);
 assert.match(summary(null,NaN,{storm:3}),/wx-storm-warning/);
 assert.equal(summary(null,NaN,{}),'');
 assert.equal(JSON.stringify(warningDetails({wind:1,storm:3})),JSON.stringify([['Windwarnung','Level 1'],['Gewitterwarnung','Level 3']]));
-assert.equal(freezingRain.split('fill="var(--wx-rain-4)"').length-1,2,'Freezing rain must retain blue raindrops');
+assert.equal(freezingRain.split('fill="#4eaaf0"').length-1,3,'Freezing rain must retain blue raindrops');
 assert.equal(occurrences(render('14_regen_4'),'wx-ice-warning'),0);
 assert.ok(render('57_gewitter_schneeregen').includes('wx-bolt'));
 assert.ok(render('67_schneegewitter_sturm').includes('wx-windsock'));
@@ -161,3 +162,8 @@ assert.match(balanceRender({}),/Tiefster verfügbarer Ortswert<b>Keine Daten/);
 assert.doesNotMatch(html,/Wetterwerte weiterhin Demo/);
 for(const model of ['icon-d2','icon-eu']) assert.ok(source.includes('https://opendata.dwd.de/weather/nwp/v1/m/'+model+'/'));
 console.log('PASS: daily balance distinguishes measured and estimated extrema, missing data and actual source links');
+
+require('./test-dynamic-weather-symbols.cjs');
+
+require('./test-storm-symbol-evidence.cjs');
+require('./test-symbol-sunshine-evidence.cjs');

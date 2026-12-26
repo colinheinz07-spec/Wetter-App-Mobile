@@ -1,154 +1,130 @@
-// Shared, resolution-independent weather artwork. Forecast keys and symbol counts
-// are intentionally unchanged; only the presentation is defined here.
+// WetterNah approved SVG package 1.0-reference; original code IDs unchanged.
 (function(root){
- 'use strict';
- // key, accessible name, cloud grade, celestial body, drops, flakes, rain grade,
- // lightning, windsock, fog paths, freezing rain
- const recipes=[
-  ["01_sonnig","Sonnig",0,"sun",0,0,0,false,false,"",false],
-  ["02_heiter","Heiter",1,"sun",0,0,0,false,false,"",false],
-  ["03_leicht_bewoelkt","Leicht bewölkt",2,"sun",0,0,0,false,false,"",false],
-  ["04_wolkig","Wolkig",2,"",0,0,0,false,false,"",false],
-  ["05_stark_bewoelkt","Stark bewölkt",4,"",0,0,0,false,false,"",false],
-  ["06_bedeckt","Bedeckt",5,"",0,0,0,false,false,"",false],
-  ["07_klare_nacht","Klare Nacht",0,"moon",0,0,0,false,false,"",false],
-  ["08_nachts_leicht_bewoelkt","Leicht bewölkt (Nacht)",1,"moon",0,0,0,false,false,"",false],
-  ["09_nachts_wolkig","Wolkig (Nacht)",3,"moon",0,0,0,false,false,"",false],
-  ["10_nachts_bedeckt","Bedeckt (Nacht)",5,"",0,0,0,false,false,"",false],
-  ["11_regen_1","Einzelne Tropfen",1,"",1,0,1,false,false,"",false],
-  ["12_regen_2","Leichter Regen",2,"",2,0,2,false,false,"",false],
-  ["13_regen_3","Mäßiger Regen",3,"",3,0,3,false,false,"",false],
-  ["14_regen_4","Starker Regen",4,"",4,0,4,false,false,"",false],
-  ["15_regen_5","Ergiebiger Regen",5,"",5,0,5,false,false,"",false],
-  ["16_schauer_1","Leichter Schauer",1,"sun",2,0,1,false,false,"",false],
-  ["17_schauer_2","Mäßiger Schauer",3,"sun",3,0,3,false,false,"",false],
-  ["18_schauer_3","Kräftiger Schauer",4,"sun",4,0,4,false,false,"",false],
-  ["19_schauer_nacht","Regenschauer (Nacht)",3,"moon",2,0,3,false,false,"",false],
-  ["20_schnee_1","Einzelne Flocken",1,"",0,1,0,false,false,"",false],
-  ["21_schnee_2","Leichter Schneefall",2,"",0,2,0,false,false,"",false],
-  ["22_schnee_3","Mäßiger Schneefall",3,"",0,3,0,false,false,"",false],
-  ["23_schnee_4","Starker Schneefall",4,"",0,4,0,false,false,"",false],
-  ["24_schnee_5","Ergiebiger Schneefall",5,"",0,5,0,false,false,"",false],
-  ["25_schneeschauer_1","Leichter Schneeschauer",1,"sun",0,2,0,false,false,"",false],
-  ["26_schneeschauer_2","Kräftiger Schneeschauer",4,"sun",0,3,0,false,false,"",false],
-  ["27_schneeschauer_nacht","Schneeschauer (Nacht)",3,"moon",0,2,0,false,false,"",false],
-  ["28_schneeregen_1","Leichter Schneeregen",2,"",1,1,2,false,false,"",false],
-  ["29_schneeregen_2","Mäßiger Schneeregen",3,"",2,2,3,false,false,"",false],
-  ["30_schneeregen_3","Starker Schneeregen",5,"",3,3,4,false,false,"",false],
-  ["31_graupel","Graupel / Eiskörner",3,"",0,0,0,false,false,"",false],
-  ["32_hagel","Hagel",4,"",0,0,0,false,false,"",false],
-  ["69_niederschlag_unbestimmt","Phasendaten fehlen",3,"",0,0,0,false,false,"",false],
-  ["33_gefrierender_regen","Gefrierender Regen",4,"",2,0,4,false,false,"",true],
-  ["34_nur_gewitter","Gewitter",3,"",0,0,0,true,false,"",false],
-  ["35_gewitterregen","Gewitter mit Regen",4,"",2,0,4,true,false,"",false],
-  ["36_starkes_gewitter","Starkes Gewitter",5,"",4,0,5,true,false,"",false],
-  ["37_sturm_symbol","Sturm-Zusatzsymbol",0,"",0,0,0,false,true,"",false],
-  ["38_regen_sturm","Regen + Sturm",4,"",3,0,4,false,true,"",false],
-  ["39_schnee_sturm","Schnee + Sturm",5,"",0,3,0,false,true,"",false],
-  ["40_gewitter_sturm","Gewitter + Sturm",5,"",2,0,5,true,true,"",false],
-  ["41_dunst","Dunst",1,"",0,0,0,false,false,"M26 74 H74",false],
-  ["42_leichter_nebel","Leichter Nebel",2,"",0,0,0,false,false,"M23 68 H67 M32 80 H80",false],
-  ["43_nebel","Nebel",3,"",0,0,0,false,false,"M20 65 H80 M27 75 H76 M31 85 H85",false],
-  ["44_dichter_nebel","Dichter Nebel",4,"",0,0,0,false,false,"M18 63 H82 M24 71 H76 M20 79 H80 M29 87 H87",false],
-  ["45_sonne_nebel","Sonne + Nebel",1,"sun",0,0,0,false,false,"M23 68 H67 M32 80 H80",false],
-  ["46_mond_nebel","Mond + Nebel",2,"moon",0,0,0,false,false,"M23 68 H67 M32 80 H80",false],
-  ["47_hochnebel","Hochnebel",4,"",0,0,0,false,false,"M21 70 H80 M29 81 H72",false],
-  ["48_nebel_regen","Nebel + Regen",3,"",2,0,3,false,false,"M17 62 H81 M27 71 H73",false],
-  ["49_nebel_schnee","Nebel + Schnee",3,"",0,2,0,false,false,"M17 62 H81 M27 71 H73",false],
-  ["50_schneegewitter","Schneegewitter",4,"",0,2,0,true,false,"",false],
-  ["51_schneegewitter_kraeftig","Kräftiges Schneegewitter",5,"",0,4,0,true,false,"",false],
-  ["52_schneegewitter_nacht","Schneegewitter (Nacht)",4,"moon",0,2,0,true,false,"",false],
-  ["53_schneegewitter_schauer","Schneegewitter-Schauer",3,"sun",0,2,0,true,false,"",false],
-  ["54_gewitterregenschauer_tag","Gewitterschauer (Tag)",3,"sun",2,0,3,true,false,"",false],
-  ["55_gewitterregenschauer_nacht","Gewitterschauer (Nacht)",4,"moon",2,0,4,true,false,"",false],
-  ["56_gewitter_nacht","Gewitter (Nacht)",4,"moon",0,0,0,true,false,"",false],
-  ["57_gewitter_schneeregen","Gewitter mit Schneeregen",4,"",1,1,3,true,false,"",false],
-  ["58_schneeregenschauer_tag","Schneeregenschauer (Tag)",2,"sun",1,1,2,false,false,"",false],
-  ["59_schneeregenschauer_nacht","Schneeregenschauer (Nacht)",3,"moon",2,2,3,false,false,"",false],
-  ["60_nebel_aufloesend","Auflösender Nebel",1,"sun",0,0,0,false,false,"M26 74 H74",false],
-  ["61_sonne_dichter_nebel","Sonne mit dichtem Nebel",3,"sun",0,0,0,false,false,"M18 63 H82 M24 71 H76 M20 79 H80 M29 87 H87",false],
-  ["62_nebel_niesel","Nebel mit Nieselregen",3,"",1,0,2,false,false,"M24 65 H78 M33 75 H70",false],
-  ["63_nebel_schnee_nacht","Nebel und Schnee (Nacht)",3,"moon",0,2,0,false,false,"M17 62 H81 M27 71 H73",false],
-  ["64_schneefall_nacht","Schneefall (Nacht)",3,"moon",0,2,0,false,false,"",false],
-  ["65_regen_nacht","Regen (Nacht)",3,"moon",2,0,3,false,false,"",false],
-  ["66_gefrierender_nebel","Gefrierender Nebel",3,"",0,1,0,false,false,"M20 65 H80 M27 75 H76 M31 85 H85",false],
-  ["67_schneegewitter_sturm","Schneegewitter + Sturm",5,"",0,2,0,true,true,"",false],
-  ["68_schneeregen_sturm","Schneeregen + Sturm",4,"",2,2,3,false,true,"",false]
- ];
- const escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
- const cloud=(grade,centered,compact=1)=>`<path class="wx-cloud" fill="var(--wx-cloud-${grade})" stroke="var(--wx-cloud-edge)" stroke-width="2.8" stroke-linejoin="round" transform="translate(0 ${centered?14:compact<1?24:0}) scale(${compact})" d="M22 53C11 53 6 46 6 38C6 28 14 22 24 22C29 11 39 7 49 9C62 10 69 19 71 26C83 23 94 31 94 40C94 48 87 53 78 53Z"/>`;
- function sun(small){
-  const x=small?72:50,y=small?26:50,r=small?13:24,reach=small?23:40;
-  return `<g fill="var(--wx-sun)" stroke="var(--wx-sun-edge)" stroke-width="2.2" stroke-linecap="round"><circle cx="${x}" cy="${y}" r="${r}"/><path fill="none" stroke="var(--wx-sun-ray)" stroke-width="${small?3.6:5}" d="${Array.from({length:8},(_,i)=>{const a=i*Math.PI/4;return 'M'+(x+(r+5)*Math.cos(a)).toFixed(1)+' '+(y+(r+5)*Math.sin(a)).toFixed(1)+'L'+(x+reach*Math.cos(a)).toFixed(1)+' '+(y+reach*Math.sin(a)).toFixed(1)}).join(' ')}"/></g>`;
+// Candidate port of WetterNah_Symbolpaket.zip renderer.py. Existing codes
+// remain the integration keys; approved asset IDs are presentation only.
+'use strict';
+const registry=Object.freeze({"clear":{"label":"Wolkenlos","kind":"clear","level":1,"warning":false},"fair":{"label":"Heiter","kind":"cloud","level":1,"warning":false},"partly":{"label":"Leicht bewölkt","kind":"cloud","level":1,"warning":false},"cloudy":{"label":"Wolkig","kind":"cloud","level":1,"warning":false},"mostly":{"label":"Stark bewölkt","kind":"cloud","level":1,"warning":false},"overcast":{"label":"Bedeckt","kind":"cloud","level":1,"warning":false},"rain_1":{"label":"Leichter Regen","kind":"rain","level":1,"warning":false},"rain_2":{"label":"Mäßiger Regen","kind":"rain","level":2,"warning":false},"rain_3":{"label":"Kräftiger Regen","kind":"rain","level":3,"warning":false},"rain_4":{"label":"Starker Regen","kind":"rain","level":4,"warning":false},"rain_5":{"label":"Ergiebiger Regen","kind":"rain","level":5,"warning":false},"drizzle_1":{"label":"Leichter Nieselregen","kind":"drizzle","level":1,"warning":false},"drizzle_2":{"label":"Mäßiger Nieselregen","kind":"drizzle","level":2,"warning":false},"drizzle_3":{"label":"Starker Nieselregen","kind":"drizzle","level":3,"warning":false},"snow_1":{"label":"Leichter Schneefall","kind":"snow","level":1,"warning":false},"snow_2":{"label":"Mäßiger Schneefall","kind":"snow","level":2,"warning":false},"snow_3":{"label":"Kräftiger Schneefall","kind":"snow","level":3,"warning":false},"snow_4":{"label":"Starker Schneefall","kind":"snow","level":4,"warning":false},"snow_5":{"label":"Sehr starker Schneefall","kind":"snow","level":5,"warning":false},"sleet_1":{"label":"Leichter Schneeregen","kind":"sleet","level":1,"warning":false},"sleet_2":{"label":"Mäßiger Schneeregen","kind":"sleet","level":2,"warning":false},"sleet_3":{"label":"Kräftiger Schneeregen","kind":"sleet","level":3,"warning":false},"sleet_4":{"label":"Starker Schneeregen","kind":"sleet","level":4,"warning":false},"rainshower_1":{"label":"Leichte Regenschauer","kind":"rain","level":1,"warning":false},"rainshower_2":{"label":"Mäßige Regenschauer","kind":"rain","level":2,"warning":false},"rainshower_3":{"label":"Kräftige Regenschauer","kind":"rain","level":3,"warning":false},"rainshower_4":{"label":"Starke Regenschauer","kind":"rain","level":4,"warning":false},"snowshower_1":{"label":"Leichte Schneeschauer","kind":"snow","level":1,"warning":false},"snowshower_2":{"label":"Mäßige Schneeschauer","kind":"snow","level":2,"warning":false},"snowshower_3":{"label":"Kräftige Schneeschauer","kind":"snow","level":3,"warning":false},"snowshower_4":{"label":"Starke Schneeschauer","kind":"snow","level":4,"warning":false},"sleetshower_1":{"label":"Leichte Schneeregenschauer","kind":"sleet","level":1,"warning":false},"sleetshower_2":{"label":"Mäßige Schneeregenschauer","kind":"sleet","level":2,"warning":false},"sleetshower_3":{"label":"Kräftige Schneeregenschauer","kind":"sleet","level":3,"warning":false},"sleetshower_4":{"label":"Starke Schneeregenschauer","kind":"sleet","level":4,"warning":false},"thunder_1":{"label":"Gewitter","kind":"thunder","level":1,"warning":false},"thunder_2":{"label":"Kräftige Gewitter","kind":"thunder","level":2,"warning":false},"thunder_3":{"label":"Schwere Gewitter","kind":"thunder","level":3,"warning":true},"thunder_4":{"label":"Sehr schwere Gewitter","kind":"thunder","level":4,"warning":true},"thunder_5":{"label":"Extreme Gewitter","kind":"thunder","level":5,"warning":true},"thundershower_1":{"label":"Gewitterschauer","kind":"thunder","level":1,"warning":false},"thundershower_2":{"label":"Kräftige Gewitterschauer","kind":"thunder","level":2,"warning":false},"thundershower_3":{"label":"Schwere Gewitterschauer","kind":"thunder","level":3,"warning":true},"thundershower_4":{"label":"Sehr schwere Gewitterschauer","kind":"thunder","level":4,"warning":true},"thundershower_5":{"label":"Extreme Gewitterschauer","kind":"thunder","level":5,"warning":true},"haze":{"label":"Dunst","kind":"haze","level":1,"warning":false},"fair_haze":{"label":"Heiter und dunstig","kind":"haze","level":1,"warning":false},"cloudy_haze":{"label":"Wolkig und dunstig","kind":"haze","level":1,"warning":false},"fog":{"label":"Nebel","kind":"fog","level":1,"warning":false},"densefog":{"label":"Dichter Nebel","kind":"fog","level":2,"warning":false},"sunfog":{"label":"Sonne und Nebel","kind":"fog","level":1,"warning":false},"cloudfog":{"label":"Wolkig mit Nebel","kind":"highfog","level":1,"warning":false},"highfog":{"label":"Hochnebel","kind":"highfog","level":2,"warning":false},"freezingfog":{"label":"Gefrierender Nebel","kind":"freezingfog","level":2,"warning":true},"freezingrain":{"label":"Gefrierender Regen","kind":"freezingrain","level":3,"warning":true},"freezingdrizzle":{"label":"Gefrierender Nieselregen","kind":"freezingdrizzle","level":2,"warning":true}});
+const clamp=(x,lo=0,hi=1)=>Math.max(lo,Math.min(hi,x));
+const finite=Number.isFinite;
+const config=Object.freeze({minCloud:.48,maxCloud:1.05,clearD:37,coveredD:24,smallSun:1,largeSun:.72,amountDisplayRate:3});
+// Meteorological phase/rate/level are input, never inferred from shape size.
+function layout({sky='none',cloud=NaN,eventFraction=NaN,amount=NaN,hours=NaN,clearFraction=NaN,kind='cloud',cloudGrade=NaN}={}){
+ const opens=(sky==='day'||sky==='night')&&!(finite(cloud)&&cloud>=98)&&!(finite(clearFraction)&&clearFraction<=0);
+ const extent=finite(eventFraction)?clamp(eventFraction):NaN;
+ const amountWeight=finite(amount)&&amount>=0&&finite(hours)&&hours>0?clamp(1-Math.exp(-amount/(hours*config.amountDisplayRate))):NaN;
+ const evidence=[extent,amountWeight].filter(finite);
+ let dominance=kind==='cloud'?clamp(finite(cloud)?cloud/100:finite(cloudGrade)?cloudGrade:.5):finite(extent)&&finite(amountWeight)?Math.max(extent,.30*extent+.70*amountWeight):Math.max(0,...evidence);
+ if(kind!=='cloud'&&finite(clearFraction))dominance=Math.max(dominance,(1-clamp(clearFraction))*.8);
+ if(kind!=='cloud'&&!evidence.length)dominance=finite(cloud)?clamp(cloud/100):.5;
+ if(!opens)dominance=1;
+ const size=config.minCloud+(config.maxCloud-config.minCloud)*dominance;
+ const d=config.clearD+(config.coveredD-config.clearD)*dominance;
+ return {body:opens?sky:'none',scale:size,x:opens?99-d/Math.SQRT2:80,y:opens?43+d/Math.SQRT2:60,sunScale:config.smallSun+(config.largeSun-config.smallSun)*dominance,dominance};
+}
+const cloudPath='M-39 25 C-65 25 -64 -10 -40 -12 C-35 -37 2 -38 12 -15 C40 -27 65 25 37 25Z';
+const escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num=x=>Math.round(x*100)/100;
+function celestial(body,pure,scale){
+ if(body==='none')return '';
+ let content;if(body==='day')content='<circle r="28" fill="#ffce4d" stroke="#e9ad30" stroke-width="1"/>'+Array.from({length:8},(_,i)=>i*45).filter(a=>pure||![180,225].includes(a)).map(a=>`<path class="wx-sun-ray" data-angle="${a}" d="M0 -34 V-41" transform="rotate(${a})" stroke="#f4b936" stroke-width="3.5" stroke-linecap="round"/>`).join('');
+ else content='<path d="M0 -31 A32 32 0 1 0 28 20 A30 30 0 0 1 0 -31Z" fill="#f8dfa0" stroke="#d7b972" stroke-width="1"/><path d="M29 -26 V-14 M23 -20 H35" stroke="#a9bfdc" stroke-width="2.5"/>';
+ return `<g class="wx-${body==='day'?'sun':'moon'}" transform="translate(${pure?'80 65':'99 43'}) scale(${pure?1:num(scale)})">${content}</g>`;
+}
+function triangle(x,y,kind){return `<g class="wx-${kind}-warning" transform="translate(${num(x)} ${num(y)})"><polygon points="13,0 26,22.51666 0,22.51666" fill="white" stroke="#d52229" stroke-width="3" stroke-linejoin="round"/><path d="M13 7 V13" stroke="#151515" stroke-width="2.6" stroke-linecap="round"/><circle cx="13" cy="17.5" r="1.4" fill="#151515"/></g>`;}
+const positions=n=>({1:[0],2:[-22,22],3:[-26,0,26],4:[-36,-12,12,36],5:[-40,-20,0,20,40]})[n]||[];
+function drop(x,y,drizzle=false,scale=1){return `<g transform="translate(${num(x)} ${num(y)}) scale(${scale})">${drizzle?'<circle class="wx-drizzle" cy="-4" r="3" fill="#4eaaf0" stroke="#2376ad" stroke-width=".7"/><circle cy="6" r="3" fill="#4eaaf0" stroke="#2376ad" stroke-width=".7"/>':'<path class="wx-drop" d="M0 -8 Q-11 5 0 10 Q11 5 0 -8Z" fill="#4eaaf0" stroke="#2376ad" stroke-width=".7"/>'}</g>`;}
+function flake(x,y,scale=1){return `<g class="wx-flake" transform="translate(${num(x)} ${num(y)}) scale(${scale})">${[0,60,120].map(a=>`<path d="M0 -10 V10 M-4 -6 L0 -3 L4 -6 M-4 6 L0 3 L4 6" transform="rotate(${a})" stroke="#4d86ad" stroke-width="3.6" fill="none"/><path d="M0 -10 V10 M-4 -6 L0 -3 L4 -6 M-4 6 L0 3 L4 6" transform="rotate(${a})" stroke="#8acbfa" stroke-width="1.8" fill="none"/>`).join('')}</g>`;}
+function precip(kind,level,thunder=false){
+ if(!['rain','drizzle','snow','sleet','freezingrain','freezingdrizzle'].includes(kind))return '';
+ const count=clamp(Math.round(level),1,5),xs=positions(count),row=thunder?32:43;
+ if(kind==='sleet'){
+  const n=Math.min(4,count);
+  // In a single thundercloud the central bolt owns x=-22..18; keep
+  // drops left and flakes right even at tier 4 and within the viewBox.
+  if(thunder)return Array.from({length:n},(_,i)=>drop(-39,30+i*13,false,.65)+flake(39,30+i*13,.65)).join('');
+  const pts=n===1?[[0,43]]:Array.from({length:n},(_,i)=>[i%2===0?-10:10,37+Math.floor(i/2)*20]);
+  return pts.map(([x,y])=>drop(x-25,y,false,n>=3?.78:1)).join('')+pts.map(([x,y])=>flake(x+25,y,n>=3?.75:1)).join('');
  }
- const moon=small=>`<path fill="var(--wx-moon)" stroke="var(--wx-sun-edge)" stroke-width="${small?1.6:2.7}" transform="translate(${small?'58 4':'23 20'}) scale(${small?1.35:2.5})" d="M24 17A13 13 0 1 1 12 3A11 11 0 0 0 24 17Z"/>`;
- // A closed, upright teardrop and a six-armed crystal use separate silhouettes
- // as well as distinct rain-blue and ice-blue tones. No whole-image filters.
- function drop(x,y,r,grade){
-  const d=`M${x} ${y-r} C${x-r*.48} ${y-r*.24} ${x-r*.7} ${y+r*.1} ${x-r*.7} ${y+r*.38} A${r*.7} ${r*.7} 0 0 0 ${x+r*.7} ${y+r*.38} C${x+r*.7} ${y+r*.1} ${x+r*.48} ${y-r*.24} ${x} ${y-r} Z`;
-  return `<path class="wx-drop" fill="var(--wx-rain-${grade})" d="${d}"/>`;
+ // A lightning stroke stays within the SAME cloud; rain is balanced around
+ // it and is governed by supplied precip intensity, not storm L level.
+ if(thunder)return xs.map((_,i)=>[i%2===0?-39:39,32+Math.floor(i/2)*17]).map(([x,y])=>kind==='snow'?flake(x,y,.76):drop(x,y,kind.includes('drizzle'),.78)).join('');
+ return xs.map(x=>kind==='snow'?flake(x,row):drop(x,row,kind.includes('drizzle'))).join('');
+}
+function windsock(level,standalone=false){return `<g class="wx-windsock" data-wind-level="${level}" transform="${standalone?'translate(52 25) scale(2.2)':'translate(128 10) scale(.8)'}"><path d="M4 8V34" stroke="#62778c" stroke-width="2.6" stroke-linecap="round"/><path class="wx-windsock-flag" d="M5 9L25 14L20 23L5 18Z" fill="${level===1?'#ffffff':'#d51f32'}" stroke="${level===1?'#536579':'#8c1523'}" stroke-width="1.6"/></g>`;}
+function compose(assetId,input={},label='',tooltip=''){
+ const a=registry[assetId];if(!a)return '';
+ const kind=a.kind,storm=kind==='thunder',fog=['haze','fog','highfog','freezingfog'].includes(kind),pure=kind==='clear';
+ const sky=pure?(input.sky==='night'?'night':'day'):(assetId==='overcast'?'none':input.sky||'none');
+ const forced=assetId==='overcast'?{...input,cloud:100}:input;
+ const p=layout({...forced,kind,sky,cloudGrade:({fair:.2,partly:.45,cloudy:.65,mostly:.9})[assetId]});
+ const warning=a.warning||storm&&Number.isInteger(input.stormLevel)&&input.stormLevel>=3;
+ const weatherCloud=!pure&&!['fog','haze','freezingfog'].includes(kind);
+ let body=celestial(pure?sky:p.body,pure,p.sunScale);
+ if(weatherCloud){
+  const color=storm?(a.level>=5?'#3d4c65':a.level>=3?'#596b85':'#8191a8'):assetId==='overcast'?'#8998ac':assetId==='mostly'?'#94a4b8':'#a8b7c9';
+  body+=`<g class="wx-cloud-group" transform="translate(${num(p.x)} ${num(p.y)}) scale(${num(p.scale)})"><path class="wx-cloud" d="${cloudPath}" fill="${color}" stroke="#cbd8e7" stroke-width="1.2"/>`;
+  if(storm)body+='<path class="wx-bolt" d="M-5 12 L-22 40 H-6 L-15 65 L18 33 H2 L10 12Z" fill="#ffce3d" stroke="#d29d2d" stroke-width=".8"/>';
+  body+=precip(storm?input.precipKind:kind,storm?input.precipTier:a.level,storm)+'</g>';
  }
- function snow(x,y,r,grade){
-  // Six open arms with outward-facing forks, readable at small phone sizes.
-  const n=v=>v.toFixed(2),axes=[],branches=[];
-  for(let i=0;i<6;i++){
-   const a=i*Math.PI/3-Math.PI/2,u=Math.cos(a),v=Math.sin(a),p=-v,q=u;
-   axes.push(`M${n(x)} ${n(y)}L${n(x+u*r)} ${n(y+v*r)}`);
-   for(const sign of [-1,1])branches.push(`M${n(x+u*r*.48)} ${n(y+v*r*.48)}L${n(x+u*r*.75+sign*p*r*.30)} ${n(y+v*r*.75+sign*q*r*.30)}`);
-  }
-  const stroke=r>=14?2.8:r>=10?2.3:1.8;
-  return `<g class="wx-flake" stroke="var(--wx-snow-${grade})" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="${axes.join(' ')}" stroke-width="${stroke}"/><path d="${branches.join(' ')}" stroke-width="${stroke*.85}"/></g>`;
- }
- const bolt=x=>`<path class="wx-bolt" fill="var(--wx-bolt)" stroke="var(--wx-sun-edge)" stroke-width="2.1" stroke-linejoin="round" transform="translate(${x-50} 0)" d="M48 56H65L54 71H66L37 94L46 76H34Z"/>`;
- const windsock=(standalone,level=2,high=false)=>`<g class="wx-windsock" data-wind-level="${level}" transform="${standalone?'translate(18 12) scale(2.2)':high?'translate(71 5) scale(1.1)':'translate(71 25) scale(1.1)'}"><path d="M4 8V34" stroke="var(--wx-fog)" stroke-width="2.6" stroke-linecap="round"/><path class="wx-windsock-flag" d="M5 9L25 14L20 23L5 18Z" fill="${level===1?'#ffffff':'#d51f32'}" stroke="${level===1?'#536579':'#8c1523'}" stroke-width="1.6"/></g>`;
- const warningTriangle=kind=>`<g class="wx-${kind}-warning"><path d="M79 58L97 91H61Z" fill="#ffffff" stroke="#d51f32" stroke-width="4" stroke-linejoin="round"/><path d="M79 69V79" stroke="#111111" stroke-width="4" stroke-linecap="round"/><circle cx="79" cy="85.5" r="2.2" fill="#111111"/></g>`;
- function layout(n,left,right,y,twoRows){
-  const row=(count,cy)=>Array.from({length:count},(_,i)=>[left+(right-left)*(i+.5)/count,cy]);
-  return twoRows?row(Math.ceil(n/2),65).concat(row(Math.floor(n/2),85)):row(n,y);
- }
- function artwork([key,label,grade,body,rain,flakes,rainGrade,thunder,wind,fog,ice]){
-  const special=['31_graupel','32_hagel','69_niederschlag_unbestimmt'].includes(key),count=rain+flakes,centered=!special&&!body&&!count&&!thunder&&!wind&&!fog;
-  let out=body==='sun'?sun(!!grade):body==='moon'?moon(!!grade):'';
-  if(grade)out+=cloud(grade,centered,['02_heiter','08_nachts_leicht_bewoelkt'].includes(key)?.55:['03_leicht_bewoelkt','09_nachts_wolkig'].includes(key)?.78:1);
-  if(fog){
-   const paths=key==='66_gefrierender_nebel'?'M17 63H71 M24 74H68 M28 85H80':count?'M17 60H83 M27 70H73':fog;
-   out+=`<path class="wx-fog" d="${paths}" fill="none" stroke="var(--wx-fog)" stroke-width="4.3" stroke-linecap="round"/>`;
-  }
-  const kinds=[...Array(rain).fill('rain'),...Array(flakes).fill('snow')];
-  const twoRows=count>4||thunder&&count>2;
-  const left=thunder?42:8,right=94,y=fog?85:76;
-  const middle=(left+right)/2;
-  // Rain and snow occupy separate, equally spaced groups instead of alternating.
-  const positions=rain&&flakes?layout(rain,left,middle-3,y,rain>2).concat(layout(flakes,middle+3,right,y,flakes>2)):layout(count,left,right,y,twoRows);
-  // Freezing precipitation remains blue rain, with the warning beside the drops.
-  if(ice){positions[0]=[22,76];positions[1]=[44,76]}
-  if(key==='66_gefrierender_nebel')positions[0]=[86,66];
-  const r=fog?7.4:twoRows?8:thunder?8.8:count<=2?11.5:count===3?10:8.7;
-  const flakeR=fog?r:twoRows?8.2:thunder?r:count===1?18:count===2?15:count===3?12:9.2;
-  kinds.forEach((kind,i)=>{
-   const [x,cy]=positions[i];
-   out+=kind==='rain'?drop(x,cy,r,rainGrade):snow(x,cy,flakeR,Math.max(1,Math.min(5,grade)));
-  });
-  if(key==='69_niederschlag_unbestimmt')out+='<g class="wx-phase-unknown" fill="none" stroke="var(--wx-fog)" stroke-width="4.5" stroke-linecap="round"><path stroke-dasharray="4.5 5.5" d="M28 66v25M50 66v25M72 66v25"/></g>';
-  if(key==='31_graupel'||key==='32_hagel')out+=[25,50,75].map(x=>`<circle class="wx-ice-pellet" cx="${x}" cy="78" r="${key==='32_hagel'?9:5}" fill="var(--wx-snow-3)" stroke="var(--wx-fog)" stroke-width="2"/>`).join('');
-  if(thunder)out+=bolt(count?25:50);
-  return out;
- }
- function withWind(svg,level){return '<g transform="translate(0 10) scale(.74)">'+svg+'</g>'+windsock(false,level);}
- const icons=Object.fromEntries(recipes.map(recipe=>[recipe[0],{label:recipe[1],base:artwork(recipe),wind:recipe[8],ice:recipe[10]}]));
- function render(key,label='',tooltip='',windLevel,stormLevel=0){
-  const icon=icons[key];
-  if(!icon)return '';
-  const wind=windLevel===undefined?(icon.wind?2:0):Number.isInteger(windLevel)&&windLevel>=1&&windLevel<=5?windLevel:0;
-  const severe=Number.isInteger(stormLevel)&&stormLevel>=3&&stormLevel<=5;
-  const triangle=icon.ice?warningTriangle('ice'):severe?warningTriangle('storm'):'';
-  let svg=icon.base;
-  if(triangle&&(wind||!icon.ice))svg='<g transform="translate(0 13) scale(.66)">'+svg+'</g>'+triangle+(wind?windsock(false,wind,true):'');
-  else if(wind)svg=key==='37_sturm_symbol'?windsock(true,wind):withWind(svg,wind);
-  else svg+=triangle;
-  const name=escape(label||icon.label),title=escape(tooltip||label||icon.label);
-  return `<svg class="weather-symbol" viewBox="0 0 100 100" role="img" aria-label="${name}" data-weather-icon="${key}" xmlns="http://www.w3.org/2000/svg"><title>${title}</title>${svg}</svg>`;
- }
- root.WeatherIcons=Object.freeze({render,keys:Object.freeze(Object.keys(icons))});
-})(globalThis);
+ if(fog){const lines=kind==='haze'?2:a.level>=2?5:3;const width=clamp(p.scale,.48,1.05)*80;body+=Array.from({length:lines},(_,i)=>`<path class="wx-fog" d="M${num(80-width/2+i%2*4)} ${65+i*10} H${num(80+width/2-i%2*4)}" stroke="#a4b3c4" stroke-width="4" stroke-linecap="round"/>`).join('');}
+ if(warning){const tx=weatherCloud?Math.max(4,p.x-39*p.scale-19):12,ty=weatherCloud?Math.max(4,p.y-12*p.scale-19):42;body+=triangle(tx,ty,storm?'storm':'ice');}
+ if(Number.isInteger(input.windLevel)&&input.windLevel>=1&&input.windLevel<=5)body+=windsock(input.windLevel);
+ return `<svg class="weather-symbol" viewBox="0 0 160 145" role="img" aria-label="${escape(label||a.label)}" data-asset="${assetId}" xmlns="http://www.w3.org/2000/svg"><title>${escape(tooltip||label||a.label)}</title><g data-dominance="${num(p.dominance)}">${body}</g></svg>`;
+}
 
+
+
+// Legacy keys remain stable. These are _presentation_ defaults for old
+// consumers without explicit phase/tier metadata, never new model codes.
+const map={
+ '01_sonnig':'clear','02_heiter':'fair','03_leicht_bewoelkt':'partly','04_wolkig':'cloudy','05_stark_bewoelkt':'mostly','06_bedeckt':'overcast','07_klare_nacht':'clear','08_nachts_leicht_bewoelkt':'fair','09_nachts_wolkig':'cloudy','10_nachts_bedeckt':'overcast',
+ '11_regen_1':'rain_1','12_regen_2':'rain_1','13_regen_3':'rain_2','14_regen_4':'rain_4','15_regen_5':'rain_5','16_schauer_1':'rainshower_1','17_schauer_2':'rainshower_2','18_schauer_3':'rainshower_3','19_schauer_nacht':'rainshower_1',
+ '20_schnee_1':'snow_1','21_schnee_2':'snow_1','22_schnee_3':'snow_2','23_schnee_4':'snow_4','24_schnee_5':'snow_5','25_schneeschauer_1':'snowshower_1','26_schneeschauer_2':'snowshower_3','27_schneeschauer_nacht':'snowshower_1',
+ '28_schneeregen_1':'sleet_1','29_schneeregen_2':'sleet_2','30_schneeregen_3':'sleet_4','31_graupel':'overcast','32_hagel':'overcast','33_gefrierender_regen':'freezingrain','34_nur_gewitter':'thunder_1','35_gewitterregen':'thunder_1','36_starkes_gewitter':'thunder_1','37_sturm_symbol':null,'38_regen_sturm':'rain_2','39_schnee_sturm':'snow_3','40_gewitter_sturm':'thunder_1',
+ '41_dunst':'haze','42_leichter_nebel':'fog','43_nebel':'fog','44_dichter_nebel':'densefog','45_sonne_nebel':'sunfog','46_mond_nebel':'sunfog','47_hochnebel':'highfog','48_nebel_regen':'rain_2','49_nebel_schnee':'snow_2',
+ '50_schneegewitter':'thunder_1','51_schneegewitter_kraeftig':'thunder_1','52_schneegewitter_nacht':'thundershower_1','53_schneegewitter_schauer':'thundershower_1','54_gewitterregenschauer_tag':'thundershower_1','55_gewitterregenschauer_nacht':'thundershower_1','56_gewitter_nacht':'thunder_1','57_gewitter_schneeregen':'thunder_1',
+ '58_schneeregenschauer_tag':'sleetshower_1','59_schneeregenschauer_nacht':'sleetshower_2','60_nebel_aufloesend':'sunfog','61_sonne_dichter_nebel':'sunfog','62_nebel_niesel':'drizzle_1','63_nebel_schnee_nacht':'snow_2','64_schneefall_nacht':'snow_1','65_regen_nacht':'rain_1','66_gefrierender_nebel':'freezingfog','67_schneegewitter_sturm':'thunder_1','68_schneeregen_sturm':'sleet_2','69_niederschlag_unbestimmt':null
+};
+function registeredAsset(w){
+ if(!w||!Object.hasOwn(map,w.icon)||w.phaseUnavailable)return null;
+ const base=map[w.icon],phase=w.phase==='mixed_interval'?w.representativePhase:w.phase;
+ if(Number.isInteger(w.cloudGrade)&&w.cloudGrade>=0&&w.cloudGrade<=5&&base&&['clear','cloud'].includes(registry[base].kind))return ['clear','fair','partly','cloudy','mostly','overcast'][w.cloudGrade];
+ if(base==='haze'&&Number.isFinite(w.graphic?.cloud)&&w.graphic.sky!=='none')return w.graphic.cloud<30?'fair_haze':w.graphic.cloud<85?'cloudy_haze':base;
+ if(base==='fog'&&Number.isFinite(w.graphic?.cloud)&&w.graphic.sky!=='none')return w.graphic.cloud<30?'sunfog':w.graphic.cloud<85?'cloudfog':base;
+ // A temporal switch may be rendered in the representative supported phase,
+ // but must never become simultaneous sleet. No known representative ->
+ // technical data status, not invented precipitation.
+ if(w.phase==='mixed_interval'&&!['rain','snow','drizzle'].includes(phase))return null;
+ const tier=Number.isInteger(w.representativeIntensity??w.intensity)?Math.max(1,Math.min(5,w.representativeIntensity??w.intensity)):null;
+ const shower=w.showers??/schauer/.test(w.icon);
+ if(['rain','snow','mixed','drizzle'].includes(phase)&&tier!==null){
+  if(phase==='drizzle')return `drizzle_${Math.min(3,tier)}`;
+  const kind=phase==='mixed'?'sleet':phase;
+  return `${kind}${shower?'shower':''}_${Math.min(shower||kind==='sleet'?4:5,tier)}`;
+ }
+ if(phase==='freezing_drizzle')return 'freezingdrizzle';
+ if(phase==='freezing')return 'freezingrain';
+ if(base&&registry[base].kind==='thunder'&&Number.isInteger(w.stormLevel)&&w.stormLevel>=1&&w.stormLevel<=5)return `${shower?'thundershower':'thunder'}_${w.stormLevel}`;
+ return base;
+}
+
+
+
+const labels=Object.freeze({"01_sonnig":"Sonnig","02_heiter":"Heiter","03_leicht_bewoelkt":"Leicht bewölkt","04_wolkig":"Wolkig","05_stark_bewoelkt":"Stark bewölkt","06_bedeckt":"Bedeckt","07_klare_nacht":"Klare Nacht","08_nachts_leicht_bewoelkt":"Leicht bewölkt (Nacht)","09_nachts_wolkig":"Wolkig (Nacht)","10_nachts_bedeckt":"Bedeckt (Nacht)","11_regen_1":"Einzelne Tropfen","12_regen_2":"Leichter Regen","13_regen_3":"Mäßiger Regen","14_regen_4":"Starker Regen","15_regen_5":"Ergiebiger Regen","16_schauer_1":"Leichter Schauer","17_schauer_2":"Mäßiger Schauer","18_schauer_3":"Kräftiger Schauer","19_schauer_nacht":"Regenschauer (Nacht)","20_schnee_1":"Einzelne Flocken","21_schnee_2":"Leichter Schneefall","22_schnee_3":"Mäßiger Schneefall","23_schnee_4":"Starker Schneefall","24_schnee_5":"Ergiebiger Schneefall","25_schneeschauer_1":"Leichter Schneeschauer","26_schneeschauer_2":"Kräftiger Schneeschauer","27_schneeschauer_nacht":"Schneeschauer (Nacht)","28_schneeregen_1":"Leichter Schneeregen","29_schneeregen_2":"Mäßiger Schneeregen","30_schneeregen_3":"Starker Schneeregen","31_graupel":"Graupel / Eiskörner","32_hagel":"Hagel","69_niederschlag_unbestimmt":"Phasendaten fehlen","33_gefrierender_regen":"Gefrierender Regen","34_nur_gewitter":"Gewitter","35_gewitterregen":"Gewitter mit Regen","36_starkes_gewitter":"Starkes Gewitter","37_sturm_symbol":"Sturm-Zusatzsymbol","38_regen_sturm":"Regen + Sturm","39_schnee_sturm":"Schnee + Sturm","40_gewitter_sturm":"Gewitter + Sturm","41_dunst":"Dunst","42_leichter_nebel":"Leichter Nebel","43_nebel":"Nebel","44_dichter_nebel":"Dichter Nebel","45_sonne_nebel":"Sonne + Nebel","46_mond_nebel":"Mond + Nebel","47_hochnebel":"Hochnebel","48_nebel_regen":"Nebel + Regen","49_nebel_schnee":"Nebel + Schnee","50_schneegewitter":"Schneegewitter","51_schneegewitter_kraeftig":"Kräftiges Schneegewitter","52_schneegewitter_nacht":"Schneegewitter (Nacht)","53_schneegewitter_schauer":"Schneegewitter-Schauer","54_gewitterregenschauer_tag":"Gewitterschauer (Tag)","55_gewitterregenschauer_nacht":"Gewitterschauer (Nacht)","56_gewitter_nacht":"Gewitter (Nacht)","57_gewitter_schneeregen":"Gewitter mit Schneeregen","58_schneeregenschauer_tag":"Schneeregenschauer (Tag)","59_schneeregenschauer_nacht":"Schneeregenschauer (Nacht)","60_nebel_aufloesend":"Auflösender Nebel","61_sonne_dichter_nebel":"Sonne mit dichtem Nebel","62_nebel_niesel":"Nebel mit Nieselregen","63_nebel_schnee_nacht":"Nebel und Schnee (Nacht)","64_schneefall_nacht":"Schneefall (Nacht)","65_regen_nacht":"Regen (Nacht)","66_gefrierender_nebel":"Gefrierender Nebel","67_schneegewitter_sturm":"Schneegewitter + Sturm","68_schneeregen_sturm":"Schneeregen + Sturm"});
+function render(key,label='',tooltip='',windLevel,stormLevel=0,detail={}){
+ if(!Object.hasOwn(map,key))return '';
+ const w={...detail,icon:key,stormLevel:Number.isInteger(detail.stormLevel)?detail.stormLevel:stormLevel};
+ const assets=registeredAsset(w),wind=windLevel===undefined?(/sturm/.test(key)?2:0):Number.isInteger(windLevel)&&windLevel>=1&&windLevel<=5?windLevel:0;
+ if(!assets){if(!wind&&!(stormLevel>=3))return '';const body=(wind?windsock(wind,true):'')+(stormLevel>=3?triangle(12,35,'storm'):'');return `<svg class="weather-symbol" viewBox="0 0 160 145" role="img" aria-label="${escape(label||labels[key])}" data-weather-icon="${key}" xmlns="http://www.w3.org/2000/svg"><title>${escape(tooltip||label||labels[key])}</title>${body}</svg>`;}
+ const graphic=detail.graphic||{},legacyNight=/nacht|mond/.test(key),dryAsset=registry[assets].kind==='clear'||registry[assets].kind==='cloud';
+ const sky=registry[assets].kind==='clear'?graphic.astronomicalBody??graphic.sky??(legacyNight?'night':'day'):graphic.sky??(dryAsset&&assets!=='overcast'?(legacyNight?'night':'day'):'none');
+ const fogKind=['fog','haze','highfog','freezingfog'].includes(registry[assets].kind),thunder=registry[assets].kind==='thunder';const svg=compose(assets,{...graphic,...(fogKind&&Number.isFinite(graphic.fogFraction)?{eventFraction:graphic.fogFraction}:thunder&&Number.isFinite(graphic.stormFraction)?{eventFraction:Math.max(Number.isFinite(graphic.eventFraction)?graphic.eventFraction:0,graphic.stormFraction)}:{}),sky,precipKind:detail.precipKind,precipTier:detail.precipTier,stormLevel:w.stormLevel,windLevel:wind},label||labels[key],tooltip||label||labels[key]);
+ // A concrete storm warning may coincide with a different representative
+ // condition. Retain the warning as a separate graphic marker, never claim
+ // an unverified storm just to get a lightning symbol.
+ const decorated=stormLevel>=3&&!/wx-(?:ice|storm)-warning/.test(svg)?svg.replace('</svg>',triangle(8,12,'storm')+'</svg>'):svg;
+ return decorated.replace(' data-asset=',` data-weather-icon="${key}" data-asset=`);
+}
+root.WeatherIcons=Object.freeze({render,keys:Object.freeze(Object.keys(map)),assetKeys:Object.freeze(Object.keys(registry)),registeredAsset,layout,compose});
+
+})(globalThis);

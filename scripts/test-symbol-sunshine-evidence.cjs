@@ -1,0 +1,17 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),zlib=require('node:zlib');
+const root=path.join(__dirname,'..'),src=fs.readFileSync(path.join(root,'assets/app.js'),'utf8'),chunk=(a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i);assert.ok(i>=0&&j>i,[a,b]);return src.slice(i,j)};
+const data=JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(__dirname,'fixtures/weather-symbol-duett-20261226.json.gz')))).products;
+const now=Date.parse('2026-12-26T17:03:00Z'),start=Date.parse('2026-12-26T11:00:00Z'),end=Date.parse('2026-12-26T17:00:00Z');
+const c=vm.createContext({Number,Math,Date,Map,Set,HOUR_MS:3600000,localDay:t=>new Date(t).toLocaleDateString('en-CA',{timeZone:'Europe/Berlin'}),localTime:t=>new Date(t).toISOString().slice(11,13),frameVal:(f,id)=>f?.values?.[id]??NaN,atob,solarData:data});
+vm.runInContext(chunk('const dateFormats=','const realPoint=')+chunk('const HOUR_MS=','const frameAt=')+chunk('function isNightAt(','const HOUR_MS=')+src.match(/^function packedCell.*$/m)[0]+'\n'+chunk('function validSolarPacket','function solarDetail')+chunk('function astronomicalSymbolDaylight(','function summaryWeatherIcon('),c);
+const {observedSunshineForProduct:obs,weatherSymbolEvidence:graphic}=vm.runInContext('({observedSunshineForProduct,weatherSymbolEvidence})',c);
+const p=[10.27,47.46],other=[7.834,50.559];
+assert.equal(obs(start,end,p,now).minutes,60);assert.equal(obs(start,end,other,now).minutes,0);
+assert.equal(obs(Date.parse(data.sunshine.time),end,p,now),null,'no attribution to a later period');
+assert.equal(obs(Date.parse(data.sunshine.start)+60000,end,p,now),null,'no allocation of an hourly value to a clipped overlap');
+assert.equal(obs(start,end,p,now+4*3600000),null,'no stale solar value');
+assert.equal(obs(start,end,[23.72,37.98],now),null,'outside DWD grid');
+const product={start,end,rain:0,cloud:84,weather:{icon:'04_wolkig'}};const g=graphic(product,p,now);assert.equal(g.sunshineObservedMin,60);assert.equal(g.sunshineStart,Date.parse(data.sunshine.start));assert.equal(g.sunshineEnd,Date.parse(data.sunshine.time));assert.ok(g.clearFraction>=1/6);
+const closed=graphic({...product,cloud:100},p,now);assert.equal(closed.sky,'none','do not invent open sky from a duration in a contradictory coarse cloud product');
+console.log('PASS original DUETT point Fischen 60 min/Freilingen 0 min, actual 13:50–14:50 UTC, no clipped/future/stale/outside-grid extrapolation');
