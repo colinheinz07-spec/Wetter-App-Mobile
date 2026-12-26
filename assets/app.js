@@ -5566,13 +5566,19 @@ function radarTransportFor(frame){
  const sg=source.grid,pg=phase.grid,sameGrid=['nx','ny','west','south','step'].every(k=>Math.abs(sg[k]-pg[k])<1e-8);
  const cells=sg.nx*sg.ny,national=source.priority===0||source.product==='RY'||/DWD RY|DWD RADOLAN/.test(source.source||'');
  const rvOrigin=Number.isFinite(frame.phaseAnchor)?frame.phaseAnchor:typeof frame.key==='string'&&frame.key.startsWith('fc/')?Number(frame.key.split('/')[1]):NaN;
- const stationaryAmount=(lead===5||((lead===10||lead===15)&&source.time===rvOrigin&&sg.nx>=9&&sg.ny>=9&&m.valid.some(v=>!v)))&&national&&source.time===phaseTime&&sameGrid&&Number.isSafeInteger(cells)&&cells>0&&cells<=3000000&&typeof source.amount==='string'&&source.amount.length===4*Math.ceil(cells*2/3)?source.amount:null;
- const transport=m.valid.some(Boolean)||stationaryAmount?{...m,classes:phase.classes,phaseGrid:phase.grid,lead,key,stationaryAmount,stationaryKey:stationaryAmount?[source.time,phaseTime,sg.west,sg.south,sg.nx,sg.ny,sg.step].join('/'):null}:null;
+ const support=national&&source.time===phaseTime&&sameGrid&&Number.isSafeInteger(cells)&&cells>0&&cells<=3000000&&typeof source.amount==='string'&&source.amount.length===4*Math.ceil(cells*2/3);
+ const stationaryAmount=(lead===5||((lead===10||lead===15)&&source.time===rvOrigin&&sg.nx>=9&&sg.ny>=9&&m.valid.some(v=>!v)))&&support?source.amount:null;
+ // A coarse displacement may carry a categorically different phase over a
+ // concurrently observed wet phase boundary. Only an exact original
+ // national RV/RY/Hymec pair can provide evidence of such a conflict.
+ const boundaryGuard=support&&source.time===rvOrigin&&lead>=10&&lead<=30&&m.valid.some(Boolean);
+ const boundaryAmount=boundaryGuard&&!stationaryAmount?source.amount:null;
+ const transport=m.valid.some(Boolean)||stationaryAmount?{...m,classes:phase.classes,phaseGrid:phase.grid,lead,key,stationaryAmount,stationaryKey:stationaryAmount?[source.time,phaseTime,sg.west,sg.south,sg.nx,sg.ny,sg.step].join('/'):null,boundaryGuard,boundaryAmount}:null;
  radarTransportCache.set(key,transport);while(radarTransportCache.size>3)radarTransportCache.delete(radarTransportCache.keys().next().value);return transport;
 }
-function radarStablePhaseMask(amount,classes,g,key=null){
+function radarStablePhaseMask(amount,classes,g,key=null,decodedAmount=null){
  const prior=radarStablePhaseMask.cached;if(key&&prior?.key===key&&prior.amount===amount&&prior.classes===classes)return prior.mask;
- const n=g.nx*g.ny,raw=atob(amount),row=new Uint8Array(n),mask=new Uint8Array(n);
+ const n=g.nx*g.ny,raw=decodedAmount||atob(amount),row=new Uint8Array(n),mask=new Uint8Array(n);
  if(raw.length!==2*n||classes.length!==n)return mask;
  const accepted=c=>c===2||c===3||c===6||c===7;
  for(let y=0;y<g.ny;y++){let prev=0,count=0;
@@ -5611,6 +5617,21 @@ function transportedRadarPhase(frame,x,y,modelCode,decoded=null,stationaryDecode
  const pg=t.phaseGrid||g,px=Math.round((g.west+X*g.step-pg.west)/pg.step),py=Math.round((g.south+Y*g.step-pg.south)/pg.step);
  if(px<0||py<0||px>=pg.nx||py>=pg.ny)return modelCode;
  const n=py*pg.nx+px,code=decoded?decoded.charCodeAt(n):atob(t.classes.slice(Math.floor(n/3)*4,Math.floor(n/3)*4+4)).charCodeAt(n%3);
+ // Do not turn a verified wet phase boundary into a confidently shifted
+ // liquid/solid class. This guard only rejects conflicting inferred common
+ // phases when no valid model phase is available; it never substitutes
+ // the stationary class or changes radar intensity.
+ if(t.boundaryGuard&&t.lead>=10&&t.lead<=30&&modelCode===1&&[2,3,6,7].includes(code)){
+  const dx=Math.round((g.west+x*g.step-pg.west)/pg.step),dy=Math.round((g.south+y*g.step-pg.south)/pg.step);
+  if(dx>=0&&dy>=0&&dx<pg.nx&&dy<pg.ny){
+   const d=dy*pg.nx+dx,c=decoded?decoded.charCodeAt(d):atob(t.classes.slice(Math.floor(d/3)*4,Math.floor(d/3)*4+4)).charCodeAt(d%3);
+   if([2,3,6,7].includes(c)&&(code>=6)!==(c>=6)){
+    const packed=t.stationaryAmount||t.boundaryAmount,off=2*d,shift=off%3,b=stationaryDecoded||null;
+    const raw=b||packed&&atob(packed.slice(Math.floor(off/3)*4,Math.floor(off/3)*4+(shift===2?8:4))),i=b?off:shift;
+    if(raw&&((raw.charCodeAt(i)|raw.charCodeAt(i+1)<<8)<<16>>16)>0)return modelCode;
+   }
+  }
+ }
  if(frame.observationOnly)return [2,3,4,5,6,7].includes(code)?code:1;
  if(![2,3,6,7].includes(code))return modelCode;
  if([4,5,8,9,10,11].includes(modelCode))return modelCode;
@@ -5764,7 +5785,7 @@ function radarWorkerPaint(frame,mode,colors,tolerance){
  for(const [code,cs] of Object.entries(colors))palette[code]=cs.map(hex=>{const v=parseInt(hex.slice(1),16);return new Uint32Array(new Uint8Array([v>>16,v>>8&255,v&255,224]).buffer)[0]});
  const sources=frame.rateSources?.map(s=>({data:atob(s.amount),factor:s.rateFactor*s.grid.scale,time:s.time,priority:s.priority??2})),amount=!sources&&frame.amount?atob(frame.amount):null,classes=frame.classes?atob(frame.classes):null;
  if((amount&&amount.length!==n*2)||(classes&&classes.length!==n)||sources?.some(s=>s.data.length!==n*2))throw Error('Invalid raster');
- const transported=frame.transport?atob(frame.transport.classes):null,stationaryDecoded=frame.transport?.stationaryAmount&&frame.transport.lead===5?atob(frame.transport.stationaryAmount):null,stableMask=frame.transport?.stationaryAmount&&frame.transport.lead>5?radarStablePhaseMask(frame.transport.stationaryAmount,transported,frame.transport.phaseGrid,frame.transport.stationaryKey):null,advect=!!frame.advection,defaultTime=frame.advection?.baseTime??frame.time,selection=sources?[]:null;
+ const transported=frame.transport?atob(frame.transport.classes):null,stationaryDecoded=frame.transport?.boundaryGuard||frame.transport?.stationaryAmount&&frame.transport.lead===5?atob(frame.transport.stationaryAmount||frame.transport.boundaryAmount):null,stableMask=frame.transport?.stationaryAmount&&frame.transport.lead>5?radarStablePhaseMask(frame.transport.stationaryAmount,transported,frame.transport.phaseGrid,frame.transport.stationaryKey,stationaryDecoded):null,advect=!!frame.advection,defaultTime=frame.advection?.baseTime??frame.time,selection=sources?[]:null;
  for(const m of frame.models||[])m.cells=new Uint8Array(m.d.grid.nx*m.d.grid.ny);
  for(let y=0;y<g.ny;y++)for(let x=0;x<g.nx;x++){
   const i=advect?radarAdvectedIndex(frame,x,y):y*g.nx+x,out=(g.ny-1-y)*g.nx+x;if(i<0)continue;let rate=NaN,time=defaultTime;
@@ -5804,7 +5825,7 @@ function ownRadarRaster(frame,mode='radar'){
  const sources=frame.rateSources?.map(s=>({data:atob(s.amount),factor:s.rateFactor*s.grid.scale,time:s.time,priority:s.priority??2})),amount=!sources&&frame.amount?atob(frame.amount):null,classes=frame.classes?atob(frame.classes):null;
  if((amount&&amount.length!==n*2)||(classes&&classes.length!==n)||sources?.some(s=>s.data.length!==n*2))return null;
  // Packets are south-to-north; canvas rows are north-to-south.
- const transported=frame.transport?atob(frame.transport.classes):null,stationaryDecoded=frame.transport?.stationaryAmount?atob(frame.transport.stationaryAmount):null,advect=!!frame.advection,defaultTime=frame.advection?.baseTime??frame.time,selection=sources?[]:null;
+ const transported=frame.transport?atob(frame.transport.classes):null,stationaryDecoded=frame.transport?.stationaryAmount||frame.transport?.boundaryAmount?atob(frame.transport.stationaryAmount||frame.transport.boundaryAmount):null,advect=!!frame.advection,defaultTime=frame.advection?.baseTime??frame.time,selection=sources?[]:null;
  const paintRows=(start,end)=>{for(let y=start;y<end;y++){let out=(g.ny-1-y)*g.nx;for(let x=0;x<g.nx;x++,out++){
   const i=advect?radarAdvectedIndex(frame,x,y):y*g.nx+x;if(i<0)continue;let rate=NaN,sampleTime=defaultTime;
   if(sources){radarPackedSelection(sources,i,RADAR_SOURCE_TOLERANCE_MS,defaultTime,selection);rate=selection[0];sampleTime=selection[1]}
