@@ -52,11 +52,11 @@ vm.runInContext(chunk('const realModelFiles=','async function fetchRealModel')+`
  const live=vm.createContext({atob,frameVal:read,frameHumidity:f=>read(f,'rh2'),isNightAt:()=>false,fogCondition:()=>null,frameWeather:f=>f?{icon:'11_regen_1',condition:'Regen',source:'Modell'}:{icon:null,condition:'Wetterzustand nicht verfügbar',source:'Modell'},localTime:()=> '18:25',pointKey:p=>p.join(','),Date:TestDate,Math,Number,frame,radar,sampleTime,now});
  vm.runInContext(chunk('let radarPhaseData=','async function fetchRadarPhase')+chunk('function cloudWeather(','function frameWeather(')+chunk('function currentFogWeather(','function liveHeroWeatherHTML')+chunk('function phaseCodeFromModel(','function localRadarPhaseDetail'),live);
  const check=(code,name)=>assert.equal(vm.runInContext("livePhaseWeather(frame,radar,{code:"+code+",time:sampleTime},[8,50],now).condition",live),name);
- check(7,'Schneefall');check(6,'Schneeregen');check(5,'Gefrierender Regen');check(3,'Regen');
+ check(7,'Leichter Schneefall');check(6,'Leichter Schneeregen');check(5,'Gefrierender Regen');check(3,'Leichter Regen');
  assert.equal(vm.runInContext("livePhaseWeather(frame,radar,null,[8,50],now).condition",live),'Phasendaten fehlen');
  assert.equal(vm.runInContext("livePhaseWeather(null,radar,null,[8,50],now).condition",live),'Phasendaten fehlen');
  assert.equal(vm.runInContext("livePhaseWeather({...frame,time:now-2*3600000},radar,null,[8,50],now).condition",live),'Phasendaten fehlen','old model rain cannot be live type');
- assert.equal(vm.runInContext("phaseCodeFromModel(61,1,.1,-.1,99,true)",live),7,'near-freezing liquid model cannot blindly make observed radar rain');
+ assert.equal(vm.runInContext("phaseCodeFromModel(61,1,.1,-.1,99,true)",live),3,'explicit model rain is not automatically converted to snow; measured radar keeps its independent phase');
  assert.equal(vm.runInContext("livePhaseWeather(frame,{amount:0,rate:0,time:sampleTime},{code:0,time:sampleTime},[8,50],now,{cloud:{kind:'observation',value:99}}).condition",live),'Bedeckt');
  assert.equal(vm.runInContext("cloudWeather(.4,true).icon",live),'07_klare_nacht');
  assert.equal(vm.runInContext("currentCloudWeather(frame,[8,50],now,{cloud:{kind:'analysis',value:.4}}).condition",live),'Wenig Bewölkung geschätzt · örtlich nicht bestätigt');
@@ -76,7 +76,7 @@ vm.runInContext(chunk('const realModelFiles=','async function fetchRealModel')+`
  assert.equal(resolve("decodeObservedPhase(stationPacket,[11,48],815,now)"),null,'distant station cannot define local precipitation');
  assert.equal(resolve("decodeObservedPhase({...stationPacket,sources:[{...stationPacket.sources[0],observation_type:'forecast'}]},op,815,now)"),null,'forecast is not ground observation');
  assert.equal(resolve("decodeObservedPhase(stationPacket,op,815,now+31*60000)"),null,'expired ground report');
- assert.equal(resolve("observedPhaseCache.set(pointKey(op),obs);livePhaseWeather(frame,radar,resolveLivePhase(op,radar,now),op,now).condition"),'Schneefall');
+ assert.equal(resolve("observedPhaseCache.set(pointKey(op),obs);livePhaseWeather(frame,radar,resolveLivePhase(op,radar,now),op,now).condition"),'Leichter Schneefall');
  assert.match(resolve("livePhaseWeather(frame,radar,resolveLivePhase(op,radar,now),op,now).source"),/Bodenbeobachtung Oberstdorf/);
  assert.equal(resolve("resolveLivePhase(op,{...radar,rate:0},now)"),null,'no wet radar, no station phase substitution');
  console.log('Live weather: analysed snow/mix/rain/freezing phase, conservative fallback, cloud cover, no-data and staleness: OK');

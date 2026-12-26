@@ -15,7 +15,7 @@ for(const [i,p,w,pk,m,t,r,d,f] of [
 const d={schema:1,product:'historical-radar-phase',start:(end-H)/1000,end:end/1000,grid:{west:6,south:49,step:.01,nx:200,ny:200},phaseEvidenceVersion:2,phaseEvidence:zlib.gzipSync(Buffer.concat([ry,rain,drizzle,flags])).toString('base64'),...Object.fromEntries(Object.entries({phase,wet,peak,mean}).map(([k,b])=>[k,b.toString('base64')]))};
 let refresh;const refreshed=new Promise(r=>refresh=r);
 const ctx=vm.createContext({Date,Math,Number,Map,atob,TextDecoder,Uint8Array,Response,Blob,DecompressionStream,AbortSignal,refreshPointUI:()=>refresh(),packedCell:(s,i)=>Buffer.from(s,'base64').readInt16LE(i*2),fetch:async url=>{requests.push(url);assert.ok(url.endsWith('/2-2.json.gz'));return new Response(zlib.gzipSync(Buffer.from(JSON.stringify(d))))},isNightAt:()=>false,cloudWeather:()=>({icon:'06_bedeckt',condition:'Bedeckt'}),satelliteFrames:{cachedWithin:()=>[]}});
-vm.runInContext(src.slice(src.indexOf('const historicalPhasePackets='),src.indexOf('function localPrecipitationHour(')),ctx);
+vm.runInContext(src.slice(src.indexOf('function diagnoseLiquidPhase('),src.indexOf('// Some hourly ICON packets'))+src.slice(src.indexOf('const historicalPhasePackets='),src.indexOf('function localPrecipitationHour(')),ctx);
 vm.runInContext(src.slice(src.indexOf('function dominantSectionWeather('),src.indexOf('function harmonizeLocalPeriod(')),ctx);
 (async()=>{const weather=(lon,rows=[])=>{ctx.stationRows=rows;return vm.runInContext(`historicalHourWeather(stationRows,3,[${lon},50.56],${end-H},${end})`,ctx)};
  assert.equal(weather(7.84).condition,'Phasendaten fehlen');await Promise.race([refreshed,new Promise((_,r)=>{const t=setTimeout(()=>r(Error('not refreshed')),2000);t.unref()})]);
@@ -48,7 +48,7 @@ vm.runInContext(src.slice(src.indexOf('function dominantSectionWeather('),src.in
  class FakeDate extends Date{static now(){return fakeNow}}
  const old={...d};for(const k of ['phaseEvidenceVersion','phaseEvidence'])delete old[k];
  const upgradeCtx=vm.createContext({Date:FakeDate,Math,Number,Map,atob,TextDecoder,Uint8Array,Response,Blob,DecompressionStream,AbortSignal,refreshPointUI:()=>wake?.(),packedCell:(s,i)=>Buffer.from(s,'base64').readInt16LE(i*2),fetch:async()=>new Response(zlib.gzipSync(Buffer.from(JSON.stringify(++checks===1?old:d)))),isNightAt:()=>false,cloudWeather:()=>({icon:'06_bedeckt',condition:'Bedeckt'}),satelliteFrames:{cachedWithin:()=>[]}});
- vm.runInContext(src.slice(src.indexOf('const historicalPhasePackets='),src.indexOf('function localPrecipitationHour(')),upgradeCtx);
+ vm.runInContext(src.slice(src.indexOf('function diagnoseLiquidPhase('),src.indexOf('// Some hourly ICON packets'))+src.slice(src.indexOf('const historicalPhasePackets='),src.indexOf('function localPrecipitationHour(')),upgradeCtx);
  const readUpgrade=()=>vm.runInContext(`historicalHourWeather([],1.7,[7.84,50.56],${end-H},${end})`,upgradeCtx);
  let changed=new Promise(r=>wake=r);assert.equal(readUpgrade().condition,'Phasendaten fehlen');await changed;
  assert.equal(readUpgrade().condition,'Phasendaten fehlen');assert.equal(checks,1);

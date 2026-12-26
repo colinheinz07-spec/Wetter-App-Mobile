@@ -157,7 +157,7 @@ const w=(icon,condition)=>({icon,condition});
 const hourRows=(a,b)=>[{start:0,end:3,weather:a},{start:3,end:20,weather:b}];
 const shower=w('17_schauer_2','Regenschauer'),sun=w('03_leicht_bewoelkt','Leicht bewölkt'),drizzle=w('46_spruehregen','Sprühregen');
 assert.equal(daySummary([{localHours:hourRows(shower,sun)}],.4).icon,sun.icon);
-assert.equal(daySummary([{localHours:hourRows(sun,shower)}],.4).icon,'16_schauer_1');
+assert.equal(daySummary([{localHours:hourRows(sun,shower)}],.4).icon,'17_schauer_2','short shower intensity must not be reduced by its daily amount');
 assert.equal(daySummary([{localHours:hourRows(sun,drizzle)}],.4).icon,drizzle.icon);
 assert.equal(daySummary([{localHours:hourRows(shower,sun)}],NaN,20),null,'elapsed model weather is not observed');
 ctx.entry={rain:NaN,balance:{},periods:[

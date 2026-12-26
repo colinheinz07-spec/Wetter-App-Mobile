@@ -9,7 +9,7 @@ const makeRow=(values,amount,hours=1)=>({frame:{d:{model:'ICON-D2',hours:[0,hour
 for(const [v,a,expected] of [[{ww:61},.5,/Regen/],[{ww:51},.5,/Nieselregen/],[{ww:73},2,/Schneefall/],[{ww:88},3,/Graupel/],[{ww:90},7,/Hagel/],[{ww:66},.5,/gefrierender Regen/i],[{ptype:1},2,/Regen/],[{temp2:6},2,/Phasendaten fehlen/]])assert.match(ap.forecastIcon([makeRow(v,a)],a,1,100).condition,expected);
 const unknown=ap.forecastIcon([makeRow({temp2:6},2)],2,1,90);assert.equal(unknown.icon,'69_niederschlag_unbestimmt');assert.equal(ap.forecastIcon([makeRow({ptype:12},0)],0,1,1).icon,'01_sonnig','a dry interval cannot claim freezing rain from a residual model category');
 const slow=ap.forecastIcon(Array.from({length:24},()=>makeRow({ww:61},.6)),14.4,24,100);assert.equal(slow.condition,'Leichter Regen');
-const peak=ap.forecastIcon([makeRow({ww:61},.5,5),makeRow({ww:65},15)],15.5,6,100);assert.match(peak.condition,/Leichter Regen · zeitweise intensiver/);
+const peak=ap.forecastIcon([makeRow({ww:61},.5,5),makeRow({ww:65},15)],15.5,6,100);assert.equal(peak.condition,'Leichter Regen');assert.match(peak.source,/zeitweise intensiver/);
 const weighted=[{...makeRow({ww:65},4),weight:.5,originalAmount:4,amount:2},{...makeRow({ww:63},2),weight:.5,originalAmount:2,amount:1}];assert.match(ap.forecastIcon(weighted,3,1,90).condition,/Mäßiger|Kräftiger/);
 const disagreement=[{...makeRow({ww:65},20),weight:.5,originalAmount:20,amount:10,family:'DWD'},{...makeRow({ptype:5},2),weight:.5,originalAmount:2,amount:1,family:'ECMWF'}];assert.match(ap.forecastIcon(disagreement,11,1,90).condition,/Regen/);const majority=[...disagreement,{...makeRow({ptype:5},2),weight:.5,originalAmount:2,amount:1,family:'NOAA'}];assert.match(ap.forecastIcon(majority,12,1,90).condition,/Schneefall/);assert.match(ap.forecastIcon(majority,12,1,90).source,/2\.00 von 3 gewichteten/);
 const w=(icon,condition)=>({icon,condition});const day=(a,b,rain)=>{const ww=/schnee/.test(b.icon)?73:/gefrier/.test(b.icon)?66:80,intervals=rain?[makeRow({ww},rain,6)]:[];return ap.dailySummaryWeather({start:0,rain,weather:rain?ap.forecastIcon(intervals,rain,24,90):a,periods:[{start:0,end:18*3600000,weather:a,rain:0,intervals:[]},{start:18*3600000,end:24*3600000,weather:b,rain,intervals}]},0);};
@@ -31,4 +31,61 @@ if(process.argv[2]&&process.argv[3]){
 const cap=JSON.parse(fs.readFileSync(process.argv[2],'utf8')),before=make(fs.readFileSync(process.argv[3],'utf8'));const point=cap.points.Fischen,ms=3600000;
 for(const key of ['generated-native-ifs-fallback','generated-native-gfs','generated-native-aifs']){const d=cap.sources[key],run=Date.parse(d.run),rows=d.points.Fischen;for(const date of ['2026-12-27','2026-12-31']){
 const start=Date.parse(date+'T00:00:00+01:00'),periods=[],periodsNew=[];let total=0;for(let j=0;j<4;j++){const s=start+j*6*ms,e=s+6*ms,list=[];for(let i=1;i<d.hours.length;i++){const h=d.hours[i],prev=d.hours[i-1],left=run+prev*ms,right=run+h*ms,a=Math.max(s,left),b=Math.min(e,right);if(b<=a)continue;const amount=(rows[h].rainTotal-rows[prev].rainTotal)*(b-a)/(right-left);list.push({frame:{d:{model:d.model,hours:d.hours,rows,run:d.run},hour:h,time:right,point},amount,hours:(b-a)/ms});}if(list.reduce((n,r)=>n+r.hours,0)!==6)continue;const rain=list.reduce((n,r)=>n+r.amount,0),cloud=list.reduce((n,r)=>n+(rows[r.frame.hour].cloud||0)*r.hours,0)/6;total+=rain;periods.push({start:s,end:e,weather:before.forecastIcon(list,rain,6,cloud,before.isNightAt((s+e)/2,point))});periodsNew.push({start:s,end:e,weather:ap.forecastIcon(list,rain,6,cloud,ap.isNightAt((s+e)/2,point))});}if(periods.length!==4)continue;const a=before.dailySummaryWeather({start,periods,rain:total},0),b=ap.dailySummaryWeather({start,periods:periodsNew,rain:total},0);console.log('DAILY RAW single-family Fischen',key,date,'rain',total.toFixed(2),a?.condition,a?.icon,'=>',b?.condition,b?.icon);}}
+}
+
+// Existing SVG catalogue stays untouched; every defined symbol resolves,
+// and the phase-to-intensity decision shared by the forecast and analysis
+// uses the corresponding established artwork rather than creating replacements.
+{
+ const entries=globalThis.WeatherIcons.keys;
+ assert.equal(entries.length,69);
+ for(const key of entries){
+  const svg=globalThis.WeatherIcons.render(key);
+  assert.match(svg,new RegExp('data-weather-icon="'+key+'"'));
+  assert.doesNotMatch(svg,/<text[^>]*>\s*\?\s*<\/text>/);
+ }
+ const definitions=chunk('function diagnoseLiquidPhase(','// Some hourly ICON packets')+chunk('function radarProfilePhase(','function radarModelPhase(')+chunk('function phaseCodeFromModel(','const radarTypeNames');
+ const shared=new Function(definitions+';return {precipitationWeather,measuredPrecipWeather,phaseCodeFromModel};')();
+ for(const [rate,ri,si,mi] of [[.05,'11_regen_1','20_schnee_1','28_schneeregen_1'],[.6,'12_regen_2','21_schnee_2','28_schneeregen_1'],[1.5,'13_regen_3','22_schnee_3','29_schneeregen_2'],[4,'14_regen_4','23_schnee_4','30_schneeregen_3'],[9,'14_regen_4','23_schnee_4','30_schneeregen_3'],[16,'15_regen_5','24_schnee_5','30_schneeregen_3']]){
+  for(const [kind,ptype,code,key] of [['rain',1,3,ri],['snow',5,7,si],['mixed',7,6,mi]]){
+   const row=makeRow({ptype,temp2:5},rate),w=ap.frameWeather(row.frame,true),summary=ap.forecastIcon([row],rate,1,100),obs=shared.measuredPrecipWeather(code,rate,false);
+   assert.equal(w.icon,key,kind+' '+rate);assert.equal(summary.icon,key);assert.equal(obs.icon,key);
+   assert.equal(w.condition,summary.condition);assert.equal(w.condition,obs.condition);
+   assert.equal(row.amount,rate);assert.equal(w.phase,kind);
+  }
+ }
+ const profile={temp2:-4,tground:-3,orog:100,t975:2,z975:30,t950:3,z950:70,t925:2,z925:100,dew:-4,rh2:99};
+ for(const [values,expected] of [
+  [{ptype:1,...profile},'33_gefrierender_regen'],
+  [{ww:61,...profile},'33_gefrierender_regen'],
+  [{ptype:1,temp2:-4,tground:-3},'69_niederschlag_unbestimmt'],
+  [{ptype:3,temp2:-4},'33_gefrierender_regen'],
+  [{ptype:5,temp2:3},'21_schnee_2'],
+  [{ww:51,temp2:5},'11_regen_1'],
+  [{ww:61,temp2:5},'12_regen_2']
+ ]){
+  const row=makeRow(values,.6),w=ap.frameWeather(row.frame,true),summary=ap.forecastIcon([row],.6,1,100);
+  assert.equal(w.icon,expected,JSON.stringify(values));assert.equal(summary.icon,expected);
+ }
+ const get=id=>profile[id]??NaN;
+ assert.equal(shared.phaseCodeFromModel(61,1,-4,-4,99,true,get),5);
+ assert.equal(shared.phaseCodeFromModel(61,1,-4,-4,99,true),1);
+ assert.equal(shared.phaseCodeFromModel(73,5,4,0,90,true),7);
+ const rain={...makeRow({ptype:1,temp2:4},.6),family:'ECMWF',primaryPhase:true,start:0,end:3600000};
+ const snow={...makeRow({ptype:5,temp2:-4},.6),family:'DWD',start:0,end:3600000};
+ const equal=ap.forecastIcon([rain,snow],1.2,1,100);
+ assert.equal(equal.phase,'rain');assert.match(equal.source,/maßgebliches Ortsmodell/);
+ assert.equal(ap.forecastIcon([{...rain,primaryPhase:false},snow],1.2,1,100).icon,'69_niederschlag_unbestimmt');
+ const mixed=ap.forecastIcon([rain,{...snow,start:3600000,end:7200000}],1.2,2,100);
+ assert.equal(mixed.phase,'mixed_interval');assert.equal(mixed.condition,'Regen und Schnee');
+ const sleet=ap.forecastIcon([makeRow({ptype:7,temp2:-1},4)],4,1,100);
+ assert.equal(sleet.phase,'mixed');assert.equal(sleet.condition,'Kräftiger Schneeregen');
+ assert.equal(ap.frameWeather(makeRow({ww:95,ptype:5,temp2:-3},4).frame,true).icon,'51_schneegewitter_kraeftig');
+ assert.equal(ap.frameWeather(makeRow({ww:95,ptype:7,temp2:-1},4).frame,true).icon,'57_gewitter_schneeregen');
+ assert.equal(ap.frameWeather(makeRow({ww:99},4).frame,true).icon,'36_starkes_gewitter');
+ assert.equal(ap.frameWeather(makeRow({ww:95},.5).frame,true).icon,'35_gewitterregen');
+ assert.match(globalThis.WeatherIcons.render('33_gefrierender_regen'),/wx-ice-warning/);
+ assert.match(globalThis.WeatherIcons.render('35_gewitterregen','Gewitter','',0,3),/wx-storm-warning/);
+ assert.doesNotMatch(globalThis.WeatherIcons.render('35_gewitterregen','Gewitter','',0,2),/wx-storm-warning/);
+ console.log('PASS all 69 existing artwork recipes; 18 rate/phase cross-product cases across frame, summary and observed display; frost/melting layer, actual phase, tie and temporal transition, thunder and warning decoration.');
 }
