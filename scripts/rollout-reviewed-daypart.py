@@ -7,11 +7,11 @@ from urllib.error import HTTPError
 
 WORKER='wetter-warning-preview'
 ORIGIN='https://wetter-warning-preview.colinheinz07-f9f.workers.dev'
-PRIOR_PREFIX='7fce0731-deb9-41da-a0b2-f65965402634'
-PRIOR_UI_SOURCE='75e8b67b36252b33cb977b7b8440efe879bd8e37'
+PRIOR_PREFIX='08ed52e7-8d9a-4bbc-a17b-176486bb6173'
+PRIOR_UI_SOURCE='b111f28a59bc5aa35dac6df9b68ad0ecba3e367f'
 PRIOR_SOURCE='c5b617bd3e56c07bcf3eb6d1f618bcb909600c40'
-UI='b111f28a59bc5aa35dac6df9b68ad0ecba3e367f'
-UI_TREE='5da6e28ae14f03b025aef186e627bf76dd8501d3'
+UI='afaa2e8a5dbd67e1b4053d5ba1831af74efb20cd'
+UI_TREE='eaf1bb4ead4fd375fabb3d1f58fd84757377f549'
 VERSION=re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
 CHANGED=('app.js','mobile-design.css','national-warnings.js','observations.js','satellite-timeline.js','weather-icons.js')
 # Browser worker is referenced by app.js, not directly by index.html.
