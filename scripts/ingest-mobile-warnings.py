@@ -14,6 +14,7 @@ import urllib.request
 import urllib.error
 import os
 import time
+import threading
 import numpy as np
 
 ROOT='https://raw.githubusercontent.com/colinheinz07-spec/Wetter-App/generated-native-'
@@ -564,9 +565,31 @@ def hail_level(size):
     return np.where(np.isfinite(size),np.where(size>8,5,np.where(size>=5,4,np.where(size>=3,3,np.where(size>=2,2,np.where(size>0,1,0))))),255).astype(np.uint8)
 
 def timestamp(s):return int(dt.datetime.fromisoformat(s.replace('Z','+00:00')).timestamp())
+# The outer model executor and inner field/shard executors used to permit
+# up to 3 * 10 simultaneous GitHub HTTP reads. Share one process-wide
+# network budget instead: it covers manifests, shards, legacy packets and
+# hail without changing model eligibility, request count or source data.
+# Retrying/cooling down occurs AFTER releasing the permit.
+WARNING_HTTP_LANES=4
+_warning_http_slots=threading.BoundedSemaphore(WARNING_HTTP_LANES)
+_warning_http_lock=threading.Lock()
+_warning_http_stats={'requests':0,'inFlight':0,'maxInFlight':0,'waitSeconds':0.0}
+def warning_http_stats():
+    with _warning_http_lock:return dict(_warning_http_stats,limit=WARNING_HTTP_LANES)
+
 def read_bytes(url):
     req=urllib.request.Request(url,headers={'User-Agent':'WetterApp/1.0'})
-    with urllib.request.urlopen(req,timeout=30) as r:return r.read()
+    start=time.monotonic()
+    with _warning_http_slots:
+        with _warning_http_lock:
+            _warning_http_stats['waitSeconds']+=time.monotonic()-start
+            _warning_http_stats['requests']+=1
+            _warning_http_stats['inFlight']+=1
+            _warning_http_stats['maxInFlight']=max(_warning_http_stats['maxInFlight'],_warning_http_stats['inFlight'])
+        try:
+            with urllib.request.urlopen(req,timeout=30) as r:return r.read()
+        finally:
+            with _warning_http_lock:_warning_http_stats['inFlight']-=1
 
 def read_bulk_bytes(url):
     # Retry a single bounded request, never hammer the service with one
@@ -1530,6 +1553,7 @@ def main():
     import sys
     try:hail=load_hail(now,ends)
     except Exception as e:print('Hail product unavailable',str(e),flush=True);hail={}
+    print('warning-http-budget '+json.dumps(warning_http_stats(),separators=(',',':')),flush=True)
     prepared=[prepare_events(m,ends) for m in models]
     data=build(now,models,ends,hail=hail,prepared=prepared,near_hours=48,compact=True);path=Path(sys.argv[1] if len(sys.argv)>1 else 'data/national-risks.json.gz');path.parent.mkdir(parents=True,exist_ok=True)
     log_quantitative_diagnostics(data,'risk')

@@ -116,3 +116,38 @@ for mode in ('branch_switch','persistent','malformed','incomplete','mismatch_the
  assert calls.count('native')<=2 and calls.count('bundle')<=2
  assert calls.count('raw-field')==(1 if mode=='legacy' else 0)
  print('PASS coherent generation guard',mode,calls)
+
+# Nested model/field executors share one network budget. The mock server
+# models a finite connection limit and verifies original response identity,
+# including exception release; no extra retries or network requests.
+import threading,time
+spec=importlib.util.spec_from_file_location('budget_ingest',Path(__file__).with_name('ingest-mobile-warnings.py'));budget_ingest=importlib.util.module_from_spec(spec);spec.loader.exec_module(budget_ingest)
+active=0;peak=0;started=0;mu=threading.Lock();first=threading.Event()
+class Response:
+ def __init__(self,url):self.url=url
+ def __enter__(self):return self
+ def __exit__(self,*args):
+  global active
+  with mu:active-=1
+ def read(self):
+  assert first.wait(5),'concurrency test did not reach expected parallelism'
+  if '/throw/' in self.url:raise IOError('simulated read failure')
+  return self.url.encode()
+def mock_open(req,timeout):
+ global active,peak,started
+ assert timeout==30
+ with mu:
+  active+=1;started+=1;peak=max(peak,active)
+  if active==4:first.set()
+  assert active<=4,'network fanout exceeded process budget'
+ return Response(req.full_url)
+def task(i):
+ url=f'https://native.invalid/{"throw" if i%7==0 else "ok"}/{i}'
+ try:return budget_ingest.read_bytes(url)==url.encode()
+ except IOError:return i%7==0
+with patch.object(budget_ingest.urllib.request,'urlopen',mock_open):
+ with concurrent.futures.ThreadPoolExecutor(30) as ex:assert all(ex.map(task,range(40)))
+stats=budget_ingest.warning_http_stats()
+assert (active,peak,started)==(0,4,40)
+assert (stats['limit'],stats['maxInFlight'],stats['requests'],stats['inFlight'])==(4,4,40,0)
+print('PASS: shared HTTP budget, 40 requests, four maximum in-flight, all original results and exception permits preserved')
