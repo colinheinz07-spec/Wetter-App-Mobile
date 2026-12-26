@@ -619,13 +619,11 @@ def read_bulk_bytes(url):
     # letting this cycle finish with remaining models.
     try:return read_bytes(url)
     except urllib.error.HTTPError as error:
-        if error.code not in (429,502,503,504):raise
-        raw=error.headers.get('Retry-After') if error.headers else None
-        if raw is not None:
-            try:delay=max(1,float(raw))
-            except ValueError:raise error
-            if delay>15:raise error
-        else:delay=3
+        from warning_bundle import backend_max_conn,warning_retry_delay
+        delay=warning_retry_delay(error)
+        if delay is None:raise
+        if backend_max_conn(error):
+            print('warning-transport-backoff',json.dumps({'stage':'metadata','backendMaxConn':1,'delaySeconds':delay},separators=(',',':')),flush=True)
         time.sleep(delay)
         return read_bytes(url)
 
