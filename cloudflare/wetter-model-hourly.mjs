@@ -1,4 +1,5 @@
-import {reserveRecoverySlot} from './model-recovery-lock.mjs';
+import {reserveRecoverySlot,readRecoverySlot} from './model-recovery-lock.mjs';
+import {SOURCE_CRON,sourceSlot,sourceTick,shadowTick,modeOf} from './ifs-short-source-probe.mjs';
 const HOUR=3600000, active=new Set(['queued','in_progress','waiting','pending','requested']);
 const CRON='0 * * * *', MAX_TRIGGER_OFFSET=60000;
 export function scheduledHour(controller,now){
@@ -19,8 +20,9 @@ export async function fullHour({slot,now,enabled,github,reserve,log=_record=>{}}
   const get=async()=>{
    const r=await github(t,'GET');
    if(!Array.isArray(r?.workflow_runs)||r.workflow_runs.some(x=>!active.has(x.status)&&x.status!=='completed'||!Number.isFinite(Date.parse(x.created_at))))throw Error('invalid history');
-   if(r.workflow_runs.some(r=>active.has(r.status)&&r.event!=='pull_request'))return 'already_running';
-   if(r.workflow_runs.some(r=>r.event==='workflow_dispatch'&&Date.parse(r.created_at)>=slot))return 'already_started';
+   const eligible=r=>t.workflow!=='model-hourly.yml'||modeOf(r)==='hourly';
+   if(r.workflow_runs.some(r=>eligible(r)&&active.has(r.status)&&r.event!=='pull_request'))return 'already_running';
+   if(r.workflow_runs.some(r=>eligible(r)&&r.event==='workflow_dispatch'&&Date.parse(r.created_at)>=slot))return 'already_started';
    return null;
   };
   try{
@@ -47,10 +49,19 @@ export default {
  async fetch(request,env){
   if(request.method!=='GET'||new URL(request.url).pathname!=='/health')return new Response('Not found',{status:404});
   const configured=!!env.GITHUB_TOKEN&&typeof env.MODEL_RECOVERY_DB?.prepare==='function',enabled=env.MODEL_HOURLY_ENABLED==='true';
-  return Response.json({status:enabled&&configured?'configured':'not_enabled',enabled,configured,cron:'0 * * * *',targets:TARGETS.map(t=>t.repo+'/'+t.workflow),note:'Configured does not prove publication. Check the coordinator publication report.'},{status:enabled&&configured?200:503,headers:{'Cache-Control':'no-store'}});
+  return Response.json({status:enabled&&configured?'configured':'not_enabled',enabled,configured,cron:'0 * * * *',sourceProbeEnabled:enabled&&env.MODEL_SOURCE_PROBE_ENABLED==='true'&&env.MODEL_SOURCE_PROBE_SHADOW!=='true',sourceProbeShadow:enabled&&env.MODEL_SOURCE_PROBE_SHADOW==='true',sourceProbeCron:SOURCE_CRON,targets:TARGETS.map(t=>t.repo+'/'+t.workflow),note:'Configured does not prove publication. Check the coordinator publication report.'},{status:enabled&&configured?200:503,headers:{'Cache-Control':'no-store'}});
  },
  async scheduled(controller,env){
-  const now=Date.now(),slot=scheduledHour(controller,now);
+  const now=Date.now();
+  if(controller?.cron===SOURCE_CRON){
+   const slot=sourceSlot(controller,now),hourly=env.MODEL_HOURLY_ENABLED==='true',shadow=hourly&&env.MODEL_SOURCE_PROBE_SHADOW==='true',enabled=hourly&&env.MODEL_SOURCE_PROBE_ENABLED==='true';
+   const head=url=>fetch(url,{method:'HEAD',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(10000)}),target=TARGETS[0];
+   const report=shadow?await shadowTick({slot,now,enabled:true,head}):await sourceTick({slot,now,enabled,clock:Date.now,head,
+    peek:key=>readRecoverySlot(env.MODEL_RECOVERY_DB,key),claim:(key,fingerprint)=>reserveRecoverySlot(env.MODEL_RECOVERY_DB,key,fingerprint),
+    history:async()=> (await github(env,target,'GET')).workflow_runs,dispatch:inputs=>github(env,target,'POST',inputs)});
+   console.log('weather-model-source-probe',JSON.stringify(report));return;
+  }
+  const slot=scheduledHour(controller,now);
   const report=await fullHour({slot,now,enabled:env.MODEL_HOURLY_ENABLED==='true',
    github:(t,method,inputs)=>github(env,t,method,inputs),reserve:(key,slot)=>reserveRecoverySlot(env.MODEL_RECOVERY_DB,key,slot),
    log:r=>console.log('weather-model-hourly',JSON.stringify(r))});
