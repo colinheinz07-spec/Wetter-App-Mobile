@@ -31,13 +31,13 @@ async function run(browser,engine='chromium'){
    assert.equal(await page.locator('.forecast [data-day]').count(),14);assert.equal(await page.locator('.hourly [data-hour]').count(),24);
    const daily=await page.locator('.forecast [data-day]').evaluateAll(nodes=>nodes.map(n=>({text:n.textContent,asset:n.querySelector('.weather-symbol')?.getAttribute('data-asset'),code:n.querySelector('.weather-symbol')?.getAttribute('data-weather-icon'),label:n.querySelector('.weather-symbol')?.getAttribute('aria-label')})));
    assert.ok(daily.slice(1).filter(d=>d.asset).length>=10,JSON.stringify(daily));
-   assert.ok(daily.every(d=>!d.asset||d.label&&!d.label.includes('?')));
+   assert.ok(daily.every(d=>!d.asset||d.label&&!d.label.includes('?')));assert.ok(daily.every(d=>!d.asset||!(/^(rain|snow)_/.test(d.asset)&&/schneeregen/.test(d.code))),JSON.stringify(daily));
    // The day chosen by the actual weather engine is opened using its real UI.
    const first=daily.findIndex((d,i)=>i>0&&d.asset&&/^(rain|snow|sleet)/.test(d.asset));const index=first>0?first:1;
    await page.locator(`[data-day="${index}"]`).click();await page.waitForSelector('.day-open [data-period]');
    assert.equal(await page.locator('.day-open [data-period]').count(),4);
-   const periods=await page.locator('.day-open [data-period]').evaluateAll(nodes=>nodes.map(n=>({text:n.textContent,asset:n.querySelector('.weather-symbol')?.getAttribute('data-asset'),label:n.querySelector('.weather-symbol')?.getAttribute('aria-label')})));
-   assert.ok(periods.some(p=>p.asset));assert.ok(periods.every(p=>!p.asset||p.label&&!p.label.includes('?')));
+   const periods=await page.locator('.day-open [data-period]').evaluateAll(nodes=>nodes.map(n=>({text:n.textContent,asset:n.querySelector('.weather-symbol')?.getAttribute('data-asset'),code:n.querySelector('.weather-symbol')?.getAttribute('data-weather-icon'),label:n.querySelector('.weather-symbol')?.getAttribute('aria-label'),condition:n.querySelector('.period-condition')?.textContent})));
+   assert.ok(periods.some(p=>p.asset));assert.ok(periods.every(p=>!p.asset||p.label&&!p.label.includes('?')));assert.ok(periods.every(p=>!p.asset||!(/^(rain|snow)_/.test(p.asset)&&/schneeregen/.test(p.code))),JSON.stringify(periods));assert.ok(periods.every(p=>!p.asset||p.label.startsWith(p.condition)),JSON.stringify(periods));
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'no sideways scroll');
    const bounds=await page.locator('.hourly .weather-symbol,.forecast .weather-symbol').evaluateAll(nodes=>nodes.map(n=>{const b=n.getBBox();return {x:b.x,y:b.y,right:b.x+b.width,bottom:b.y+b.height,asset:n.dataset.asset}}));
    assert.ok(bounds.every(b=>b.x>=-1&&b.y>=-1&&b.right<=161&&b.bottom<=146),JSON.stringify(bounds.filter(b=>b.x< -1||b.y< -1||b.right>161||b.bottom>146)));
