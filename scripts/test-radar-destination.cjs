@@ -13,6 +13,7 @@ function testRadarDestination(source, decode){
  cut('function radarSourceCell(','function pointRadarAt(')+
  cut('function ownRadarPixel(','function drawOwnRadarSymbols(')+
  cut('const ownRadarColors=','function ownRadarMatch(')+
+ cut('function radarFrameInputVersion()','function fetchNowcastMapFrame(')+
  cut('const forecastAttempts=','function timelineRadar(');
  const now=Date.now(),base=now-300000,valid=base+600000;
  const g={west:8,south:50,step:1,nx:2,ny:2,scale:.01,missing:-32768};
