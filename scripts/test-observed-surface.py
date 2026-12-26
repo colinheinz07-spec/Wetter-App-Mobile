@@ -117,3 +117,27 @@ assert sites([g, dict(alias, time=g['time']+60)], at, 'temp2')[0]['id'] == 'alte
 assert len(sites([g, dict(alias, height=g['height']+35)], at, 'temp2')) == 2
 assert not sites([g, alias], at+90*60, 'temp2')
 print('PASS: identical physical station aliases do not increase effective German station coverage')
+
+# Original DWD MW_081 26 Dec 00:01 UTC report descriptor sequences;
+# Bad Lauchstaedt 2.4m/s (10 min), 2.6m/s (60 min), 2.6m/s (30 min).
+# Schleswig ordinary-wind -10 period is not a gust duration.
+def prop(name,value,unit=None):
+    return {'shortname':name,'value':value,**({'unit':unit} if unit else {})}
+def feat(name,ident,lon,lat,height,seq):
+    prefix=[prop(k,v) for k,v in [('year',2026),('month',12),('day',26),('hour',0),('minute',0),('stationOrSiteName',name),('wigosLocalIdentifierCharacter',ident)]]
+    return {'geometry':{'coordinates':[lon,lat,height]},'properties':{'data_%03d'%i:v for i,v in enumerate(prefix+seq)}}
+def group(minutes,speed):
+    return [prop('timePeriod',-minutes,'min'),prop('maximumWindGustDirection',None,'deg'),prop('maximumWindGustSpeed',speed,'m/s')]
+primary=feat('Lauchstaedt, Bad','test-bad-lauchstaedt',11.87858,51.39092,117.4,group(10,2.4)+group(60,2.6)+group(30,2.6))
+ambiguous=feat('Schleswig','test-schleswig',9.54867,54.52754,42.7,[prop('timePeriod',-10,'min'),prop('timeSignificance',None),prop('windSpeed',3.7,'m/s'),prop('windDirection',230,'deg'),prop('timeSignificance',None),prop('maximumWindGustSpeed',6.0,'m/s')])
+at=int(dt.datetime(2026,12,26,0,1,tzinfo=dt.timezone.utc).timestamp())
+got=decode({'features':[primary,ambiguous]},at) if 'decode' in globals() else api['decode']({'features':[primary,ambiguous]},at)
+assert got[0]['values']['gust']==8.64 and got[0]['gustEvidence']=={'durationMinutes':10,'hourlyKmh':9.36},got
+assert got[1]['values']['gust']==21.6 and 'gustEvidence' not in got[1],got
+for f in [primary,ambiguous]:f['properties']=dict(reversed(list(f['properties'].items())))
+again=decode({'features':[primary,ambiguous]},at) if 'decode' in globals() else api['decode']({'features':[primary,ambiguous]},at)
+assert again==got
+merge=merge_observation_row if 'merge_observation_row' in globals() else api['merge_observation_row']
+row={**got[0],'values':dict(got[0]['values'])};merge(row,{'temp2':3},None);assert row['gustEvidence']==got[0]['gustEvidence']
+merge(row,{'gust':7},None);assert 'gustEvidence' not in row and row['values']['gust']==7
+print('PASS DWD original explicit gust windows, unchanged primary speed, unknown ordinary-wind group, metadata correction')

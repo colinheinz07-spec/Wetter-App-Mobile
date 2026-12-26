@@ -7,9 +7,28 @@ const loadErrors={};
 const sourceNames=['surface','radar','analysis','satellite'];
 const fields=['temp2','dew','rh2','wind','winddir','slp','cloud','visibility','gust'];
 const finite=Number.isFinite;
+// Optional, additive metadata from the gust descriptor's own reporting
+// period. Older reports and ambiguous BUFR groups have no known duration.
+function gustEvidenceValid(r){
+ const e=r?.gustEvidence;if(e===undefined)return true;
+ return !!e&&typeof e==='object'&&!Array.isArray(e)&&Object.keys(e).length>0&&Object.keys(e).every(k=>k==='durationMinutes'||k==='hourlyKmh')&&finite(r.values?.gust)&&
+  (e.durationMinutes===undefined||[10,30,60].includes(e.durationMinutes))&&
+  (e.hourlyKmh===undefined||finite(e.hourlyKmh)&&e.hourlyKmh>=0&&e.hourlyKmh<=300)&&
+  (e.durationMinutes!==60||e.hourlyKmh===undefined||e.hourlyKmh===r.values.gust);
+}
+function commonGustDuration(sites){
+ const periods=sites.map(x=>x.r.gustEvidence?.durationMinutes??null);
+ if(periods.every(v=>v===null))return null;
+ return periods.every(v=>v===periods[0])?periods[0]:NaN;
+}
+function mergeStationRows(old,r){
+ const row={...old,...r,values:{...old.values,...r.values}};
+ if(finite(r.values.gust)&&r.gustEvidence===undefined)delete row.gustEvidence;
+ return row;
+}
 function surfacePacket(d,now){
  if(d?.schema!==1||d.product!=='DWD-SYNOP-observations'||!finite(d.generated)||d.generated*1000>now+MIN||now-d.generated*1000>3*H||!Array.isArray(d.rows)||d.rows.length>80000)throw Error('invalid observations');
- const valid=d.rows.filter(r=>typeof r.id==='string'&&finite(r.lon)&&finite(r.lat)&&finite(r.height)&&r.lon>=4&&r.lon<=17&&r.lat>=46&&r.lat<=56&&finite(r.time)&&r.time*1000<=now&&r.time*1000>=now-30*H&&r.values&&typeof r.values==='object').map(r=>({...r,name:String(r.name||r.id).replace(/[<>&"']/g,'')}));
+ const valid=d.rows.filter(r=>typeof r.id==='string'&&finite(r.lon)&&finite(r.lat)&&finite(r.height)&&r.lon>=4&&r.lon<=17&&r.lat>=46&&r.lat<=56&&finite(r.time)&&r.time*1000<=now&&r.time*1000>=now-30*H&&r.values&&typeof r.values==='object').map(r=>{const row={...r,name:String(r.name||r.id).replace(/[<>&"']/g,'')};if(!gustEvidenceValid(row))delete row.gustEvidence;return row;});
  if(!valid.length)throw Error('empty observations');const g=d.grid,n=g?.nx*g?.ny;const grid=g?.nx===481&&g?.ny===411&&g.step===.02&&g.west===5.5&&g.south===47&&g.scale===.1&&g.missing===-32768&&['temp2','wind','cloud'].every(k=>typeof g.fields?.[k]==='string'&&g.fields[k].length===4*Math.ceil(n*2/3))?g:null;return {...d,rows:valid,grid};
 }
 function radarPacket(d,now){
@@ -43,6 +62,7 @@ function interpolate(rows,point,height,id){
  const a=fieldSites(nearby(rows,point,height,id==='cloud'?65:45),id).slice(0,8);
  // At least two independent sites; no extrapolation from a single station.
  if(a.length<2||a[0].d>25||(!finite(height)&&a.some(x=>Math.abs(x.r.height-a[0].r.height)>250)))return NaN;
+ if(id==='gust'&&Number.isNaN(commonGustDuration(a)))return NaN;
  const w=x=>1/(4+x.d*x.d+(finite(height)?(x.dh/35)**2:0));
  if(id==='winddir'){let x=0,y=0;for(const q of a){const t=q.r.values[id]*Math.PI/180;x+=Math.sin(t)*w(q);y+=Math.cos(t)*w(q)}return Math.hypot(x,y)<1e-8?NaN:(Math.atan2(x,y)*180/Math.PI+360)%360;}
  return a.reduce((s,x)=>s+x.r.values[id]*w(x),0)/a.reduce((s,x)=>s+w(x),0);
@@ -55,12 +75,12 @@ function current(point,height,now=Date.now()){
  if(!surface||now-surface.generated*1000>3*H)return null;
  const key=['current',revision,point?.join(','),height,Math.floor(now/MIN)].join('/');if(memo.has(key))return memo.get(key);
  const result={},localRows=nearby(surface.rows,point,height,65).map(x=>x.r);for(const id of fields){const rows=latestRows(localRows,now,75*MIN,id),near=nearby(rows,point,height,65),direct=near.find(x=>x.d<=1.5&&heightMatches(x,height)&&finite(x.r.values[id]));
-  if(direct){const r=direct.r;result[id]={value:r.values[id],kind:'observation',provenance:'station',time:r.time*1000,cell:point,analysisId:'synop/'+r.id+'/'+r.time,source:'DWD SYNOP · Messstation '+r.name+' ('+Math.round(direct.d*1000)+' m Entfernung)'};continue;}
+  if(direct){const r=direct.r;result[id]={value:r.values[id],kind:'observation',provenance:'station',time:r.time*1000,cell:point,analysisId:'synop/'+r.id+'/'+r.time,source:'DWD SYNOP · Messstation '+r.name+' ('+Math.round(direct.d*1000)+' m Entfernung)'+(id==='gust'?(r.gustEvidence?.durationMinutes?' · Böenmaximum der letzten '+r.gustEvidence.durationMinutes+' Min.':' · Böen-Meldeintervall nicht belegt'):''),...(id==='gust'?{gustInterval:r.gustEvidence?.durationMinutes??null}: {})};continue;}
   const value=interpolate(near.map(x=>x.r),point,height,id);if(!finite(value))continue;
   // Observation timestamps are not model valid times. Use the oldest of the
   // contributing sites as conservative source age for this estimate.
   const used=fieldSites(nearby(rows,point,height,id==='cloud'?65:45),id).slice(0,8),time=Math.min(...used.map(x=>x.r.time*1000));
-  result[id]={value,kind:'observation',provenance:'spatial',time,cell:point,analysisId:'synop/'+surface.generated,source:'DWD SYNOP · räumliche Beobachtungsanalyse · '+used.length+' Messorte'+(id==='gust'?' · beobachtetes Böenintervall':'')};
+  result[id]={value,kind:'observation',provenance:'spatial',time,cell:point,analysisId:'synop/'+surface.generated,source:'DWD SYNOP · räumliche Beobachtungsanalyse · '+used.length+' Messorte'+(id==='gust'?(commonGustDuration(used)?' · Böenmaxima '+commonGustDuration(used)+' Min.':' · Böen-Meldeintervalle nicht belegt'):''),...(id==='gust'?{gustInterval:commonGustDuration(used)}:{})};
  }
  memo.set(key,result);if(memo.size>24)memo.delete(memo.keys().next().value);return result;
 }
@@ -110,6 +130,7 @@ function stationTilePacket(d,key,ref,manifest){
   if(typeof r.id!=='string'||!r.id||r.id.length>128||typeof r.name!=='string'||r.name.length>256||!finite(r.lon)||r.lon<4||r.lon>17||!finite(r.lat)||r.lat<46||r.lat>56||!finite(r.height)||r.height< -100||r.height>3200||stationTileId(r)!==key||!Number.isInteger(r.time)||r.time>manifest.valid||r.time<manifest.generated-26*3600||!r.values||typeof r.values!=='object'||Array.isArray(r.values)||!Object.keys(r.values).length)throw Error('invalid station archive row');
   const id=JSON.stringify([r.id,r.time]);if(seen.has(id))throw Error('duplicate station report');seen.add(id);
   for(const [k,v] of Object.entries(r.values)){if(!Object.hasOwn(stationFields,k)||!finite(v)||v<stationFields[k][0]||v>stationFields[k][1]||(['phase','strong','fog','fogRime','freezingPrecipitationReportMinutes'].includes(k)&&!Number.isInteger(v))||(k==='phase'&&![2,3,4,5,6,7,8,9,11].includes(v))||(k==='freezingPrecipitationReportMinutes'&&v!==0&&v!==10))throw Error('invalid station archive value');}
+  if(!gustEvidenceValid(r))throw Error('invalid station archive gust evidence');
   r.name=r.name.replace(/[<>&"']/g,'');
  }return d;
 }
@@ -145,7 +166,7 @@ function refreshStationArchive(point,onChange){
 }
 function stationHistoryRows(point,start,end){
  if(!point||!point.every(finite)||nowInvalid(start,end))return [];
- const byId=new Map(),now=Date.now();const collect=(r,archived=false)=>{if(r.time*1000<Math.max(start,archived?now-26*H:-Infinity)||r.time*1000>Math.min(end,now)||distance(r,point)>12)return;const k=JSON.stringify([r.id,r.time]),old=byId.get(k);if(old&&['lon','lat','height'].some(a=>old[a]!==r[a])){byId.set(k,r);return;}byId.set(k,old?{...old,...r,values:{...old.values,...r.values}}:r);};
+ const byId=new Map(),now=Date.now();const collect=(r,archived=false)=>{if(r.time*1000<Math.max(start,archived?now-26*H:-Infinity)||r.time*1000>Math.min(end,now)||distance(r,point)>12)return;const k=JSON.stringify([r.id,r.time]),old=byId.get(k);if(old&&['lon','lat','height'].some(a=>old[a]!==r[a])){byId.set(k,r);return;}byId.set(k,old?mergeStationRows(old,r):r);};
  for(const key of stationTiles(point))for(const r of stationArchiveCache.get(key)?.rows||[])collect(r,true);
  // Fresh packet's fields take precedence, only exact observation times and station IDs merge.
  for(const r of surface?.rows||[])collect(r);return [...byId.values()];
@@ -185,10 +206,10 @@ function localHistoricalSurface(point,height,start,end){
  const archive=pointHistory(point,start,end),bins=new Map(),history=new Map(archive.map(r=>[r.time,r]));
  for(const {r,d,dh} of nearby(stationHistoryRows(point,start,end),point,height,12)){const time=r.time*1000;if(time<start||time>end)continue;if(!bins.has(time))bins.set(time,[]);bins.get(time).push({r,d,dh});}
  for(const [time,rows] of bins){const previous=history.get(time),values={...previous?.values};let direct=null,gustInterval=previous?.gustInterval;
-  for(const id of [...fields,'snowDepth']){const hit=rows.find(q=>q.d<=1.5&&heightMatches(q,height)&&finite(q.r.values[id]));if(hit){values[id]=hit.r.values[id];if(id==='gust')gustInterval=null;continue;}
+  for(const id of [...fields,'snowDepth']){const hit=rows.find(q=>q.d<=1.5&&heightMatches(q,height)&&finite(q.r.values[id]));if(hit){values[id]=hit.r.values[id];if(id==='gust')gustInterval=hit.r.gustEvidence?.durationMinutes??null;continue;}
    // Only tightly constrained local interpolation; never infer phase from distant sites.
    const close=fieldSites(rows.filter(q=>q.d<=10&&heightMatches(q,height)),id);
-   if(close.length>=2&&close[0].d<=5){const v=interpolate(close.map(q=>q.r),point,height,id);if(finite(v)&&!finite(values[id])){values[id]=v;if(id==='gust')gustInterval=null;}}
+   if(close.length>=2&&close[0].d<=5){const v=interpolate(close.map(q=>q.r),point,height,id);if(finite(v)&&!finite(values[id])){values[id]=v;if(id==='gust')gustInterval=commonGustDuration(close.slice(0,8));}}
   }
   direct=rows.find(q=>q.d<=1.5&&heightMatches(q,height));
   if(direct){const v=direct.r.values;for(const id of ['phase','fog','fogRime','strong'])if(finite(v[id]))values[id]=v[id];}

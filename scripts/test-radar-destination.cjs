@@ -492,3 +492,26 @@ if(require.main===module){
   assert.match(js,/liveMinute>=liveMaxMinute\(\)/,'prefetch continues through +120');
   console.log('PASS: sparse observed phase and unchanged RV intensity across point/radar/types/snowfall, national/time/bounds, worker clone, no phase beyond +5, and +120 real/+90 demo controls.');
  }
+
+ // The actual mode tab itself must agree with the selectable forecast horizon.
+ {
+  const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
+  const js=fs.readFileSync(process.env.RADAR_APP||'assets/app.js','utf8');
+  const cut=(a,b)=>{const x=js.indexOf(a),y=js.indexOf(b,x);assert.ok(x>=0&&y>x);return js.slice(x,y)};
+  const nodes=new Map(),el=id=>{
+   if(!nodes.has(id))nodes.set(id,{classList:{toggle(){}},attrs:{},setAttribute(name,value){this.attrs[name]=value},removeAttribute(name){delete this.attrs[name]}});
+   return nodes.get(id);
+  };
+  const ctx=vm.createContext({el,document:{querySelectorAll:()=>[]},Date,mapSource:'live',terrainMode:'weather-relief',liveHasDayTabs:()=>true,liveHourlyMode:()=>false,nowcastLayers:new Set(['radar','types','snowfall']),imageLayers:new Set(['satellite']),liveLayer:'types',realLiveEnabled:true,liveMinute:0,liveScenario:'winter',liveTimeBases:{winter:Date.UTC(2026,11,26)},clamp:(v,a,b)=>Math.max(a,Math.min(v,b))});
+  vm.runInContext(cut('function liveMaxMinute(','function liveBaseHour(')+cut('function syncLiveTimeControls(){','function advanceLiveTime(){')+';this.sync=syncLiveTimeControls;',ctx);
+  for(const layer of ['radar','types','snowfall']){
+   ctx.liveLayer=layer;
+   for(const real of [true,false]){
+    ctx.realLiveEnabled=real;ctx.sync();const minutes=real?120:90;
+    assert.equal(el('map-radar-nowcast').innerHTML,'Kurzfrist<br>'+minutes+' Min.');
+    assert.equal(el('map-nowcast-forward').textContent,'+'+minutes+' Min. · Prognose');
+    assert.equal(el('map-time').max,minutes);
+   }
+  }
+  console.log('PASS: radar mode tab, forward label and slider agree in all three modes (+120 live/+90 demo).');
+ }

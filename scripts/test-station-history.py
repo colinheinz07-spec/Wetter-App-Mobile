@@ -27,6 +27,19 @@ with tempfile.TemporaryDirectory() as d:
  f=p/next(iter(b[1]));data=f.read_bytes();f.write_bytes(bytes([data[0]^1])+data[1:]);reject(lambda:load_old(p,now+600))
 print('PASS: preservation, time, identity, stale/no change, invalid fields, verified tile roundtrip and hash tamper')
 
+# Optional gust provenance remains paired with the specific observation.
+# A later correction without explicit reporting interval must not inherit it.
+g={**row(values={'gust':8.64}),'gustEvidence':{'durationMinutes':10,'hourlyKmh':9.36}}
+gArchived=decode(build(packet([g]),[],None,now)[1])
+assert gArchived==[g]
+gOther=decode(build(packet([row(values={'temp2':2})],now+300),gArchived,now,now+300)[1])[0]
+assert gOther['gustEvidence']==g['gustEvidence'] and gOther['values']['gust']==8.64
+gCorrection=decode(build(packet([row(values={'gust':7})],now+600),[gOther],now+300,now+600)[1])[0]
+assert 'gustEvidence' not in gCorrection and gCorrection['values']['gust']==7
+reject(lambda:validate({**g,'gustEvidence':{'durationMinutes':15}}))
+reject(lambda:validate({**g,'gustEvidence':{'hourlyKmh':-1}}))
+print('PASS: additive gust window metadata, no stale provenance on corrections')
+
 # Exercise the exact publication step against a temporary LOCAL bare Git
 # repository. No network, source API, GitHub dispatch or credentials.
 def test_publish_step():
