@@ -33,17 +33,19 @@ jobs:
           gh auth setup-git
           ref=refs/heads/mobile-eps-data
           previous=$(git -C "$dir" ls-remote origin "$ref" | cut -f1)
-          run=$(python -c 'from datetime import datetime, timedelta, timezone; n=datetime.now(timezone.utc)-timedelta(minutes=70); print(n.replace(hour=n.hour//6*6,minute=0,second=0,microsecond=0).isoformat())')
+          old=""
           if [ -n "$previous" ]; then
             git -C "$dir" fetch --no-tags --depth=1 origin "$ref"
             test "$(git -C "$dir" show -s --format=%s FETCH_HEAD)" = 'Generated ICON-D2-EPS temperature snapshot'
             test "$(git -C "$dir" show -s --format=%ae FETCH_HEAD)" = '41898282+github-actions[bot]@users.noreply.github.com'
             test -z "$(git -C "$dir" cat-file -p FETCH_HEAD | sed -n '/^parent /p')"
             old=$(git -C "$dir" show FETCH_HEAD:temperature.json.gz | zcat | python -c 'import json,sys; print(json.load(sys.stdin)["run"])')
-            if [[ "$old" > "$run" || "$old" == "$run" ]]; then
-              echo "EPS import skipped: published $old already covers target $run"
-              exit 0
-            fi
+          fi
+          python3 scripts/test-select-mobile-eps-cycle.py
+          run=$(python3 scripts/select-mobile-eps-cycle.py --published "$old")
+          if [ -z "$run" ]; then
+            echo "EPS source check complete; no newer complete cycle, retaining publication"
+            exit 0
           fi
           printf 'run=%s\nprevious=%s\n' "$run" "$previous" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v5
