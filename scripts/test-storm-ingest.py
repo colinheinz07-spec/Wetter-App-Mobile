@@ -1,5 +1,7 @@
 import importlib.util
 import unittest
+import urllib.error
+import http.client
 from pathlib import Path
 
 spec=importlib.util.spec_from_file_location('storm',Path(__file__).with_name('ingest-storm-tracks.py'))
@@ -21,4 +23,37 @@ class TestStorms(unittest.TestCase):
     def test_warning_integrity(self):
         with self.assertRaises(ValueError):m.parse_alerts({'type':'FeatureCollection','numberMatched':2,'features':[]},T)
 
+class TestOfficialTransport(unittest.TestCase):
+    def test_exact_retry(self):
+        for error in (urllib.error.HTTPError(m.WFS,502,'Bad Gateway',{},None),
+                      urllib.error.URLError(TimeoutError('TLS handshake timed out')),
+                      http.client.RemoteDisconnected()):
+            calls=[];delays=[]
+            def fetch(url):
+                calls.append(url)
+                if len(calls)==1:raise error
+                return b'actual response'
+            self.assertEqual(m.get_official(fetch,delays.append),b'actual response')
+            self.assertEqual(calls,[m.WFS,m.WFS])
+            self.assertEqual(delays,[3])
+    def test_bounded_and_no_limit_bypass(self):
+        for err,expected in [(urllib.error.HTTPError(m.WFS,429,'rate limited',{'Retry-After':'60'},None),1),
+                             (urllib.error.HTTPError(m.WFS,503,'retry',{'Retry-After':'60'},None),1),
+                             (urllib.error.HTTPError(m.WFS,403,'denied',{},None),1),
+                             (urllib.error.HTTPError(m.WFS,404,'missing',{},None),1),
+                             (ValueError('bad source'),1),
+                             (TimeoutError('still broken'),2)]:
+            calls=[]
+            def fetch(url):
+                calls.append(url);raise err
+            with self.assertRaises(type(err)):m.get_official(fetch,lambda _:None)
+            self.assertEqual(len(calls),expected)
+    def test_provider_delay_and_no_extra_success_request(self):
+        calls=[];delays=[]
+        def fetch(url):
+            calls.append(url)
+            if len(calls)==1:raise urllib.error.HTTPError(m.WFS,503,'retry',{'Retry-After':'8'},None)
+            return b'ok'
+        self.assertEqual(m.get_official(fetch,delays.append),b'ok');self.assertEqual(delays,[8])
+        calls.clear();self.assertEqual(m.get_official(lambda url:(calls.append(url),b'ok')[1],delays.append),b'ok');self.assertEqual(calls,[m.WFS])
 if __name__=='__main__': unittest.main()
