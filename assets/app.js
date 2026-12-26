@@ -2402,7 +2402,7 @@ function workerNowcast(type,details){
  if(typeof Worker!=='function')return Promise.resolve(null);
  try{
   if(!nowcastWorker){
-   nowcastWorker=new Worker('assets/nowcast-worker.js?v=20261206-a18-complete-cycle');
+   nowcastWorker=new Worker('assets/nowcast-worker.js?v=20261226-rv-bounded-legacy-probe');
    nowcastWorker.onmessage=({data})=>{const entry=nowcastMessages.get(data.id);if(entry){nowcastMessages.delete(data.id);clearTimeout(entry.timer);entry.resolve(data.result)}};
    nowcastWorker.onerror=()=>{nowcastWorker?.terminate();nowcastWorker=null;for(const e of nowcastMessages.values()){clearTimeout(e.timer);e.resolve(null)}nowcastMessages.clear()};
   }

@@ -108,13 +108,75 @@ async function splitPoint(root,now,p){
  return {schema:1,product:'RV',intervalMinutes:5,time:idx.time,grid:{...g,west:g.west+x*g.step,south:g.south+y*g.step,nx:1,ny:1},frames,pointOnly:true};
 }
 
+
+// A published split index covers only one exact run. Legacy mirrors can
+// briefly be newer (the mobile publisher writes them before split files).
+// Probe at most 4 KiB of compressed input and inspect only its run metadata
+// before fetching/decompressing the entire compatibility packet.
+const legacyHeaderProbes=new Map();
+async function probeLegacyHeader(url){
+ let raw=null,reader=null;
+ try{
+  const r=await fetch(url,{headers:{Range:'bytes=0-4095'},signal:AbortSignal.timeout(8000),cache:'default',credentials:'omit'});
+  if(r.status===404||r.status===410)return {missing:true};
+  if(!r.ok||!r.body)return null;
+  raw=r.body.getReader();
+  const first=await raw.read();if(first.done||!first.value?.length)return null;
+  let consumed=0;
+  const accept=(controller,chunk)=>{
+   const n=Math.min(4096-consumed,chunk.length);
+   if(n>0){controller.enqueue(chunk.subarray(0,n));consumed+=n;}
+   if(consumed===4096)controller.close();
+  };
+  const prefix=new ReadableStream({
+   start(controller){accept(controller,first.value);},
+   async pull(controller){const row=await raw.read();if(row.done)controller.close();else accept(controller,row.value);}
+  });
+  const gzip=first.value[0]===31&&first.value[1]===139;
+  reader=(gzip?prefix.pipeThrough(new DecompressionStream('gzip')):prefix).getReader();
+  const decoder=new TextDecoder();let head='';
+  while(head.length<4096){
+   const row=await reader.read();if(row.done)break;
+   head+=(decoder.decode(row.value,{stream:true})).slice(0,4096-head.length);
+   const fields=head.match(/^\s*\{\s*"schema"\s*:\s*1\s*,\s*"product"\s*:\s*"RV"\s*,\s*"time"\s*:\s*("[^"]+")/);
+   if(fields){const time=Date.parse(JSON.parse(fields[1]));return Number.isFinite(time)?{time}:null;}
+  }
+ }catch{}
+ finally{if(reader)reader.cancel().catch(()=>{});if(raw)raw.cancel().catch(()=>{});}
+ return null;
+}
+function legacyHeader(url,now){
+ const entry=legacyHeaderProbes.get(url);
+ if(entry&&(entry.pending||now-entry.checked<30000))return entry.task;
+ const check={checked:now,pending:true};
+ check.task=probeLegacyHeader(url).finally(()=>{check.pending=false});
+ legacyHeaderProbes.delete(url);legacyHeaderProbes.set(url,check);
+ while(legacyHeaderProbes.size>12)legacyHeaderProbes.delete(legacyHeaderProbes.keys().next().value);
+ return check.task;
+}
+function legacyFrameInRun(time,run,now){
+ const lead=(time-run)/60000;
+ return Number.isFinite(run)&&run<=now&&now-run<=25*60000&&lead>=5&&lead<=120&&lead%5===0;
+}
+async function legacyFrameUrls(urls,now,time){
+ // An unknown header is not evidence that a source cannot serve the frame.
+ // Retain original fallback order and fail open on an unsupported/failed probe.
+ const headers=await Promise.all(urls.map(url=>legacyHeader(url,now)));
+ return urls.filter((_,i)=>!headers[i]||!headers[i].missing&&legacyFrameInRun(time,headers[i].time,now));
+}
+
 self.onmessage=async({data:m})=>{
  try{
   if(typeof m.frameRoot==='string'){
    const result=m.type==='frame'?await splitFrame(m.frameRoot,m.now,m.time):m.type==='point'?await splitPoint(m.frameRoot,m.now,m.point):null;
    if(result){self.postMessage({id:m.id,result});return;}
   }
-  const d=await load(m.urls,m.now);let result=null;
+  let urls=m.urls;
+  if(m.type==='frame'&&validSplitIndex(splitIndex,m.now)&&!legacyFrameInRun(m.time,Date.parse(splitIndex.time),m.now)){
+   urls=await legacyFrameUrls(urls,m.now,m.time);
+   if(!urls.length){self.postMessage({id:m.id,result:null});return;}
+  }
+  const d=await load(urls,m.now);let result=null;
   if(d&&m.type==='point'&&Array.isArray(m.point))result=pointPacket(d,m.point);
   if(d&&m.type==='frame'){
    const base=Date.parse(d.time),lead=(m.time-base)/60000,amount=d.frames[lead];

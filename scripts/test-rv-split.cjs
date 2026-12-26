@@ -51,3 +51,53 @@ async function verify(){
  console.log('PASS: split RV exact values, timing, cache, concurrent requests and stale run rejection');
 }
 verify().catch(e=>{console.error(e);process.exitCode=1});
+
+async function verifyLegacyHorizon(){
+ const {gzipSync}=require('node:zlib');
+ const run=Date.parse('2026-12-26T00:30:00Z'),now=run+6*60000,time=new Date(run).toISOString();
+ const grid={west:7,south:50,step:1,nx:2,ny:2,scale:.01,missing:-32768},amount='ZABkAGQAAIA=',leads=Array.from({length:24},(_,i)=>(i+1)*5);
+ const idx={schema:1,product:'RV-split',time,grid,intervalMinutes:5,leads,pointTileSize:128};
+ const legacy=stamp=>({schema:1,product:'RV',time:new Date(stamp).toISOString(),grid,intervalMinutes:5,frames:Object.fromEntries(leads.map(h=>[h,amount]))});
+ const mobile='https://mobile.invalid/rv.json.gz',mirror='https://mirror.invalid/rv.json.gz',local='https://local.invalid/rv.json.gz',urls=[mobile,mirror,local];
+ function mock(mobileTime,options={}){
+  const calls=[],sent=[];
+  const ctx=vm.createContext({Date,atob,btoa,TextDecoder,TextEncoder,AbortSignal,Uint8Array,Math,Number,Blob,Response,ReadableStream,DecompressionStream,
+   fetch:async(url,opt)=>{
+    const range=opt?.headers?.Range;calls.push({url,range});
+    if(url.includes('index.json'))return new Response(JSON.stringify(idx));
+    if(url.startsWith('https://split.invalid/')&&url.endsWith('10.json.gz'))return options.broken?new Response('',{status:404}):new Response(JSON.stringify({schema:1,product:'RV-frame',time,grid,intervalMinutes:5,lead:10,amount}));
+    if(url===local)return new Response('',{status:404});
+    if(range&&options.unknown&&url===mobile)return new Response('',{status:403});
+    const body=gzipSync(JSON.stringify(legacy(url===mobile?mobileTime:run-3*3600000)));
+    return new Response(range?body.subarray(0,4096):body);
+   },self:{postMessage:m=>sent.push(m)}});
+  vm.runInContext(source,ctx);
+  const request=(id,time,stamp=now)=>ctx.self.onmessage({data:{id,type:'frame',time,now:stamp,urls,frameRoot:'https://split.invalid/'}});
+  return {calls,sent,request,full:()=>calls.filter(x=>urls.includes(x.url)&&!x.range),probes:()=>calls.filter(x=>x.range)};
+ }
+ const no=mock(run);
+ await Promise.all([no.request(1,run+125*60000),no.request(2,run+125*60000)]);
+ assert.equal(no.full().length,0,'valid split plus known non-covering legacy headers prevent whole packet download');
+ assert.equal(no.probes().length,3,'concurrent checks share one bounded header request per mirror');
+ assert.ok(no.probes().every(x=>x.range==='bytes=0-4095'));
+ assert.equal(no.sent.length,2);
+ assert.ok(no.sent.every(x=>x.result===null));
+ const newer=mock(run+5*60000);
+ await newer.request(1,run+125*60000);
+ assert.equal(newer.sent.at(-1).result?.time,run+125*60000,'newer monolith is eligible when its split publication lags');
+ assert.equal(newer.full().length,1);assert.equal(newer.full()[0].url,mobile);
+ const unsupported=mock(run+5*60000,{unknown:true});
+ await unsupported.request(1,run+125*60000);
+ assert.ok(unsupported.sent.at(-1).result,'unknown or denied header probe cannot disable normal fallback');
+ assert.equal(unsupported.full().length,1);
+ const broken=mock(run,{broken:true});
+ await broken.request(1,run+10*60000);
+ assert.ok(broken.sent.at(-1).result,'missing in-horizon split frame retains full compatibility fallback');
+ assert.equal(broken.probes().length,0);
+ assert.equal(broken.full().length,1);
+ const ok=mock(run);
+ await ok.request(1,run+10*60000);
+ assert.ok(ok.sent.at(-1).result);assert.equal(ok.full().length,0);assert.equal(ok.probes().length,0);
+ console.log('PASS: outside-horizon metadata check, publication race recovery, unavailable probe fail-open, in-horizon fallback and split success.');
+}
+verifyLegacyHorizon().catch(e=>{console.error(e);process.exitCode=1});
