@@ -25,7 +25,7 @@ assert.equal(weather.condition,'Nebel möglich · nicht bestätigt');
 assert.match(weather.source,/Sichtweite nicht gemessen/);
 assert.match(weather.source,/kein Niederschlag im Radar/);
 weather=api.livePhaseWeather(null,{rate:2,time:now,source:'Radar'},null,point,now,live);
-assert.equal(weather.condition,'Niederschlag · Art nicht bestimmt','precipitation echo is not hidden by fog suspicion');
+assert.equal(weather.condition,'Phasendaten fehlen','precipitation echo is not hidden by fog suspicion');
 ctx.WeatherObservation.fogAt=()=>null;
 weather=api.currentCloudWeather(null,point,now,live);
 assert.equal(weather.condition,'Heiter','sky information still available without fog evidence');
@@ -76,7 +76,7 @@ for(const values of [{...sample.values,rh2:93},{...sample.values,dew:-2.1},{...s
 }
 currentSample=sample;
 weather=api.livePhaseWeather(null,{rate:2,time:now,source:'Radar'},null,point,now,live);
-assert.equal(weather.condition,'Niederschlag · Art nicht bestimmt');
+assert.equal(weather.condition,'Phasendaten fehlen');
 assert.doesNotMatch(weather.source,/stützen/);
 console.log('PASS: same-cell RUC contextual evidence does not create, confirm, suppress or promote existing fog');
 ctx.WeatherObservation.current=()=>({visibility:{time:now-5*60000,provenance:'station',value:31940}});
@@ -120,7 +120,7 @@ setImmediate(()=>{
  assert.equal(potential.icon,null);assert.equal(potential.evidence,'Nicht bestätigt');
  const confirmed={condition:'Gefrierender Nebel',icon:'66_gefrierender_nebel',fogObserved:true};
  assert.equal(display(confirmed),confirmed);
- const echo=display({condition:'Niederschlag · Art nicht bestimmt',baseCondition:'Niederschlag',evidence:'Art nicht bestimmt'});
+ const echo=display({condition:'Phasendaten fehlen',baseCondition:'Niederschlag',evidence:'Art nicht bestimmt'});
  assert.equal(echo.condition,'Niederschlag');assert.equal(echo.evidence,'Art nicht bestimmt');
 }
 
@@ -145,7 +145,7 @@ setImmediate(()=>{
  assert.equal(state(undefined).condition,'Dichte Bewölkung');
  outcome=state(undefined,null); assert.equal(outcome.condition,'Dichte Bewölkung');
  assert.match(outcome.evidence,/Niederschlag nicht bestätigt/);
- assert.equal(state(undefined,{...dry,rate:2}).condition,'Niederschlag');
+ assert.equal(state(undefined,{...dry,rate:2}).condition,'Phasendaten fehlen');
  box.WeatherObservation.opaqueSatelliteCloudAt=()=>({time:now-44*60000,source:'old Meteosat CTH'});
  assert.equal(state(undefined).condition,'Nebel möglich');
  box.WeatherObservation.fogAt=()=>({state:'observed',visibility:80,rime:true,time:now-5*60000,source:'SYNOP'});
