@@ -1711,7 +1711,7 @@ async function fetchRealModel(model,force=false,short=false){
   realModelErrors.set(model,String(failure?.message||'Nicht erreichbar'));
  })();
  realModelRequests.set(key,task);
- try{await task}finally{realModelRequests.delete(key);if(activePage==='map'&&mapSource==='model'&&mapModel===model&&modelDataMode==='real')renderMap();if(changed&&typeof weatherRealEnabled!=='undefined'&&weatherRealEnabled){if(activePage==='weather')renderWeather();else if(activePage==='warnings')renderLocalWarnings();else if(activePage==='expert')renderRealExpert();else if(activePage==='map'&&mapSource==='live')scheduleMap()}}
+ try{await task}finally{realModelRequests.delete(key);if(activePage==='map'&&mapSource==='model'&&mapModel===model&&modelDataMode==='real')renderMap();if(changed&&typeof weatherRealEnabled!=='undefined'&&weatherRealEnabled){if(['weather','warnings','expert'].includes(activePage))refreshPointUI();else if(activePage==='map'&&mapSource==='live')scheduleMap()}}
 }
 function profileFieldNote(d,h,id){return Array.isArray(d?.derivedFields?.[h])&&d.derivedFields[h].some(k=>(diagnosticKeys(id)||[id]).includes(k))}
 function modelStatus(){
@@ -1911,6 +1911,8 @@ function restorePointWeather(p){
  }catch{}
 }
 let savePointTimer=null,pointRefreshTimer=null;
+// Coalesce independent background source completion callbacks into one UI render.
+// User-driven navigation/day selection still renders immediately.
 function refreshPointUI(){if(pointRefreshTimer!==null)return;pointRefreshTimer=setTimeout(()=>{pointRefreshTimer=null;if(document.hidden)return;if(activePage==='weather')renderWeather();else if(activePage==='warnings')renderLocalWarnings();else if(activePage==='expert')renderRealExpert()},450)}
 function cachePointWeather(p){if(savePointTimer!==null||!p)return;savePointTimer=setTimeout(()=>{savePointTimer=null;if(pointKey(homeLocationPoint(location))!==pointKey(p))return;try{const runs=forecastPriority.flatMap(model=>locationRuns(model,p).filter(d=>Date.parse(d.run)+d.hours.at(-1)*3600000>=Date.now()-DAY_MS).filter((d,i,a)=>model!=='IFS'||!a.slice(0,i).some(x=>x.run===d.run&&x.hours.at(-1)>=d.hours.at(-1)&&x.grid.step<=d.grid.step&&!!x.pointNative===!!d.pointNative)).slice(0,4).map(d=>compactLocationRun(d,p)).filter(Boolean));if(runs.length)localStorage.setItem(pointStoreKey,JSON.stringify({key:pointKey(p),runs}));}catch{}},500)}
 // Fast current-only point packets are isolated from full forecast runs.
@@ -2296,7 +2298,7 @@ function liveLocalWeather(f,point,now){
  return values;
 }
 function observationHeight(point){return point?(localHeights.get(pointKey(point))??(typeof warningElevation==='function'?warningElevation(point):NaN)):NaN;}
-function refreshObservations(force=false){if(typeof WeatherObservation==='undefined')return;return WeatherObservation.refresh(()=>{if(activePage==='weather')refreshPointUI();if(activePage==='warnings')renderLocalWarnings();radarRevision++;scheduleMap()},force);}
+function refreshObservations(force=false){if(typeof WeatherObservation==='undefined')return;return WeatherObservation.refresh(()=>{if(['weather','warnings'].includes(activePage))refreshPointUI();radarRevision++;scheduleMap()},force);}
 let radarPhaseData=null,radarPhaseRequest=null;
 function decodeRadarPhase(d){
  const g=d?.grid;if(d?.schema!==1||d.product!=='HymecNG'||!Number.isFinite(Date.parse(d.time))||!g||!Number.isInteger(g.nx)||!Number.isInteger(g.ny)||g.nx<2||g.ny<2||g.nx*g.ny>3000000||g.missing!==255||!Number.isFinite(g.west)||!Number.isFinite(g.south)||!(g.step>0)||typeof d.classes!=='string'||d.classes.length!==4*Math.ceil(g.nx*g.ny/3))throw Error('Invalid HymecNG grid');
@@ -4176,7 +4178,7 @@ async function fetchHourlyModel(model){
    if(payload.schema!==1||!Array.isArray(payload.runs)||!payload.runs.length)continue;
    const runs=payload.runs.map(d=>validateRealData(d,model)).filter(d=>d.hours[1]===1).sort((a,b)=>Date.parse(b.run)-Date.parse(a.run));if(!runs.length)continue;
    if(meta&&url.startsWith(dataRoot)&&newerSnapshot(meta,runs[0]))continue;
-   if(newerSnapshot(runs[0],old)){hourlyModelCache.set(model,runs);if(weatherRealEnabled&&activePage==='weather')renderWeather();else if(weatherRealEnabled&&activePage==='warnings')renderLocalWarnings()}return;
+   if(newerSnapshot(runs[0],old)){hourlyModelCache.set(model,runs);if(weatherRealEnabled&&['weather','warnings'].includes(activePage))refreshPointUI()}return;
   }catch{}
  })();hourlyModelRequests.set(model,task);try{await task}finally{hourlyModelRequests.delete(model)}
 }
@@ -4198,7 +4200,7 @@ async function fetchD2LegacyTemperature(point){
   const len=4*Math.ceil(cell.nx*cell.ny*2/3);if(tile.schema!==1||tile.run!==meta.run||tile.generated!==meta.generated||tile.key!==cell.key||!meta.hours.every(h=>typeof tile.frames?.[h]?.temp2==='string'&&Object.values(tile.frames[h]).every(v=>typeof v==='string'&&v.length===len)))continue;
   if(nativeTemperatureMeta!==meta)return;
   nativeTemperatureTiles.set(cell.key,tile);nativeTemperatureRequests.delete(cell.key);if(nativeTemperatureTiles.size>6)nativeTemperatureTiles.delete(nativeTemperatureTiles.keys().next().value);
-  if(weatherRealEnabled&&activePage==='weather')renderWeather();else if(weatherRealEnabled&&activePage==='warnings')renderLocalWarnings();return;
+  if(weatherRealEnabled&&['weather','warnings'].includes(activePage))refreshPointUI();return;
  }catch{}})();nativeTemperatureRequests.set(cell.key,task);
  // Throttle failures until the next metadata refresh, avoiding render loops.
  await task;
@@ -4231,7 +4233,7 @@ async function fetchNativeTemperature(point){
    if(!tile||tile.schema!==1||tile.run!==meta.run||tile.generated!==meta.generated||tile.key!==cell.key||!meta.hours.every(h=>typeof tile.frames?.[h]?.temp2==='string'&&Object.values(tile.frames[h]).every(v=>typeof v==='string'&&v.length===len)))return;
    if(nativeExtraMeta.get(root)!==meta)return;
    nativeExtraTiles.set(key,tile);while(nativeExtraTiles.size>24)nativeExtraTiles.delete(nativeExtraTiles.keys().next().value);
-   if(weatherRealEnabled&&activePage==='weather')renderWeather();else if(weatherRealEnabled&&activePage==='warnings')renderLocalWarnings();
+   if(weatherRealEnabled&&['weather','warnings'].includes(activePage))refreshPointUI();
   })().finally(()=>nativeExtraRequests.delete(key));nativeExtraRequests.set(key,task);return task;
  }));
 }
@@ -4456,7 +4458,7 @@ async function fetchRealWeatherCodes(){
    const previous=weatherCodesCache.get(model);if(previous&&Date.parse(previous.run)>Date.parse(extra.run))continue;
    weatherCodesCache.set(model,extra);changed=true;
   }
-  if(changed){for(const key of realDecoded.keys())if(key.endsWith('/ww'))realDecoded.delete(key);if(weatherRealEnabled&&activePage==='weather')renderWeather();else if(weatherRealEnabled&&activePage==='warnings')renderLocalWarnings()}
+  if(changed){for(const key of realDecoded.keys())if(key.endsWith('/ww'))realDecoded.delete(key);if(weatherRealEnabled&&['weather','warnings'].includes(activePage))refreshPointUI()}
   if(changed)return;
  }catch{}
 }

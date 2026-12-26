@@ -89,3 +89,34 @@ const chunk=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b));
  assert.ok(missing&&clear&&opaque,'missing, clear and opaque pixels exercised');assert.equal(run.predict(base,125),null);assert.equal(run.predict(base,-5),null);
  console.log('Cloud nowcast: '+frames+' byte-identical CTH/GeoColour rasters, exact motion at all edges, missing/clear/opaque pixels and original +120 cap: OK');
 })();
+
+// Async data arrivals must not independently rebuild the complete hourly,
+// daypart and map DOM. Use the existing bounded leading-window coalescer.
+(()=>{
+ const block=(a,b)=>{const i=source.indexOf(a),j=source.indexOf(b,i);assert(i>=0&&j>i);return source.slice(i,j)};
+ for(const [a,b] of [
+  ['async function fetchRealModel(', 'function profileFieldNote('],
+  ['async function fetchHourlyModel(', 'async function fetchD2LegacyTemperature('],
+  ['async function fetchD2LegacyTemperature(', 'function validNativeTemperatureMeta('],
+  ['async function fetchNativeTemperature(', 'function matchingNativeMap('],
+  ['async function fetchRealWeatherCodes(', 'function realMetric('],
+  ['function refreshObservations(', '\nfunction ']
+ ]){const body=block(a,b);assert(body.includes('refreshPointUI()'),a);assert(!/\brenderWeather\(\)|\brenderLocalWarnings\(\)|\brenderRealExpert\(\)/.test(body),a+' bypassed the background coalescer')}
+ let timer=null,time=0,calls={weather:0,warnings:0,expert:0},doc={hidden:false};
+ const fixture=new Function('document','setTimeout','renderWeather','renderLocalWarnings','renderRealExpert',`
+ let activePage='weather',pointRefreshTimer=null;
+ `+block('function refreshPointUI(', 'function cachePointWeather(')+`
+ return {arrival:refreshPointUI,page:p=>activePage=p};
+ `)(doc,(cb,ms)=>{assert.equal(ms,450);assert.equal(timer,null);timer={cb,at:time+ms};return timer},()=>calls.weather++,()=>calls.warnings++,()=>calls.expert++);
+ const tick=t=>{time=t;if(timer&&t>=timer.at){const o=timer;timer=null;o.cb()}};
+ for(let i=0;i<30;i++){tick(i*10);fixture.arrival()}
+ assert.deepEqual(calls,{weather:0,warnings:0,expert:0});
+ tick(449);assert.equal(calls.weather,0);tick(450);assert.equal(calls.weather,1);
+ fixture.page('warnings');fixture.arrival();fixture.arrival();tick(900);assert.equal(calls.warnings,1);
+ fixture.page('expert');fixture.arrival();doc.hidden=true;tick(1350);assert.equal(calls.expert,0);
+ doc.hidden=false;fixture.arrival();fixture.page('weather');tick(1800);assert.equal(calls.weather,2);
+ // User navigation and day selection remain synchronous, not background events.
+ assert.match(block('function setPage(', '\nfunction '),/renderWeather\(\)/);
+ assert.match(source,/openPeriod=-1;renderWeather\(\)/);
+ console.log('Background UI: 30 arrivals → 1 render, warning/expert navigation and hidden-tab guard; immediate user controls preserved');
+})();
