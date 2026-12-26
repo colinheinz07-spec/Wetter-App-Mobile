@@ -203,3 +203,51 @@ for header,outage,delay in [('1',9,12),('14',9,14),('16',9,None),('1',100,12)]:
  assert len(requests)==(1 if delay is None else 2) and waits==([] if delay is None else [delay])
  assert not b.retry_failed(pause=wait)
 print('PASS: observed max_conn retry floor, bounded one retry, provider delay, no raw fanout and no change to ordinary 503/429/404 control')
+
+# 26 Dec 03:01Z real incident: the branch was published at 02:57:58Z,
+# but an unversioned native index + matching old bundle could remain cached.
+# Replay coherent old versus current generation on the exact consumer path;
+# data here are synthetic one-cell fixtures, not a meteorological replay.
+from urllib.parse import urlsplit
+n_old,n_new=old,new
+old_meta,old_zip,_=fixture(n_old,3)
+new_meta,new_zip,_=fixture(n_new,7)
+now=ingest.timestamp(json.loads(n_new)['run']);cycle=now//300
+for fresh in (False,True):
+ requests=[]
+ def read_cycle(url):
+  requests.append(url);parsed=urlsplit(url)
+  if parsed.path.endswith('/warning-bundle/index.json'):
+   assert parsed.query in ('v='+json.loads(n_old)['generated'],'v='+json.loads(n_new)['generated'])
+   return new_meta if parsed.query.endswith(json.loads(n_new)['generated']) else old_meta
+  if parsed.path.endswith('/index.json'):
+   assert parsed.query==('warning-cycle='+str(cycle) if fresh else '')
+   return n_new if parsed.query else n_old
+  assert parsed.path.endswith('/warning-bundle/000.zip')
+  return new_zip if parsed.query.endswith(json.loads(n_new)['generated']) else old_zip
+ def forbidden_read(url):raise AssertionError('legacy fanout during coherent cycle: '+url)
+ with patch.multiple(ingest,N=1,GRID=grid,read_bulk_bytes=read_cycle,read_bytes=read_cycle,read=forbidden_read),patch.dict(os.environ,{'WETTERNAH_WARNING_BUNDLE':'1'}):
+  if fresh:result=ingest.load_model('ICON-D2','icon-d2-de',18,now,ends)
+  else:
+   # Historical URL shape changed only for the small mutable index.
+   with patch.object(ingest,'native_manifest_url',lambda root,now,coherence_retry=False:root+'index.json'):
+    result=ingest.load_model('ICON-D2','icon-d2-de',18,now,ends)
+  expected=7 if fresh else 3
+  assert len(result['fields'])==1 and np.isclose(next(iter(result['fields'].values()))[0],expected)
+  assert result['run']==ingest.timestamp(json.loads(n_new if fresh else n_old)['run'])
+ assert len(requests)==3 and len(set(requests))==3,'no added metadata/bundle/shard request'
+# Stable cycle key shared across an entire five-minute UTC bucket; existing
+# single coherence recovery has a separate URL. Legacy route unchanged.
+with patch.dict(os.environ,{'WETTERNAH_WARNING_BUNDLE':'1'}):
+ t=300*cycle
+ for ofs in (0,1,299):assert ingest.native_manifest_url(root,t+ofs)==root+'index.json?warning-cycle='+str(cycle)
+ assert ingest.native_manifest_url(root,t+300)==root+'index.json?warning-cycle='+str(cycle+1)
+ assert ingest.native_manifest_url(root,t+5,True)==root+'index.json?coherence='+str(t+5)
+ probes=[]
+ def probe(url):probes.append(url);raise FileNotFoundError('fixture no fallback')
+ def primary(name,branch,max_age,now,ends,require_complete=False):return {'model':name,'run':now-3600,'sourceProduct':branch}
+ with patch.multiple(ingest,load_model=primary,read=probe):
+  assert ingest.load_warning_model(('IFS','ifs-de',24),t+5,ends)['sourceProduct']=='ifs-de'
+ assert probes==[ingest.ROOT+branch+'/index.json?warning-cycle='+str(cycle) for branch in ('ifs-fallback-de','ifs-short-de','ifs-short-fallback-de')]
+with patch.dict(os.environ,{'WETTERNAH_WARNING_BUNDLE':'0'}):assert ingest.native_manifest_url(root,now)==root+'index.json'
+print('PASS: coherent old versus current five-minute native pointer, exact generation binding, same 3-request plan, bounded shared cache key, original IFS probe count and legacy route')
