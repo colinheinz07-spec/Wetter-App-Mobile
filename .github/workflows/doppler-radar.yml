@@ -26,10 +26,18 @@ jobs:
         run: |
           git config user.name 'Wetter Mobile Data'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
-          if git ls-remote --exit-code --heads origin doppler-data; then
-            git fetch origin doppler-data
-            git worktree add --detach "$RUNNER_TEMP/doppler-publish" FETCH_HEAD
+          set -euo pipefail
+          ref=refs/heads/doppler-data
+          if remote=$(git ls-remote --exit-code --heads origin "$ref"); then
+            previous=$(printf '%s\n' "$remote" | cut -f1)
+            [[ "$previous" =~ ^[a-f0-9]{40}$ ]]
+            # Only the current validated tree is needed. Fetching the entire
+            # rolling scan history can block the five-minute observation cycle.
+            git fetch --depth=1 origin "$previous"
+            git worktree add --detach "$RUNNER_TEMP/doppler-publish" "$previous"
           else
+            status=$?
+            test "$status" -eq 2
             git worktree add --detach "$RUNNER_TEMP/doppler-publish" HEAD
             git -C "$RUNNER_TEMP/doppler-publish" switch --orphan doppler-data
           fi
