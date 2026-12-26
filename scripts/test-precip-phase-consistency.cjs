@@ -72,3 +72,71 @@ for(const [name,b,c,expected,snow] of [
  console.log('Actual IFS Freilingen Dec31 Berlin local day',ifsTotal,ifsPeriods.map(p=>p.weather.condition),nw.dailySummaryWeather(ifsDay,130).condition);
  assert.equal(nw.summaryPhase(nw.dailySummaryWeather(ifsDay,130)),'mixed_interval');
  assert(Math.abs(ifsTotal-4.983333333333335)<1e-8);
+
+// Live Freilingen 29 Dec 2026 civil day: exact packed point cells from IFS
+// fallback 18Z, IFS native 12Z, ICON-EU 18Z and GFS-DE 18Z, captured
+// 26 Dec (run/generation, grid cells and Git blob SHAs in fixture). Old
+// family vote classified all four dayparts as entirely unknown: one
+// explicit rain family versus one wet family with SWE=0 and dry endpoint
+// WW. This isn't confirmed rain, nor an explicit contrary phase.
+{
+ const fixture=JSON.parse(fs.readFileSync(require('node:path').join(__dirname,'fixtures/phase-compatible-liquid-20261229.json')));
+ const H=3600000,base=Date.parse(fixture.start);
+ for(const d of Object.values(fixture.modelData))for(const [i,h] of d.hours.entries()){
+  const prev=d.hours[i-1];
+  if(i)d.vals[h].rainrate=(d.vals[h].rainTotal-d.vals[prev].rainTotal)/(h-prev);
+ }
+ const rows=(d,start,end,family)=>{
+  const run=Date.parse(d.run);
+  return d.hours.slice(1).map((h,i)=>{
+   const prev=d.hours[i],a=run+prev*H,b=run+h*H,s=Math.max(start,a),e=Math.min(end,b),hours=(e-s)/H;
+   const amount=(d.vals[h].rainTotal-d.vals[prev].rainTotal)*hours/(h-prev);
+   return {frame:{d,hour:h,time:b,point:fixture.point},before:{d,hour:prev,time:a,point:fixture.point},start:s,end:e,hours,amount:amount/3,originalAmount:amount,weight:1/3,family};
+  }).filter(r=>r.hours>0);
+ };
+ const blocks=[];
+ for(let i=0;i<4;i++){
+  const start=base+i*6*H,end=start+6*H,members=[[i<2?'ifs-short-fallback':'ifs','ECMWF'],['icon-eu','DWD'],['gfs-de','NOAA']];
+  const intervals=members.flatMap(([n,family])=>rows(fixture.modelData[n],start,end,family));
+  for(const [,family] of members)assert.equal(intervals.filter(r=>r.family===family).reduce((a,r)=>a+r.hours,0),6);
+  const rain=intervals.reduce((a,r)=>a+r.amount,0);
+  assert(Math.abs(rain-[.1166666666666667,.1777777777777778,.3722222222222222,.2333333333333333][i])<1e-8);
+  const weather=nw.forecastIcon(intervals,rain,6,90);
+  assert.equal(weather.condition,'Leichter Regen möglich');assert.equal(weather.phaseHint.support,1);assert.equal(weather.phaseHint.wetFamilies,2);
+  assert.equal(nw.summaryPhase(weather),'liquid_interval');assert.match(weather.source,/1\/2 nassen Modellfamilien/);
+  const snow=intervals.reduce((sum,r)=>sum+nw.newSnowInterval({...r,amount:r.originalAmount,hours:r.frame.d.step})*r.hours/r.frame.d.step*r.weight,0);
+  assert.equal(snow,0);
+  blocks.push({start,end,rain,intervals,weather});
+ }
+ const rain=blocks.reduce((a,r)=>a+r.rain,0),all=blocks.flatMap(p=>p.intervals);assert(Math.abs(rain-.9)<1e-8);
+ const day={start:base,rain,snowBounds:[0,0],periods:blocks,weather:nw.forecastIcon(all,rain,24,90)};
+ const weather=nw.dailySummaryWeather(day,base-H*72);
+ assert.equal(weather.condition,'Leichter Regen möglich');assert.equal(nw.summaryPhase(weather),'liquid_interval');assert.match(weather.source,/1\/2 nassen Modellfamilien/);
+ const row=(family,model,values,amount=.5)=>{
+  const d={model,run:'2026-12-25T18:00:00Z',hours:[0,6],scales:{rainTotal:.1,snowWaterTotal:.1},vals:{0:{rainTotal:0,...values.old},6:{rainTotal:amount,rainrate:amount/6,...values.next}}};
+  return {frame:{d,hour:6},before:{d,hour:0},family,amount:amount/2,originalAmount:amount,hours:6,weight:.5};
+ };
+ const rainRow=row('ECMWF','IFS',{next:{ptype:1}}),
+  liquid=row('DWD','ICON-EU',{old:{snowGspTotal:0,snowConTotal:0},next:{ww:3,snowGspTotal:0,snowConTotal:0}}),
+  snow=row('DWD','ICON-EU',{next:{ww:71}}),freezing=row('DWD','ICON-EU',{next:{ww:66}}),
+  unknown=row('NOAA','GFS',{next:{temp2:6}}),drizzle=row('ECMWF','ICON-EU',{next:{ww:51}}),
+  secondRain=row('DWD','ICON-EU',{next:{ww:61}});
+ for(const [name,rr,hint,phase] of [
+  ['ordinary rain + compatible interval',[rainRow,liquid],true,'liquid_interval'],
+  ['drizzle + compatible interval',[drizzle,liquid],true,'liquid_interval'],
+  ['rain + truly unknown',[rainRow,unknown],false,'unknown'],
+  ['rain + snow conflict',[rainRow,snow],false,'unknown'],
+  ['rain + freezing signal',[rainRow,freezing],false,'freezing'],
+  ['two explicit rain families',[rainRow,secondRain],false,'rain'],
+  ['one unresolved only',[liquid],false,'liquid_interval'],
+  ['rain + unresolved same family',[rainRow,{...liquid,family:'ECMWF'}],false,'unknown'],
+  ['rain + compatible liquid + third unknown',[rainRow,liquid,unknown],false,'unknown'],
+  ['rain + compatible but missing family',[rainRow,liquid,{...unknown,family:undefined}],false,'unknown']
+ ]){
+  const w=nw.forecastIcon(rr,rr.reduce((s,r)=>s+r.amount,0),6,90);assert.equal(!!w.phaseHint,hint,name);assert.equal(nw.summaryPhase(w),phase,name);
+ }
+ const cloud={icon:'06_bedeckt',condition:'Bedeckt'},light=nw.forecastIcon([rainRow,liquid],.5,6,90);
+ const small={start:0,rain:.2,snowBounds:[0,0],weather:light,periods:[{start:0,end:18,weather:cloud,rain:0},{start:18,end:24,weather:light,rain:.2}]};
+ assert.equal(nw.dailySummaryWeather(small,-1).condition,'Bedeckt','isolated low amount must not dominate day');
+ console.log('PASS actual Freilingen 29 Dec four blocks, 0.9000mm, zero snow; qualified phase hint and 11 controls.');
+}
