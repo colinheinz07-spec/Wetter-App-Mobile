@@ -3483,7 +3483,15 @@ function localPrecipitationHour(point,start,now,block=null,current=null){
  }
  for(const r of rv){const s=Math.max(start,projectionStart,r.start),e=Math.min(end,r.end);if(e<=s)continue;addModel(cursor,s);segments.push({start:s,end:e,amount:r.amount*(e-s)/(r.end-r.start),source:r.source});cursor=e;}
  addModel(cursor,end);const rain=segments.every(r=>Number.isFinite(r.amount))?segments.reduce((sum,r)=>sum+r.amount,0):NaN,radarUsed=segments.some(r=>r.source==='DWD RV');
- let weather=Number.isFinite(rain)?forecastIcon(f&&(!radarUsed||rain>=.1)?[{frame:f,amount:rain,hours:1}]:[],rain,1,frameVal(f,'cloud'),isNightAt((start+end)/2,point)):frameWeather(f);
+ // A small positive RV accumulation is still forecast precipitation. The
+ // former 0.1 mm gate discarded even explicit, wet, same-interval model
+ // phase evidence. Retain that evidence only when the model interval itself
+ // is wet and provides a concrete code; a dry/unknown model cannot classify
+ // an isolated radar echo. Amounts and warning logic are unchanged.
+ const explicitWeakPhase=radarUsed&&rain>0&&rain<.1&&f&&!f.interpolated&&frameVal(f,'rainrate')>0&&
+  ([50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,77,80,81,82,83,84,85,86,87,88,89,90,95,96,99].includes(frameVal(f,'ww'))||
+   [1,3,5,6,7,8,12].includes(frameVal(f,'ptype')));
+ let weather=Number.isFinite(rain)?forecastIcon(f&&(!radarUsed||rain>=.1||rain>0&&explicitWeakPhase)?[{frame:f,amount:rain,hours:1}]:[],rain,1,frameVal(f,'cloud'),isNightAt((start+end)/2,point)):frameWeather(f);
  if(!Number.isFinite(rain)&&p?.step>1&&coarse){weather=forecastIcon([coarse],coarse.amount,coarse.hours,frameVal(f,'cloud'),isNightAt((start+end)/2,point));weather={...weather,source:'Modellintervall '+coarse.hours+' h · keine stündlich aufgelöste Niederschlagszeit'};}
  const rainSource=ledger&&start<now?'RADOLAN · Beobachtung + Restprognose ab letztem abgeschlossenen 5-Minuten-Intervall':radarUsed?(segments.every(r=>r.source==='DWD RV')?'DWD RV · Radarprognose':'DWD RV + Modell'):'Modell';
  if(radarUsed&&Number.isFinite(rain))weather={...weather,source:rainSource+(rain>0?' · Niederschlagsart aus Modell, nicht vom Radar bestätigt':'')};
