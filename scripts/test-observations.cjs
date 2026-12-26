@@ -4,7 +4,7 @@ const obs=require('../assets/observations.js');
 const now=Date.now(),t=Math.floor(now/300000)*300,point=[10.2759,47.3984];
 const site=(id,lon,height,value,time=t)=>({id,name:id,lon,lat:point[1],height,time,values:{temp2:value,phase:7,cloud:100}});
 const rows=[site('Oberstdorf',10.27588,806,-.3),site('Nachbar',10.35,810,2),site('Berg',10.29,1800,-9),site('Oberstdorf',10.27588,806,3,t-3600)];
-const surface={schema:1,product:'DWD-SYNOP-observations',generated:t,rows};
+const surface={schema:1,product:'DWD-SYNOP-observations',temperatureSensorHeightM:2,generated:t,rows};
 const grid={west:10,south:47,step:.5,nx:2,ny:2,scale:.01,missing:-32768};
 const pack=values=>{const b=Buffer.alloc(values.length*2);values.forEach((v,i)=>b.writeInt16LE(v,i*2));return b.toString('base64')};
 const r1={start:t-600,end:t-300,product:'RY',encoding:'row-rle-v1',rows:[pack([1,200,1,-32768]),pack([2,300])]},r2={start:t-300,end:t,product:'RY',amount:pack([350,0,-32768,100])};
@@ -33,6 +33,13 @@ assert.ok(Number.isFinite(obs.interpolate([ga,{...gb,gustEvidence:{durationMinut
 const legacy={...gb};delete legacy.gustEvidence;
 assert.ok(Number.isNaN(obs.interpolate([ga,legacy],betweenSites,810,'gust')));
 Object.assign(rows[0],ga);Object.assign(rows[1],gb);
+rows[0].values.wind=0; // a qualified calm observation is not a missing value
+surface.rows=[...rows,{...rows[0],id:'zz-alias'}, // identical physical site, not another measurement
+ {id:'hourly-only',name:'Other station in the same raster cell',lon:10.267,lat:47.404,height:820,time:t,values:{gust:19},gustEvidence:{hourlyKmh:24}},
+ {id:'unknown-gust',name:'Unknown gust reporting period',lon:10.264,lat:47.405,height:820,time:t,values:{gust:25}},
+ {id:'invalid-gust',name:'Conflicting gust reporting period',lon:10.263,lat:47.405,height:820,time:t,values:{gust:25},gustEvidence:{durationMinutes:60,hourlyKmh:24}},
+ {id:'stale-only',name:'Stale station',lon:10.268,lat:47.407,height:820,time:t-4800,values:{wind:99}},
+ {id:'future-only',name:'Future station',lon:10.269,lat:47.407,height:820,time:t+3600,values:{wind:88}}];
 
 const oldFetch=global.fetch;global.fetch=async url=>new Response(JSON.stringify(url.includes('analysis-map')?analysis:url.includes('satellite-cloud')?satellite:url.includes('surface')?surface:radar));
 (async()=>{try{
@@ -48,6 +55,25 @@ const oldFetch=global.fetch;global.fetch=async url=>new Response(JSON.stringify(
  assert.equal(between.kind,'observation','interpolation retains the internal blend category');
  assert.equal(between.provenance,'spatial','regional input is not a direct measurement');
  assert.equal(obs.mapField('temp2',now).kind,'analysis');assert.equal(obs.mapValue('temp2',[10.29,47.4],now),2);assert.ok(Number.isNaN(obs.mapValue('wind',[10.29,47.42],now)));
+ // Click the exact same raster cell as the station, not the station coordinate.
+ const sameCell=[10.279,47.3984],differentCell=[10.281,47.3984];
+ const rawMap=obs.mapValue('temp2',sameCell,now);
+ assert.equal(rawMap,1);
+ const cellTemperature=obs.stationCellMeasurements(mapGrid,sameCell,'temp2',now);
+ assert.deepEqual(cellTemperature.map(r=>[r.id,r.value,r.time]),[['Oberstdorf',-.3,t*1000]],'station and exact alias collapse; no neighbouring proxy');
+ assert.deepEqual(obs.stationCellMeasurements(mapGrid,differentCell,'temp2',now).map(r=>r.id),['Berg'],'a neighbouring cell never borrows Oberstdorf');
+ assert.deepEqual(obs.stationCellMeasurements(mapGrid,[10.29,47.42],'temp2',now),[]);
+ assert.deepEqual(obs.stationCellMeasurements(mapGrid,[NaN,47.4],'temp2',now),[]);
+ assert.deepEqual(obs.stationCellMeasurements({...mapGrid,step:.25},sameCell,'temp2',now),[],'coarse/global cells not interpreted as local station proximity');
+ assert.deepEqual(obs.stationCellMeasurements(mapGrid,sameCell,'wind',now).map(r=>r.value),[0],'calm retained, stale/future stations rejected');
+ const cellGust=obs.stationCellMeasurements(mapGrid,sameCell,'gust',now);
+ assert.equal(cellGust.length,2,'unknown/conflicting intervals are not displayed');
+ assert.deepEqual(cellGust.find(r=>r.id==='Oberstdorf'),{id:'Oberstdorf',name:'Oberstdorf',lon:10.27588,lat:point[1],height:806,time:t*1000,value:8.64,intervalMinutes:10,hourlyKmh:9.36});
+ assert.equal(cellGust.find(r=>r.id==='hourly-only').value,24);
+ assert.equal(cellGust.find(r=>r.id==='hourly-only').intervalMinutes,60);
+ assert.deepEqual(obs.stationCellMeasurements(mapGrid,sameCell,'gust',t*1000+75*60000+1),[],'a cached cell is filtered again at actual request time');
+ assert.equal(obs.mapValue('temp2',sameCell,now),rawMap,'station readout does not modify numerical raster');
+
  assert.equal(obs.sampleField(obs.cloudField(now),[10.27,47.4]),0);assert.equal(obs.sampleField(obs.cloudField(now),[10.29,47.4]),100);assert.ok(Number.isNaN(obs.sampleField(obs.cloudField(now),[10.29,47.42])));
  assert.equal(obs.cloudField(now+3600000),null);assert.equal(obs.mapField('temp2',now+7200000).stale,true);assert.equal(obs.mapField('temp2',now+10800000),null);assert.equal(obs.fogAt([10.27,47.4],806,now+7200000),null);
  assert.ok(Math.abs(obs.dewpointFromHumidity(0,100))<.001,'saturated relative humidity yields dewpoint near air temperature');

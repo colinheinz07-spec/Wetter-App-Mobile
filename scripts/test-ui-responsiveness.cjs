@@ -62,3 +62,30 @@ const chunk=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b));
  queues.settle();await Promise.resolve();await Promise.resolve();queues.settle();
  console.log('Missing radar frame: bounded retries, new-input recovery, bounded failure cache and 3-request lanes: OK');
 })().catch(e=>{console.error(e);process.exitCode=1});
+// Appends to scripts/test-ui-responsiveness.cjs; existing source/assert are in scope.
+(()=>{
+ const exact=(a,b)=>{const i=source.indexOf(a),j=source.indexOf(b,i);assert.ok(i>=0&&j>i,'cloud prediction function available');return source.slice(i,j)};
+ const fixture=()=>{
+  const flow=Float32Array.from({length:6*5*2},(_,i)=>Math.sin(i*1.731)*.7+Math.cos(i*.51)*.17),motion={nx:6,ny:5,flow};
+  const baseTime=1798247400000,maskGrid={west:0,south:0,step:.03,nx:24,ny:20};
+  const values=Float32Array.from({length:maskGrid.nx*maskGrid.ny},(_,i)=>i%13===0?NaN:i%107>100?100:(i%11===0?i%107+.25:i%107)),mask={grid:maskGrid,values,time:baseTime};
+  const bounds=[-.015,-.015,.705,.585],pixels=Uint8ClampedArray.from({length:23*17*4},(_,i)=>i%4===3?(i*17)%256:200);
+  const overlay={width:23,height:17},document={createElement(){const c={width:0,height:0,getContext(){return {createImageData(w,h){return {data:new Uint8ClampedArray(w*h*4)}},getImageData(){return {data:pixels}},drawImage(){},putImageData(im){c.rgba=im.data}}}};return c}};
+  const base={mask,bounds,time:baseTime},geo={mask:null,img:{},bounds,time:baseTime};
+  const run=new Function('document','motion','baseTime','overlay','base','geo','pixels',`let cloudPredictionCache=null;
+   const cloudNowcastWidth=180,cloudNowcastHeight=140, priorCth=t=>({time:t,value:base.mask}),satelliteFrames={atOrBefore:(kind,t)=>({time:t,value:{}})},satelliteCloudOverlay=()=>overlay,cloudMotionFor=()=>({key:'fixture',motion});
+   `+exact('function cloudMotionAt(', 'function satelliteMotionInput(')+exact('function sampleCloudOpacity(', 'function* cloudNowcastBases(')+exact('function cloudPrediction(', '// Observation-only radar advection')+`
+   function reference(o,lead){const mask=o.mask,bounds=o.bounds,w=mask?Math.min(600,Math.max(1,Math.round((bounds[2]-bounds[0])/mask.grid.step))):Math.min(600,overlay.width),h=mask?Math.max(1,Math.round(w*(bounds[3]-bounds[1])/(bounds[2]-bounds[0]))):Math.round(w*overlay.height/overlay.width),data=new Uint8ClampedArray(w*h*4);
+    const read=(x,y)=>{if(x<0||y<0||x>w-1||y>h-1)return NaN;if(mask)return sampleCloudOpacity(mask,bounds[0]+(x+.5)/w*(bounds[2]-bounds[0]),bounds[3]-(y+.5)/h*(bounds[3]-bounds[1]));const i=Math.floor(x),j=Math.floor(y),r=Math.min(w-1,i+1),b=Math.min(h-1,j+1),u=x-i,v=y-j;return (1-v)*((1-u)*pixels[(j*w+i)*4+3]+u*pixels[(j*w+r)*4+3])+v*((1-u)*pixels[(b*w+i)*4+3]+u*pixels[(b*w+r)*4+3]);};
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){const n=(y*w+x)*4,[u,v]=cloudMotionAt(motion,(x+.5)/w,(y+.5)/h),value=read(x-u*lead*w/cloudNowcastWidth,y-v*lead*h/cloudNowcastHeight);if(!Number.isFinite(value)){data.set([95,110,125,160],n);continue;}const a=mask?Math.pow(Math.max(0,Math.min(100,value))/100,1.7)*145:value;data.set([242,246,250,Math.max(0,Math.min(255,Math.round(a)))],n);}return data;
+   }
+   return {predict:(o,m)=>{cloudPredictionCache=null;return cloudPrediction(baseTime+m*60000,o)},reference,horizontal:cloudMotionHorizontal,point:cloudMotionAt}`)(document,motion,baseTime,overlay,base,geo,pixels);
+  return {run,motion,base,geo};
+ };
+ const {run,motion,base,geo}=fixture();
+ for(const [w,h] of [[1,1],[3,7],[23,17],[600,467]]){const rows=run.horizontal(motion,w);for(let y=0;y<h;y++)for(let x=0;x<w;x++){const Y=Math.max(0,Math.min(motion.ny-1,(y+.5)/h*motion.ny-.5)),j=Math.floor(Y),b=Math.min(motion.ny-1,j+1),v=Y-j,a0=2*(j*w+x),a1=2*(b*w+x);assert.deepEqual([(1-v)*rows[a0]+v*rows[a1],(1-v)*rows[a0+1]+v*rows[a1+1]],run.point(motion,(x+.5)/w,(y+.5)/h));}}
+ let missing=0,clear=0,opaque=0,frames=0;
+ for(const input of [base,geo])for(const lead of [0,5,10,30,60,90,120]){const result=run.predict(input,lead);assert.ok(result);const rgba=result.canvas.rgba;assert.deepEqual(rgba,run.reference(input,lead),'cloud raster byte equality '+lead);assert.equal(result.imageTime,input.time);assert.equal(result.time,input.time+lead*60000);for(let i=0;i<rgba.length;i+=4){if(rgba[i]===95)missing++;else if(rgba[i+3]===0)clear++;else if(rgba[i+3]>100)opaque++;}frames++;}
+ assert.ok(missing&&clear&&opaque,'missing, clear and opaque pixels exercised');assert.equal(run.predict(base,125),null);assert.equal(run.predict(base,-5),null);
+ console.log('Cloud nowcast: '+frames+' byte-identical CTH/GeoColour rasters, exact motion at all edges, missing/clear/opaque pixels and original +120 cap: OK');
+})();

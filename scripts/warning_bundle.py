@@ -1,7 +1,24 @@
 """Read exact native field packets via generation-scoped, bounded ZIP shards."""
-import hashlib,io,json,re,threading,zipfile,time,urllib.error
+import hashlib,io,json,math,re,threading,zipfile,time,urllib.error
 
 MAX_SHARD=8*1024*1024
+# GitHub raw returned Backend.max_conn reached across independent models
+# for more than eight seconds in a real cycle; the short retries exhausted
+# during that same outage. Wait longer only for this known backend condition.
+# This replaces the existing retry delay, not the retry budget. No shared gate.
+def backend_max_conn(error):
+    return isinstance(error,urllib.error.HTTPError) and error.code==503 and str(error.reason).strip().lower()=='backend.max_conn reached'
+
+def warning_retry_delay(error):
+    if not isinstance(error,urllib.error.HTTPError) or error.code not in (429,502,503,504):return None
+    raw=error.headers.get('Retry-After') if error.headers else None
+    try:delay=float(raw) if raw is not None else 3
+    except (ValueError,TypeError):return None
+    if not math.isfinite(delay) or delay<0:return None
+    delay=max(1,delay)
+    if backend_max_conn(error):delay=max(delay,12)
+    return delay if delay<=15 else None
+
 class WarningBundle:
     def __init__(self,read_bytes,root,native_bytes,needed,read_shard_bytes=None):
         self.read_bytes=read_bytes; self.read_shard_bytes=read_shard_bytes or read_bytes;self.retried=set(); self.root=root; self.version=json.loads(native_bytes)['generated']
@@ -35,13 +52,14 @@ class WarningBundle:
         """One deferred re-read of a transiently failed shard, after workers join."""
         ready=[];wait=0
         for n,e in self.failures.items():
-            if n in self.retried or not isinstance(e,urllib.error.HTTPError) or e.code not in (429,502,503,504):continue
-            raw=e.headers.get('Retry-After') if e.headers else None
-            try:delay=max(1,float(raw)) if raw is not None else 3
-            except ValueError:continue
-            if delay>15:continue
+            if n in self.retried:continue
+            delay=warning_retry_delay(e)
+            if delay is None:continue
             ready.append(n);wait=max(wait,delay)
         if not ready:return set()
+        saturated=sum(backend_max_conn(self.failures[n]) for n in ready)
+        if saturated:
+            print('warning-transport-backoff',json.dumps({'stage':'shards','backendMaxConn':saturated,'plannedShardRetries':len(ready),'delaySeconds':wait},separators=(',',':')),flush=True)
         pause(wait)
         packets=set()
         for n in ready:

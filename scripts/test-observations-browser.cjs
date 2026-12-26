@@ -5,11 +5,11 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
  try{
   const context=await browser.newContext({viewport:{width:768,height:1024},timezoneId:'Europe/Berlin',colorScheme:'dark',reducedMotion:'reduce'}),page=await context.newPage(),errors=[];
   page.on('pageerror',e=>errors.push(e.message));const now=Math.floor(Date.now()/60000)*60;
-  const station={id:'fixture-berlin',name:'Berlin Testmessstelle',lon:13.405,lat:52.52,height:40,time:now,values:{temp2:-2,dew:-2.3,phase:7,cloud:100,wind:10,gust:20,rh2:95}};
+  const station={id:'fixture-berlin',name:'Berlin Testmessstelle',lon:13.405,lat:52.52,height:40,time:now,values:{temp2:-2,dew:-2.3,phase:7,cloud:100,wind:10,gust:20,rh2:95},gustEvidence:{durationMinutes:10,hourlyKmh:22}};
   const g={west:5.5,south:47,step:.02,nx:481,ny:411,scale:.1,missing:-32768},pack=v=>{const b=Buffer.alloc(g.nx*g.ny*2);for(let i=0;i<b.length;i+=2)b.writeInt16LE(-32768,i);for(let y=270;y<280;y++)for(let x=390;x<400;x++)b.writeInt16LE(v,(y*g.nx+x)*2);return b.toString('base64')};
   const historicDay=new Date(now*1000);historicDay.setUTCHours(Math.min(23,historicDay.getUTCHours()+1),0,0,0);historicDay.setUTCDate(historicDay.getUTCDate()-1);
   const old=historicDay.getTime()/1000;
-  const packet={schema:1,product:'DWD-SYNOP-observations',generated:now,rows:[station,{...station,time:now-3600,values:{...station.values,temp2:3}},{...station,time:old,values:{...station.values,temp2:-12}},{...station,time:old+600,values:{...station.values,temp2:22}}],grid:{...g,fields:{temp2:pack(-20),wind:pack(100),cloud:pack(1000)},times:{temp2:now,wind:now,cloud:now}}};
+  const packet={schema:1,product:'DWD-SYNOP-observations',temperatureSensorHeightM:2,generated:now,rows:[station,{...station,time:now-3600,values:{...station.values,temp2:3}},{...station,time:old,values:{...station.values,temp2:-12}},{...station,time:old+600,values:{...station.values,temp2:22}}],grid:{...g,fields:{temp2:pack(-20),wind:pack(100),cloud:pack(1000)},times:{temp2:now,wind:now,cloud:now}}};
   const full=v=>{const b=Buffer.alloc(g.nx*g.ny*2);for(let i=0;i<b.length;i+=2)b.writeInt16LE(v,i);return b.toString('base64')};
   const analysis={schema:1,product:'ruc-surface-map',run:now-1800,generated:now,grid:g,fields:{temp2:full(20),dew:full(15),rh2:full(980),wind:full(50),winddir:full(900)}};
   const cloud={schema:1,product:'DWD-METEOSAT-CTH',time:now-600,generated:now,grid:g,cloud:Buffer.alloc(g.nx*g.ny,100).toString('base64')};
@@ -45,19 +45,38 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
   await page.locator('#map-live-layer').selectOption('temperature');await page.waitForFunction(()=>document.querySelector('#map-data-notice').textContent==='DWD · +0 h Analyse');
   assert.match(await page.locator('#map-interval').innerText(),/Flächendeckende aktuelle/);
   assert.deepEqual(await page.locator('#legend-ticks span').allTextContents(),['-40','-30','-20','-10','0','10','20','35','50']);
+  await page.locator('[data-region="Deutschland"]').click();
+  const map=page.locator('#model-canvas');
+  const tap=async(lon,lat)=>{const box=await map.boundingBox();return map.click({position:{x:box.width*(lon-3.8)/(16.7-3.8),y:box.height*(55.8-lat)/(55.8-46.3)}})};
+  const stationDetail=page.locator('#map-sample .station-cell-reading');
+  await tap(13.4,52.52);
+  await stationDetail.waitFor();
+  assert.match(await stationDetail.innerText(),/Rasterzeit:.*UTC/s);
+  assert.match(await stationDetail.innerText(),/DWD SYNOP · Messstation in Rasterzelle: Berlin Testmessstelle · [-−]2 °C.*UTC/s);
+  assert.match(await page.locator('#map-sample>b').innerText(),/^2 °C.*ICON-D2-RUC/,'original raster value remains separate');
+  await tap(13.45,52.52);
+  await stationDetail.waitFor({state:'detached'});
+  assert.match(await page.locator('#map-sample>b').innerText(),/^2 °C/,'neighbouring raster retains model without station proxy');
   await page.locator('[data-temperature-day="-1"]').click();
   await page.locator('#map-time').evaluate((e,hour)=>{e.value=String(hour);e.dispatchEvent(new Event('input',{bubbles:true}));},historicDay.getUTCHours());
   await page.waitForFunction(()=>document.querySelector('#map-model-badge').textContent==='Messpunkte · Rückblick');
-  await page.locator('[data-region="Deutschland"]').click();
-  const map=page.locator('#model-canvas'),box=await map.boundingBox();
-  const tap=(lon,lat)=>map.click({position:{x:box.width*(lon-3.8)/(16.7-3.8),y:box.height*(55.8-lat)/(55.8-46.3)}});
   await tap(13.405,52.52);
   await page.waitForFunction(()=>/[-−]12 °C · Berlin Testmessstelle/.test(document.querySelector('#map-sample').textContent));
+  assert.equal(await stationDetail.count(),0,'no current station readout in historical view');
   await tap(10,51);
   await page.waitForFunction(()=>document.querySelector('#map-sample').textContent.includes('Keine Stationsmessung'));
   await page.locator('#map-live-layer').selectOption('wind');await page.waitForFunction(()=>document.querySelector('#map-data-notice').textContent==='DWD · +0 h Analyse');
   assert.equal(await page.locator('#legend-ticks span').last().textContent(),'200');
   assert.equal(await page.locator('[data-temperature-day="-1"]').isVisible(),false);
+  await tap(13.4,52.52);
+  await stationDetail.waitFor();
+  assert.match(await page.locator('#map-sample>b').innerText(),/^5 km\/h.*ICON-D2-RUC/);
+  assert.match(await stationDetail.innerText(),/Berlin Testmessstelle · 10 km\/h.*UTC/s);
+  await page.locator('#map-full-open').click();
+  // The supplemental row may scroll rather than clip the measurement in a narrow fullscreen view.
+  assert.ok(await page.locator('#map-sample').evaluate(e=>getComputedStyle(e).overflowY==='auto'||e.scrollHeight<=e.clientHeight+1));
+  await page.locator('#map-full-close').click();
+
   await page.locator('#map-live-layer').selectOption('gust');
   await page.waitForFunction(()=>document.querySelector('#legend-name').textContent.includes('Windböen'));
   assert.equal(await page.locator('#legend-ticks span').last().textContent(),'200');

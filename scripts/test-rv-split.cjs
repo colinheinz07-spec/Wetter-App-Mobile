@@ -103,3 +103,31 @@ async function verifyLegacyHorizon(){
  console.log('PASS: outside-horizon metadata check, publication race recovery, unavailable probe fail-open, in-horizon fallback and split success.');
 }
 verifyLegacyHorizon().catch(e=>{console.error(e);process.exitCode=1});
+
+async function verifyHorizonMetadata(){
+ const run=Date.parse('2026-12-26T01:25:00Z'),time=new Date(run).toISOString();
+ const grid={west:4,south:46,step:.01,nx:1301,ny:1001,scale:.01,missing:-32768},leads=Array.from({length:24},(_,i)=>(i+1)*5);
+ let index={schema:1,product:'RV-split',time,grid,intervalMinutes:5,leads,pointTileSize:128};
+ const calls=[],sent=[];
+ const ctx=vm.createContext({Date,atob,btoa,TextDecoder,TextEncoder,AbortSignal,Uint8Array,Math,Number,
+  fetch:async url=>{calls.push(url);assert.match(url,/index.json/,'metadata must never load legacy or raster packet');return index?new Response(JSON.stringify(index)):new Response('',{status:404})},
+  Response,self:{postMessage:m=>sent.push(m)}});
+ vm.runInContext(source,ctx);
+ const probe=(id,now)=>ctx.self.onmessage({data:{id,type:'horizon',now,urls:['https://legacy.invalid/rv.json.gz'],frameRoot:'https://split.invalid/'}});
+ await Promise.all([probe(1,run+600000),probe(2,run+600001)]);
+ assert.equal(calls.length,1,'concurrent metadata loads share index');
+ assert.equal(sent[0].result.time,time);assert.equal(sent[1].result.leadMinutes,120);
+ await probe(3,run+610000);assert.equal(calls.length,1,'reuse verified index');
+ index=null;
+ await probe(4,run+25*60000+1);assert.equal(sent.at(-1).result,null,'expired run despite source error');
+ index={schema:1,product:'RV-split',time:new Date(run+600000).toISOString(),grid,intervalMinutes:5,leads:leads.slice(0,-1),pointTileSize:128};
+ await probe(5,run+26*60000);assert.equal(sent.at(-1).result,null,'incomplete manifest has no endpoint');
+ const newer=run+25*60000;index={...index,time:new Date(newer).toISOString(),leads};
+ await probe(6,run+27*60000);assert.equal(sent.at(-1).result.time,index.time,'fresh complete cycle recovered');
+ assert.equal(sent.at(-1).result.leadMinutes,120);
+ index={...index,time:new Date(run+40*60000).toISOString()};
+ await probe(7,run+28*60000);assert.equal(sent.at(-1).result.time,new Date(newer).toISOString(),'future run cannot replace previous still-fresh index');
+ assert.ok(calls.every(s=>s.includes('index.json')));
+ console.log('PASS: independent RV horizon metadata, no full payload, shared requests, expiry and recovery.');
+}
+verifyHorizonMetadata().catch(e=>{console.error(e);process.exitCode=1});
