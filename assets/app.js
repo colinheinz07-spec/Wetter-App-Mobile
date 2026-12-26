@@ -2334,7 +2334,7 @@ async function fetchRadarPoints(){
 // Quantitative RV forecasts: each value is a separate five-minute amount,
 // not a cumulative total or a radar image colour. Missing is not zero.
 let radarNowcastData=null,radarNowcastRequest=null,nowcastWorker=null,nowcastMessageId=0,nowcastPointKey='';
-const nowcastMessages=new Map(),nowcastMapFrames=new Map(),nowcastFramePending=new Map();
+const nowcastMessages=new Map(),nowcastMapFrames=new Map(),nowcastFramePending=new Map(),nowcastFrameFailures=new Map();
 let lastNowcastPointCheck=0;
 function workerNowcast(type,details){
  if(typeof Worker!=='function')return Promise.resolve(null);
@@ -2371,15 +2371,25 @@ async function fetchRadarNowcast(){
  }).finally(()=>{radarNowcastRequest=null;if(pointKey(homeLocationPoint(location))!==key)fetchRadarNowcast()});
  return radarNowcastRequest;
 }
+function radarFrameInputVersion(){
+ return [typeof radarPointData!=='undefined'&&radarPointData?.time,typeof radarPointData!=='undefined'&&radarPointData?.product,typeof radarPhaseData!=='undefined'&&radarPhaseData?.time,typeof radarNowcastData!=='undefined'&&radarNowcastData?.time,typeof operaRadarData!=='undefined'&&operaRadarData?.time,typeof swissRadarData!=='undefined'&&swissRadarData?.time].join('/');
+}
 function fetchNowcastMapFrame(date){
  const time=date.getTime();if(!Number.isFinite(time)||time>Date.now()+120*60000)return;
  if(time<=radarBaseTime()&&liveLayer!=='satellite'){fetchBrightRadarFrame(date);return;}
  if(nowcastFramePending.has(time))return nowcastFramePending.get(time);
  if(nowcastFramePending.size>=3)return;
+ const version=radarFrameInputVersion(),last=nowcastFrameFailures.get(time);
+ if(last?.version===version&&Date.now()-last.time<30000)return;
  const forecastOnly=liveLayer==='satellite'&&liveMinute>0||time>Date.now();
  const task=workerNowcast('frame',{time}).then(d=>{
-  if(d){nowcastMapFrames.set(time,d);while(nowcastMapFrames.size>4)nowcastMapFrames.delete(nowcastMapFrames.keys().next().value);refreshOwnRadarViews()}
-  else fetchBrightRadarFrame(date,forecastOnly);
+  if(d){nowcastFrameFailures.delete(time);nowcastMapFrames.set(time,d);while(nowcastMapFrames.size>4)nowcastMapFrames.delete(nowcastMapFrames.keys().next().value);refreshOwnRadarViews()}
+  else {
+   // A missing frame is redrawn immediately; don't let that redraw spin the worker.
+   nowcastFrameFailures.delete(time);nowcastFrameFailures.set(time,{time:Date.now(),version});
+   while(nowcastFrameFailures.size>60)nowcastFrameFailures.delete(nowcastFrameFailures.keys().next().value);
+   fetchBrightRadarFrame(date,forecastOnly);
+  }
  }).finally(()=>{nowcastFramePending.delete(time);scheduleMap()});nowcastFramePending.set(time,task);return task;
 }
 function parameterAt(id,point,time,preferred,interval=0){
@@ -4964,9 +4974,9 @@ function observedRadarForecast(time){
  const now=Date.now(),run=Number(official?.key?.split('/')[1]),rvLead=(time-run)/60000;
  if(official?.forecast&&official.time===time&&Number.isFinite(run)&&run<=now&&now-run<=25*60000&&rvLead>=5&&rvLead<=120&&rvLead%5===0)
   return destinationRadarFrame({...official,phaseAnchor:run,source:'DWD RV · Radarprognose'});
- const retry=forecastAttempts.get(time)||0;
- if(!nowcastFramePending.has(time)&&Date.now()-retry>=60000){
-  forecastAttempts.set(time,Date.now());while(forecastAttempts.size>32)forecastAttempts.delete(forecastAttempts.keys().next().value);
+ const retry=forecastAttempts.get(time),version=radarFrameInputVersion();
+ if(!nowcastFramePending.has(time)&&(!retry||retry.version!==version||Date.now()-retry.time>=60000)){
+  forecastAttempts.set(time,{time:Date.now(),version});while(forecastAttempts.size>32)forecastAttempts.delete(forecastAttempts.keys().next().value);
   fetchNowcastMapFrame(new Date(time));
  }
  const anchor=satelliteTimelineAnchor,base=Number.isFinite(anchor)?satelliteRadarBasis(anchor):null;
@@ -5215,9 +5225,9 @@ function fetchBrightRadar(){
  }catch{} })().finally(()=>brightRadarRequest=null);return brightRadarRequest;
 }
 function fetchBrightRadarFrame(date,forecastOnly=date.getTime()>Date.now()){
- const t=date.getTime(),key=t+'/'+(forecastOnly?'forecast':'observation'),cache=forecastOnly?brightForecastFrames:brightRadarFrames;
- if(!Number.isFinite(t)||t<Date.now()-120*60000||t>Date.now()+120*60000||cache.has(t)||brightRadarPending.has(key)||Date.now()-(brightRadarChecks.get(key)||0)<30000)return;
- brightRadarChecks.set(key,Date.now());while(brightRadarChecks.size>60)brightRadarChecks.delete(brightRadarChecks.keys().next().value);
+ const t=date.getTime(),key=t+'/'+(forecastOnly?'forecast':'observation'),cache=forecastOnly?brightForecastFrames:brightRadarFrames,version=radarFrameInputVersion(),last=brightRadarChecks.get(key);
+ if(!Number.isFinite(t)||t<Date.now()-120*60000||t>Date.now()+120*60000||cache.has(t)||brightRadarPending.has(key)||brightRadarPending.size>=3||last?.version===version&&Date.now()-last.time<30000)return;
+ brightRadarChecks.set(key,{time:Date.now(),version});while(brightRadarChecks.size>60)brightRadarChecks.delete(brightRadarChecks.keys().next().value);
  const task=(async()=>{try{
   const rows=(await brightRadarFetch(t,t)).filter(r=>r.time===t&&r.forecast===forecastOnly&&(!forecastOnly||Date.now()-r.base<=30*60000)).sort((a,b)=>b.base-a.base);
   const row=rows[0];if(!row)return;const amount=await brightRadarUnpack(row);
