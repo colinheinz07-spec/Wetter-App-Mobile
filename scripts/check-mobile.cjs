@@ -164,3 +164,6 @@ for(const model of ['icon-d2','icon-eu']) assert.ok(source.includes('https://ope
 console.log('PASS: daily balance distinguishes measured and estimated extrema, missing data and actual source links');
 
 require('./test-dynamic-weather-symbols.cjs');
+
+require('./test-storm-symbol-evidence.cjs');
+require('./test-symbol-sunshine-evidence.cjs');

@@ -89,5 +89,6 @@ const {pathToFileURL}=require('node:url');
    console.log(engine,viewport.width,'order, 720px radar, 14 days, 3 risk days, warnings navigation, expert model comparison: OK');
    await page.close();
   }
+  await require('./test-dynamic-weather-browser.cjs').run(browser,engine);
  }finally{await browser.close()}
 })().catch(err=>{console.error(err);process.exitCode=1;});

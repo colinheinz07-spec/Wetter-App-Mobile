@@ -38,7 +38,11 @@ function precip(kind,level,thunder=false){
  if(!['rain','drizzle','snow','sleet','freezingrain','freezingdrizzle'].includes(kind))return '';
  const count=clamp(Math.round(level),1,5),xs=positions(count),row=thunder?32:43;
  if(kind==='sleet'){
-  const n=Math.min(4,count),pts=n===1?[[0,43]]:Array.from({length:n},(_,i)=>[i%2===0?-10:10,37+Math.floor(i/2)*20]);
+  const n=Math.min(4,count);
+  // In a single thundercloud the central bolt owns x=-22..18; keep
+  // drops left and flakes right even at tier 4 and within the viewBox.
+  if(thunder)return Array.from({length:n},(_,i)=>drop(-39,30+i*13,false,.65)+flake(39,30+i*13,.65)).join('');
+  const pts=n===1?[[0,43]]:Array.from({length:n},(_,i)=>[i%2===0?-10:10,37+Math.floor(i/2)*20]);
   return pts.map(([x,y])=>drop(x-25,y,false,n>=3?.78:1)).join('')+pts.map(([x,y])=>flake(x+25,y,n>=3?.75:1)).join('');
  }
  // A lightning stroke stays within the SAME cloud; rain is balanced around

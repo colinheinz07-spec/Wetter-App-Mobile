@@ -90,6 +90,8 @@ assert.equal(w.officialKind({event:'GLÄTTE'}),'ice');
 assert.equal(w.officialKind({event:'FROST'}),'frost');
 assert.equal(w.officialKind({event:'SCHWERES GEWITTER'}),'storm');
 assert.notEqual(w.warningGlyph('snow'),w.warningGlyph('rain'));
+const freezingGlyph=w.warningGlyph('freezing');assert.match(freezingGlyph,/class="wx-ice-warning"/);assert.match(freezingGlyph,/polygon points="7.5,2 13.5,12.392 1.5,12.392" fill="#fff" stroke="#d52229"/);assert.match(freezingGlyph,/stroke="#151515"/);assert.doesNotMatch(freezingGlyph,/#f8d349/);
+for(let level=1;level<=5;level++){assert.equal(w.warningGlyph('storm',level).includes('wx-storm-warning'),level>=3);assert.match(w.warningGlyph('wind',level),new RegExp('fill="'+(level===1?'#ffffff':'#d51f32')+'"'));}assert.doesNotMatch(w.warningGlyph('storm'),/wx-storm-warning/);
 const candidates=w.markerCandidates(),polygon=[[outer,hole]];
 for(const event of ['FROST','SCHNEEFALL','WINDBÖEN','STARKREGEN'])w.collectOfficialMarkers(candidates,{event,level:2,polygons:polygon});
 const markers=w.selectMarkers(candidates);

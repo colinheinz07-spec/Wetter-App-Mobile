@@ -2820,11 +2820,14 @@ function frameWeather(f,daytime=false,estimatePhase=true){
    if([58,59,60,61,62,63,64,65,80,81,82].includes(ww))return guardedLiquid('rain',ww===65||ww===82?4:ww===63||ww===81||ww===59?2:1,ww>=80,source,2);
    if([70,71,72,73,74,75,85,86].includes(ww))return fromPhase('snow',ww===75?4:ww===73||ww===86?2:1,ww>=85,source,4);
    if([68,69,83,84].includes(ww))return fromPhase('mixed',ww===69||ww===84?2:1,ww>=83,source,3);
-   if(ww===95){
-    const solid=modelSnowFraction(f),snow=[5,6].includes(type)||solid>=.95,mixed=type===7;
-    if(snow)return {...make(rain>=3?'51_schneegewitter_kraeftig':night?'52_schneegewitter_nacht':'50_schneegewitter',rain>=3?'Kräftiges Schneegewitter':'Schneegewitter',6,source+' · feste Niederschlagsphase'),phase:'storm',precipKind:'snow',precipTier:precipitationTier(rain)};
-    if(mixed)return {...make('57_gewitter_schneeregen','Gewitter mit Schneeregen',6,source+' · gemischte Niederschlagsphase'),phase:'storm',precipKind:'sleet',precipTier:precipitationTier(rain)};
-    return {...make(rain>0?'35_gewitterregen':night?'56_gewitter_nacht':'34_nur_gewitter','Gewitter',6,source),phase:'storm',...(rain>0&&(type===1||solid===0)?{precipKind:'rain',precipTier:precipitationTier(rain)}:{})};
+   if([95,96,99].includes(ww)){
+    const solid=modelSnowFraction(f),snow=[5,6].includes(type)||solid>=.95,mixed=type===7,
+     phase=diagnoseLiquidPhase(frameVal(f,'temp2'),frameVal(f,'tground'),id=>frameVal(f,id));
+    const precipKind=snow?'snow':mixed?'sleet':rain>0&&type!==3&&type!==12&&(type===1||solid===0)&&!(solid>0)&&phase==='rain'?'rain':null;
+    const chosen=ww===95&&snow?make(rain>=3?'51_schneegewitter_kraeftig':night?'52_schneegewitter_nacht':'50_schneegewitter',rain>=3?'Kräftiges Schneegewitter':'Schneegewitter',6,source+' · feste Niederschlagsphase'):ww===95&&mixed?make('57_gewitter_schneeregen','Gewitter mit Schneeregen',6,source+' · gemischte Niederschlagsphase'):ww===95?make(rain>0?'35_gewitterregen':night?'56_gewitter_nacht':'34_nur_gewitter','Gewitter',6,source):make(...codes[ww],source);
+    // WW96/99 confirm a convective signal, not the quantitative high level
+    // or an ordinary-liquid phase. Keep the existing qualitative label.
+    return {...chosen,phase:'storm',...(precipKind&&Number.isFinite(rain)&&rain>0?{precipKind,precipTier:precipitationTier(rain)}:{})};
    }
   }
   return make(...codes[ww],'DWD-Wettercode WW');
@@ -4227,6 +4230,62 @@ function warningSymbolLevels(warnings,start,end){
  }
  return levels;
 }
+// Presentation-only storm severity. This is a conservative subset of the
+// existing warning producer criteria: exact 1h/3h liquid rain and gust in
+// directly supported convective intervals, same UTC window and independent
+// families. No CAPE-only inference, no coarse 6h to short-duration scaling,
+// no hail size from an index. Does not publish warnings or change thresholds.
+function stormSymbolWindowModel(d,point,start,end){
+ const run=Date.parse(d?.run),hours=d?.hours;if(!Number.isFinite(run)||!Array.isArray(hours)||!(end>start))return null;
+ const a=(start-run)/HOUR_MS,b=(end-run)/HOUR_MS,i=hours.indexOf(a),j=hours.indexOf(b);
+ if(i<0||j<=i)return null;
+ const portions=[];
+ for(let k=i+1;k<=j;k++){
+  const h=hours[k],prior=hours[k-1],span=h-prior;if(span!==1&&span!==3)return null;
+  const f={d,hour:h,time:run+h*HOUR_MS,point},before={...f,hour:prior,time:run+prior*HOUR_MS};
+  const ww=frameVal(f,'ww'),cap=[frameVal(f,'mlcape'),frameVal(f,'mucape')].filter(Number.isFinite),cape=cap.length?Math.max(...cap):NaN,cin=frameVal(f,'mlcin'),convBefore=frameVal(before,'convTotal'),convAfter=frameVal(f,'convTotal');
+  const conv=Number.isFinite(convBefore)&&Number.isFinite(convAfter)&&convBefore>=0&&convAfter>=convBefore?convAfter-convBefore:NaN;
+  const occurrence=[95,96,99].includes(ww)||(conv>=.5&&cape>=500&&Number.isFinite(cin)&&Math.abs(cin)<=125);
+  const known=Number.isFinite(ww)||[conv,cape,cin].every(Number.isFinite);
+  if(!known&&!occurrence)return null;
+  const t=frameVal(f,'temp2'),ground=frameVal(f,'tground'),rawBefore=frameVal(before,'rainTotal'),rawAfter=frameVal(f,'rainTotal'),raw=Number.isFinite(rawBefore)&&Number.isFinite(rawAfter)&&rawBefore>=0&&rawAfter>=rawBefore?rawAfter-rawBefore:NaN;
+  const phase=frameVal(f,'ptype'),solid=modelSnowFraction(f);const explicitLiquid=phase===1||[51,53,55,61,63,65,80,81,82].includes(ww)||solid===0&&[95,96,99].includes(ww);
+  // If a known solid/freezing/mixed signal or ambiguous normal-liquid mass
+  // exists, refuse rain severity rather than treating total LWE as rain.
+  const contrary=Number.isFinite(phase)&&phase!==1||[56,57,66,67,68,69,70,71,72,73,74,75,77,83,84,85,86].includes(ww)||Number.isFinite(solid)&&solid>0;
+  const clear=raw===0||Number.isFinite(raw)&&explicitLiquid&&!contrary&&diagnoseLiquidPhase(t,ground,id=>frameVal(f,id))==='rain';
+  const gust=occurrence?frameVal(f,'gust'):NaN,rain=clear?raw:NaN;
+  portions.push({occurrence,span,gust,rain});
+ }
+ if(!portions.some(p=>p.occurrence))return {level:0};
+ // The producer uses the existing 1h and 3h thresholds and convective gust
+ // matrix; never stretch coarse data into a one-hour extreme.
+ let severity=1;
+ for(const p of portions)if(p.occurrence){severity=Math.max(severity,warningLevel(p.gust,[50,70,100,120,150]));if(p.span===1)severity=Math.max(severity,warningLevel(p.rain,shortRainLimits[1]));}
+ // Every contribution to a qualifying 3h sum must itself be normal liquid
+ // and directly associated with the storm; a stratiform tail cannot inflate it.
+ if(end-start===3*HOUR_MS&&portions.every(p=>Number.isFinite(p.rain)&&(p.occurrence||p.rain===0)))severity=Math.max(severity,warningLevel(portions.reduce((n,p)=>n+p.rain,0),shortRainLimits[3]));
+ return {level:severity};
+}
+function stormSymbolCommonSeverity(families){
+ const valid=[...families.values()].filter(x=>Number.isInteger(x?.level)&&x.level>=0&&x.level<=5),positive=valid.filter(x=>x.level>0).sort((a,b)=>b.level-a.level);
+ return positive.length>=2&&positive.length>valid.length/2?{level:positive[1].level,families:positive.length,valid:valid.length}:null;
+}
+function forecastStormSymbolEvidence(product,point,now){
+ if(!point||!product||product.end<=now)return null;
+ // A separate severity estimate is only attempted for an existing explicit
+ // weather-product storm signal, never used to generate broad storm outlooks.
+ if(product.periods?.length){const parts=product.periods.map(p=>forecastStormSymbolEvidence(p,point,now)).filter(Boolean);if(!parts.length)return null;return parts.sort((a,b)=>b.level-a.level||a.start-b.start)[0];}
+ const parts=product.localHours?.length&&product.duration>1?product.localHours.map(p=>forecastStormSymbolEvidence(p,point,now)).filter(Boolean):[];
+ if(!/gewitter/.test(product.weather?.icon||'')||product.weather?.estimatedPhase)return parts.sort((a,b)=>b.level-a.level||a.start-b.start)[0]||null;
+ const start=Math.max(product.start,now),end=product.end;if(!Number.isFinite(start)||!Number.isFinite(end))return null;
+ const windows=[];for(let a=Math.ceil(start/(3*HOUR_MS))*3*HOUR_MS;a+3*HOUR_MS<=end;a+=3*HOUR_MS)windows.push([a,a+3*HOUR_MS]);
+ for(let a=Math.ceil(start/HOUR_MS)*HOUR_MS;a+HOUR_MS<=end;a+=HOUR_MS)windows.push([a,a+HOUR_MS]);
+ const matches=[...parts];
+ for(const [a,b] of windows){const byFamily=new Map(),seen=new Set();for(const d of forecastCandidates(a,b,now,point)){const family=modelProvider(d.model);if(seen.has(family))continue;const result=stormSymbolWindowModel(d,point,a,b);if(!result)continue;seen.add(family);byFamily.set(family,result);}
+  const common=stormSymbolCommonSeverity(byFamily);if(common)matches.push({...common,start:a,end:b});}
+ return matches.sort((a,b)=>b.level-a.level||a.start-b.start)[0]||null;
+}
 function warningSymbolEventFraction(warnings,start,end,kind){
  if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start)return NaN;
  const ranges=[];for(const w of warnings||[]){if(w.kind!==kind||!['forecast','observed','analysis'].includes(w.state))continue;for(const phase of w.severityPhases||[w]){const a=Math.max(start,phase.start),b=Math.min(end,phase.end);if(b>a&&Number.isInteger(phase.level)&&phase.level>=1&&phase.level<=5)ranges.push([a,b]);}}
@@ -4242,6 +4301,16 @@ function astronomicalSymbolDaylight(start,end,point){
  const cuts=[start,end];
  for(let t=start;t<end;){const solar=localSolarTimes(point,t),boundary=localBoundary(t,1,0);if(!solar||!Number.isFinite(boundary)||boundary<=t)return NaN;for(const x of [solar.rise,solar.set])if(x&&+x>start&&+x<end)cuts.push(+x);if(boundary>start&&boundary<end)cuts.push(boundary);t=boundary;}
  cuts.sort((a,b)=>a-b);return cuts.slice(1).reduce((s,t,i)=>s+(isNightAt((t+cuts[i])/2,point)?0:t-cuts[i]),0);
+}
+// A DUETT hour is observational evidence only for its actual source span.
+// A rolling one-hour product is not an hourly forecast or daily total.
+function observedSunshineForProduct(start,end,point,now){
+ if(typeof solarData==='undefined'||typeof validSolarPacket!=='function'||typeof solarValue!=='function')return null;
+ const packet=solarData?.sunshine;if(!validSolarPacket(packet,'sunshine',now))return null;
+ const a=Date.parse(packet.start),b=Date.parse(packet.time);if(a<start||b>end||b>now)return null;
+ const value=solarValue(packet,point);if(!Number.isFinite(value)||value<0||value>60)return null;
+ const daylight=astronomicalSymbolDaylight(a,b,point);if(!Number.isFinite(daylight)||value*60000>daylight+60000)return null;
+ return {start:a,end:b,minutes:value,source:'DUETT · DWD / Meteosat'};
 }
 function weatherSymbolEvidence(product,point,now){
  const start=product?.start,end=product?.end,duration=end-start;
@@ -4277,20 +4346,31 @@ function weatherSymbolEvidence(product,point,now){
  const day=astronomicalSymbolDaylight(start,end,point),fullCloud=cloudCover===duration;
  // Ordinary 24h summaries never inherit a night-only symbol simply because
  // the longest clear interval was at night. Polar night is a real exception.
- const dayProduct=Array.isArray(product.periods),sky=dayProduct&&day>0?(clearDay>0?'day':'none'):clearDay>0||clearNight>0?(clearDay>=clearNight?'day':'night'):'none';
- return {hours:duration/3600000,amount:Number.isFinite(product.rain)?product.rain:NaN,eventFraction:cover===duration?wet/duration:NaN,cloud:fullCloud?cloudSum/duration:NaN,clearFraction:fullCloud?clear/duration:NaN,sky,daylightCloud:day>0&&Math.abs(dayCloudCover-day)<1000?dayCloudSum/day:NaN,fogFraction:fogCover===duration?fogTime/duration:NaN,astronomicalBody:day>0&&dayProduct?'day':Number.isFinite(day)?(day>=duration/2?'day':'night'):'none',wetCoverage:cover/duration,cloudCoverage:cloudCover/duration,durationBasis:'wet-interval-support'};
+ const dayProduct=Array.isArray(product.periods),sky=dayProduct&&day>0?(clearDay>0?'day':'none'):clearDay>0||clearNight>0?(clearDay>=clearNight?'day':'night'):'none',sunshine=observedSunshineForProduct(start,end,point,now);
+ // The measured duration is a bounded lower limit for this whole product,
+ // not additive to a cloud-cover proxy for the same hour. It is allowed to
+ // refine the visual dominance only if existing cloud evidence opens the sky.
+ const clearFraction=fullCloud?Math.max(clear/duration,sky==='day'&&sunshine?sunshine.minutes*60000/duration:0):NaN;
+ return {hours:duration/3600000,amount:Number.isFinite(product.rain)?product.rain:NaN,eventFraction:cover===duration?wet/duration:NaN,cloud:fullCloud?cloudSum/duration:NaN,clearFraction,sky,...(sunshine?{sunshineObservedMin:sunshine.minutes,sunshineStart:sunshine.start,sunshineEnd:sunshine.end,sunshineSource:sunshine.source}:{}),daylightCloud:day>0&&Math.abs(dayCloudCover-day)<1000?dayCloudSum/day:NaN,fogFraction:fogCover===duration?fogTime/duration:NaN,astronomicalBody:day>0&&dayProduct?'day':Number.isFinite(day)?(day>=duration/2?'day':'night'):'none',wetCoverage:cover/duration,cloudCoverage:cloudCover/duration,durationBasis:'wet-interval-support'};
 }
 function finiteGraphicWeight(value){return Number.isFinite(value)&&value>0?value:1;}
 function currentWeatherSymbolEvidence(live,radar,point,now){
  const cloud=live?.cloud?.value,valid=Number.isFinite(cloud)&&cloud>=0&&cloud<=100;
- return {cloud:valid?cloud:NaN,clearFraction:valid?(cloud<85?1-cloud/100:0):NaN,sky:valid&&cloud<85?(isNightAt(now,point)?'night':'day'):'none',eventFraction:Number.isFinite(radar?.rate)?Number(radar.rate>0):NaN};
+ return {cloud:valid?cloud:NaN,clearFraction:valid?(cloud<85?1-cloud/100:0):NaN,sky:valid&&cloud<85?(isNightAt(now,point)?'night':'day'):'none',astronomicalBody:point?.every(Number.isFinite)&&Number.isFinite(now)?(isNightAt(now,point)?'night':'day'):'none',eventFraction:Number.isFinite(radar?.rate)?Number(radar.rate>0):NaN};
 }
 
 function summaryWeatherIcon(w,gust=NaN,levels={},graphic={}){
- const wind=levels.wind||0,storm=levels.storm||0;
- if(!w?.icon&&!wind&&storm<3)return '';
- const label=[w?.condition||'Wetterzustand nicht verfügbar',...(wind?['Windwarnung L'+wind]:[]),...(wind&&Number.isFinite(gust)?['Böen '+Math.round(gust)+' km/h']:[]),...(storm>=3?['Gewitterwarnung L'+storm]:[])].join(' · ');
- return weather(w?.icon||(storm>=3?'34_nur_gewitter':'37_sturm_symbol'),label,label+(w?.source?' · '+w.source:''),wind,storm,{...w,graphic});
+ const wind=levels.wind||0,storm=levels.storm||0,forecast=graphic.forecastStorm,forecastLevel=Number.isInteger(forecast?.level)&&forecast.level>=1&&forecast.level<=5?forecast.level:0;
+ const knownStorm=/gewitter/.test(w?.icon||''),level=Math.max(storm,forecastLevel);
+ // A confirmed warning during a forecast period may have a short convective
+ // portion in an otherwise sunny day. Keep one cloud, never invent drops.
+ const forecastEvent=storm>0&&Number.isFinite(graphic.stormFraction)&&graphic.stormFraction>0;
+ const periodPhase=w?.phase==='mixed_interval'?w.representativePhase:w?.phase,periodKind=({rain:'rain',drizzle:'drizzle',snow:'snow',mixed:'sleet'})[periodPhase],periodTier=w?.representativeIntensity??w?.intensity;
+ const symbol=knownStorm?w:forecastEvent?{...w,icon:'34_nur_gewitter',phase:'storm',condition:w?.condition||'Gewitter',...(periodKind&&Number.isInteger(periodTier)&&graphic.amount>0?{precipKind:periodKind,precipTier:periodTier}:{})}:w;
+ if(!symbol?.icon&&!wind&&storm<3)return '';
+ const label=[symbol?.condition||'Wetterzustand nicht verfügbar',...(wind?['Windwarnung L'+wind]:[]),...(wind&&Number.isFinite(gust)?['Böen '+Math.round(gust)+' km/h']:[]),...(storm>=3?['Gewitterwarnung L'+storm]:[]),...(forecastLevel>storm&&knownStorm?['Gewitterintensität L'+forecastLevel+' · Modellprognose, keine neue Warnung']:[])].join(' · ');
+ const visual={...graphic};if(forecastLevel&&knownStorm&&Number.isFinite(forecast.start)&&Number.isFinite(forecast.end)&&Number.isFinite(graphic.hours)&&graphic.hours>0){const f=(forecast.end-forecast.start)/(graphic.hours*3600000);visual.stormFraction=Math.max(Number.isFinite(graphic.stormFraction)?graphic.stormFraction:0,Math.min(1,f));}
+ return weather(symbol?.icon||(storm>=3?'34_nur_gewitter':'37_sturm_symbol'),label,label+(symbol?.source?' · '+symbol.source:''),wind,storm,{...symbol,stormLevel:level,graphic:visual});
 }
 async function fetchStationData(){
  if(stationRequest)return stationRequest;
@@ -4775,7 +4855,7 @@ function renderRealWeather(){
  // Preserve the existing warning horizon; distant forecast rows are trends.
  const elevation=warningElevation(point),warnings=localWarnings(days.slice(0,7),now,elevation,point);
  const levelsFor=p=>warningSymbolLevels(warnings,Math.max(now,p.start),p.end);
- const graphicFor=p=>({...weatherSymbolEvidence(p,point,now),stormFraction:warningSymbolEventFraction(warnings,p.start,p.end,'storm')});
+ const graphicFor=p=>{const evidence=weatherSymbolEvidence(p,point,now),stormFraction=warningSymbolEventFraction(warnings,p.start,p.end,'storm'),forecastStorm=forecastStormSymbolEvidence(p,point,now);return {...evidence,stormFraction,forecastStorm};};
  const withoutSymbolWarnings=ws=>ws.filter(w=>w.kind!=='wind'&&w.kind!=='storm');
  globalThis.WeatherWarningSystem?.refreshPoint?.(point);
  const last=live.temp2.kind==='missing'?lastLocalAnalysis(point,now):null,source=last?'Letzter bekannter Wert · nicht aktuell':liveKind(live.temp2)+' · Werte mit eigener Datenzeit';fetchLiveAnalysis(point);
@@ -4862,7 +4942,7 @@ function renderRealWeather(){
 }
 function initWeatherData(){
  weatherRealEnabled=true;renderWeather();
- const update=()=>{const p=homeLocationPoint(location);refreshRadarClock();fetchLiveAnalysis(p,true);fetchLocationForecast(p);if(activePage==='map'){fetchLiveImagery();if(solarLayers.has(liveLayer))fetchSolar();if(liveLayer==='doppler')fetchDoppler();}setTimeout(fetchStationData,3500);setTimeout(fetchRadarNowcast,4500);const now=Date.now();if(p){const bounds=dailyBoundaries(now,0),live=liveLocalWeather(currentGridFrame(p,now),p,now);dailyTemperatureRecord(p,{start:bounds[0],end:bounds[4]},now,live.temp2);saveDailyTemperatureRecord()}if(activePage==='warnings')renderLocalWarnings()};update();
+ const update=()=>{const p=homeLocationPoint(location);refreshRadarClock();fetchLiveAnalysis(p,true);fetchLocationForecast(p);if(activePage==='map'){fetchLiveImagery();if(solarLayers.has(liveLayer))fetchSolar();if(liveLayer==='doppler')fetchDoppler();}else if(activePage==='weather'&&!navigator.connection?.saveData)setTimeout(()=>{if(!document.hidden&&activePage==='weather')fetchSolar()},7500);setTimeout(fetchStationData,3500);setTimeout(fetchRadarNowcast,4500);const now=Date.now();if(p){const bounds=dailyBoundaries(now,0),live=liveLocalWeather(currentGridFrame(p,now),p,now);dailyTemperatureRecord(p,{start:bounds[0],end:bounds[4]},now,live.temp2);saveDailyTemperatureRecord()}if(activePage==='warnings')renderLocalWarnings()};update();
  setInterval(()=>{if(!document.hidden){update();if(activePage==='weather')renderWeather()}},5*60000);
  setInterval(()=>{if(!document.hidden&&['weather','map','warnings'].includes(activePage)){refreshRadarClock();if(activePage==='weather'){const p=homeLocationPoint(location);fetchLiveAnalysis(p);if(!currentGridFrame(p))fetchLocationForecast(p,true);if(!ownRadarFresh(radarPointData,12)&&!ownRadarFresh(operaRadarData,20))fetchBrightRadar();refreshLiveHero()}}},30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){update();if(activePage==='weather'){fetchLiveAnalysis(homeLocationPoint(location),true);renderWeather()}else if(activePage==='warnings')renderLocalWarnings();else if(activePage==='expert')renderRealExpert()}});window.addEventListener('online',()=>{update();if(activePage==='weather')fetchLiveAnalysis(homeLocationPoint(location),true)});
 }
@@ -4902,7 +4982,7 @@ let solarData=null,solarRequest=null,solarCheck=0;
 function validSolarPacket(p,id,now=Date.now()){const g=p?.grid,t=Date.parse(p?.time),start=Date.parse(p?.start);return g?.nx===481&&g?.ny===411&&g.step===.02&&g.west===5.5&&g.south===47&&g.missing===-32768&&g.scale===(id==='sunshine'?.1:1)&&p.unit===(id==='sunshine'?'min':'W/m²')&&Number.isFinite(t)&&t<=now&&now-t<=3*3600000&&t-start===3600000&&Array.isArray(p.bounds)&&p.bounds.length===4&&p.bounds.every(Number.isFinite)&&typeof p.png==='string'&&p.png.length<4000000&&typeof p.values==='string'&&p.values.length===4*Math.ceil(g.nx*g.ny*2/3)}
 function solarValue(p,point){if(!p||!point)return NaN;const g=p.grid,x=Math.round((point[0]-g.west)/g.step),y=Math.round((point[1]-g.south)/g.step);if(x<0||y<0||x>=g.nx||y>=g.ny)return NaN;const v=packedCell(p.values,y*g.nx+x);return v===g.missing?NaN:v*g.scale}
 function solarDetail(id,point){const p=currentLiveImage(id),v=solarValue(p,point);return Number.isFinite(v)?[id==='sunshine'?'Sonnenschein letzte Stunde':'Globalstrahlung letzte Stunde',localFormat(v),p.unit,'DUETT · Rasteranalyse · '+localTime(Date.parse(p.start),{hour:'2-digit',minute:'2-digit'})+'–'+localTime(Date.parse(p.time),{hour:'2-digit',minute:'2-digit'})]:[id==='sunshine'?'Sonnenschein letzte Stunde':'Globalstrahlung letzte Stunde','—',id==='sunshine'?'min':'W/m²','Keine aktuelle Rasteranalyse']}
-function fetchSolar(){if(solarRequest)return solarRequest;if(Date.now()-solarCheck<(currentLiveImage('sunshine')&&currentLiveImage('solar')?600000:120000))return;solarCheck=Date.now();solarRequest=(async()=>{try{const url='https://raw.githubusercontent.com/colinheinz07-spec/Wetter-App-Mobile/mobile-solar-data/solar.json.gz?t='+Math.floor(Date.now()/600000),r=await fetch(url,{cache:'default',signal:AbortSignal.timeout(10000)});if(!r.ok)return;const a=await r.arrayBuffer(),b=new Uint8Array(a),d=b[0]===31&&b[1]===139?await new Response(new Blob([a]).stream().pipeThrough(new DecompressionStream('gzip'))).json():JSON.parse(new TextDecoder().decode(a));if(d.schema!==1)return;const products={...solarData};for(const id of solarLayers){const p=d.products?.[id];if(validSolarPacket(p,id)&&(!products[id]||Date.parse(p.time)>=Date.parse(products[id].time))){products[id]=p;prepareLiveImage(id,p)}}solarData=products;radarRevision++;refreshPointUI();scheduleMap()}catch{}})().finally(()=>{solarRequest=null;if(activePage==='map'&&solarLayers.has(liveLayer))scheduleMap()});return solarRequest}
+function fetchSolar(){if(solarRequest)return solarRequest;if(Date.now()-solarCheck<(currentLiveImage('sunshine')&&currentLiveImage('solar')?600000:120000))return;solarCheck=Date.now();solarRequest=(async()=>{try{const url='https://raw.githubusercontent.com/colinheinz07-spec/Wetter-App-Mobile/mobile-solar-data/solar.json.gz?t='+Math.floor(Date.now()/600000),r=await fetch(url,{cache:'default',signal:AbortSignal.timeout(10000)});if(!r.ok)return;const a=await r.arrayBuffer(),b=new Uint8Array(a),d=b[0]===31&&b[1]===139?await new Response(new Blob([a]).stream().pipeThrough(new DecompressionStream('gzip'))).json():JSON.parse(new TextDecoder().decode(a));if(d.schema!==1)return;const products={...solarData};let changed=false;for(const id of solarLayers){const p=d.products?.[id],old=products[id];if(validSolarPacket(p,id)&&(!old||Date.parse(p.time)>Date.parse(old.time)||p.time===old.time&&p.values!==old.values)){products[id]=p;changed=true;if(activePage==='map'&&solarLayers.has(liveLayer))prepareLiveImage(id,p)}}if(changed){solarData=products;radarRevision++;refreshPointUI();scheduleMap()}}catch{}})().finally(()=>{solarRequest=null;if(activePage==='map'&&solarLayers.has(liveLayer))scheduleMap()});return solarRequest}
 const dopplerRoot='https://raw.githubusercontent.com/colinheinz07-spec/Wetter-App-Mobile/doppler-data/';
 let dopplerSites=[],dopplerChoice='auto',dopplerRequest=null,dopplerCheck=0;const dopplerPackets=new Map(),dopplerAttempts=new Map();
 function validDopplerTime(time){const t=Date.parse(time);return Number.isFinite(t)&&t<=Date.now()&&Date.now()-t<=30*60000}
