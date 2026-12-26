@@ -107,3 +107,41 @@ jobs:
           for f in "$dir"/history-[0-9]*-*-*.json.gz "$dir"/history-map-[0-9]*-*.json.gz; do [ -f "$f" ] || continue; git -C "$dir" update-index --add --cacheinfo 100644,"$(git -C "$dir" hash-object -w "$f")","$(basename "$f")"; done
           git -C "$dir" commit -m 'Generated RUC point history'
           git -C "$dir" push --force-with-lease="$ref:$old" origin "HEAD:$ref"
+      - name: Recover historical map views from the existing point archive
+        timeout-minutes: 4
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # One bounded migration of already-retained data, not a second
+          # weather data import. The ordinary archive carries the marker
+          # forward; no whole-archive download after this migration.
+          dir="$RUNNER_TEMP/ruc-history-maps-backfill"
+          mkdir -p "$dir"
+          if ! curl -fsS --max-time 10 "https://raw.githubusercontent.com/${{ github.repository }}/mobile-live-history/index.json?t=$(date +%s)" > "$dir/check.json"; then exit 0; fi
+          if ! python -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d.get("schema")==2 and d.get("mapBackfillVersion")!=1 and any((set(r["fields"])&{"temp2","wind","gust"})-set(r.get("maps",{})) for r in d["runs"]) else 1)' "$dir/check.json"; then exit 0; fi
+          gh auth setup-git
+          git -C "$dir" init
+          git -C "$dir" remote add origin "https://github.com/${{ github.repository }}.git"
+          ref="refs/heads/mobile-live-history"
+          old=$(git -C "$dir" ls-remote origin "$ref" | cut -f1)
+          test -n "$old"
+          # Single complete bounded branch snapshot avoids thousands of
+          # raw tile requests or partial-clone lazy fetches.
+          git -C "$dir" fetch --depth=1 origin "$ref"
+          test "$(git -C "$dir" rev-parse FETCH_HEAD)" = "$old"
+          test "$(git -C "$dir" show -s --format=%s FETCH_HEAD)" = 'Generated RUC point history'
+          test "$(git -C "$dir" show -s --format=%ae FETCH_HEAD)" = '41898282+github-actions[bot]@users.noreply.github.com'
+          test -z "$(git -C "$dir" cat-file -p FETCH_HEAD | sed -n '/^parent /p')"
+          git -C "$dir" read-tree FETCH_HEAD
+          git -C "$dir" checkout-index -a
+          python scripts/archive-ruc-day.py "$dir" --backfill
+          git -C "$dir" add -- index.json
+          for f in "$dir"/history-map-[0-9]*-*.json.gz; do [ -f "$f" ] || continue; git -C "$dir" add -- "$(basename "$f")"; done
+          if git -C "$dir" diff --cached --quiet FETCH_HEAD; then exit 0; fi
+          # No changes to existing point tiles, source times, or other files.
+          git -C "$dir" diff --cached --name-status FETCH_HEAD | python -c 'import re,sys; rows=[x.rstrip("\n").split("\t") for x in sys.stdin]; assert rows and all(len(r)==2 and ((r[0]=="M" and r[1]=="index.json") or (r[0]=="A" and re.fullmatch(r"history-map-[0-9]+-(temp2|wind|gust)\.json\.gz",r[1]))) for r in rows)'
+          git -C "$dir" config user.name 'github-actions[bot]'
+          git -C "$dir" config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git -C "$dir" commit -m 'Generated RUC point history'
+          git -C "$dir" push --force-with-lease="$ref:$old" origin "HEAD:$ref"
