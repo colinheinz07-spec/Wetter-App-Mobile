@@ -33,6 +33,7 @@ on:
       - 'scripts/test-warning-event-spans.py'
       - 'scripts/test-today-extremes.cjs'
       - 'scripts/test-daypart-history.cjs'
+      - 'scripts/test-history-map.cjs'
       - 'scripts/test-daypart-history-browser.cjs'
       - 'scripts/ingest-ruc-live.py'
       - 'scripts/archive-ruc-day.py'
@@ -178,6 +179,7 @@ jobs:
       - run: python3 scripts/test-warning-publication.py
         if: success() || failure()
       - run: node scripts/test-daypart-history.cjs
+      - run: node scripts/test-history-map.cjs
         if: success() || failure()
       - run: node scripts/test-today-extremes.cjs
         if: success() || failure()

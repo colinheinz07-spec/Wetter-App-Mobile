@@ -104,6 +104,6 @@ jobs:
           git -C "$dir" config user.name 'github-actions[bot]'
           git -C "$dir" config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git -C "$dir" add -- index.json
-          for f in "$dir"/history-[0-9]*-*-*.json.gz; do git -C "$dir" update-index --add --cacheinfo 100644,"$(git -C "$dir" hash-object -w "$f")","$(basename "$f")"; done
+          for f in "$dir"/history-[0-9]*-*-*.json.gz "$dir"/history-map-[0-9]*-*.json.gz; do [ -f "$f" ] || continue; git -C "$dir" update-index --add --cacheinfo 100644,"$(git -C "$dir" hash-object -w "$f")","$(basename "$f")"; done
           git -C "$dir" commit -m 'Generated RUC point history'
           git -C "$dir" push --force-with-lease="$ref:$old" origin "HEAD:$ref"
