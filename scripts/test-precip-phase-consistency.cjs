@@ -1,7 +1,7 @@
 const fs=require('fs'),assert=require('assert/strict');
 function load(path){
  const s=fs.readFileSync(path,'utf8'),slice=(a,b)=>s.slice(s.indexOf(a),s.indexOf(b,s.indexOf(a)));
- const code=slice('function cloudWeather','// Some hourly ICON packets')+slice(s.includes('function precipitationWaterTolerance')?'function precipitationWaterTolerance':'function modelSnowFraction','function dailyWeatherFrame')+slice('const iconRainThresholds','const HOUR_MS')+slice('function newSnowInterval','function sumFreshSnow')+slice('function dailySummaryWeather','function dayCardRain');
+ const code=slice('function frameHumidity','function fogCondition')+slice('function radarProfilePhase','function radarModelPhase')+slice('function cloudWeather','// Some hourly ICON packets')+slice(s.includes('function precipitationWaterTolerance')?'function precipitationWaterTolerance':'function modelSnowFraction','function dailyWeatherFrame')+slice('const iconRainThresholds','const HOUR_MS')+slice('function newSnowInterval','function sumFreshSnow')+slice('function dailySummaryWeather','function dayCardRain');
  return new Function("frameVal","fogCondition","isNightAt","periodNewSnowBounds","currentWeatherDisplay",code+";return {modelSnowFraction,frameWeather,summaryPhase, displayPrecipPhase,newSnowInterval,forecastIcon,dailySummaryWeather};")((f,k)=>f?.d?.vals?.[f.hour]?.[k]??NaN,()=>null,()=>false,d=>d.snowBounds??null,w=>w);
 }
 // Actual AIFS 2026-12-24 06 UTC point packet, generated 13:03:04.828172Z.
@@ -20,19 +20,19 @@ function curr(spec,{rain=NaN,snowBounds=null}={}){return {start:0,rain,snowBound
 for(const [desc,day,expected] of [
  ['snow mass beats rain duration',curr([[rain,1,6],[rain,1,6],[snow,10,6]],{rain:12,snowBounds:[10,10]}),'snow'],
  ['partial known wet amount',curr([[cloud,0,12],[snow,7,6]]),'snow'],
- ['current hour unknown mass',curr([[rain,12,1,true],[snow,2,6]]),'unknown'],
+ ['current hour unknown mass',curr([[rain,12,1,true],[snow,2,6]]),'snow'],
  ['storm remains visible',curr([[storm,.2,1],[rain,10,6]]),'storm'],
  ['dry nocturnal icon converted',{start:0,rain:0,periods:[{start:0,end:24,weather:night,rain:0}],weather:night},'unknown']
 ]){const now=day.periods[0].localHours?.some(h=>h.currentHour)?.5:day.periods[0].localHours?24:-1;const n=nw.dailySummaryWeather(day,now);console.log(desc,n?.icon);assert.equal(nw.summaryPhase(n),expected);assert(!/nacht|mond/.test(n.icon));}
 console.log('PASS all actual interval, 4 actual civil block and 5 control cases');
 for(const [name,b,c,expected,snow] of [
- ['Freilingen Jan5 00–06 actual zero solid',[54.2,2.9,4.8],[55.2,2.9,4.0],'liquid_interval',0],
- ['Cold liquid mass, freezing indeterminate',[0,0,-3],[2,0,-4],'liquid_interval',0],
+ ['Freilingen Jan5 00–06 actual zero solid',[54.2,2.9,4.8],[55.2,2.9,4.0],'unknown',0],
+ ['Cold liquid mass, freezing indeterminate',[0,0,-3],[2,0,-4],'unknown',0],
  ['Zero total positive solid below quantization',[1,1,-3],[1,1.1,-3],'unknown',NaN],
 ]){
  const d={model:'AIFS',hours:[0,6],run:'2026-12-24T06:00:00Z',scales:{rainTotal:.1,snowWaterTotal:.1},vals:{0:{rainTotal:b[0],snowWaterTotal:b[1],temp2:b[2],cloud:99},6:{rainTotal:c[0],snowWaterTotal:c[1],temp2:c[2],cloud:99,rainrate:(c[0]-b[0])/6}}};
  const frame={d,hour:6},r={frame,before:{d,hour:0},hours:6,amount:c[0]-b[0]},n=nw.frameWeather(frame);
- console.log(name,n.condition,nw.newSnowInterval(r));assert.equal(nw.summaryPhase(n),expected);assert(Object.is(nw.newSnowInterval(r),snow));if(expected==='liquid_interval')assert.equal(n.icon,'69_niederschlag_unbestimmt');
+ console.log(name,n.condition,nw.newSnowInterval(r));assert.equal(nw.summaryPhase(n),expected);assert(Object.is(nw.newSnowInterval(r),snow));if(expected==='unknown'&&c[0]>b[0])assert.equal(n.icon,'69_niederschlag_unbestimmt');
 }
 
  // Day-level phase evidence is the resolved phase of each disjoint card
@@ -44,11 +44,11 @@ for(const [name,b,c,expected,snow] of [
  }
  for(const [name,parts,expected] of [
   ['Known temporal rain/snow/drizzle, neutral day vote',[[snow,9],[rain,5],[drizzle,2],[rain,4]],'mixed_interval'],
-  ['Actual unknown phase still dominates',[[snow,1],[unknown,20],[rain,1],[cloud,0]],'unknown'],
+  ['Known disjoint phases despite unknown coverage',[[snow,1],[unknown,20],[rain,1],[cloud,0]],'mixed_interval'],
   ['Drizzle/rain liquid subcategories',[[rain,4],[drizzle,4],[cloud,0],[unknown,1]],'rain'],
   ['Sleet alone is never called temporal rain/snow',[[sleet,3],[sleet,3],[sleet,3],[cloud,0]],'mixed'],
   ['Dry skies still valid',[[cloud,0],[night,0],[cloud,0],[cloud,0]],'unknown']
- ]){const day=futureDay(parts),actual=nw.dailySummaryWeather(day,-1);assert.equal(nw.summaryPhase(actual),expected,name);assert(!/nacht|mond/.test(actual.icon),name);if(expected==='mixed_interval')assert.equal(actual.condition,'Regen und Schnee im Tagesverlauf');}
+ ]){const day=futureDay(parts),actual=nw.dailySummaryWeather(day,-1);assert.equal(nw.summaryPhase(actual),expected,name);assert(!/nacht|mond/.test(actual.icon),name);if(expected==='mixed_interval')assert.equal(actual.condition,'Regen und Schnee');}
  // Exact DWD WW code table 4677: 58/59 = drizzle WITH rain, 51 = drizzle.
  function wwRow(ww,amount,family){
   const d={model:'ICON-D2',run:'2026-12-25T18:00:00Z',hours:[0,1],vals:{1:{ww,rainrate:amount,cloud:100}}};return {frame:{d,hour:1},hours:1,amount,family};
@@ -102,8 +102,8 @@ for(const [name,b,c,expected,snow] of [
   const rain=intervals.reduce((a,r)=>a+r.amount,0);
   assert(Math.abs(rain-[.1166666666666667,.1777777777777778,.3722222222222222,.2333333333333333][i])<1e-8);
   const weather=nw.forecastIcon(intervals,rain,6,90);
-  assert.equal(weather.condition,'Leichter Regen möglich');assert.equal(weather.phaseHint.support,1);assert.equal(weather.phaseHint.wetFamilies,2);
-  assert.equal(nw.summaryPhase(weather),'liquid_interval');assert.match(weather.source,/1\/2 nassen Modellfamilien/);
+  assert.equal(weather.condition,'Leichter Regen');
+  assert.equal(nw.summaryPhase(weather),'rain');assert.match(weather.source,/Phasenbestschätzung|Phasenabdeckung/);
   const snow=intervals.reduce((sum,r)=>sum+nw.newSnowInterval({...r,amount:r.originalAmount,hours:r.frame.d.step})*r.hours/r.frame.d.step*r.weight,0);
   assert.equal(snow,0);
   blocks.push({start,end,rain,intervals,weather});
@@ -111,7 +111,7 @@ for(const [name,b,c,expected,snow] of [
  const rain=blocks.reduce((a,r)=>a+r.rain,0),all=blocks.flatMap(p=>p.intervals);assert(Math.abs(rain-.9)<1e-8);
  const day={start:base,rain,snowBounds:[0,0],periods:blocks,weather:nw.forecastIcon(all,rain,24,90)};
  const weather=nw.dailySummaryWeather(day,base-H*72);
- assert.equal(weather.condition,'Leichter Regen möglich');assert.equal(nw.summaryPhase(weather),'liquid_interval');assert.match(weather.source,/1\/2 nassen Modellfamilien/);
+ assert.equal(weather.condition,'Leichter Regen');assert.equal(nw.summaryPhase(weather),'rain');assert.match(weather.source,/Phasenbestschätzung|Phasenabdeckung/);
  const row=(family,model,values,amount=.5)=>{
   const d={model,run:'2026-12-25T18:00:00Z',hours:[0,6],scales:{rainTotal:.1,snowWaterTotal:.1},vals:{0:{rainTotal:0,...values.old},6:{rainTotal:amount,rainrate:amount/6,...values.next}}};
   return {frame:{d,hour:6},before:{d,hour:0},family,amount:amount/2,originalAmount:amount,hours:6,weight:.5};
@@ -122,16 +122,16 @@ for(const [name,b,c,expected,snow] of [
   unknown=row('NOAA','GFS',{next:{temp2:6}}),drizzle=row('ECMWF','ICON-EU',{next:{ww:51}}),
   secondRain=row('DWD','ICON-EU',{next:{ww:61}});
  for(const [name,rr,hint,phase] of [
-  ['ordinary rain + compatible interval',[rainRow,liquid],true,'liquid_interval'],
-  ['drizzle + compatible interval',[drizzle,liquid],true,'liquid_interval'],
-  ['rain + truly unknown',[rainRow,unknown],false,'unknown'],
+  ['ordinary rain + compatible interval',[rainRow,liquid],false,'rain'],
+  ['drizzle + compatible interval',[drizzle,liquid],false,'drizzle'],
+  ['rain + truly unknown',[rainRow,unknown],false,'rain'],
   ['rain + snow conflict',[rainRow,snow],false,'unknown'],
   ['rain + freezing signal',[rainRow,freezing],false,'freezing'],
   ['two explicit rain families',[rainRow,secondRain],false,'rain'],
-  ['one unresolved only',[liquid],false,'liquid_interval'],
-  ['rain + unresolved same family',[rainRow,{...liquid,family:'ECMWF'}],false,'unknown'],
-  ['rain + compatible liquid + third unknown',[rainRow,liquid,unknown],false,'unknown'],
-  ['rain + compatible but missing family',[rainRow,liquid,{...unknown,family:undefined}],false,'unknown']
+  ['one unresolved only',[liquid],false,'unknown'],
+  ['rain + unresolved same family',[rainRow,{...liquid,family:'ECMWF'}],false,'rain'],
+  ['rain + compatible liquid + third unknown',[rainRow,liquid,unknown],false,'rain'],
+  ['rain + compatible but missing family',[rainRow,liquid,{...unknown,family:undefined}],false,'rain']
  ]){
   const w=nw.forecastIcon(rr,rr.reduce((s,r)=>s+r.amount,0),6,90);assert.equal(!!w.phaseHint,hint,name);assert.equal(nw.summaryPhase(w),phase,name);
  }
@@ -140,3 +140,19 @@ for(const [name,b,c,expected,snow] of [
  assert.equal(nw.dailySummaryWeather(small,-1).condition,'Bedeckt','isolated low amount must not dominate day');
  console.log('PASS actual Freilingen 29 Dec four blocks, 0.9000mm, zero snow; qualified phase hint and 11 controls.');
 }
+
+// Physical and family-evidence decision hierarchy, not text substitution.
+function physical(values,solid,total=3){
+ const d={model:'AIFS',run:'2026-12-26T06:00:00Z',hours:[0,6],scales:{rainTotal:.1,snowWaterTotal:.1},vals:{0:{rainTotal:0,snowWaterTotal:0},6:{rainTotal:total,snowWaterTotal:solid,temp2:8.8,dew:7.7,rainrate:total/6,cloud:100,...values}}};
+ const frame={d,hour:6};return {frame,before:{d,hour:0},hours:6,amount:total,start:0,end:6};
+}
+const warm=physical({},0),cold=physical({temp2:.2,dew:-1.1},0,.3),solid=physical({temp2:.5,dew:.2},3);
+assert.equal(nw.summaryPhase(nw.frameWeather(warm.frame)),'rain');
+assert.match(nw.frameWeather(warm.frame).source,/Feuchttemperatur/);
+assert.equal(nw.summaryPhase(nw.frameWeather(cold.frame)),'unknown');
+assert.equal(nw.summaryPhase(nw.frameWeather(solid.frame)),'snow');
+assert.equal(nw.newSnowInterval(warm),0);
+const uncertainty=nw.forecastIcon([{...warm,family:'ECMWF'},{...solid,family:'DWD'}],6,6,100);
+assert.equal(nw.summaryPhase(uncertainty),'snow');
+assert.match(uncertainty.source,/Abweichende Phasensignale/);
+console.log('PASS warm zero SWE, genuinely unresolved cold liquid, positive-temperature snow, independent weighted strength controls');
