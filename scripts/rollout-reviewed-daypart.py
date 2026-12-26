@@ -7,11 +7,11 @@ from urllib.error import HTTPError
 
 WORKER='wetter-warning-preview'
 ORIGIN='https://wetter-warning-preview.colinheinz07-f9f.workers.dev'
-PRIOR_PREFIX='52bfbf9b-e7b3-4e92-9fcb-29b61cb60b71'
-PRIOR_UI_SOURCE='02feb9e668efdd9767b224242b15353e42ffc335'
+PRIOR_PREFIX='e5993aa0-37bd-4265-a502-c02d6a077fbf'
+PRIOR_UI_SOURCE='23dc5379b7cfb955c45a9ea464ead9d80da783d6'
 PRIOR_SOURCE='c5b617bd3e56c07bcf3eb6d1f618bcb909600c40'
-UI='23dc5379b7cfb955c45a9ea464ead9d80da783d6'
-UI_TREE='7d52c36c5bed043732a2b317a423bbe6b39bc1d4'
+UI='ab7b8b71a28782f164bc1ff454140fc39dad931f'
+UI_TREE='7a2b0375fa3fc7fbf73429263d71b3b9de1e9f6e'
 VERSION=re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
 CHANGED=('app.js','mobile-design.css','national-warnings.js','observations.js','satellite-timeline.js','weather-icons.js')
 # Browser worker is referenced by app.js, not directly by index.html.
@@ -144,7 +144,7 @@ def live_data_ready():
 def verify_reviewed_tree():
     require(re.fullmatch('[a-f0-9]{40}',UI_TREE),'Tree pin is not a full SHA-1')
     require(run_git('rev-parse',UI+'^{tree}').decode().strip()==UI_TREE,'Reviewed UI tree not present')
-    require(run_git('diff','--name-only',PRIOR_UI_SOURCE,UI,'--','assets','index.html','manifest.webmanifest','warning-sw.js').decode().splitlines()==['assets/app.js','assets/mobile-design.css','assets/nowcast-worker.js','assets/observations.js'],
+    require(run_git('diff','--name-only',PRIOR_UI_SOURCE,UI,'--','assets','index.html','manifest.webmanifest','warning-sw.js').decode().splitlines()==['assets/app.js','assets/observations.js'],
             'Public UI scope differed from reviewed meteorological repair')
     require(not run_git('diff','--name-only',UI,'HEAD','--','assets','index.html','manifest.webmanifest','warning-sw.js').strip(),'Main does not contain exactly the reviewed public UI (or newer change needs review)')
     html=run_git('show',UI+':index.html')
@@ -317,7 +317,7 @@ def selftest():
     try: matching(expected,'candidate',own=stolen,fetch=lambda p,v:p.encode(),clock=lambda:logical[0],pause=wait,timeout=20)
     except RuntimeError as err: assert 'Production changed' in str(err)
     else: raise AssertionError('Unowned deployment accepted')
-    print('Release guard self-test passed: exact reviewed tree, four changed source assets, exact browser-worker hash, unchanged server runtime (no network)')
+    print('Release guard self-test passed: exact reviewed tree, two changed source assets, exact browser-worker hash, unchanged server runtime (no network)')
 
 if __name__=='__main__':
     try: selftest() if sys.argv[1:]==['--self-test'] else main()
