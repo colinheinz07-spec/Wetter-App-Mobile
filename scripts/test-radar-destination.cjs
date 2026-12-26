@@ -272,10 +272,6 @@ async function testArchiveCthDecode(){
  }
  assert.deepEqual(calls,stamps,'CTH redraws avoid duplicate successful or immediately failed fetches');
 }
-if(require.main===module){
- const timeout=setTimeout(()=>{console.error('Archive regression timed out');process.exitCode=1;},5000);
- testArchiveEdge().then(testArchiveSlots).then(testArchiveCancellation).then(testArchiveRecency).then(testArchiveCthDecode).then(()=>console.log('PASS: archive clock lag, timestamp integrity, legacy compatibility, fair slots, fast scrubbing, cancellation isolation, bounded cache recency, and CTH gzip/missing/opaque integrity')).catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>clearTimeout(timeout));
-}
 
 function testCloudInputs(){
  const fs=require('node:fs'),assert=require('node:assert/strict');
@@ -719,3 +715,10 @@ if(require.main===module){
  assert.ok(stops>=2&&redraws>=2);
  console.log('PASS: observed 01:30 / RV 01:25 replay, +5/+115/+120, separate source clocks, actual fallback, source alignment/lead/history and stale rejection.');
 }
+
+// Run archive watchdog after synchronous radar regressions.
+if(require.main===module){
+ const timeout=setTimeout(()=>{console.error('Archive regression timed out');process.exitCode=1;},5000);
+ testArchiveEdge().then(testArchiveSlots).then(testArchiveCancellation).then(testArchiveRecency).then(testArchiveCthDecode).then(()=>console.log('PASS: archive clock lag, timestamp integrity, legacy compatibility, fair slots, fast scrubbing, cancellation isolation, bounded cache recency, and CTH gzip/missing/opaque integrity')).catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>clearTimeout(timeout));
+}
+
