@@ -14,13 +14,18 @@ def readgz(b,cap=80*1024*1024):
  assert len(raw)<=cap
  return json.loads(raw)
 def validate(r):
- assert set(r)=={'id','name','lon','lat','height','time','values'}
+ assert set(r) in ({'id','name','lon','lat','height','time','values'},{'id','name','lon','lat','height','time','values','gustEvidence'})
  assert isinstance(r['id'],str) and 0<len(r['id'])<=128 and isinstance(r['name'],str) and len(r['name'])<=256
  assert all(fin(r[k]) for k in ('lon','lat','height')) and 4<=r['lon']<=17 and 46<=r['lat']<=56 and -100<=r['height']<=3200 and type(r['time']) is int
  assert isinstance(r['values'],dict) and r['values'] and all(k in FIELDS and fin(v) and FIELDS[k][0]<=v<=FIELDS[k][1] for k,v in r['values'].items())
  assert all(k not in r['values'] or type(r['values'][k]) is int for k in ('phase','strong','fog','fogRime','freezingPrecipitationReportMinutes'))
  assert r['values'].get('phase',2) in (2,3,4,5,6,7,8,9,11)
  assert r['values'].get('freezingPrecipitationReportMinutes',0) in (0,10)
+ if 'gustEvidence' in r:
+  e=r['gustEvidence'];assert isinstance(e,dict) and e and set(e)<={'durationMinutes','hourlyKmh'} and 'gust' in r['values']
+  assert 'durationMinutes' not in e or type(e['durationMinutes']) is int and e['durationMinutes'] in (10,30,60)
+  assert 'hourlyKmh' not in e or fin(e['hourlyKmh']) and 0<=e['hourlyKmh']<=300
+  assert e.get('durationMinutes')!=60 or 'hourlyKmh' not in e or e['hourlyKmh']==r['values']['gust']
  return r
 def encode(t,rows):return gzip.compress(js(dict(schema=1,product='DWD-SYNOP-station-history-tile',tile=t,rows=rows)),compresslevel=5,mtime=0)
 def load_old(root,now):
@@ -56,6 +61,9 @@ def build(packet,old,prior,now):
   k=key(r);p=rows.get(k)
   if p:
    assert all(r[a]==p[a] for a in ('lon','lat','height')),('station geometry conflict',k)
+   if 'gust' in r['values']:
+    p.pop('gustEvidence',None)
+    if 'gustEvidence' in r:p['gustEvidence']=r['gustEvidence']
    p['values'].update(r['values'])
   else:rows[k]={**r,'values':dict(r['values'])}
  assert rows and len(rows)<=LIMIT
