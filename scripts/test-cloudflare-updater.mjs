@@ -13,6 +13,24 @@ for (const name of ["storm-tracking.yml", "doppler-radar.yml", "satellite-archiv
   assert.ok(delegated.includes(name), `Expected observation workflow to own ${name}`);
   assert.ok(!expected.includes(name), `Do not dispatch ${name} twice`);
 }
+// 26 Dec 20:42 UTC a renderer-only release triggered both producer
+// workflows. The 20:45 coordinator correctly skipped recent runs even
+// though DWD RY20:45 had become available; frontend commits are not a
+// new source. Keep every regular cron/dispatch and actual producer push.
+const sourceTriggers={
+  "mobile-radar.yml": ["scripts/ingest-radar-phase.py","scripts/ingest-radar-points.py","scripts/ingest-radar-nowcast.py","scripts/ingest-opera-radar.py","scripts/ingest-swiss-radar.py"],
+  "mobile-observations.yml": ["scripts/ingest-observed-surface.py","scripts/ingest-radar-history.py","scripts/ingest-satellite-cloud.py","scripts/archive-station-history.py"],
+  "mobile-warnings.yml": ["scripts/ingest-mobile-warnings.py","scripts/warning_bundle.py"]
+};
+for(const [file,producers] of Object.entries(sourceTriggers)){
+  const workflow=readFileSync(new URL("../.github/workflows/"+file,import.meta.url),"utf8");
+  const paths=workflow.match(/^    paths: (.*)$/m)?.[1];
+  assert.ok(paths&&producers.every(path=>paths.includes("'"+path+"'")),file+" retains actual producer pushes");
+  assert.ok(!paths.includes("assets/"),file+" must not start imports for renderer-only commits");
+  assert.match(workflow,/workflow_dispatch:/);
+  assert.match(workflow,/schedule:\n    - cron: '[^']+'/);
+  assert.ok(paths.includes("'.github/workflows/"+file+"'"),"workflow edits remain validated");
+}
 const token = "fixture-not-real";
 let posts = [], checks = [];
 const now = Date.now();

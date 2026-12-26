@@ -5,7 +5,7 @@ on:
     - cron: '2,7,12,17,22,27,32,37,42,47,52,57 * * * *'
   push:
     branches: [main]
-    paths: ['scripts/ingest-mobile-warnings.py', 'scripts/test-mobile-warning-ingest.py', 'scripts/warning_bundle.py', 'scripts/test-warning-bundle.py','assets/national-warnings.js', '.github/workflows/mobile-warnings.yml']
+    paths: ['scripts/ingest-mobile-warnings.py', 'scripts/test-mobile-warning-ingest.py', 'scripts/warning_bundle.py', 'scripts/test-warning-bundle.py','.github/workflows/mobile-warnings.yml']
 permissions:
   contents: write
 concurrency:
