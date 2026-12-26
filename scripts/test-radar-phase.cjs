@@ -20,6 +20,10 @@ for(const path of (process.argv.length>2?process.argv.slice(2):['assets/app.js']
  assert.equal(ev('phaseCodeFromModel(61,NaN,-1,NaN,90)'),7);
  assert.equal(ev('phaseCodeFromModel(NaN,NaN,-3,NaN,90)'),7);
  assert.equal(ev('phaseCodeFromModel(NaN,NaN,NaN,NaN,NaN)'),1);
+ assert.equal(ev('phaseCodeFromModel(NaN,NaN,-8,NaN,NaN)'),1);
+ assert.equal(ev('phaseCodeFromModel(NaN,NaN,12,NaN,NaN)'),1);
+ assert.equal(ev('phaseCodeFromModel(73,NaN,-8,NaN,NaN)'),7);
+ assert.equal(ev('phaseCodeFromModel(66,NaN,-1,NaN,NaN)'),5);
  ev('const frame={grid:g,time,phaseTime:time,rateFactor:1,amount:rate,classes:phase,key:"fixture",models}');
  assert.equal(ev('ownRadarPixel(frame,[8,50]).code'),7);
  assert.equal(ev('ownRadarPixel(frame,[8,50]).rate'),1);
