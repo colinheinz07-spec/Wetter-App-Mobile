@@ -75,6 +75,41 @@ except ValueError:pass
 assert not corrupt.retry_failed(pause=lambda _:None)
 print('PASS one deferred shard retry after all initial readers; no retry on corruption, long delay or repeated 429')
 
+# Actual 18Z D2-DE 26 Dec 20:47: source shard 009.zip (45 fields,
+# 8343886 bytes) caused TimeoutError, leaving 553/598 fields. Retry an
+# exact shard rather than every field; keep the timeout budget one per bundle.
+for err in (TimeoutError('The read operation timed out'),urllib.error.URLError(TimeoutError('connect timeout'))):
+    requests=[];delays=[]
+    def transient(url):
+        requests.append(url)
+        if len(requests)==1:raise err
+        return shard
+    b=WarningBundle(read,root,native,files,read_shard_bytes=transient)
+    for name in files:
+        try:b.packet(name);raise AssertionError('timeout hidden')
+        except (TimeoutError,urllib.error.URLError):pass
+    assert len(requests)==1 and b.retry_failed(pause=delays.append)==set(files) and delays==[3]
+    assert all(b.packet(name)==files[name] for name in files)
+    assert len(requests)==2 and not b.retry_failed(pause=delays.append)
+# Multiple failed shards are still bounded to one timeout retry per model.
+# The two-field group is preferred over a single field, without raw fanout.
+from unittest.mock import patch
+synthetic=WarningBundle(read,root,native,files,read_shard_bytes=lambda _:shard)
+synthetic.groups={'000.zip':{'members':['0-temp2.json.gz']},'001.zip':{'members':['0-temp2.json.gz','1-temp2.json.gz']}}
+synthetic.locks={n:__import__('threading').Lock() for n in synthetic.groups}
+synthetic.needed={'0-temp2.json.gz','1-temp2.json.gz'}
+synthetic.failures={n:TimeoutError() for n in synthetic.groups}
+assert synthetic.retry_failed(pause=lambda _:None)==synthetic.needed
+assert synthetic.retried=={'001.zip'}
+assert not synthetic.retry_failed(pause=lambda _:None) and '000.zip' in synthetic.failures
+# Unknown OS failures or bad packet bytes do not grant an extra retry.
+broken=WarningBundle(read,root,native,files,read_shard_bytes=lambda _:(_ for _ in ()).throw(IOError('other I/O')))
+try:broken.packet(next(iter(files)));raise AssertionError('IO hidden')
+except IOError:pass
+assert not broken.retry_failed(pause=lambda _:None)
+print('PASS bounded exact read-timeout recovery; no extra retries for corruption/unknown IO and no raw field fanout')
+
+
 # Moving branch/invalid metadata never trigger a legacy stampede.
 import numpy as np,base64,gzip,os,io,zipfile,hashlib,json,urllib.error
 from unittest.mock import patch
