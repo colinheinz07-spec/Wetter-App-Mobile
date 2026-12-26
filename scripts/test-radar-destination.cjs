@@ -325,7 +325,7 @@ if(require.main===module){
  assert.ok(start>=0&&end>start);
  let shown=null;const labels={};
  const el=k=>labels[k]??={};
- const ctx=vm.createContext({el,liveMinute:120,radarRasterJob:null,
+ const ctx=vm.createContext({el,liveMinute:120,radarRasterJob:null,satelliteRvFrameReference:()=>null,satelliteRvEndpoint:()=>null,
   localTime:v=>new Date(v).toISOString().slice(11,16),timeText:v=>v.toISOString().slice(11,16),
   displayedSatelliteRadar:()=>shown?{frame:shown}:null});
  const paint=vm.runInContext(src.slice(start,end)+'\ntimelineLabels',ctx);
@@ -499,7 +499,7 @@ if(require.main===module){
   const js=fs.readFileSync(process.env.RADAR_APP||'assets/app.js','utf8');
   const cut=(a,b)=>{const x=js.indexOf(a),y=js.indexOf(b,x);assert.ok(x>=0&&y>x);return js.slice(x,y)};
   const nodes=new Map(),el=id=>{
-   if(!nodes.has(id))nodes.set(id,{classList:{toggle(){}},attrs:{},setAttribute(name,value){this.attrs[name]=value},removeAttribute(name){delete this.attrs[name]}});
+   if(!nodes.has(id))nodes.set(id,{classList:{toggle(){}},attrs:{},span:{},querySelector(){return this.span},setAttribute(name,value){this.attrs[name]=value},removeAttribute(name){delete this.attrs[name]}});
    return nodes.get(id);
   };
   const ctx=vm.createContext({el,document:{querySelectorAll:()=>[]},Date,mapSource:'live',terrainMode:'weather-relief',liveHasDayTabs:()=>true,liveHourlyMode:()=>false,nowcastLayers:new Set(['radar','types','snowfall']),imageLayers:new Set(['satellite']),liveLayer:'types',realLiveEnabled:true,liveMinute:0,liveScenario:'winter',liveTimeBases:{winter:Date.UTC(2026,11,26)},clamp:(v,a,b)=>Math.max(a,Math.min(v,b))});
@@ -638,3 +638,84 @@ if(require.main===module){
   assert.equal(api.radarTransportFor({...baseFrame,key:'rv/opera',phaseAnchor:NaN,time:base+10*60000}).boundaryGuard,false,'non-national source cannot establish conflict');
   console.log('PASS: independently measured wet phase boundary rejects only conflicting estimated liquid/solid motion; same phase, valid model, freezing, dry/missing and +5 controls preserved.');
  }
+
+// Reproduce the actual 26 Dec 02:31 MEZ observation/RV clock skew. The
+// chronology remains observation-relative; reveal the official last frame
+// without suppressing a potentially valid independent advection to +120.
+if(require.main===module){
+ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+ const src=fs.readFileSync(process.env.RADAR_APP||'assets/app.js','utf8');
+ const cut=(a,b)=>{const x=src.indexOf(a),y=src.indexOf(b,x);assert.ok(x>=0&&y>x);return src.slice(x,y)};
+ const run=Date.parse('2026-12-26T01:25:00Z'),obs=Date.parse('2026-12-26T01:30:00Z');
+ let clock=obs+60000,observation=obs,shown=null,redraws=0,stops=0,requests=0;
+ const nodes=new Map(),el=id=>{
+  if(!nodes.has(id))nodes.set(id,{classList:{toggle(){}},attrs:{},span:{},querySelector(){return this.span},setAttribute(name,value){this.attrs[name]=value},removeAttribute(name){delete this.attrs[name]}});
+  return nodes.get(id);
+ };
+ const mock={radarData:null};
+ const ctx=vm.createContext({el,document:{querySelectorAll:()=>[]},Date:class extends Date{static now(){return clock;}},mapSource:'live',terrainMode:'weather-relief',liveHasDayTabs:()=>false,liveHourlyMode:()=>false,nowcastLayers:new Set(['radar','types','snowfall']),imageLayers:new Set(['satellite']),liveLayer:'satellite',realLiveEnabled:true,liveMinute:0,satelliteRadarAnchorFrame:null,satelliteRadarLive:()=>({time:observation}),radarBaseTime:()=>observation,
+ localTime:v=>new Date(v).toISOString().slice(11,16),timeText:v=>new Date(v).toISOString().slice(11,16),
+ workerNowcast:()=>{requests++;return Promise.resolve(mock.radarData)},scheduleMap:()=>redraws++,stopPlay:()=>stops++,cancelUnusedSatelliteHistory:()=>{},radarRasterJob:null,
+ displayedSatelliteRadar:()=>shown?{frame:shown}:null});
+ vm.runInContext(cut('let satelliteRvRun=null','let lastNowcastPointCheck=')+cut('let satelliteTimelineAnchor=null','function cthBounds(')+cut('function liveMaxMinute(','function liveBaseHour(')+cut('function syncLiveTimeControls(){','function advanceLiveTime(){')+cut('function timelineLabels(','function timelineWaiting(')+';this.api={satelliteTime,satelliteRvEndpoint,satelliteRvTimelineMax,selectSatelliteRvEnd,refreshSatelliteRvHorizon,noteSatelliteRvRun,satelliteRvFrameReference,liveMaxMinute,syncLiveTimeControls,timelineLabels};',ctx);
+ const a=ctx.api;
+ assert.equal(a.satelliteTime(),obs);
+ a.syncLiveTimeControls();
+ assert.equal(el('map-time').max,120,'source unavailable does not restrict independent advection');
+ assert.equal(el('map-nowcast-key').hidden,true);
+ ctx.liveMinute=5;
+ assert.equal(a.satelliteTime(),obs+300000,'first forward step does not go back to older RV start');
+ assert.equal(a.noteSatelliteRvRun(run),true);
+ a.syncLiveTimeControls();
+ assert.equal(a.satelliteTime(),obs+300000,'late-arriving source metadata does not retime current target');
+ assert.equal(el('map-time').max,120,'official shorter horizon does not hide possible independent +120 fallback');
+ assert.equal(el('map-nowcast-key').hidden,false);
+ assert.equal(el('map-nowcast-forward').textContent,'RV +120 Min. · 03:25');
+ assert.match(el('map-nowcast-forward').attrs['aria-label'],/115 Minuten ab Zeitregler-Basis/);
+ assert.equal(a.satelliteRvEndpoint(obs).offset,115);
+ a.selectSatelliteRvEnd();assert.equal(ctx.liveMinute,115);assert.equal(a.satelliteTime(),run+120*60000);
+ shown={key:'fc/'+run+'/120/observed-nowcast/none',forecast:true,time:run+120*60000,source:'DWD RV · Radarprognose · Phase nicht verfügbar'};
+ a.timelineLabels({date:new Date(shown.time),frame:shown,available:true,hold:{time:run-900000},source:'Letzte Satellitenmessung · Nowcast nicht verfügbar'});
+ assert.equal(el('map-time-label').textContent,'03:25 · +115 min · RV +120 min');
+ assert.equal(el('map-overlay-data').textContent,shown.source);
+ assert.match(el('map-interval').textContent,/DWD RV · Basis 01:25 · Vorhersage \+120 Min/);
+ ctx.liveMinute=120;assert.equal(a.satelliteTime(),obs+120*60000);
+ shown={key:'measurement',forecast:false,time:obs,source:'DWD RY'};
+ a.timelineLabels({date:new Date(a.satelliteTime()),frame:shown,available:true,hold:{time:run-900000},source:'Letzte Satellitenmessung · Nowcast nicht verfügbar'});
+ assert.match(el('map-overlay-data').textContent,/Letzte Messung 01:30 · Keine Radarprognose zum Zeitpunkt/);
+ assert.match(el('map-interval').textContent,/Letzter veröffentlichter DWD-RV-Zeitschritt: 03:25 \(\+120 Min. ab 01:25, \+115 Min. ab Zeitregler-Basis\)/);
+ // A valid independent local advection to the selected absolute +120 remains visible.
+ shown={key:'fallback-advected',forecast:true,time:a.satelliteTime(),source:'Radar-Nowcast · Ersatz: Messfeldfortschreibung'};
+ a.timelineLabels({date:new Date(shown.time),frame:shown,available:true,source:'Cloud independently unavailable'});
+ assert.equal(el('map-overlay-data').textContent,shown.source);
+ assert.match(el('map-interval').textContent,/Gewählter Zeitpunkt liegt danach/);
+ // Equal clocks, then a later genuine RV cycle with the chronology unchanged.
+ clock=obs+6*60000;
+ assert.equal(a.noteSatelliteRvRun(obs),true);
+ assert.equal(a.satelliteRvEndpoint(obs).offset,120);
+ a.syncLiveTimeControls();assert.equal(el('map-nowcast-key').hidden,true);
+ assert.equal(a.noteSatelliteRvRun(obs+300000),true);
+ assert.equal(a.satelliteTime(),obs+7200000);
+ assert.equal(a.satelliteRvEndpoint(obs).offset,125);
+ a.syncLiveTimeControls();assert.equal(el('map-time').max,125);
+ a.selectSatelliteRvEnd();assert.equal(ctx.liveMinute,125);
+ assert.equal(a.satelliteTime(),obs+125*60000);
+ assert.equal(a.noteSatelliteRvRun(run),false,'out-of-order responses cannot roll back metadata');
+ // An older history query and its timestamp still use the observation anchor.
+ ctx.liveMinute=-1440;assert.equal(a.satelliteTime(),obs-1440*60000);
+ a.timelineLabels({date:new Date(a.satelliteTime()),source:'Keine Satellitenmessung',available:false});
+ assert.doesNotMatch(el('map-interval').textContent,/DWD-RV-Zeitschritt/);
+ // Missing/stale/future/malformed source clock never creates a new endpoint.
+ clock=obs+31*60000;
+ assert.equal(a.satelliteRvEndpoint(obs),null);
+ assert.equal(a.satelliteRvTimelineMax(),120);
+ assert.equal(a.noteSatelliteRvRun(clock+300000),false);
+ assert.equal(a.noteSatelliteRvRun(clock-1),false);
+ assert.equal(a.satelliteRvFrameReference({key:'fc/'+run+'/120',forecast:true,time:run+120*60000}),null);
+ assert.equal(a.satelliteRvFrameReference({key:'fc/'+clock+'/120',forecast:true,time:clock+120*60000+300000}),null);
+ ctx.liveMinute=0;observation=clock-60000;
+ assert.equal(a.satelliteTime(),observation);
+ assert.equal(a.satelliteRvEndpoint(observation),null);
+ assert.ok(stops>=2&&redraws>=2);
+ console.log('PASS: observed 01:30 / RV 01:25 replay, +5/+115/+120, separate source clocks, actual fallback, source alignment/lead/history and stale rejection.');
+}
