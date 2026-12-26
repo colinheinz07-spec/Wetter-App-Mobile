@@ -72,6 +72,22 @@ const start=Date.parse(date+'T00:00:00+01:00'),periods=[],periodsNew=[];let tota
  assert.equal(shared.phaseCodeFromModel(61,1,-4,-4,99,true,get),5);
  assert.equal(shared.phaseCodeFromModel(61,1,-4,-4,99,true),1);
  assert.equal(shared.phaseCodeFromModel(73,5,4,0,90,true),7);
+
+ // Explicit DWD freezing drizzle is distinct from freezing rain, despite
+ // the shared legacy warning ID. No new phase / threshold is introduced.
+ for(const ww of [56,57]){
+  const row=makeRow({ww,temp2:.2,tground:-.8},.2);const w=ap.forecastIcon([row],.2,1,100);
+  assert.equal(w.phase,'freezing_drizzle');assert.equal(w.condition,'Gefrierender Nieselregen');assert.match(w.source,/WW (56|57)/);
+  assert.equal(globalThis.WeatherIcons.registeredAsset(w),'freezingdrizzle');
+ }
+ for(const ww of [66,67]){
+  const w=ap.forecastIcon([makeRow({ww,temp2:-1},.2)],.2,1,100);
+  assert.equal(w.phase,'freezing');assert.equal(globalThis.WeatherIcons.registeredAsset(w),'freezingrain');
+ }
+ const trace={...makeRow({ptype:12,temp2:.4,tground:-.6},.02,6),family:'ECMWF',estimated:true};
+ const dry=[{...makeRow({ptype:0,temp2:2},0,6),family:'DWD'},{...makeRow({ptype:0,temp2:2},0,6),family:'NOAA'}];
+ const traceForecast=ap.forecastIcon([trace,...dry],.02,6,95);
+ assert.equal(traceForecast.phase,'freezing_drizzle');assert.match(traceForecast.source,/ptype 12 am Modellzeitpunkt/);assert.match(traceForecast.source,/Zeitliche Zuordnung im Modellintervall geschätzt/);assert.match(traceForecast.source,/Einzelnes Modellsignal, nicht familienübergreifend bestätigt/);
  const rain={...makeRow({ptype:1,temp2:4},.6),family:'ECMWF',primaryPhase:true,start:0,end:3600000};
  const snow={...makeRow({ptype:5,temp2:-4},.6),family:'DWD',start:0,end:3600000};
  const equal=ap.forecastIcon([rain,snow],1.2,1,100);
@@ -124,4 +140,19 @@ const start=Date.parse(date+'T00:00:00+01:00'),periods=[],periodsNew=[];let tota
  const switchWeather=ap.dailySummaryWeather(build(snow),-1);assert.equal(switchWeather.phase,'mixed_interval');assert.equal(switchWeather.condition,'Regen und Schnee');assert.equal(switchWeather.icon,'29_schneeregen_2');
  const unknown=ap.dailySummaryWeather(build({icon:'69_niederschlag_unbestimmt',condition:'Phasendaten fehlen',phaseUnavailable:true}),-1);assert.equal(unknown.phase,'rain');
  console.log('PASS daily snow quantity never independently changes phase, text, artwork or intensity; separate sleet/temporal-switch/unknown evidence');
+}
+
+// Original IFS-Short Fischen: explicit model endpoint ptype=12 with positive
+// 2m temperature but negative surface temperature and 0.2 mm within 6h.
+// A clipped interval is not a measured duration. Keep the existing hazard
+// symbol, retain the native model time and grade of certainty in details.
+{
+ const fixture=JSON.parse(require('node:zlib').gunzipSync(fs.readFileSync(require('node:path').join(__dirname,'fixtures/weather-symbol-points-20261226.json.gz'))));
+ const d=fixture.models['generated-native-ifs-short'],p=d.points.Fischen,run=Date.parse(d.run),h=84;
+ assert.equal(d.ref,'5d3f0b0c907c41c8750ecaea7be87e34a4537775');assert.equal(p.sha256,'bb1237800dcf4662c37b5b9808bdc01e84357e9649b74ef3adfca0f4b69a8db2');
+ const amount=p.vals[h].rainTotal-p.vals[h-6].rainTotal;assert.ok(Math.abs(amount-.2)<1e-8);assert.equal(p.vals[h].ptype,12);assert.ok(p.vals[h].temp2>0&&p.vals[h].tground<0);
+ const frame={d:{model:d.model,run:d.run,hours:d.hours,rows:p.vals,scales:d.scales},hour:h,time:run+h*3600000,point:p.point};
+ const x=ap.forecastIcon([{frame,amount:amount*5/6,hours:5,estimated:true,family:'ECMWF'}],amount*5/6,6,75);
+ assert.equal(x.phase,'freezing_drizzle');assert.match(x.source,/ptype 12 am Modellzeitpunkt/);assert.match(x.source,/2026-12-29T18:00:00.000Z/);assert.match(x.source,/Zeitliche Zuordnung im Modellintervall geschätzt/);
+ assert.equal(globalThis.WeatherIcons.registeredAsset(x),'freezingdrizzle');console.log('PASS actual IFS-Short freezing-drizzle endpoint at Fischen: positive air temperature, subzero skin, no snow water, clipped interval provenance');
 }
