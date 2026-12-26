@@ -3,11 +3,17 @@ Inputs: verified map, optional previous manifest and UTC now. Outputs ONLY
 new run blobs/index plus list of obsolete paths; callers retain old blobs by
 Git index, never rewrite or download them. 26h/30 runs and 100MB bound.
 """
-import argparse,base64,gzip,json,time,re,datetime as dt
+import argparse,base64,gzip,hashlib,json,time,re,datetime as dt
 from pathlib import Path
 import numpy as np
 TILE=50; MAX_AGE=26*3600; LIMIT=30; MAX_BYTES=150000000
 FIELDS=('temp2','dew','wind','winddir','rh2','cloud','gust','slp')
+MAP_FIELDS=('temp2','wind','gust'); MAX_MAP_BYTES=1500000
+def map_name(run,k):return f'history-map-{run}-{k}.json.gz'
+def map_paths(r):return [map_name(r['run'],k) for k in r.get('maps',{})]
+def validate_maps(r):
+ maps=r.get('maps',{}); return isinstance(maps,dict) and set(maps)<=set(MAP_FIELDS)&set(r['fields']) and all(isinstance(v,dict) and type(v.get('bytes')) is int and 0<v['bytes']<=MAX_MAP_BYTES and re.fullmatch(r'[0-9a-f]{64}',v.get('sha256','')) for v in maps.values())
+def map_bytes(r):return sum(v['bytes'] for v in r.get('maps',{}).values())
 def read(p):
  with gzip.open(p,'rt') as f:return json.load(f)
 def write(p,d):
@@ -20,7 +26,7 @@ def archive(root,now):
  old=[];p=root/'previous-index.json'
  if p.exists():
   prev=json.loads(p.read_text());assert prev['schema']==2 and prev['product']=='ruc-point-history-index' and prev['grid']==g and prev['tileSize']==TILE;old=prev['runs'];assert isinstance(old,list) and len(old)<=LIMIT
-  assert all(type(r['run']) is int and r['run']<=r['generated']<=now+60 and r['run']<=now and r['bytes']>0 and set(r['fields'])<=set(FIELDS) and r['tileCount']==len(paths(g,r['run'])) for r in old)
+  assert all(type(r['run']) is int and r['run']<=r['generated']<=now+60 and r['run']<=now and r['bytes']>0 and set(r['fields'])<=set(FIELDS) and r['tileCount']==len(paths(g,r['run'])) and validate_maps(r) for r in old)
   assert all(a['run']<b['run'] for a,b in zip(old,old[1:]))
  if any(r['run']==run for r in old):
   print('Already archived immutable run',run);return False
@@ -39,8 +45,27 @@ def archive(root,now):
  new=dict(run=run,generated=generated,fields=sorted(arrays),bytes=size,tileCount=len(files),coverage={k:int(np.count_nonzero(a!=g['missing'])) for k,a in arrays.items()},**({'gust':gust} if gust else {}))
  retained=sorted([r for r in old if now-r['run']<=MAX_AGE]+[new],key=lambda r:r['run'])[-LIMIT:]
  assert sum(r['bytes'] for r in retained)<MAX_BYTES
- expired=[name for r in old if r not in retained for name in paths(g,r['run'])]
+ expired=[name for r in old if r['run'] not in {v['run'] for v in retained} for name in paths(g,r['run'])+map_paths(r)]
+ # Optional map views are the exact same validated source as point tiles.
+ # Preserve the point archive's byte reservation and discard older optional
+ # maps first if necessary; never delete existing point coverage for a view.
+ maps={}
+ for k in MAP_FIELDS:
+  if k not in arrays:continue
+  name=map_name(run,k);p=root/name
+  write(p,dict(schema=1,product='ruc-history-map',grid=g,run=run,generated=generated,field=k,values=pack(arrays[k]),**({'gust':gust} if k=='gust' else {})))
+  raw=p.read_bytes()
+  if len(raw)>MAX_MAP_BYTES:p.unlink();continue
+  maps[k]={'bytes':len(raw),'sha256':hashlib.sha256(raw).hexdigest()}
+ if maps:new['maps']=maps
+ while sum(r['bytes']+map_bytes(r) for r in retained)>=MAX_BYTES:
+  r=next((r for r in retained if r.get('maps')),None);assert r is not None
+  for name in map_paths(r):
+   if r is new:(root/name).unlink()
+   else:expired.append(name)
+  r.pop('maps')
+ assert all(validate_maps(r) for r in retained)
  (root/'expired.txt').write_text(''.join(f'{name}\n' for name in expired));(root/'index.json').write_text(json.dumps(dict(schema=2,product='ruc-point-history-index',grid=g,tileSize=TILE,runs=retained,valid=retained[-1]['run'],generated=retained[-1]['generated']),separators=(',',':')))
- print('New compressed bytes:',size,'retained bytes:',sum(r['bytes'] for r in retained),'expired tiles:',len(expired));return True
+ print('New compressed bytes:',size,'retained bytes:',sum(r['bytes']+map_bytes(r) for r in retained),'expired paths:',len(expired));return True
 if __name__=='__main__':
  p=argparse.ArgumentParser();p.add_argument('directory',type=Path);args=p.parse_args();archive(args.directory,int(time.time()))

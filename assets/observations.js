@@ -222,11 +222,52 @@ function localTemperatureSeries(point,height,start,end){
 const pointHistoryCache=new Map(),pointHistoryPending=new Map();let historyIndex=null,historyIndexCheck=0,historyIndexPending=null,historyActive=0,activeHistoryTile=null;const historyAttempts=new Map();const historyQueue=[];
 function historyTile(point,g={west:2,south:45,step:.02,nx:801,ny:601}){const x=Math.round((point[0]-g.west)/g.step),y=Math.round((point[1]-g.south)/g.step);return x>=0&&x<g.nx&&y>=0&&y<g.ny?Math.floor(x/50)+'-'+Math.floor(y/50):null;}
 function validHistoryGust(g,run){return g&&[0,60].includes(g.intervalMinutes)&&Date.parse(g.valid)===run*1000&&Date.parse(g.run)===run*1000-g.intervalMinutes*MIN;}
-function historyManifest(d,now){const g=d?.grid;if(d?.schema!==2||d.product!=='ruc-point-history-index'||!validGrid(g)||g.west!==2||g.south!==45||g.nx!==801||g.ny!==601||g.step!==.02||g.scale!==.1||g.missing!==-32768||d.tileSize!==50||!Array.isArray(d.runs)||d.runs.length>30)throw Error('invalid history index');let previous=0;for(const f of d.runs){if(!Number.isInteger(f.run)||f.run<=previous||f.run>now/1000||!finite(f.generated)||f.generated<f.run||f.generated>now/1000+60||!Array.isArray(f.fields)||!f.fields.includes('temp2')||f.fields.some(k=>!['temp2','dew','wind','winddir','rh2','cloud','gust','slp'].includes(k))||f.tileCount!==Math.ceil(g.nx/50)*Math.ceil(g.ny/50)||!finite(f.bytes)||f.bytes<=0||f.fields.includes('gust')&&!validHistoryGust(f.gust,f.run)||!f.coverage||f.fields.some(k=>!Number.isInteger(f.coverage[k])||f.coverage[k]<0||f.coverage[k]>g.nx*g.ny))throw Error('invalid history run');previous=f.run;}if(d.runs.length&&d.valid!==d.runs.at(-1).run)throw Error('invalid history valid time');return d;}
+const historicalMapFields=['temp2','wind','gust'],historicalMapCache=new Map(),historyMapFailures=new Map();
+let historyMapRequest=null,requestedHistoryMap=null;
+function validHistoryMaps(f){const maps=f.maps;if(maps===undefined)return true;return maps&&typeof maps==='object'&&!Array.isArray(maps)&&Object.entries(maps).every(([k,v])=>historicalMapFields.includes(k)&&f.fields.includes(k)&&v&&Number.isInteger(v.bytes)&&v.bytes>0&&v.bytes<=1500000&&typeof v.sha256==='string'&&/^[a-f0-9]{64}$/.test(v.sha256));}
+function historyManifest(d,now){const g=d?.grid;if(d?.schema!==2||d.product!=='ruc-point-history-index'||!validGrid(g)||g.west!==2||g.south!==45||g.nx!==801||g.ny!==601||g.step!==.02||g.scale!==.1||g.missing!==-32768||d.tileSize!==50||!Array.isArray(d.runs)||d.runs.length>30)throw Error('invalid history index');let previous=0;for(const f of d.runs){if(!Number.isInteger(f.run)||f.run<=previous||f.run>now/1000||!finite(f.generated)||f.generated<f.run||f.generated>now/1000+60||!Array.isArray(f.fields)||!f.fields.includes('temp2')||f.fields.some(k=>!['temp2','dew','wind','winddir','rh2','cloud','gust','slp'].includes(k))||f.tileCount!==Math.ceil(g.nx/50)*Math.ceil(g.ny/50)||!finite(f.bytes)||f.bytes<=0||f.fields.includes('gust')&&!validHistoryGust(f.gust,f.run)||!validHistoryMaps(f)||!f.coverage||f.fields.some(k=>!Number.isInteger(f.coverage[k])||f.coverage[k]<0||f.coverage[k]>g.nx*g.ny))throw Error('invalid history run');previous=f.run;}if(d.runs.length&&d.valid!==d.runs.at(-1).run)throw Error('invalid history valid time');return d;}
 function historyPacket(d,now){const g=d?.grid;if(d?.schema!==2||d.product!=='ruc-point-history'||!validGrid(g)||g.step!==.02||g.scale!==.1||g.missing!==-32768||g.nx>50||g.ny>50||!Number.isInteger(d.run)||d.run>now/1000||!finite(d.generated)||d.generated<d.run||d.generated>now/1000+60||typeof d.fields?.temp2!=='string'||('gust' in d.fields&&!validHistoryGust(d.gust,d.run))||Object.values(d.fields).some(v=>typeof v!=='string'||v.length!==4*Math.ceil(g.nx*g.ny*2/3)))throw Error('invalid history tile');return d;}
 function historyLimited(job){return new Promise((resolve,reject)=>{historyQueue.push({job,resolve,reject});historyPump();});}
 function historyPump(){while(historyActive<3&&historyQueue.length){const {job,resolve,reject}=historyQueue.shift();historyActive++;Promise.resolve().then(job).then(resolve,reject).finally(()=>{historyActive--;historyPump();});}}
 async function readHistoryIndex(){const now=Date.now();if(historyIndexPending)return historyIndexPending;if(now-historyIndexCheck<5*MIN)return historyIndex;historyIndexCheck=now;historyIndexPending=fetchPacket('mobile-live-history','index.json',historyManifest).then(d=>{if(!historyIndex||d.valid>=historyIndex.valid)historyIndex=d;return historyIndex;}).catch(()=>historyIndex).finally(()=>{historyIndexPending=null});return historyIndexPending;}
+function validateHistoricalMap(d,m,f,id){
+ const g=m.grid;
+ if(d?.schema!==1||d.product!=='ruc-history-map'||d.run!==f.run||d.generated!==f.generated||d.field!==id||!historicalMapFields.includes(id)||Object.keys(g).some(k=>d.grid?.[k]!==g[k])||typeof d.values!=='string'||d.values.length!==4*Math.ceil(g.nx*g.ny*2/3)||id==='gust'&&JSON.stringify(d.gust||null)!==JSON.stringify(f.gust||null))throw Error('invalid historical map identity');
+ const b=atob(d.values),a=new Float32Array(g.nx*g.ny);let count=0;if(b.length!==a.length*2)throw Error('invalid historical map data');
+ for(let i=0;i<a.length;i++){const v=(b.charCodeAt(2*i)|b.charCodeAt(2*i+1)<<8)<<16>>16;a[i]=v===g.missing?NaN:v*g.scale;if(v!==g.missing)count++;}
+ if(count!==f.coverage[id])throw Error('invalid historical map coverage');
+ return {grid:g,values:a,time:f.run*1000,kind:'analysis',source:'DWD ICON-D2-RUC · historische +0-Analyse',gustInterval:f.gust?.intervalMinutes};
+}
+function historicalMapKey(id,at){return id+'/'+at;}
+function historicalMap(id,at){return historicalMapCache.get(historicalMapKey(id,at))||null;}
+async function fetchHistoricalMap(m,f,id){
+ const spec=f.maps[id],res=await fetch(URL+'mobile-live-history/history-map-'+f.run+'-'+id+'.json.gz?v='+spec.sha256,{signal:AbortSignal.timeout(18000),cache:'default'});
+ if(!res.ok)throw Error('HTTP '+res.status);
+ const a=await res.arrayBuffer();if(a.byteLength!==spec.bytes)throw Error('historical map byte length mismatch');
+ const hash=Array.from(new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256',a)),x=>x.toString(16).padStart(2,'0')).join('');if(hash!==spec.sha256)throw Error('historical map digest mismatch');
+ const d=await new Response(new Blob([a]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
+ return validateHistoricalMap(d,m,f,id);
+}
+function refreshHistoricalMap(id,at,onChange){
+ const key=historicalMapKey(id,at),now=Date.now();
+ if(!historicalMapFields.includes(id)||!Number.isInteger(at)||at%H!==0||at>now||now-at>26*H)return;
+ requestedHistoryMap={id,at,key,onChange};
+ if(historicalMapCache.has(key)||historyMapRequest||now-(historyMapFailures.get(key)||0)<5*MIN)return historyMapRequest;
+ historyMapRequest=readHistoryIndex().then(async m=>{
+  if(requestedHistoryMap?.key!==key)return;
+  const f=m?.runs.find(r=>r.run*1000===at&&r.maps?.[id]);
+  if(!f){historyMapFailures.set(key,Date.now());return;}
+  const value=await fetchHistoricalMap(m,f,id);
+  if(requestedHistoryMap?.key!==key)return;
+  historicalMapCache.set(key,value);while(historicalMapCache.size>4)historicalMapCache.delete(historicalMapCache.keys().next().value);
+  historyMapFailures.delete(key);
+ }).catch(()=>historyMapFailures.set(key,Date.now())).finally(()=>{
+  historyMapRequest=null;for(const [k,t] of historyMapFailures)if(Date.now()-t>5*MIN)historyMapFailures.delete(k);while(historyMapFailures.size>80)historyMapFailures.delete(historyMapFailures.keys().next().value);
+  const next=requestedHistoryMap;if(next?.key!==key){refreshHistoricalMap(next.id,next.at,next.onChange);return;}
+  if(historicalMapCache.has(key))onChange?.();
+ });
+ return historyMapRequest;
+}
 function validateHistoryTile(d,m,f,key){const g=m.grid,[x,y]=key.split('-').map(Number),want={west:g.west+x*50*g.step,south:g.south+y*50*g.step,nx:Math.min(50,g.nx-x*50),ny:Math.min(50,g.ny-y*50)};if(d.run!==f.run||d.generated!==f.generated||Math.abs(d.grid.west-want.west)>1e-8||Math.abs(d.grid.south-want.south)>1e-8||d.grid.nx!==want.nx||d.grid.ny!==want.ny||Object.keys(d.fields).sort().join()!==f.fields.slice().sort().join()||JSON.stringify(d.gust||null)!==JSON.stringify(f.gust||null))throw Error('history tile identity mismatch');return d;}
 function refreshPointHistory(point,onChange,start=Date.now()-26*H,end=Date.now()){if(!point||!point.every(finite))return;refreshStationArchive(point,onChange);const key=historyTile(point);if(!key)return;activeHistoryTile=key;if(pointHistoryPending.has(key))return;let rows=pointHistoryCache.get(key);if(!rows){rows=new Map();pointHistoryCache.set(key,rows);while(pointHistoryCache.size>8)pointHistoryCache.delete(pointHistoryCache.keys().next().value);}const promise=readHistoryIndex().then(async m=>{if(!m)return;for(const t of rows.keys())if(t<Date.now()-26*H)rows.delete(t);for(const [k,t] of historyAttempts)if(Date.now()-t>5*MIN)historyAttempts.delete(k);const missing=m.runs.filter(f=>f.run*1000>=start&&f.run*1000<=end&&!rows.has(f.run*1000)&&!historyAttempts.has(key+'/'+f.run));const results=await Promise.allSettled(missing.map(f=>historyLimited(async()=>{if(activeHistoryTile!==key)return false;historyAttempts.set(key+'/'+f.run,Date.now());const d=validateHistoryTile(await fetchPacket('mobile-live-history','history-'+f.run+'-'+key+'.json.gz',historyPacket),m,f,key);if(!rows.has(d.run*1000))rows.set(d.run*1000,d);historyAttempts.delete(key+'/'+f.run);return true;})));if(activeHistoryTile===key&&results.some(r=>r.status==='fulfilled'&&r.value===true))onChange?.();}).finally(()=>pointHistoryPending.delete(key));pointHistoryPending.set(key,promise);return promise;}
 function pointHistory(point,start,end){const key=historyTile(point),rows=pointHistoryCache.get(key);if(!rows)return [];return [...rows.values()].filter(f=>f.run*1000>=start&&f.run*1000<=end).sort((a,b)=>a.run-b.run).flatMap(f=>{const g=f.grid,x=Math.round((point[0]-g.west)/g.step),y=Math.round((point[1]-g.south)/g.step);if(x<0||x>=g.nx||y<0||y>=g.ny)return [];const values={},n=(y*g.nx+x)*2,i=n%3;for(const [id,p] of Object.entries(f.fields)){const b=atob(p.slice(Math.floor(n/3)*4,Math.floor(n/3)*4+8)),v=(b.charCodeAt(i)|b.charCodeAt(i+1)<<8)<<16>>16;if(v!==g.missing)values[id]=v*g.scale;}return [{time:f.run*1000,generation:f.generated*1000,kind:'analysis',source:'DWD ICON-D2-RUC · historische +0-Analyse',gustInterval:f.gust?.intervalMinutes,values}];});}
@@ -436,6 +477,6 @@ function diagnostics(now=Date.now()){
  }));
  return {lastCheckedAt:lastCheck||null,pending:!!request,sources};
 }
-const api={refresh,refreshPointHistory,pointHistory,historyPacket,historyManifest,localHistoricalSurface,diagnostics,current,snowDepthAt,phaseAt,series,localTemperatureSeries,temperatureAt,gridField,gridValue,mapField,mapValue,stationCellMeasurements,cloudField,opaqueSatelliteCloudAt,sampleField,analysisPacket,satellitePacket,fogPotential,dewpointFromHumidity,fogAt,fogStations,reportedFreezingPrecipitation,freezingPrecipitationStations,stationFog,observedIntervals,accumulation,combineDayTemperature,interpolate,latestRows,surfacePacket,radarPacket,cellAmount,get revision(){return revision},get surface(){return surface},get radar(){return radar}};
+const api={refresh,refreshHistoricalMap,historicalMap,validateHistoricalMap,refreshPointHistory,pointHistory,historyPacket,historyManifest,localHistoricalSurface,diagnostics,current,snowDepthAt,phaseAt,series,localTemperatureSeries,temperatureAt,gridField,gridValue,mapField,mapValue,stationCellMeasurements,cloudField,opaqueSatelliteCloudAt,sampleField,analysisPacket,satellitePacket,fogPotential,dewpointFromHumidity,fogAt,fogStations,reportedFreezingPrecipitation,freezingPrecipitationStations,stationFog,observedIntervals,accumulation,combineDayTemperature,interpolate,latestRows,surfacePacket,radarPacket,cellAmount,get revision(){return revision},get surface(){return surface},get radar(){return radar}};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.WeatherObservation=api;
 })(globalThis);

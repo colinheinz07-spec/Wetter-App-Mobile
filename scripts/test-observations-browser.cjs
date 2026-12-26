@@ -1,5 +1,5 @@
 'use strict';
-const {chromium}=require('playwright'),assert=require('node:assert/strict'),path=require('node:path');
+const {chromium}=require('playwright'),assert=require('node:assert/strict'),path=require('node:path'),zlib=require('node:zlib'),crypto=require('node:crypto');
 (async()=>{
  const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
  try{
@@ -13,7 +13,11 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
   const full=v=>{const b=Buffer.alloc(g.nx*g.ny*2);for(let i=0;i<b.length;i+=2)b.writeInt16LE(v,i);return b.toString('base64')};
   const analysis={schema:1,product:'ruc-surface-map',run:now-1800,generated:now,grid:g,fields:{temp2:full(20),dew:full(15),rh2:full(980),wind:full(50),winddir:full(900)}};
   const cloud={schema:1,product:'DWD-METEOSAT-CTH',time:now-600,generated:now,grid:g,cloud:Buffer.alloc(g.nx*g.ny,100).toString('base64')};
-  await page.route(/^https?:\/\//,async route=>{const url=route.request().url(),d=url.includes('mobile-observed-surface/surface-observations.json.gz')?packet:url.includes('analysis-map.json.gz')?analysis:url.includes('satellite-cloud.json.gz')?cloud:null;if(d)return route.fulfill({json:d,headers:{'access-control-allow-origin':'*'}});return route.abort()});
+  const hg={west:2,south:45,nx:801,ny:601,step:.02,scale:.1,missing:-32768},hn=hg.nx*hg.ny;
+  const hgust={run:new Date((old-3600)*1000).toISOString(),valid:new Date(old*1000).toISOString(),intervalMinutes:60};
+  const historyMaps={},mapMeta={};for(const [field,value] of [['wind',170],['gust',420]]){const b=Buffer.alloc(hn*2);for(let i=0;i<b.length;i+=2)b.writeInt16LE(value,i);const payload={schema:1,product:'ruc-history-map',grid:hg,run:old,generated:old+120,field,values:b.toString('base64'),...(field==='gust'?{gust:hgust}:{})};const blob=zlib.gzipSync(JSON.stringify(payload));historyMaps[field]=blob;mapMeta[field]={bytes:blob.length,sha256:crypto.createHash('sha256').update(blob).digest('hex')};}
+  const historyIndex={schema:2,product:'ruc-point-history-index',grid:hg,tileSize:50,valid:old,runs:[{run:old,generated:old+120,fields:['temp2','wind','gust'],tileCount:221,coverage:{temp2:hn,wind:hn,gust:hn},gust:hgust,bytes:1000,maps:mapMeta}]};
+  await page.route(/^https?:\/\//,async route=>{const url=route.request().url(),hm=url.match(/mobile-live-history\/history-map-\d+-(wind|gust)\.json\.gz/);if(hm)return route.fulfill({body:historyMaps[hm[1]],headers:{'access-control-allow-origin':'*'}});const d=url.includes('mobile-live-history/index.json')?historyIndex:url.includes('mobile-observed-surface/surface-observations.json.gz')?packet:url.includes('analysis-map.json.gz')?analysis:url.includes('satellite-cloud.json.gz')?cloud:null;if(d)return route.fulfill({json:d,headers:{'access-control-allow-origin':'*'}});return route.abort()});
   await page.goto('file://'+path.join(process.cwd(),'index.html'),{waitUntil:'load'});
   await page.waitForFunction(()=>document.querySelector('.hero .condition')?.textContent.includes('Schneefall'),{},{timeout:20000});
   assert.match(await page.locator('.hero .temp').innerText(),/-2/);
@@ -67,7 +71,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
   await page.waitForFunction(()=>document.querySelector('#map-sample').textContent.includes('Keine Stationsmessung'));
   await page.locator('#map-live-layer').selectOption('wind');await page.waitForFunction(()=>document.querySelector('#map-data-notice').textContent==='DWD · +0 h Analyse');
   assert.equal(await page.locator('#legend-ticks span').last().textContent(),'200');
-  assert.equal(await page.locator('[data-temperature-day="-1"]').isVisible(),false);
+  assert.equal(await page.locator('[data-temperature-day="-1"]').isVisible(),true);
   await tap(13.4,52.52);
   await stationDetail.waitFor();
   assert.match(await page.locator('#map-sample>b').innerText(),/^5 km\/h.*ICON-D2-RUC/);
@@ -76,10 +80,24 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
   // The supplemental row may scroll rather than clip the measurement in a narrow fullscreen view.
   assert.ok(await page.locator('#map-sample').evaluate(e=>getComputedStyle(e).overflowY==='auto'||e.scrollHeight<=e.clientHeight+1));
   await page.locator('#map-full-close').click();
+  await page.locator('[data-temperature-day="-1"]').click();
+  await page.locator('#map-time').evaluate((e,hour)=>{e.value=String(hour);e.dispatchEvent(new Event('input',{bubbles:true}));},historicDay.getUTCHours());
+  await page.waitForFunction(()=>document.querySelector('#map-data-notice').textContent==='DWD · Archivierte +0-Analyse');
+  await tap(13.4,52.52);
+  assert.match(await page.locator('#map-sample>b').innerText(),/^17 km\/h.*historische/);
+  assert.equal(await stationDetail.count(),0,'no current station readout in historical wind');
+  await page.locator('#map-time').evaluate((e,hour)=>{e.value=String(hour);e.dispatchEvent(new Event('input',{bubbles:true}));},(historicDay.getUTCHours()+1)%24);
+  await page.waitForFunction(()=>document.querySelector('#map-interval').textContent.includes('nicht mit nachträglichen Prognosen ersetzt'));
 
   await page.locator('#map-live-layer').selectOption('gust');
   await page.waitForFunction(()=>document.querySelector('#legend-name').textContent.includes('Windböen'));
   assert.equal(await page.locator('#legend-ticks span').last().textContent(),'200');
+  await page.locator('[data-temperature-day="-1"]').click();
+  await page.locator('#map-time').evaluate((e,hour)=>{e.value=String(hour);e.dispatchEvent(new Event('input',{bubbles:true}));},historicDay.getUTCHours());
+  await page.waitForFunction(()=>document.querySelector('#map-data-notice').textContent==='DWD · Archivierte +0-Analyse');
+  await tap(13.4,52.52);
+  assert.match(await page.locator('#map-sample>b').innerText(),/^42 km\/h.*historische/);
+  assert.match(await page.locator('#map-interval').innerText(),/Maximum der vorangegangenen Stunde/);
   await page.locator('#map-live-layer').selectOption('satellite');await page.waitForFunction(()=>document.querySelector('#map-layer-title').textContent==='Satellitenwolken + Niederschlagsradar');
   assert.match(await page.locator('.live-map-note').innerText(),/Echte Beobachtungen/);
   assert.equal(await page.locator('#map-live-scenario').isVisible(),false);
