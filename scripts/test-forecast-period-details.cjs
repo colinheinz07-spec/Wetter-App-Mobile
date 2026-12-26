@@ -52,6 +52,23 @@ assert.deepEqual(Array.from(snowApi.periodNewSnowBounds(uncertain)),[0,1.6]);
 const combined=snowApi.periodNewSnowBounds({periods:[uncertain,snowPeriods[0]]});close(combined[0],4.2);close(combined[1],5.8);
 assert.equal(snowApi.snowfallText(combined),'2–10 cm');
 assert.deepEqual(Array.from(snowApi.hourlySnowBoundsWindow([{start:0,end:hour,newSnowBounds:[0,2]},{start:hour,end:2*hour,newSnow:2}],hour/2,hour*1.5)),[1,2]);
+// A complete dry observed water ledger contributes 0 cm of new snowfall
+// to the same analysis. A gap, positive trace, or an uncleared model fallback
+// remains unknown, even when the displayed water range begins at 0 mm.
+const dryHour={start:0,end:hour,historical:true,rain:0,segments:[{start:0,end:hour,amount:0,source:'DWD RADOLAN RW'}]};
+const drySection={start:0,end:6*hour,elapsedSection:true,closedRadarWaterComplete:true,rain:0};
+assert.deepEqual(Array.from(snowApi.periodNewSnowBounds(dryHour)),[0,0]);
+assert.deepEqual(Array.from(snowApi.periodNewSnowBounds(drySection)),[0,0]);
+assert.equal(snowApi.periodNewSnowBounds({...drySection,closedRadarWaterComplete:false}),null);
+assert.equal(snowApi.periodNewSnowBounds({...drySection,rain:.01}),null);
+assert.equal(snowApi.periodNewSnowBounds({...dryHour,rain:NaN}),null);
+assert.equal(snowApi.periodNewSnowBounds({...dryHour,segments:[{...dryHour.segments[0],end:hour/2}]}),null);
+assert.equal(snowApi.periodNewSnowBounds({...dryHour,segments:[{...dryHour.segments[0],source:'DWD RV'}]}),null);
+assert.equal(snowApi.periodNewSnowBounds({...dryHour,segments:[{...dryHour.segments[0],amount:.001}]}),null);
+assert.deepEqual(Array.from(snowApi.periodNewSnowBounds({periods:[drySection,drySection,drySection,{newSnow:0,rain:0}]})),[0,0]);
+assert.equal(snowApi.periodNewSnowBounds({periods:[{...drySection,rain:.01},{newSnow:0,rain:0}]}),null);
+assert.deepEqual(Array.from(snowApi.periodNewSnowBounds({hasHistory:true,localHours:[dryHour,{newSnow:0}]})),[0,0]);
+assert.equal(snowApi.periodNewSnowBounds({hasHistory:true,localHours:[{...dryHour,rain:NaN},{newSnow:0}]}),null);
 const api=vm.runInContext(source.slice(start,end)+'\n({periodDetailMean,periodWindDirection,periodWetHours,periodPrecipChance,periodSnowfallWater})',context);
 const d={},rows=Array.from({length:7},(_,i)=>({d,time:i*hour,values:{dew:-2+i,rh2:80,wind:15,winddir:i%2?10:350,snowWaterTotal:i*.5,pop:20+i*5}}));
 const p={start:0,end:6*hour,duration:6,rain:3,rows,intervals:rows.slice(1).map((frame,i)=>({hours:1,frame,amount:i<3?1:0}))};
