@@ -86,7 +86,7 @@ class Clock extends Date {constructor(...args){super(...(args.length?args:[now])
   return values[id]??NaN;
  };
  const context=vm.createContext({Number,Math,Date:Clock,frameVal:read,fogCondition:()=>null,isNightAt:()=>false,localTime:()=> '12'});
- vm.runInContext(chunk('function cloudWeather(','const HOUR_MS='),context);
+ vm.runInContext(chunk('function frameHumidity(','function fogCondition(')+chunk('function radarProfilePhase(','function radarModelPhase(')+chunk('function cloudWeather(','const HOUR_MS='),context);
  const get=s=>vm.runInContext(s,context);
  context.model={model:'ICON-D2',run:'2026-11-24T18:00:00Z',hours:[0,1,2],rows:{
   0:{rainTotal:10,snowGspTotal:4,snowConTotal:0},
@@ -107,10 +107,11 @@ class Clock extends Date {constructor(...args){super(...(args.length?args:[now])
  }
  delete context.amount;
  get('model.rows[1].ww=61');
- assert.equal(get('frameWeather(f).condition'),'Leichter Regen','explicit model WW retains priority');
+ assert.equal(get('frameWeather(f).condition'),'Regen und Schnee','same-run positive SWE plus explicit liquid weather code gives interval evidence, not unknown');
+ assert.equal(get('frameWeather(f,true,false).condition'),'Leichter Regen','existing warning-phase input retains explicit model WW priority');
  get('delete model.rows[1].ww;model.rows[1].snowGspTotal=NaN;model.rows[1].snowdepth=80;model.rows[1].temp2=-8');
  assert.ok(Number.isNaN(get('modelSnowFraction(f)')));
- assert.match(get('frameWeather(f).condition'),/Art nicht bestimmt/);
+ assert.match(get('frameWeather(f).condition'),/Phasendaten fehlen/);
  get('model.rows[1].rainTotal=9;model.rows[1].snowGspTotal=5');
  assert.ok(Number.isNaN(get('modelSnowFraction(f)')),'a reset/crossed accumulation is not fresh snow');
  get('model.rows[1].rainTotal=10.05;model.rows[1].snowGspTotal=4.05');
