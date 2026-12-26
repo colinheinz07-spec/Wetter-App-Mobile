@@ -67,3 +67,35 @@ assert.ok(Number.isNaN(hourlySnow.newSnowInterval(obtain(35))),'all-liquid codes
 anchored.values[35].ww=ww35;anchored.values[36].ww=ww36;
 assert.ok(Number.isNaN(hourlySnow.newSnowInterval({...obtain(35),before:{d:{...anchored},hour:34}})),'never subtract across run objects');
 console.log('PASS actual hourly ICON solid-water anchors; conservation, explicit liquid, unavailable WW, contradictory anchor, unchanged total precipitation');
+
+// Original 26 Dec 18 UTC ICON-D2 point c09d76b9323525750bb2c93367e3541ea3404828
+// Freilingen 7.834 E/50.559 N, +6/+7h, and the 23:00 UTC RV snapshot
+// 0f81b5b9d36b6c3840392a4ceada842bddff59db: all 12 slots 00–01 UTC
+// contain 0,0,0,0,0,0,0,.01,.01,.01,.02,.02 mm. The prior 0.1mm gate
+// discarded WW61 despite 0.2mm model water. Preserve the 0.07mm RV total.
+{
+ const start=Date.parse('2026-12-27T00:00:00Z'),now=start-53*60000,point=[7.834,50.559];
+ const d={model:'ICON-D2',run:'2026-12-26T18:00:00Z',hours:[5,6,7,8],scales:{rainTotal:.1},values:{
+  6:{temp2:4.5,dew:3.8,rh2:95.2,cloud:100,ww:3,rainTotal:0,tground:4.4},
+  7:{temp2:4.6,dew:4.2,rh2:96.9,cloud:100,ww:61,rainTotal:.2,tground:4.5,rainrate:.2}
+ }};
+ const actualRV=[0,0,0,0,0,0,0,.01,.01,.01,.02,.02];
+ function replay(override={},values=actualRV,interpolated=false){
+  const fr={d,hour:7,time:start+HOUR_MS,point,override,interpolated};
+  const get=(f,k)=>f?(f.override?.[k]??f.d.values[f.hour]?.[k]??NaN):NaN;
+  const rows=values.map((amount,i)=>({start:start+i*300000,end:start+(i+1)*300000,amount,source:'DWD RV'}));
+  const box=vm.createContext({Date,Math,Number,HOUR_MS,Map,Set,frameVal:get,frameHumidity:f=>get(f,'rh2'),isNightAt:()=>true,fogCondition:()=>null,newSnowInterval:()=>NaN,forecastPeriod:()=>({model:'ICON-D2',step:1,data:d,rain:.2,rows:[fr]}),frameAt:()=>fr,temperatureForecastAt:()=>({value:4.6,frame:fr}),radarForecastRows:()=>rows,radarNowcastData:{},modelSnowForSegments:()=>({newSnow:NaN,snowAmountUnknown:true}),applyCurrentHour:h=>h});
+  vm.runInContext(slice('function cloudWeather(','function dailyWeatherFrame(')+slice('function summaryPhase(','const HOUR_MS=')+slice('function radarProfilePhase(','function radarModelPhase(')+slice('function localPrecipitationHour(','// Observation-anchored short-range forecast.'),box);
+  return box.localPrecipitationHour(point,start,now);
+ }
+ const wet=replay();close(wet.rain,.07);assert.equal(wet.weather.condition,'Leichter Regen');assert.ok(wet.snowAmountUnknown);
+ assert.deepEqual(Array.from(wet.segments,s=>s.amount),actualRV);
+ assert.equal(replay({ww:3,ptype:0,rainrate:0}).weather.condition,'Phasendaten fehlen');
+ assert.equal(replay({ww:NaN,ptype:NaN}).weather.condition,'Phasendaten fehlen');
+ assert.equal(replay({},actualRV,true).weather.condition,'Phasendaten fehlen');
+ assert.equal(replay({ww:71,temp2:-2,tground:-1}).weather.condition,'Leichter Schneefall');
+ assert.equal(replay({ww:66,temp2:-2,tground:-1}).weather.condition,'Gefrierender Regen');
+ assert.equal(replay({ww:61,temp2:-4,tground:-2}).weather.condition,'Phasendaten fehlen');
+ const dry=replay({},Array(12).fill(0));close(dry.rain,0);assert.notEqual(dry.weather.condition,'Leichter Regen');
+ console.log('PASS real RV 0.07mm and explicit ICON-D2 WW61, seven dry/unknown/frozen controls, no amount change');
+}
