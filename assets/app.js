@@ -914,6 +914,7 @@ function syncLiveTimeControls(){
  el('map-temperature-days').hidden=!days;el('map-nowcast-key').hidden=!nowcast;
  if(nowcast){const max=liveMaxMinute(),end=el('map-nowcast-forward');end.textContent='+'+max+' Min. · Prognose';end.setAttribute('aria-label',max+' Minuten in die Radarprognose springen');}
  const radarButton=el('map-radar-nowcast');radarButton.hidden=!radar;radarButton.classList.toggle('active',nowcast);radarButton.setAttribute('aria-pressed',String(nowcast));
+ if(radar){const caption='Kurzfrist<br>'+liveMaxMinute()+' Min.';if(radarButton.innerHTML!==caption)radarButton.innerHTML=caption;}
   el('map-time-controls').hidden=terrainMode==='topo'||enabled&&imageLayers.has(liveLayer)&&!(liveLayer==='satellite'&&realLiveEnabled);el('doppler-site-control').hidden=!(enabled&&liveLayer==='doppler'&&realLiveEnabled);
  el('satellite-now').hidden=!(enabled&&liveLayer==='satellite'&&realLiveEnabled);
  if(!enabled)return;
