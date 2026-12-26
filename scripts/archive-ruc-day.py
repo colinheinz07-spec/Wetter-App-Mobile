@@ -1,7 +1,9 @@
 """Immutable point tiles from published RUC +0, no historical interpolation.
 Inputs: verified map, optional previous manifest and UTC now. Outputs ONLY
 new run blobs/index plus list of obsolete paths; callers retain old blobs by
-Git index, never rewrite or download them. 26h/30 runs and 100MB bound.
+Git index, never rewrite or download retained tiles in ordinary operation.
+One bounded backfill can derive historical view packets from exact original tiles.
+26h/30 runs and 150MB bound.
 """
 import argparse,base64,gzip,hashlib,json,time,re,datetime as dt
 from pathlib import Path
@@ -23,11 +25,12 @@ def paths(g,run):return [f'history-{run}-{x//TILE}-{y//TILE}.json.gz' for y in r
 def archive(root,now):
  m=read(root/'analysis-map.json.gz');g=m['grid'];run=m['run'];generated=m['generated'];assert m['product']=='ruc-surface-map' and 0<=now-run<=MAX_AGE and run<=generated<=now+60 and generated-run<=150*60 and g['step']==.02 and g['scale']==.1 and g['missing']==-32768
  nx,ny=g['nx'],g['ny'];assert nx*ny<=2000000 and nx>0 and ny>0
- old=[];p=root/'previous-index.json'
+ old=[];backfill_info={};p=root/'previous-index.json'
  if p.exists():
   prev=json.loads(p.read_text());assert prev['schema']==2 and prev['product']=='ruc-point-history-index' and prev['grid']==g and prev['tileSize']==TILE;old=prev['runs'];assert isinstance(old,list) and len(old)<=LIMIT
   assert all(type(r['run']) is int and r['run']<=r['generated']<=now+60 and r['run']<=now and r['bytes']>0 and set(r['fields'])<=set(FIELDS) and r['tileCount']==len(paths(g,r['run'])) and validate_maps(r) for r in old)
   assert all(a['run']<b['run'] for a,b in zip(old,old[1:]))
+  if prev.get('mapBackfillVersion')==1:backfill_info={k:prev[k] for k in ('mapBackfillVersion','mapBackfillIssues') if k in prev}
  if any(r['run']==run for r in old):
   print('Already archived immutable run',run);return False
  extras=root/'history-source.json.gz';gust=None
@@ -65,7 +68,60 @@ def archive(root,now):
    else:expired.append(name)
   r.pop('maps')
  assert all(validate_maps(r) for r in retained)
- (root/'expired.txt').write_text(''.join(f'{name}\n' for name in expired));(root/'index.json').write_text(json.dumps(dict(schema=2,product='ruc-point-history-index',grid=g,tileSize=TILE,runs=retained,valid=retained[-1]['run'],generated=retained[-1]['generated']),separators=(',',':')))
+ if 'mapBackfillIssues' in backfill_info:backfill_info['mapBackfillIssues']=[i for i in backfill_info['mapBackfillIssues'] if i.get('run') in {r['run'] for r in retained}]
+ (root/'expired.txt').write_text(''.join(f'{name}\n' for name in expired));(root/'index.json').write_text(json.dumps(dict(schema=2,product='ruc-point-history-index',grid=g,tileSize=TILE,runs=retained,valid=retained[-1]['run'],generated=retained[-1]['generated'],**backfill_info),separators=(',',':')))
  print('New compressed bytes:',size,'retained bytes:',sum(r['bytes']+map_bytes(r) for r in retained),'expired paths:',len(expired));return True
+def materialize_history_fields(root,g,r,keys):
+ """Reassemble the exact stored original cells, never interpolate a gap."""
+ nx,ny=g['nx'],g['ny'];run=r['run'];gust=r.get('gust')
+ assert 'temp2' in r['fields'] and set(r['fields'])<=set(FIELDS) and r['tileCount']==len(paths(g,run))
+ if 'gust' in r['fields']:
+  assert gust and gust['intervalMinutes'] in (0,60) and dt.datetime.fromisoformat(gust['valid']).timestamp()==run and dt.datetime.fromisoformat(gust['run']).timestamp()==run-gust['intervalMinutes']*60
+ arrays={k:np.full((ny,nx),g['missing'],dtype='<i2') for k in keys};size=0
+ for y in range(0,ny,TILE):
+  for x in range(0,nx,TILE):
+   p=root/f'history-{run}-{x//TILE}-{y//TILE}.json.gz';d=read(p);size+=p.stat().st_size
+   tile=dict(g,nx=min(TILE,nx-x),ny=min(TILE,ny-y),west=g['west']+x*g['step'],south=g['south']+y*g['step'])
+   assert d['schema']==2 and d['product']=='ruc-point-history' and d['run']==run and d['generated']==r['generated'] and d['grid']==tile and set(d['fields'])==set(r['fields']) and d.get('gust')==gust
+   for k in keys:
+    a=np.frombuffer(base64.b64decode(d['fields'][k],validate=True),dtype='<i2').reshape(tile['ny'],tile['nx'])
+    lo,hi=(-800,600) if k=='temp2' else (0,3000)
+    assert np.all((a==g['missing'])|((a>=lo)&(a<=hi)))
+    arrays[k][y:y+tile['ny'],x:x+tile['nx']]=a
+ assert size==r['bytes'] and all(int(np.count_nonzero(a!=g['missing']))==r['coverage'][k] for k,a in arrays.items())
+ return arrays
+
+def backfill(root,now):
+ """One bounded repair of the existing archive; do not mutate any point tile."""
+ p=root/'index.json';d=json.loads(p.read_text());g=d['grid'];runs=d['runs']
+ if d.get('mapBackfillVersion')==1:return False
+ assert d['schema']==2 and d['product']=='ruc-point-history-index' and d['tileSize']==TILE and g['step']==.02 and g['scale']==.1 and g['missing']==-32768
+ assert 0<g['nx']*g['ny']<=2000000 and 0<len(runs)<=LIMIT and all(a['run']<b['run'] for a,b in zip(runs,runs[1:]))
+ assert all(type(r['run']) is int and r['run']<=r['generated']<=now+60 and r['run']<=now and r['bytes']>0 and validate_maps(r) for r in runs)
+ budget=MAX_BYTES-sum(r['bytes']+map_bytes(r) for r in runs);assert budget>0
+ made=0;issues=[]
+ for r in reversed(runs):
+  if now-r['run']>MAX_AGE:continue
+  keys=[k for k in MAP_FIELDS if k in r['fields'] and k not in r.get('maps',{})]
+  if not keys:continue
+  try:arrays=materialize_history_fields(root,g,r,keys)
+  except (ValueError,TypeError,KeyError,OSError,AssertionError) as e:
+   issues.append({'run':r['run'],'reason':'invalid or incomplete original point tiles'});print('Backfill refused source run',r['run'],type(e).__name__,flush=True);continue
+  for k,a in arrays.items():
+   out=root/map_name(r['run'],k)
+   # Existing descriptor-less objects are not silently replaced.
+   assert not out.exists()
+   write(out,dict(schema=1,product='ruc-history-map',grid=g,run=r['run'],generated=r['generated'],field=k,values=pack(a),**({'gust':r.get('gust')} if k=='gust' else {})))
+   raw=out.read_bytes()
+   if len(raw)>MAX_MAP_BYTES or len(raw)>=budget:
+    out.unlink();issues.append({'run':r['run'],'field':k,'reason':'optional map byte limit'});continue
+   r.setdefault('maps',{})[k]={'bytes':len(raw),'sha256':hashlib.sha256(raw).hexdigest()};budget-=len(raw);made+=1
+ assert all(validate_maps(r) for r in runs) and sum(r['bytes']+map_bytes(r) for r in runs)<MAX_BYTES
+ d['mapBackfillVersion']=1;d['mapBackfillIssues']=issues
+ p.write_text(json.dumps(d,separators=(',',':')))
+ print('Historical maps backfilled:',made,'issues:',len(issues),'retained bytes:',MAX_BYTES-budget,flush=True)
+ return True
+
 if __name__=='__main__':
- p=argparse.ArgumentParser();p.add_argument('directory',type=Path);args=p.parse_args();archive(args.directory,int(time.time()))
+ p=argparse.ArgumentParser();p.add_argument('directory',type=Path);p.add_argument('--backfill',action='store_true');args=p.parse_args()
+ (backfill if args.backfill else archive)(args.directory,int(time.time()))
