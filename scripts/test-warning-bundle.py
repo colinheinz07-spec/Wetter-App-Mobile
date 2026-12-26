@@ -151,3 +151,55 @@ stats=budget_ingest.warning_http_stats()
 assert (active,peak,started)==(0,4,40)
 assert (stats['limit'],stats['maxInFlight'],stats['requests'],stats['inFlight'])==(4,4,40,0)
 print('PASS: shared HTTP budget, 40 requests, four maximum in-flight, all original results and exception permits preserved')
+
+# 26 Dec 01:41Z upstream raw GitHub max_conn incident: failed requests
+# persisted for >8s; a 1/3s retry can be inside the same transient outage.
+# Test uses an explicit synthetic 9s outage, NOT a provider availability claim.
+from warning_bundle import warning_retry_delay
+max_conn='Backend.max_conn reached'
+def http(code,reason,header=None):
+ return urllib.error.HTTPError('https://native.invalid/x',code,reason,{} if header is None else {'Retry-After':header},None)
+for header,expected in [(None,12),('1',12),('4',12),('12',12),('14',14),('16',None),('120',None),('invalid',None),('NaN',None),('inf',None),('-1',None)]:
+ assert warning_retry_delay(http(503,max_conn,header))==expected
+assert warning_retry_delay(http(503,'Service unavailable'))==3
+assert warning_retry_delay(http(503,'Service unavailable','1'))==1
+assert warning_retry_delay(http(429,'rate limited','4'))==4
+assert warning_retry_delay(http(404,'missing')) is None
+
+for header,outage,delay in [('1',9,12),('14',9,14),('16',9,None),('1',100,12)]:
+ clock=[0];requests=[];waits=[]
+ def wait(seconds):
+  waits.append(seconds);clock[0]+=seconds
+ def during_outage(url):
+  requests.append((url,clock[0]))
+  if clock[0]<outage:raise http(503,max_conn,header)
+  return b'current manifest'
+ # A retry changes only the attempted request's pause; no other reader is gated.
+ with patch.multiple(ingest,read_bytes=during_outage),patch.object(ingest.time,'sleep',wait):
+  try:
+   assert ingest.read_bulk_bytes('https://native.invalid/manifest')==b'current manifest'
+   assert delay is not None and outage<=delay
+  except urllib.error.HTTPError:assert delay is None or outage>delay
+ assert len(requests)==(1 if delay is None else 2) and waits==([] if delay is None else [delay])
+ # One affected ZIP accounts for every member; still exactly 1 initial and
+ # at most 1 retry, no raw-field fanout or restart of successful shards.
+ clock[0]=0;requests.clear();waits.clear()
+ current_desc,current_shard,_=fixture(new,7)
+ current_fields=['0-temp2.json.gz']
+ def meta_read(url):return current_desc
+ def shard_read(url):
+  requests.append((url,clock[0]))
+  if clock[0]<outage:raise http(503,max_conn,header)
+  return current_shard
+ b=WarningBundle(meta_read,root,new,current_fields,read_shard_bytes=shard_read)
+ try:b.packet(current_fields[0]);raise AssertionError('503 hidden')
+ except urllib.error.HTTPError:pass
+ pending=b.retry_failed(pause=wait)
+ if delay is not None:
+  assert pending==set(current_fields)
+  try:
+   assert b.packet(current_fields[0]);assert outage<=delay
+  except urllib.error.HTTPError:assert outage>delay
+ assert len(requests)==(1 if delay is None else 2) and waits==([] if delay is None else [delay])
+ assert not b.retry_failed(pause=wait)
+print('PASS: observed max_conn retry floor, bounded one retry, provider delay, no raw fanout and no change to ordinary 503/429/404 control')
