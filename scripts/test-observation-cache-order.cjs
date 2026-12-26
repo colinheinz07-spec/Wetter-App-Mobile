@@ -78,4 +78,45 @@ async function main(){
   Date.now=realNow;
  }
 }
-main().catch(e=>{console.error(e);process.exitCode=1;});
+// Original public immutable radar-history snapshots at 20:21 and 20:26Z.
+// In the browser the 20:27 day showed a partial amount, then 20:33
+// automatically recovered. Cache is a temporary read fallback, not a
+// new source or a substitute for missing observations.
+async function actualRadarHistoryReload(){
+ const fs=require('node:fs'),zlib=require('node:zlib'),crypto=require('node:crypto'),path=require('node:path');
+ const read=(name,sha)=>{const bytes=fs.readFileSync(path.join(__dirname,'fixtures',name));assert.equal(crypto.createHash('sha256').update(bytes).digest('hex'),sha);return bytes};
+ const old=read('radar-history-20261226-2021Z.json.gz','aa17aa867bbd8812b79fa710b33b660c5b08c5ca9d4644da8fa2b3b53967ef7d');
+ const next=read('radar-history-20261226-2026Z.json.gz','8b47015d3ef841c18f4c99409a8a8ef7b01604049cd272745bcee77624e48a5c');
+ const oldData=JSON.parse(zlib.gunzipSync(old)),nextData=JSON.parse(zlib.gunzipSync(next));
+ let item=new Response(old,{headers:{'X-WetterNah-Data-Time':String(oldData.intervals.at(-1).end),'X-WetterNah-Generated':String(oldData.generated)}}),puts=0,reads=0,pulls=0,remote=null;
+ const realFetch=global.fetch,realNow=Date.now,realCaches=global.caches;
+ const start=Date.parse('2026-12-25T23:00:00Z'),end=Date.parse('2026-12-26T20:25:00Z'),point=[7.951,50.657];
+ const fresh=()=>{delete require.cache[require.resolve('../assets/observations.js')];return require('../assets/observations.js')};
+ try{
+  Date.now=()=>Date.parse('2026-12-26T20:27:00Z');
+  global.caches={open:async()=>({match:async key=>{assert.equal(key,'/__radar-cache/history-v1');reads++;return item.clone()},put:async(key,r)=>{puts++;item=r.clone()}})};
+  global.fetch=async url=>{if(url.includes('radar-history')){pulls++;if(remote)return new Response(remote)}throw Error('temporary transport timeout')};
+  const obs=fresh();await obs.refresh(null,true);
+  assert.equal(pulls,1);assert.equal(reads,1);assert.equal(puts,0);
+  assert.equal(obs.radar.generated,oldData.generated);assert.equal(obs.accumulation(point,start,end).complete,false);
+  assert.equal(obs.accumulation(point,start,end-300000).complete,true);assert.equal(obs.accumulation(point,start,end-300000).sum,0);
+  assert.match(obs.diagnostics().sources.radar.error.message,/timeout/);
+  remote=next;await obs.refresh(null,true);
+  assert.equal(obs.radar.generated,nextData.generated);assert.equal(obs.accumulation(point,start,end).complete,true);assert.equal(obs.accumulation(point,start,end).sum,0);
+  assert.equal(puts,1);assert.equal(pulls,2);assert.equal(obs.diagnostics().sources.radar.error,null);
+  await obs.refresh(null,true);assert.equal(puts,1,'unchanged packet never overwrites cache');
+  remote=old;await obs.refresh(null,true);assert.equal(obs.radar.generated,nextData.generated);assert.equal(puts,1,'older packet cannot roll back disk or memory');
+  // Browser reload and origin timeout retain correct elapsed data with its
+  // original timestamps, but do not claim a later unobserved five minutes.
+  remote=null;const reload=fresh();await reload.refresh(null,true);
+  assert.equal(reload.radar.generated,nextData.generated);assert.equal(reload.accumulation(point,start,end).complete,true);
+  assert.equal(reload.accumulation(point,start,end+300000).complete,false);assert.equal(reload.accumulation([-.13,51.5],start,end).complete,false);
+  assert.equal(puts,1);assert.match(reload.diagnostics().sources.radar.error.message,/timeout/);
+  // A stale/corrupt cache must not suppress a valid network recovery.
+  item=new Response('not-json');remote=next;const recovery=fresh();await recovery.refresh(null,true);
+  assert.equal(recovery.radar.generated,nextData.generated);assert.equal(recovery.accumulation(point,start,end).complete,true);
+  assert.equal(puts,2);
+  console.log('PASS actual 20:21/20:26Z RADOLAN snapshots: reload/cache transport fallback, real observed gap and recovery, no fake zero or time, no redundant network download');
+ }finally{global.fetch=realFetch;Date.now=realNow;if(realCaches===undefined)delete global.caches;else global.caches=realCaches;}
+}
+main().then(actualRadarHistoryReload).catch(e=>{console.error(e);process.exitCode=1;});

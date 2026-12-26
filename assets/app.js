@@ -3638,7 +3638,16 @@ function harmonizePeriodTemperature(p,point,now){
  return {...p,temperatureHours,...summarizeTemperatureHours(temperatureHours)};
 }
 function hourlyRainWindow(hours,start,end){
- let cursor=start,sum=0;for(const h of hours)for(const r of h.segments||[]){const a=Math.max(start,r.start),b=Math.min(end,r.end);if(b<=a)continue;if(a!==cursor||!Number.isFinite(r.amount))return NaN;sum+=r.amount*(b-a)/(r.end-r.start);cursor=b;}return cursor===end?sum:NaN;
+ let cursor=start,sum=0;for(const h of hours)for(const r of h.segments||[]){const a=Math.max(start,r.start),b=Math.min(end,r.end);if(b<=a)continue;if(a!==cursor||!Number.isFinite(r.amount)||r.amount<0)return NaN;sum+=r.amount*(b-a)/(r.end-r.start);cursor=b;}return cursor===end?sum:NaN;
+}
+// A current hour can lack an earlier observation while its remaining
+// forecast is fully covered. Clip the *same* disjoint interval ledger at
+// the actual time, including the already-open five-minute interval.
+function currentHourRainDetail(hour,now){
+ if(Number.isFinite(hour.rain)&&hour.rain>=0)return {amount:hour.rain,restOnly:false};
+ if(!hour.currentHour||!Number.isFinite(now)||now<hour.start||now>=hour.end)return {amount:NaN,restOnly:false};
+ const amount=hourlyRainWindow([hour],now,hour.end);
+ return {amount,restOnly:Number.isFinite(amount)};
 }
 // Persist only complete, elapsed RADOLAN sections, never a forecast.
 // Location selection can change the UTC instant of local midnight. Keep
@@ -4962,9 +4971,8 @@ function renderRealWeather(){
  const night=upcomingNight(days,now),nightHint=Number.isFinite(night.lo)?'<p class="small muted night-summary"><b>Nachtminimum: '+temperatureText(night.lo)+' °C</b> · '+localTime(night.start,{day:'2-digit',month:'2-digit'})+' · '+localIntervalLabel(night.start,night.end)+' Uhr</p>':'';
  const details=items=>items.map(([label,value])=>'<div class="detail-item">'+label+'<b>'+value+'</b></div>').join('');
  const detail=a=>{const h=a.frame,shown=a.currentHour?currentWeatherDisplay(a.weather):a.weather,read=id=>readHourWeatherField(a,id),model=a.model&&h?liveEscape(a.model+' · '+localTime(Date.parse(h.d.run),{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+(now-Date.parse(h.d.run)>6*HOUR_MS&&a.model==='ICON-D2'?' · älterer Lauf':'')):'—';
- const future=(a.segments||[]).filter(r=>r.end>Math.max(now,a.start)&&Number.isFinite(r.amount)&&r.source!=='Beobachtung fehlt');
- const futureComplete=a.currentHour&&future.length&&Math.abs(future[0].start-now)<1000&&future.at(-1).end===a.end&&future.every((r,i)=>i===0||r.start===future[i-1].end);
- const rain=Number.isFinite(a.rain)?forecastAmountText(a.rain):futureComplete?forecastAmountText(future.reduce((sum,r)=>sum+r.amount,0))+' · Rest': '—';
+ const detailRain=currentHourRainDetail(a,now);
+ const rain=Number.isFinite(detailRain.amount)?forecastAmountText(detailRain.amount)+(detailRain.restOnly?' · Rest':''):'—';
  const values=details([['Temperatur',temperatureText(a.currentHour?a.temperatureDisplay?.value:a.temperature)+' °C'],['Wetter',liveEscape(shown?.condition||'—')],['Niederschlagsmenge',rain],['<span aria-label="Niederschlagswahrscheinlichkeit">Niederschlags­chance</span>',Number.isFinite(hourPrecipProbability(a,now))?localFormat(hourPrecipProbability(a,now),0)+' %':'—'],['Neuschnee',snowfallRangeText(a)],['Schneehöhe',localFormat(a.currentHour?globalThis.WeatherObservation?.snowDepthAt?.(point,elevation,now)?.value:read('snowdepth'),0)+' cm'],['Wind',localFormat(read('wind'))+' km/h'],['Böen',localFormat(read('gust'))+' km/h'+(a.historicalGust?.unverified?' · Meldeintervall nicht belegt':'')],...warningDetailItems(levelsFor(a)),['Windrichtung',plainWindDirection(read('winddir'),read('wind'),true)],['Taupunkt',temperatureText(read('dew'))+' °C'],['Feuchte',localFormat(read('rh2'))+' %'],['Bewölkung',localFormat(read('cloud'))+' %'],['Luftdruck',localFormat(read('slp'))+' hPa']]);
  const sources=[['Modell',model],['Temperatur',liveEscape(a.currentHour?a.temperatureDisplay?.source||'Keine aktuelle Ortsanalyse':temperatureHourOrigin(a))],['Wetter',liveEscape(a.weather?.source||'Modell')],...(a.nowcastAdjusted?[['Kurzfristkorrektur','Örtliche Analyse + Modelltrend (abklingend bis 4 h, Schätzung)']]:[]),['Niederschlag',liveEscape(a.rainSource||'—')],...(a.currentHour?[['Radar',Number.isFinite(a.observedRate)?localFormat(a.observedRate)+' mm/h':'—']]:[])];
  return '<div class="hour-detail-heading">'+localIntervalLabel(a.start,a.end)+' Uhr'+(a.currentHour?' · Jetzt':'')+'</div>'+values+'<details class="hourly-info hour-source-details"><summary>ⓘ Datenquellen</summary>'+sources.map(([key,value])=>'<p><b>'+key+':</b> '+value+'</p>').join('')+'</details>';};
