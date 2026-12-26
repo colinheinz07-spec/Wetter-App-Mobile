@@ -16,6 +16,26 @@ function gustEvidenceValid(r){
   (e.hourlyKmh===undefined||finite(e.hourlyKmh)&&e.hourlyKmh>=0&&e.hourlyKmh<=300)&&
   (e.durationMinutes!==60||e.hourlyKmh===undefined||e.hourlyKmh===r.values.gust);
 }
+// Measurement height is separate from station terrain elevation. Unknown
+// legacy data remain usable as observations, never become proved 10-m values.
+function windSensorHeightsValid(r){
+ const h=r?.windSensorHeightsM;if(h===undefined)return true;
+ return !!h&&typeof h==='object'&&!Array.isArray(h)&&Object.keys(h).length>0&&Object.entries(h).every(([k,v])=>
+  finite(v)&&v>=.1&&v<=100&&(['wind','winddir','gust'].includes(k)?finite(r.values?.[k]):k==='gustHourly'&&finite(r.gustEvidence?.hourlyKmh)));
+}
+function windSensorHeight(r,id){
+ const h=r?.windSensorHeightsM?.[id];return finite(h)&&h>=.1&&h<=100?h:null;
+}
+function isWindMeasurement(id){return ['wind','winddir','gust'].includes(id);}
+const heightText=h=>h.toLocaleString('de-DE',{maximumFractionDigits:2})+' m über Grund';
+function windHeightLabel(h){return finite(h)?'Messhöhe '+heightText(h):'Messhöhe nicht bestätigt';}
+function spatialWindHeightLabel(sites,id){
+ const heights=sites.map(x=>windSensorHeight(x.r,id)),known=heights.filter(finite);
+ if(!known.length)return 'Messhöhen nicht bestätigt';
+ const lo=Math.min(...known),hi=Math.max(...known);
+ return (lo===hi?'Messhöhe '+heightText(lo):'Messhöhen '+lo.toLocaleString('de-DE',{maximumFractionDigits:2})+'–'+heightText(hi))+
+  (known.length!==heights.length?' · weitere Messhöhen nicht bestätigt':'');
+}
 function commonGustDuration(sites){
  const periods=sites.map(x=>x.r.gustEvidence?.durationMinutes??null);
  if(periods.every(v=>v===null))return null;
@@ -24,11 +44,19 @@ function commonGustDuration(sites){
 function mergeStationRows(old,r){
  const row={...old,...r,values:{...old.values,...r.values}};
  if(finite(r.values.gust)&&r.gustEvidence===undefined)delete row.gustEvidence;
+ const heights={...old.windSensorHeightsM};
+ for(const k of ['wind','winddir','gust']){
+  if(!finite(r.values[k]))continue;
+  for(const field of k==='gust'?['gust','gustHourly']:[k]){
+   delete heights[field];if(finite(r.windSensorHeightsM?.[field]))heights[field]=r.windSensorHeightsM[field];
+  }
+ }
+ if(Object.keys(heights).length)row.windSensorHeightsM=heights;else delete row.windSensorHeightsM;
  return row;
 }
 function surfacePacket(d,now){
  if(d?.schema!==1||d.product!=='DWD-SYNOP-observations'||!finite(d.generated)||d.generated*1000>now+MIN||now-d.generated*1000>3*H||!Array.isArray(d.rows)||d.rows.length>80000)throw Error('invalid observations');
- const valid=d.rows.filter(r=>typeof r.id==='string'&&finite(r.lon)&&finite(r.lat)&&finite(r.height)&&r.lon>=4&&r.lon<=17&&r.lat>=46&&r.lat<=56&&finite(r.time)&&r.time*1000<=now&&r.time*1000>=now-30*H&&r.values&&typeof r.values==='object').map(r=>{const row={...r,name:String(r.name||r.id).replace(/[<>&"']/g,'')};if(!gustEvidenceValid(row))delete row.gustEvidence;return row;});
+ const valid=d.rows.filter(r=>typeof r.id==='string'&&finite(r.lon)&&finite(r.lat)&&finite(r.height)&&r.lon>=4&&r.lon<=17&&r.lat>=46&&r.lat<=56&&finite(r.time)&&r.time*1000<=now&&r.time*1000>=now-30*H&&r.values&&typeof r.values==='object').map(r=>{const row={...r,name:String(r.name||r.id).replace(/[<>&"']/g,'')};if(!gustEvidenceValid(row))delete row.gustEvidence;if(!windSensorHeightsValid(row))delete row.windSensorHeightsM;return row;});
  if(!valid.length)throw Error('empty observations');const g=d.grid,n=g?.nx*g?.ny;const grid=g?.nx===481&&g?.ny===411&&g.step===.02&&g.west===5.5&&g.south===47&&g.scale===.1&&g.missing===-32768&&['temp2','wind','cloud'].every(k=>typeof g.fields?.[k]==='string'&&g.fields[k].length===4*Math.ceil(n*2/3))?g:null;return {...d,rows:valid,grid};
 }
 function radarPacket(d,now){
@@ -75,12 +103,12 @@ function current(point,height,now=Date.now()){
  if(!surface||now-surface.generated*1000>3*H)return null;
  const key=['current',revision,point?.join(','),height,Math.floor(now/MIN)].join('/');if(memo.has(key))return memo.get(key);
  const result={},localRows=nearby(surface.rows,point,height,65).map(x=>x.r);for(const id of fields){const rows=latestRows(localRows,now,75*MIN,id),near=nearby(rows,point,height,65),direct=near.find(x=>x.d<=1.5&&heightMatches(x,height)&&finite(x.r.values[id]));
-  if(direct){const r=direct.r;result[id]={value:r.values[id],kind:'observation',provenance:'station',time:r.time*1000,cell:point,analysisId:'synop/'+r.id+'/'+r.time,source:'DWD SYNOP · Messstation '+r.name+' ('+Math.round(direct.d*1000)+' m Entfernung)'+(id==='gust'?(r.gustEvidence?.durationMinutes?' · Böenmaximum der letzten '+r.gustEvidence.durationMinutes+' Min.':' · Böen-Meldeintervall nicht belegt'):''),...(id==='gust'?{gustInterval:r.gustEvidence?.durationMinutes??null}: {})};continue;}
+  if(direct){const r=direct.r;result[id]={value:r.values[id],kind:'observation',provenance:'station',time:r.time*1000,cell:point,analysisId:'synop/'+r.id+'/'+r.time,source:'DWD SYNOP · Messstation '+r.name+' ('+Math.round(direct.d*1000)+' m Entfernung)'+(id==='gust'?(r.gustEvidence?.durationMinutes?' · Böenmaximum der letzten '+r.gustEvidence.durationMinutes+' Min.':' · Böen-Meldeintervall nicht belegt'):'')+(isWindMeasurement(id)?' · '+windHeightLabel(windSensorHeight(r,id)):''),...(isWindMeasurement(id)?{sensorHeightM:windSensorHeight(r,id),nominal10m:windSensorHeight(r,id)!==null&&windSensorHeight(r,id)>=9.5&&windSensorHeight(r,id)<=10.5}: {}),...(id==='gust'?{gustInterval:r.gustEvidence?.durationMinutes??null}: {})};continue;}
   const value=interpolate(near.map(x=>x.r),point,height,id);if(!finite(value))continue;
   // Observation timestamps are not model valid times. Use the oldest of the
   // contributing sites as conservative source age for this estimate.
   const used=fieldSites(nearby(rows,point,height,id==='cloud'?65:45),id).slice(0,8),time=Math.min(...used.map(x=>x.r.time*1000));
-  result[id]={value,kind:'observation',provenance:'spatial',time,cell:point,analysisId:'synop/'+surface.generated,source:'DWD SYNOP · räumliche Beobachtungsanalyse · '+used.length+' Messorte'+(id==='gust'?(commonGustDuration(used)?' · Böenmaxima '+commonGustDuration(used)+' Min.':' · Böen-Meldeintervalle nicht belegt'):''),...(id==='gust'?{gustInterval:commonGustDuration(used)}:{})};
+  result[id]={value,kind:'observation',provenance:'spatial',time,cell:point,analysisId:'synop/'+surface.generated,source:'DWD SYNOP · räumliche Beobachtungsanalyse · '+used.length+' Messorte'+(id==='gust'?(commonGustDuration(used)?' · Böenmaxima '+commonGustDuration(used)+' Min.':' · Böen-Meldeintervalle nicht belegt'):'')+(isWindMeasurement(id)?' · '+spatialWindHeightLabel(used,id):''),...(isWindMeasurement(id)?{nominal10m:used.every(x=>windSensorHeight(x.r,id)!==null&&windSensorHeight(x.r,id)>=9.5&&windSensorHeight(x.r,id)<=10.5)}:{}),...(id==='gust'?{gustInterval:commonGustDuration(used)}:{})};
  }
  memo.set(key,result);if(memo.size>24)memo.delete(memo.keys().next().value);return result;
 }
@@ -131,6 +159,7 @@ function stationTilePacket(d,key,ref,manifest){
   const id=JSON.stringify([r.id,r.time]);if(seen.has(id))throw Error('duplicate station report');seen.add(id);
   for(const [k,v] of Object.entries(r.values)){if(!Object.hasOwn(stationFields,k)||!finite(v)||v<stationFields[k][0]||v>stationFields[k][1]||(['phase','strong','fog','fogRime','freezingPrecipitationReportMinutes'].includes(k)&&!Number.isInteger(v))||(k==='phase'&&![2,3,4,5,6,7,8,9,11].includes(v))||(k==='freezingPrecipitationReportMinutes'&&v!==0&&v!==10))throw Error('invalid station archive value');}
   if(!gustEvidenceValid(r))throw Error('invalid station archive gust evidence');
+  if(!windSensorHeightsValid(r))throw Error('invalid station archive wind sensor heights');
   r.name=r.name.replace(/[<>&"']/g,'');
  }return d;
 }
@@ -230,11 +259,17 @@ function validGrid(g){return g&&Number.isInteger(g.nx)&&Number.isInteger(g.ny)&&
 function validTime(d,t,now,max){return d?.schema===1&&finite(d.generated)&&d.generated*1000<=now+MIN&&finite(t)&&t*1000<=now&&now-t*1000<=max&&d.generated>=t;}
 function analysisPacket(d,now){const g=d?.grid;if(!validTime(d,d?.run,now,150*MIN)||d.product!=='ruc-surface-map'||!validGrid(g)||g.scale!==.1||g.missing!==-32768||!['temp2','dew','wind','winddir','rh2'].every(k=>typeof d.fields?.[k]==='string'&&d.fields[k].length===4*Math.ceil(g.nx*g.ny*2/3)))throw Error('invalid analysis map');return d;}
 function satellitePacket(d,now){const g=d?.grid;if(!validTime(d,d?.time,now,45*MIN)||d.product!=='DWD-METEOSAT-CTH'||!validGrid(g)||typeof d.cloud!=='string'||d.cloud.length!==4*Math.ceil(g.nx*g.ny/3))throw Error('invalid satellite cloud mask');return d;}
+function gridWindHeightLabel(g){
+ const h=g?.windHeightProvenance;
+ if(!h||!Number.isInteger(h.stations)||!Number.isInteger(h.known)||h.known<=0||h.known>h.stations||!finite(h.minM)||!finite(h.maxM)||h.minM<.1||h.maxM>100||h.minM>h.maxM)return {label:'Messhöhen nicht bestätigt',nominal10m:false};
+ return {label:(h.minM===h.maxM?'Messhöhe '+heightText(h.minM):'Messhöhen '+h.minM.toLocaleString('de-DE',{maximumFractionDigits:2})+'–'+heightText(h.maxM))+(h.known<h.stations?' · weitere Messhöhen nicht bestätigt':''),nominal10m:h.known===h.stations&&h.minM>=9.5&&h.maxM<=10.5};
+}
 function mapField(id,now=Date.now()){
  if(analysis&&now-analysis.run*1000<=150*MIN&&now>=analysis.run*1000&&analysis.fields[id]){
   if(!mapGrids.has(id)){const g=analysis.grid,b=atob(analysis.fields[id]),a=new Float32Array(g.nx*g.ny);for(let i=0;i<a.length;i++){const v=(b.charCodeAt(2*i)|b.charCodeAt(2*i+1)<<8)<<16>>16;a[i]=v===g.missing?NaN:v*g.scale;}mapGrids.set(id,{grid:g,values:a,time:analysis.run*1000,kind:'analysis',source:'DWD ICON-D2-RUC · +0 h · messdatengestützte Analyse'});}const f=mapGrids.get(id);return now-f.time>90*MIN?{...f,stale:true,source:f.source+' · älter als 90 Min.'}:f;
  }
- const f=gridField(id,now);return f?{...f,kind:'observation',source:'DWD SYNOP · räumliche Beobachtungsanalyse'}:null;
+ const f=gridField(id,now),height=id==='wind'?gridWindHeightLabel(f?.grid):null;
+ return f?{...f,kind:'observation',source:'DWD SYNOP · räumliche Beobachtungsanalyse'+(height?' · '+height.label:''),...(height?{nominal10m:height.nominal10m}:{})}:null;
 }
 function cloudField(now=Date.now()){
  if(!satellite||now-satellite.time*1000>45*MIN||now<satellite.time*1000)return null;
@@ -275,17 +310,18 @@ function stationCellMeasurements(grid,point,id,now=Date.now()){
  for(const r of rows){
   const time=r.time*1000,site=[r.lon,r.lat,r.height].join('/');
   if(time>now||now-time>75*MIN||r.height< -100||r.height>3200||seenIds.has(r.id)||seenSites.has(site))continue;
-  let value=r.values[id],intervalMinutes=null;
+  let value=r.values[id],intervalMinutes=null,sensorHeightM=isWindMeasurement(id)?windSensorHeight(r,id):null;
   const e=r.gustEvidence;
   if(id==='gust'){
    if(!e||!gustEvidenceValid(r))continue;
    if([10,30,60].includes(e.durationMinutes))intervalMinutes=e.durationMinutes;
-   else if(finite(e.hourlyKmh)){value=e.hourlyKmh;intervalMinutes=60;}
+   else if(finite(e.hourlyKmh)){value=e.hourlyKmh;intervalMinutes=60;sensorHeightM=windSensorHeight(r,'gustHourly');}
    else continue; // An unidentified report interval is not a map measurement comparison.
   }
   if(!finite(value)||value<limits[0]||value>limits[1])continue;
   const hourlyKmh=id==='gust'&&intervalMinutes!==60&&finite(e?.hourlyKmh)?e.hourlyKmh:undefined;
-  found.push({id:r.id,name:r.name,lon:r.lon,lat:r.lat,height:r.height,time,value,intervalMinutes,...(hourlyKmh===undefined?{}:{hourlyKmh})});
+  const hourlyHeightM=hourlyKmh===undefined?null:windSensorHeight(r,'gustHourly');
+  found.push({id:r.id,name:r.name,lon:r.lon,lat:r.lat,height:r.height,time,value,intervalMinutes,...(sensorHeightM===null?{}:{sensorHeightM}),...(hourlyKmh===undefined?{}:{hourlyKmh,...(hourlyHeightM===null?{}:{hourlyHeightM})})});
   seenIds.add(r.id);seenSites.add(site);
  }
  return found;
