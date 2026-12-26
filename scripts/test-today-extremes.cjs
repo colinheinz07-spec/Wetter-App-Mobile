@@ -16,7 +16,7 @@ let persisted={};
 const ctx=vm.createContext({WeatherObservation:{
  localTemperatureSeries:(p,height,a,b)=>observed.filter(r=>r.time>=a&&r.time<=b)
 },HOUR_MS,Math,Number,pointKey:p=>p.join(','),localStorage:{getItem:k=>persisted[k]??null,setItem:(k,v)=>{persisted[k]=v}}});
-vm.runInContext(clip('function summarizeTemperatureHours(','function harmonizeLocalPeriod(')+clip('const dailyTemperatureLedger=','const LOCATION_FORECAST_DAYS'),ctx);
+vm.runInContext(clip('function cachedCivilDayWindow(', 'function closedRadarCoverage(')+clip('function summarizeTemperatureHours(','function harmonizeLocalPeriod(')+clip('const dailyTemperatureLedger=','const LOCATION_FORECAST_DAYS'),ctx);
 const day={start:day0,end,temperatureHours:[hour('12:00','13:00',0.15),hour('16:00','17:00',0.25),hour('17:00','18:00',-3),hour('19:00','20:00',-6),hour('22:00','23:00',9)]};
 const ext=(now,current=null)=>vm.runInContext('todayDaytimeExtremes(day,[7.83,50.55],440,now,current)',Object.assign(ctx,{day,now,current}));
 const clear=()=>vm.runInContext('dailyTemperatureLedger.clear()',ctx);
@@ -97,6 +97,9 @@ assert.equal(display({...near,temperatureHours:[{end:target+360000,temperature:-
 observed.push({time:t('08:04'),temperature:-3,kind:'estimate'},{time:t('15:55'),temperature:2.99,kind:'direct'});
 clear();persisted={};assert.equal(ext(t('22:30')).hi,2.99);
 observed.splice(0);clear();assert.equal(ext(t('22:31')).hi,2.99,'reload after absent station data keeps persisted same-day record');
+const london={start:day0+HOUR_MS,end:end+HOUR_MS};
+vm.runInContext('dailyTemperatureRecord([-0.13,51.5],london,now);saveDailyTemperatureRecord()',Object.assign(ctx,{london,now:t('22:31')}));
+clear();assert.equal(ext(t('22:31')).hi,2.99,'location with different timezone and reload must not erase the still-active original day');
 observed.push({time:t('08:04'),temperature:-2.125,kind:'direct'});
 assert.equal(ext(t('22:32')).lo,-2.125,'late direct station data refine same-time spatial estimates');
 observed.splice(0);observed.push({time:t('08:04'),temperature:-15,kind:'estimate'});
@@ -115,7 +118,11 @@ assert.equal(eveningResult(evening,[{end:t('20:00'),temperature:-9}]),-4,'closed
 assert.equal(eveningResult({...evening,temperatureStatus:null},[{end:t('16:00'),temperature:-11},{end:t('17:00'),temperature:-5},{end:t('20:00'),temperature:1},{end:t('22:00'),temperature:-3},{end:end,temperature:-20}]),-5,'forecast uses evening minimum including 18:00 but excluding next midnight');
 assert.ok(Number.isNaN(eveningResult({...evening,lo:NaN},[])),'missing evening remains unknown');
 assert.match(source,/Abendminimum/);
-assert.ok(Object.keys(JSON.parse(persisted['weather-daily-temperature-v3'])).every(k=>k.endsWith('/'+end)),'old local day is pruned from storage');
+const keysAfterBerlinMidnight=Object.keys(JSON.parse(persisted['weather-daily-temperature-v3']));
+assert.ok(!keysAfterBerlinMidnight.includes('7.83,50.55/'+day0),'expired Berlin day pruned');
+assert.ok(keysAfterBerlinMidnight.includes('-0.13,51.5/'+london.start),'London day remains active until its own midnight');
+ext(end+HOUR_MS+180000);
+assert.ok(Object.keys(JSON.parse(persisted['weather-daily-temperature-v3'])).every(k=>k.endsWith('/'+end)),'expired London day is pruned at its local midnight');
 
 
 const sectionDay=Date.UTC(2026,11,16),ms=3600000;

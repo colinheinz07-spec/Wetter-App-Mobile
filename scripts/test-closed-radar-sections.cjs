@@ -1,6 +1,6 @@
 'use strict';
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
-const app=fs.readFileSync('assets/app.js','utf8'),helper=app.slice(app.indexOf('function closedRadarCoverage('),app.indexOf('function forecastDay(point,start'));
+const app=fs.readFileSync('assets/app.js','utf8'),helper=app.slice(app.indexOf('function cachedCivilDayWindow('),app.indexOf('function forecastDay(point,start'));
 const H=3600000,now=18*H+240000,start=0;
 let stored={},rev=18*3600,observed=[0,0.44,4.27,null];
 const source=(p)=>'DWD RADOLAN '+p;
@@ -20,6 +20,19 @@ const amounts=d=>d.periods.map(p=>p.rain);
 assert.deepEqual(amounts(check()),[0,.44,4.27,5.125]);
 assert.equal(check().rain,0+.44+4.27+5.125);
 rev=undefined;assert.deepEqual(amounts(check()),[0,.44,4.27,5.125],'no new data retains closed intervals across reload');
+// A location on an adjacent civil-day boundary must not erase the still
+// active German day. This also covers a visit outside the radar footprint.
+assert.deepEqual(amounts(check([-0.13,51.5],H,now)),[NaN,NaN,88,5.125],'different local day does not borrow data');
+assert.deepEqual(amounts(check()),[0,.44,4.27,5.125],'return to original civil day with missing source retains all closed radar intervals');
+// Expiry is tied to the stored local day, including non-24-hour days.
+for(const duration of [23,23.5,24,24.5,25]){
+ const key='7,50/0',dayEnd=duration*H;
+ assert.ok(ctx.cachedCivilDayWindow(key,dayEnd,dayEnd-1));
+ assert.equal(ctx.cachedCivilDayWindow(key,dayEnd,dayEnd),null);
+}
+assert.ok(ctx.cachedCivilDayWindow('7,50/0',null,25*H),'legacy date with unknown end is bounded and does not erase another place');
+assert.equal(ctx.cachedCivilDayWindow('7,50/0',null,26*H),null);
+assert.equal(ctx.cachedCivilDayWindow('7,50/'+H,null,0),null,'future day rejected');
 assert.deepEqual(amounts(check([10,55])),[NaN,NaN,NaN,5.125],'cache is isolated by place');
 rev=17*3600;observed=[9,null,null,null];
 assert.equal(check().periods[0].rain,0,'older packet cannot erase actual dry period');
