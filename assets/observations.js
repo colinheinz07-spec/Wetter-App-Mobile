@@ -2,7 +2,7 @@
 ((root)=>{
 'use strict';
 const H=3600000,MIN=60000,URL='https://raw.githubusercontent.com/colinheinz07-spec/Wetter-App-Mobile/';
-let surface=null,radar=null,analysis=null,satellite=null,revision=0,lastCheck=0,request=null,memo=new Map(),grids=new Map(),mapGrids=new Map(),cloudGrid=null;
+let surface=null,radar=null,analysis=null,satellite=null,analysisGust=null,gustAttemptKey=null,gustAttemptTime=0,revision=0,lastCheck=0,request=null,memo=new Map(),grids=new Map(),mapGrids=new Map(),cloudGrid=null;
 const loadErrors={};
 const sourceNames=['surface','radar','analysis','satellite'];
 const fields=['temp2','dew','rh2','wind','winddir','slp','cloud','visibility','gust'];
@@ -299,6 +299,25 @@ function gridValue(id,point,now=Date.now()){const f=gridField(id,now);if(!f)retu
 function validGrid(g){return g&&Number.isInteger(g.nx)&&Number.isInteger(g.ny)&&g.nx>0&&g.ny>0&&g.nx*g.ny<=2000000&&finite(g.west)&&finite(g.south)&&g.step>0&&g.step<=.1;}
 function validTime(d,t,now,max){return d?.schema===1&&finite(d.generated)&&d.generated*1000<=now+MIN&&finite(t)&&t*1000<=now&&now-t*1000<=max&&d.generated>=t;}
 function analysisPacket(d,now){const g=d?.grid;if(!validTime(d,d?.run,now,150*MIN)||d.product!=='ruc-surface-map'||!validGrid(g)||g.scale!==.1||g.missing!==-32768||!['temp2','dew','wind','winddir','rh2'].every(k=>typeof d.fields?.[k]==='string'&&d.fields[k].length===4*Math.ceil(g.nx*g.ny*2/3)))throw Error('invalid analysis map');return d;}
+// The existing archive sidecar is generated from the exact same native
+// cells as the live map. Only a co-timed, co-registered gust field with an
+// explicit valid reporting interval is eligible for the current map.
+function analysisGustPacket(d,primary,now){
+ const g=primary?.grid,p=d?.fields?.gust;
+ if(!primary||!validTime(d,d?.run,now,150*MIN)||d.product!=='ruc-history-map-extras'||d.run!==primary.run||d.generated!==primary.generated||!validGrid(d.grid)||Object.keys(g).some(k=>d.grid?.[k]!==g[k])||!validHistoryGust(d.gust,d.run)||typeof p!=='string'||p.length!==4*Math.ceil(g.nx*g.ny*2/3))throw Error('invalid or mismatched RUC gust sidecar');
+ const b=atob(p),a=new Float32Array(g.nx*g.ny);if(b.length!==a.length*2)throw Error('invalid RUC gust bytes');
+ let n=0;for(let i=0;i<a.length;i++){const v=(b.charCodeAt(2*i)|b.charCodeAt(2*i+1)<<8)<<16>>16;if(v!==g.missing&&(v<0||v>3000))throw Error('invalid RUC gust value');a[i]=v===g.missing?NaN:v*g.scale;if(v!==g.missing)n++;}
+ if(!n)throw Error('empty RUC gust map');
+ return {run:d.run,generated:d.generated,grid:g,values:a,time:d.run*1000,kind:'analysis',source:'DWD ICON-D2-RUC · '+(d.gust.intervalMinutes===60?'Böenmaximum der vorangegangenen Stunde':'Diagnostizierte Böe zum Gültigkeitszeitpunkt'),gustInterval:d.gust.intervalMinutes,gustStart:d.run*1000-d.gust.intervalMinutes*MIN};
+}
+async function refreshAnalysisGust(onChange){
+ const primary=analysis;if(!primary)return;
+ const key=primary.run+'/'+primary.generated,now=Date.now();
+ if(analysisGust?.run===primary.run&&analysisGust.generated===primary.generated||gustAttemptKey===key&&now-gustAttemptTime<5*MIN)return;
+ gustAttemptKey=key;gustAttemptTime=now;
+ try{const field=await fetchPacket('mobile-live-data','history-source.json.gz',(d,t)=>analysisGustPacket(d,primary,t));if(analysis!==primary)return;analysisGust=field;delete loadErrors.gustAnalysis;revision++;onChange?.();}
+ catch(e){/* Optional sidecar failure must not invalidate the core fields. */loadErrors.gustAnalysis={at:Date.now(),message:String(e?.message||e).slice(0,180)};}
+}
 function satellitePacket(d,now){const g=d?.grid;if(!validTime(d,d?.time,now,45*MIN)||d.product!=='DWD-METEOSAT-CTH'||!validGrid(g)||typeof d.cloud!=='string'||d.cloud.length!==4*Math.ceil(g.nx*g.ny/3))throw Error('invalid satellite cloud mask');return d;}
 function gridWindHeightLabel(g){
  const h=g?.windHeightProvenance;
@@ -306,7 +325,10 @@ function gridWindHeightLabel(g){
  return {label:(h.minM===h.maxM?'Messhöhe '+heightText(h.minM):'Messhöhen '+h.minM.toLocaleString('de-DE',{maximumFractionDigits:2})+'–'+heightText(h.maxM))+(h.known<h.stations?' · weitere Messhöhen nicht bestätigt':''),nominal10m:h.known===h.stations&&h.minM>=9.5&&h.maxM<=10.5};
 }
 function mapField(id,now=Date.now()){
- if(analysis&&now-analysis.run*1000<=150*MIN&&now>=analysis.run*1000&&analysis.fields[id]){
+ if(id==='gust'&&analysis&&analysisGust?.run===analysis.run&&analysisGust.generated===analysis.generated&&now>=analysisGust.time&&now-analysisGust.time<=150*MIN){
+  const f=analysisGust;return now-f.time>90*MIN?{...f,stale:true,source:f.source+' · älter als 90 Min.'}:f;
+ }
+ if(id!=='gust'&&analysis&&now-analysis.run*1000<=150*MIN&&now>=analysis.run*1000&&analysis.fields[id]){
   if(!mapGrids.has(id)){const g=analysis.grid,b=atob(analysis.fields[id]),a=new Float32Array(g.nx*g.ny);for(let i=0;i<a.length;i++){const v=(b.charCodeAt(2*i)|b.charCodeAt(2*i+1)<<8)<<16>>16;a[i]=v===g.missing?NaN:v*g.scale;}mapGrids.set(id,{grid:g,values:a,time:analysis.run*1000,kind:'analysis',source:'DWD ICON-D2-RUC · +0 h · messdatengestützte Analyse'});}const f=mapGrids.get(id);return now-f.time>90*MIN?{...f,stale:true,source:f.source+' · älter als 90 Min.'}:f;
  }
  const f=gridField(id,now),height=id==='wind'?gridWindHeightLabel(f?.grid):null;
@@ -464,8 +486,8 @@ function acceptSnapshot(kind,next,previous){
 }
 function refresh(onChange,force=false){
  if(request)return request;if(!force&&Date.now()-lastCheck<2*MIN)return;lastCheck=Date.now();
- const accept=(kind,d)=>{const old={surface,radar,analysis,satellite}[kind];if(!acceptSnapshot(kind,d,old))return;if(kind==='surface'){surface=d;grids.clear();}else if(kind==='radar')radar=d;else if(kind==='analysis'){analysis=d;mapGrids.clear();}else{satellite=d;cloudGrid=null;}revision++;memo.clear();onChange?.();};
- request=Promise.allSettled([fetchPacket('mobile-observed-surface','surface-observations.json.gz',surfacePacket).then(d=>accept('surface',d)),fetchPacket('mobile-radar-history','radar-history.json.gz',radarPacket).then(d=>accept('radar',d)),fetchPacket('mobile-live-data','analysis-map.json.gz',analysisPacket).then(d=>accept('analysis',d)),fetchPacket('mobile-satellite-cloud','satellite-cloud.json.gz',satellitePacket).then(d=>accept('satellite',d))]).then(results=>{for(let i=0;i<results.length;i++){const r=results[i],name=sourceNames[i];if(r.status==='fulfilled')delete loadErrors[name];else loadErrors[name]={at:Date.now(),message:String(r.reason?.message||r.reason).slice(0,180)};}}).finally(()=>{request=null});return request;
+ const accept=(kind,d)=>{const old={surface,radar,analysis,satellite}[kind];if(!acceptSnapshot(kind,d,old))return;if(kind==='surface'){surface=d;grids.clear();}else if(kind==='radar')radar=d;else if(kind==='analysis'){analysis=d;analysisGust=null;mapGrids.clear();}else{satellite=d;cloudGrid=null;}revision++;memo.clear();onChange?.();};
+ request=Promise.allSettled([fetchPacket('mobile-observed-surface','surface-observations.json.gz',surfacePacket).then(d=>accept('surface',d)),fetchPacket('mobile-radar-history','radar-history.json.gz',radarPacket).then(d=>accept('radar',d)),fetchPacket('mobile-live-data','analysis-map.json.gz',analysisPacket).then(async d=>{accept('analysis',d);await refreshAnalysisGust(onChange)}),fetchPacket('mobile-satellite-cloud','satellite-cloud.json.gz',satellitePacket).then(d=>accept('satellite',d))]).then(results=>{for(let i=0;i<results.length;i++){const r=results[i],name=sourceNames[i];if(r.status==='fulfilled')delete loadErrors[name];else loadErrors[name]={at:Date.now(),message:String(r.reason?.message||r.reason).slice(0,180)};}}).finally(()=>{request=null});return request;
 }
 function diagnostics(now=Date.now()){
  const packets={surface,radar,analysis,satellite};
@@ -475,8 +497,9 @@ function diagnostics(now=Date.now()){
   const t=Number.isFinite(time[name])?time[name]*1000:null;
   return [name,{loaded:!!packets[name],dataTime:t,publishedAt:finite(packets[name]?.generated)?packets[name].generated*1000:null,ageMinutes:t===null?null:Math.max(0,Math.round((now-t)/60000)),error:loadErrors[name]||null}];
  }));
+ sources.gustAnalysis={loaded:!!analysisGust,dataTime:analysisGust?.time??null,publishedAt:analysisGust?.generated*1000||null,ageMinutes:analysisGust?Math.max(0,Math.round((now-analysisGust.time)/MIN)):null,error:loadErrors.gustAnalysis||null};
  return {lastCheckedAt:lastCheck||null,pending:!!request,sources};
 }
-const api={refresh,refreshHistoricalMap,historicalMap,validateHistoricalMap,refreshPointHistory,pointHistory,historyPacket,historyManifest,localHistoricalSurface,diagnostics,current,snowDepthAt,phaseAt,series,localTemperatureSeries,temperatureAt,gridField,gridValue,mapField,mapValue,stationCellMeasurements,cloudField,opaqueSatelliteCloudAt,sampleField,analysisPacket,satellitePacket,fogPotential,dewpointFromHumidity,fogAt,fogStations,reportedFreezingPrecipitation,freezingPrecipitationStations,stationFog,observedIntervals,accumulation,combineDayTemperature,interpolate,latestRows,surfacePacket,radarPacket,cellAmount,get revision(){return revision},get surface(){return surface},get radar(){return radar}};
+const api={refresh,analysisGustPacket,refreshHistoricalMap,historicalMap,validateHistoricalMap,refreshPointHistory,pointHistory,historyPacket,historyManifest,localHistoricalSurface,diagnostics,current,snowDepthAt,phaseAt,series,localTemperatureSeries,temperatureAt,gridField,gridValue,mapField,mapValue,stationCellMeasurements,cloudField,opaqueSatelliteCloudAt,sampleField,analysisPacket,satellitePacket,fogPotential,dewpointFromHumidity,fogAt,fogStations,reportedFreezingPrecipitation,freezingPrecipitationStations,stationFog,observedIntervals,accumulation,combineDayTemperature,interpolate,latestRows,surfacePacket,radarPacket,cellAmount,get revision(){return revision},get surface(){return surface},get radar(){return radar}};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.WeatherObservation=api;
 })(globalThis);

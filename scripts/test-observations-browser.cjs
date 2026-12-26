@@ -12,12 +12,13 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
   const packet={schema:1,product:'DWD-SYNOP-observations',temperatureSensorHeightM:2,generated:now,rows:[station,{...station,time:now-3600,values:{...station.values,temp2:3}},{...station,time:old,values:{...station.values,temp2:-12}},{...station,time:old+600,values:{...station.values,temp2:22}}],grid:{...g,fields:{temp2:pack(-20),wind:pack(100),cloud:pack(1000)},times:{temp2:now,wind:now,cloud:now}}};
   const full=v=>{const b=Buffer.alloc(g.nx*g.ny*2);for(let i=0;i<b.length;i+=2)b.writeInt16LE(v,i);return b.toString('base64')};
   const analysis={schema:1,product:'ruc-surface-map',run:now-1800,generated:now,grid:g,fields:{temp2:full(20),dew:full(15),rh2:full(980),wind:full(50),winddir:full(900)}};
+  const liveGust={schema:1,product:'ruc-history-map-extras',run:analysis.run,generated:analysis.generated,grid:g,fields:{gust:full(310)},gust:{run:new Date((analysis.run-3600)*1000).toISOString(),valid:new Date(analysis.run*1000).toISOString(),intervalMinutes:60}};
   const cloud={schema:1,product:'DWD-METEOSAT-CTH',time:now-600,generated:now,grid:g,cloud:Buffer.alloc(g.nx*g.ny,100).toString('base64')};
   const hg={west:2,south:45,nx:801,ny:601,step:.02,scale:.1,missing:-32768},hn=hg.nx*hg.ny;
   const hgust={run:new Date((old-3600)*1000).toISOString(),valid:new Date(old*1000).toISOString(),intervalMinutes:60};
   const historyMaps={},mapMeta={};for(const [field,value] of [['wind',170],['gust',420]]){const b=Buffer.alloc(hn*2);for(let i=0;i<b.length;i+=2)b.writeInt16LE(value,i);const payload={schema:1,product:'ruc-history-map',grid:hg,run:old,generated:old+120,field,values:b.toString('base64'),...(field==='gust'?{gust:hgust}:{})};const blob=zlib.gzipSync(JSON.stringify(payload));historyMaps[field]=blob;mapMeta[field]={bytes:blob.length,sha256:crypto.createHash('sha256').update(blob).digest('hex')};}
   const historyIndex={schema:2,product:'ruc-point-history-index',grid:hg,tileSize:50,valid:old,runs:[{run:old,generated:old+120,fields:['temp2','wind','gust'],tileCount:221,coverage:{temp2:hn,wind:hn,gust:hn},gust:hgust,bytes:1000,maps:mapMeta}]};
-  await page.route(/^https?:\/\//,async route=>{const url=route.request().url(),hm=url.match(/mobile-live-history\/history-map-\d+-(wind|gust)\.json\.gz/);if(hm)return route.fulfill({body:historyMaps[hm[1]],headers:{'access-control-allow-origin':'*'}});const d=url.includes('mobile-live-history/index.json')?historyIndex:url.includes('mobile-observed-surface/surface-observations.json.gz')?packet:url.includes('analysis-map.json.gz')?analysis:url.includes('satellite-cloud.json.gz')?cloud:null;if(d)return route.fulfill({json:d,headers:{'access-control-allow-origin':'*'}});return route.abort()});
+  await page.route(/^https?:\/\//,async route=>{const url=route.request().url(),hm=url.match(/mobile-live-history\/history-map-\d+-(wind|gust)\.json\.gz/);if(hm)return route.fulfill({body:historyMaps[hm[1]],headers:{'access-control-allow-origin':'*'}});const d=url.includes('mobile-live-history/index.json')?historyIndex:url.includes('mobile-observed-surface/surface-observations.json.gz')?packet:url.includes('analysis-map.json.gz')?analysis:url.includes('history-source.json.gz')?liveGust:url.includes('satellite-cloud.json.gz')?cloud:null;if(d)return route.fulfill({json:d,headers:{'access-control-allow-origin':'*'}});return route.abort()});
   await page.goto('file://'+path.join(process.cwd(),'index.html'),{waitUntil:'load'});
   await page.waitForFunction(()=>document.querySelector('.hero .condition')?.textContent.includes('Schneefall'),{},{timeout:20000});
   assert.match(await page.locator('.hero .temp').innerText(),/-2/);
@@ -92,6 +93,12 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
   await page.locator('#map-live-layer').selectOption('gust');
   await page.waitForFunction(()=>document.querySelector('#legend-name').textContent.includes('Windböen'));
   assert.equal(await page.locator('#legend-ticks span').last().textContent(),'200');
+  await page.waitForFunction(()=>document.querySelector('#map-data-notice').textContent==='DWD · +0 h Analyse');
+  await tap(13.4,52.52);
+  assert.match(await page.locator('#map-sample>b').innerText(),/^31 km\/h.*Böenmaximum/);
+  assert.match(await page.locator('#map-interval').innerText(),/Böenmaximum.*Modellanalyse, keine direkte Stationsmessung/);
+  assert.match(await stationDetail.innerText(),/Berlin Testmessstelle.*20 km\/h/);
+
   await page.locator('[data-temperature-day="-1"]').click();
   await page.locator('#map-time').evaluate((e,hour)=>{e.value=String(hour);e.dispatchEvent(new Event('input',{bubbles:true}));},historicDay.getUTCHours());
   await page.waitForFunction(()=>document.querySelector('#map-data-notice').textContent==='DWD · Archivierte +0-Analyse');
