@@ -3586,6 +3586,17 @@ function hourlyRainWindow(hours,start,end){
  let cursor=start,sum=0;for(const h of hours)for(const r of h.segments||[]){const a=Math.max(start,r.start),b=Math.min(end,r.end);if(b<=a)continue;if(a!==cursor||!Number.isFinite(r.amount))return NaN;sum+=r.amount*(b-a)/(r.end-r.start);cursor=b;}return cursor===end?sum:NaN;
 }
 // Persist only complete, elapsed RADOLAN sections, never a forecast.
+// Location selection can change the UTC instant of local midnight. Keep
+// each cached place's own still-active civil day, not the selected place's
+// day suffix. Legacy records without an end remain bounded by 26 hours and
+// can only be used on their exact original place/start key.
+function cachedCivilDayWindow(key,knownEnd,now){
+ const suffix=typeof key==='string'?key.slice(key.lastIndexOf('/')+1):'';
+ if(!/^-?\d+$/.test(suffix))return null;
+ const start=Number(suffix),validEnd=Number.isFinite(knownEnd)&&knownEnd-start>=22*3600000&&knownEnd-start<=26*3600000;
+ const end=validEnd?knownEnd:start+26*3600000;
+ return Number.isFinite(start)&&start<=now&&now<end?{start,end,knownEnd:validEnd?end:null}:null;
+}
 function closedRadarCoverage(rows,start,end){
  const coverage=[];let cursor=start,sum=0;
  for(const r of rows||[]){
@@ -3617,10 +3628,10 @@ function retainsRadarQuality(next,previous){
  return i===next.length&&j===previous.length;
 }
 function retainClosedRadarAmounts(day,point,now){
- const storage='weather-daily-radar-sections-v2',key=pointKey(point)+'/'+day.start;
+ const storage='weather-daily-radar-sections-v2',key=pointKey(point)+'/'+day.start,dayEnd=day.end??day.periods.at(-1)?.end;
  let saved={};try{saved=JSON.parse(localStorage.getItem(storage)||'{}')||{};}catch{}
  const previousKeys=Object.keys(saved).length;
- saved=Object.fromEntries(Object.entries(saved).filter(([k,v])=>k.endsWith('/'+day.start)&&Array.isArray(v)).slice(-15));
+ saved=Object.fromEntries(Object.entries(saved).filter(([k,v])=>Array.isArray(v)&&cachedCivilDayWindow(k,k===key?dayEnd:v.find(r=>Number.isFinite(r?.dayEnd))?.dayEnd,now)).slice(-15));
  const records=saved[key]||[];let changed=Object.keys(saved).length!==previousKeys;
  const revision=globalThis.WeatherObservation?.radar?.generated;
  for(const [index,p] of day.periods.entries()){
@@ -3631,10 +3642,10 @@ function retainClosedRadarAmounts(day,point,now){
   const candidate=fresh?.complete?closedRadarCoverage(fresh.rows,p.start,p.end):null;
   if(Number.isFinite(revision)&&revision*1000<=now&&candidate&&(!valid||revision>=previous.revision&&retainsRadarQuality(candidate.coverage,previous.coverage))){
    p.rain=candidate.sum;
-   if(!valid||revision!==previous.revision||candidate.sum!==previous.rain||JSON.stringify(candidate.coverage)!==JSON.stringify(previous.coverage)){
-    records[index]={start:p.start,end:p.end,rain:candidate.sum,revision,coverage:candidate.coverage};changed=true;
+   if(!valid||previous.dayEnd!==dayEnd||revision!==previous.revision||candidate.sum!==previous.rain||JSON.stringify(candidate.coverage)!==JSON.stringify(previous.coverage)){
+    records[index]={start:p.start,end:p.end,dayEnd,rain:candidate.sum,revision,coverage:candidate.coverage};changed=true;
    }
-  }else if(valid)p.rain=previous.rain;
+  }else if(valid){p.rain=previous.rain;if(previous.dayEnd!==dayEnd){records[index]={...previous,dayEnd};changed=true;}}
   else p.rain=NaN;
  }
  if(changed)try{localStorage.setItem(storage,JSON.stringify(records.length?{...saved,[key]:records}:saved));}catch{}
@@ -3760,13 +3771,20 @@ const temperatureHistoryKinds=new Set(['direct','observation','analysis','estima
 const validTemperatureHistory=(row,start,end,now)=>temperatureHistoryKinds.has(row?.kind)&&Number.isFinite(row.temperature)&&Number.isFinite(row.time)&&row.time>=start&&row.time<end&&row.time<=now;
 function dailyTemperatureRecord(point,day,now,sample=null){
  const daySuffix='/'+day.start,key=pointKey(point)+daySuffix,storageKey='weather-daily-temperature-v3';
- for(const k of dailyTemperatureLedger.keys())if(!k.endsWith(daySuffix))dailyTemperatureLedger.delete(k);
+ for(const [k,v] of dailyTemperatureLedger)if(!cachedCivilDayWindow(k,k===key?day.end:v.end,now))dailyTemperatureLedger.delete(k);
  if(!dailyTemperatureLedger.has(key)){
-  let stored={};try{stored=JSON.parse(localStorage.getItem(storageKey)||'{}')||{}}catch{}
-  for(const [k,v] of Object.entries(stored))if(k.endsWith('/'+day.start)&&Array.isArray(v?.samples))dailyTemperatureLedger.set(k,{samples:v.samples.filter(x=>validTemperatureHistory(x,day.start,day.end,now)).slice(-600)});
-  if(!dailyTemperatureLedger.has(key))dailyTemperatureLedger.set(key,{samples:[]});
+  let stored={};try{stored=JSON.parse(localStorage.getItem(storageKey)||'{}')||{};}catch{}
+  for(const [k,v] of Object.entries(stored)){
+   const window=cachedCivilDayWindow(k,k===key?day.end:v?.end,now);
+   if(window&&Array.isArray(v?.samples)&&!dailyTemperatureLedger.has(k))dailyTemperatureLedger.set(k,{end:window.knownEnd,samples:v.samples.filter(x=>validTemperatureHistory(x,window.start,window.end,now)).slice(-600)});
+  }
+  if(!dailyTemperatureLedger.has(key))dailyTemperatureLedger.set(key,{end:day.end,samples:[]});
  }
- const row=dailyTemperatureLedger.get(key),entry={time:sample?.time,temperature:sample?.value,kind:sample?.kind==='observation'?(sample.provenance==='station'?'direct':'estimate'):sample?.kind,source:sample?.source,provenance:sample?.provenance};
+ const row=dailyTemperatureLedger.get(key);
+ row.end=day.end;row.samples=row.samples.filter(x=>validTemperatureHistory(x,day.start,day.end,now));
+ // Keep frequently revisited locations within the existing bounded cache.
+ dailyTemperatureLedger.delete(key);dailyTemperatureLedger.set(key,row);
+ const entry={time:sample?.time,temperature:sample?.value,kind:sample?.kind==='observation'?(sample.provenance==='station'?'direct':'estimate'):sample?.kind,source:sample?.source,provenance:sample?.provenance};
  if(validTemperatureHistory(entry,day.start,day.end,now))mergeDayTemperatureSamples(row,[entry]);
  while(dailyTemperatureLedger.size>16)dailyTemperatureLedger.delete(dailyTemperatureLedger.keys().next().value);
  return row;
