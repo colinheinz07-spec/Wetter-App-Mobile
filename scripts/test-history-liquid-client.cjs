@@ -70,7 +70,7 @@ vm.runInContext(src.slice(src.indexOf('function dominantSectionWeather('),src.in
  for(const name of files){const buf=fs.readFileSync(path.join(__dirname,'fixtures/wet-duration-20261226',name+'.json.gz')),d=JSON.parse(zlib.gunzipSync(buf)),[t,x,y]=name.split('-');assert.equal(d.end,+t);fixtureByUrl.set('/'+t+'/'+x+'-'+y+'.json.gz',buf);fixtureDocs.push(d);}
  let wake;const box=vm.createContext({Date:RealDate,Math,Number,Map,Set,HOUR_MS:H,atob,TextDecoder,Uint8Array,Response,Blob,DecompressionStream,AbortSignal,refreshPointUI:()=>wake?.(),packedCell:(s,i)=>Buffer.from(s,'base64').readInt16LE(i*2),fetch:async url=>{const key=[...fixtureByUrl.keys()].find(k=>url.endsWith(k));assert.ok(key);return new Response(fixtureByUrl.get(key));},isNightAt:()=>false,cloudWeather:()=>({icon:'06_bedeckt',condition:'Bedeckt'}),satelliteFrames:{cachedWithin:()=>[]},astronomicalSymbolDaylight:()=>0,observedSunshineForProduct:()=>null,frameVal:()=>NaN});
  const part=(a,b)=>src.slice(src.indexOf(a),src.indexOf(b,src.indexOf(a)));
- vm.runInContext(part('function diagnoseLiquidPhase(','// Some hourly ICON packets')+part('const historicalPhasePackets=','function localPrecipitationHour(')+part('function weatherSymbolEvidence(','function currentWeatherSymbolEvidence(')+part('function localHourWetHours(','function periodPrecipChance('),box);
+ vm.runInContext(part('function diagnoseLiquidPhase(','// Some hourly ICON packets')+part('const historicalPhasePackets=','function localPrecipitationHour(')+part('function weatherSymbolEvidence(','function currentWeatherSymbolEvidence(')+part('function dominantSectionWeather(','function harmonizeLocalPeriod(')+part('function localHourWetHours(','function periodPrecipChance('),box);
  let positive=0,unknown=0,dryControl=0,oneScan=0;
  for(const d of fixtureDocs){const g=d.grid,w=Buffer.from(d.wet,'base64'),p=Buffer.from(d.phase,'base64'),e=zlib.gunzipSync(Buffer.from(d.phaseEvidence,'base64')),start=d.start*1000,end=d.end*1000,raw=radar.intervals.find(r=>r.product==='RW'&&r.end===d.end);assert.ok(raw);
   const ready=new Promise(r=>wake=r);box.historicalPhaseAt([g.west+.5,g.south+.5],start,end);await ready;
@@ -84,6 +84,13 @@ vm.runInContext(src.slice(src.indexOf('function dominantSectionWeather('),src.in
   }
  }
  assert.equal(positive,524);assert.equal(unknown,26);assert.ok(dryControl>0&&oneScan>0);
+ // Actual Wasserburg a.Inn night: RW 0.1mm in one hour, seven of
+ // twelve co-located RY scans wet; other five hourly RW totals exactly 0.
+ const place=[12.2323,48.0609],nightStart=Date.parse('2026-12-25T23:00:00Z'),nightEnd=nightStart+6*H;
+ const hours=radar.intervals.filter(r=>r.start*1000>=nightStart&&r.end*1000<=nightEnd).map(r=>{const start=r.start*1000,end=r.end*1000,rain=obs.cellAmount(radar,r,place);return {start,end,rain,historical:true,cloud:100,weather:box.historicalHourWeather([],rain,place,start,end),segments:[{start,end,amount:rain,source:'DWD RADOLAN RW'}]};});
+ assert.equal(hours.length,6);assert.deepEqual(hours.map(h=>h.rain),[0,0,.1,0,0,0]);
+ const night={start:nightStart,end:nightEnd,rain:.1,hasHistory:true,localHours:hours};assert.match(box.dominantSectionWeather(hours).condition,/Nieselregen/);assert.equal(box.periodWetHours(night),7/12);assert.ok(Math.abs(box.weatherSymbolEvidence(night,place,exactNow).eventFraction-7/72)<1e-9);assert.equal(box.weatherSymbolEvidence(night,place,exactNow).amount,.1);
+ const unverified=hours.map(h=>h.rain>0?{...h,weather:{icon:'69_niederschlag_unbestimmt',condition:'Phasendaten fehlen',phaseUnavailable:true}}:h);assert.equal(box.dominantSectionWeather(unverified).condition,'Bedeckt');assert.ok(Number.isNaN(box.periodWetHours({...night,localHours:unverified})));
  const start=exactNow,end=start+H,segments=Array.from({length:12},(_,i)=>({start:start+i*300000,end:start+(i+1)*300000,amount:i===0?.01:0,source:'DWD RADOLAN RY'})),h={start,end,rain:.01,historical:true,segments};
  assert.ok(Math.abs(box.localHourWetHours(h)-1/12)<1e-9,'0.01 mm / 5 min = 0.12 mm/h, not a dry hour');assert.equal(box.wetDurationText(1/12),'5 Min.');assert.equal(box.wetDurationText(13/12),'1 h 5 Min.');
  assert.ok(Math.abs(box.localHourWetHours({...h,historical:false,segments:segments.map(r=>({...r,source:'DWD RV'}))})-1/12)<1e-9);

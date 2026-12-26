@@ -3592,10 +3592,18 @@ function summarizeTemperatureHours(hours){
  return {lo,hi,mean:values.reduce((a,b)=>a+b,0)/values.length,minHour:hours.find(h=>h.temperature===lo),maxHour:hours.find(h=>h.temperature===hi)};
 }
 function dominantSectionWeather(hours){
- const tally=new Map();let total=0;for(const h of hours){const w=h.weather;if(!w||(!w.icon&&w.condition==='Wetter nicht vollständig erfasst'))continue;const key=w.icon||w.condition;const a=tally.get(key)||{w,duration:0,rain:0};a.duration+=h.end-h.start;if(Number.isFinite(h.rain)){a.rain+=h.rain;total+=h.rain;}tally.set(key,a);}
+ const tally=new Map(),verifiedTally=new Map();let total=0;for(const h of hours){const w=h.weather;if(!w||(!w.icon&&w.condition==='Wetter nicht vollständig erfasst'))continue;const key=w.icon||w.condition;const a=tally.get(key)||{w,duration:0,rain:0};a.duration+=h.end-h.start;if(Number.isFinite(h.rain)){a.rain+=h.rain;total+=h.rain;
+  if(h.historical&&h.rain>0&&w.phase&&!w.phaseUnavailable&&w.phase!=='unknown'&&Number.isFinite(w.wetSupportFraction)&&w.wetSupportFraction>0&&w.wetSupportFraction<=1){const key=[w.phase,w.icon,w.intensity].join('/'),v=verifiedTally.get(key)||{w,rain:0,duration:0};v.rain+=h.rain;v.duration+=(h.end-h.start)*w.wetSupportFraction;verifiedTally.set(key,v);}
+ }tally.set(key,a);}
  const ranked=[...tally.values()].sort((a,b)=>b.duration-a.duration),hazard=ranked.find(r=>/gefrierender_regen|gewitter|hagel/.test(r.w.icon||''));
  const wet=total>=2?ranked.find(r=>r.rain>0&&/regen|schnee|niederschlag|graupel|hagel|eiskörner|schauer/.test((r.w.icon||'')+' '+(r.w.condition||'').toLowerCase())):null;
- const selected=(hazard||wet||ranked[0])?.w;
+ // A verified intermittent wet event must not vanish behind the most
+ // common sky code. Its graphic uses the measured wet-scan fraction, not
+ // a full-period cloud/event. Only use this when the assessed wet hours
+ // explain the known water and the former representative is merely sky.
+ const verified=[...verifiedTally.values()].sort((a,b)=>b.rain-a.rain||b.duration-a.duration),verifiedTotal=verified.reduce((n,r)=>n+r.rain,0),allWater=hours.every(h=>Number.isFinite(h.rain)&&h.rain>=0)?hours.reduce((n,h)=>n+h.rain,0):NaN;
+ const shortWet=!hazard&&!wet&&/^0[1-9]_|^10_/.test(ranked[0]?.w?.icon||'')&&allWater>0&&verifiedTotal>=allWater*.8?verified[0]?.w:null;
+ const selected=(hazard||wet)?.w||shortWet||ranked[0]?.w;
  if(!hazard&&total>=.1){
   const phases=hours.filter(h=>h.rain>0&&h.end>h.start&&h.weather?.phase).sort((a,b)=>a.start-b.start);
   const disjoint=phases.every((h,i)=>!i||h.start>=phases[i-1].end);
