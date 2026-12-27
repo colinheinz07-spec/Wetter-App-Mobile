@@ -279,15 +279,32 @@ function pickPeriods(d,t,window){if(!d)return [];if(window==='now')return d.peri
 function radarKind(code){return code===2||code===3?'rain':code===4||code===5?'freezing':code===7?'snow':code===6?'mixed':code===9||code===10?'hail':'precip'}
 // A time-matched HymecNG freezing-phase classification is a glatteis signal even at trace rates.
 // Not proof that every road surface is icy; missing or unclassified phase cannot create this signal.
-function radarHazards(rate,phase){if(!Number.isFinite(rate)||rate<=0)return [];const kind=radarKind(phase);if(kind==='precip')return [];if(kind==='freezing')return [{kind:'ice',level:2}];const level=rate>=60?3:rate>=30?2:rate>=15?1:0;return level?[{kind,level}]:[]}
-// Only the rate-derived unconfirmed DWD RY rain hint is qualified.
- // Real model warnings, other radar sources, freezing, snow, hail and cell
- // observations are never removed by this additional quality annotation.
-function radarRateDecision(sample,phase,evidence,corroborated=false){
- const hazards=radarHazards(sample?.rate,phase);
- const confirmedQuality=evidence?.quality==='repeated-isolated-crosscheck'&&evidence.time===sample?.time&&Math.abs(evidence.rate-sample.rate)<1e-6;
- const qualify=hazards.some(h=>h.kind==='rain')&&sample.priority===0&&sample.rateFactor===12&&/DWD/.test(sample.source||'')&&confirmedQuality&&!corroborated;
- return {hazards:qualify?hazards.filter(h=>h.kind!=='rain'):hazards,quality:qualify?evidence:null};
+// Existing 1-hour matrix: ingest-mobile-warnings.py SHORT_RAIN[1].
+// The 3/6-hour model windows remain unchanged in the production producer.
+// No rainfall rate in mm/h is itself a warning quantity.
+const RAIN_HOUR_LEVELS=[15,25,40,60,90];
+function radarHazards(rate,phase){if(!Number.isFinite(rate)||rate<=0)return [];const kind=radarKind(phase);if(kind==='precip'||kind==='rain')return [];if(kind==='freezing')return [{kind:'ice',level:2}];const level=rate>=60?3:rate>=30?2:rate>=15?1:0;return level?[{kind,level}]:[]}
+function radarRainLowerBound(sample,phase,quality,groundRainStrong,groundRainAndCell,exactPhase){
+ // DWD RY alone supplies a five-minute actual amount, not a future hour.
+ // A positive exact accumulation can already exceed a 1h threshold without
+ // assuming any future rain. Only a separate, nearby observed strong-rain
+ // report or ground rain AND a co-timed observed KONRAD rain footprint is
+ // sufficient corroboration here. No qualification on an uncertain input.
+ if(radarKind(phase)!=='rain'||!exactPhase||quality||!sample||sample.priority!==0||sample.rateFactor!==12||!/DWD/.test(sample.source||'')||
+    !Number.isFinite(sample.time)||!Number.isFinite(sample.amount)||sample.amount<0||Math.abs(sample.amount*12-sample.rate)>1e-6||
+    !(groundRainStrong||groundRainAndCell))return null;
+ const level=RAIN_HOUR_LEVELS.filter(limit=>sample.amount>=limit-1e-9).length;
+ return level?{kind:'rain',level,basis:{amountMm:sample.amount,start:sample.time-300000,end:sample.time,hours:1,lowerBound:true,source:sample.source,support:groundRainStrong?'Naher SYNOP-Starkregenbericht':'Naher SYNOP-Regenbericht und beobachtete KONRAD-Starkregenzelle'}}:null;
+}
+function radarRateDecision(sample,phase,evidence,corroborated=false,support={}){
+ const hazards=radarHazards(sample?.rate,phase),kind=radarKind(phase);
+ const confirmedQuality=!!sample&&evidence?.quality==='repeated-isolated-crosscheck'&&evidence.time===sample?.time&&Math.abs(evidence.rate-sample.rate)<1e-6;
+ const qualify=kind==='rain'&&sample?.priority===0&&sample.rateFactor===12&&/DWD/.test(sample.source||'')&&confirmedQuality&&!corroborated;
+ const hit=radarRainLowerBound(sample,phase,confirmedQuality,support.groundRainStrong,support.groundRainAndCell,support.exactPhase);
+ if(hit)hazards.push(hit);
+ const rateSignal=!hit&&['rain','precip'].includes(kind)&&Number.isFinite(sample?.rate)&&sample.rate>=15?{kind,rate:sample.rate,time:sample.time,source:sample.source}:null;
+ // Keep the original suspect measurement and unqualified signal visible.
+ return {hazards,quality:qualify?evidence:null,rawQuality:confirmedQuality?evidence:null,rateSignal};
 }
 // Give a time-matched freezing radar signal one place in the active point
 // detail: enrich an overlapping ice forecast, otherwise show it on its own.
@@ -738,7 +755,7 @@ host.innerHTML=`<div class="nw-head"><div><h2>Warnlage Deutschland</h2><p class=
 <div class="nw-controls"><label id="nw-time-label">Zeitraum<select id="nw-time"><option value="all">Nächste 24 h</option><option value="now">Aktueller Zeitraum</option><option value="0-6">0–6 h</option><option value="6-12">6–12 h</option><option value="12-24">12–24 h</option><option value="24-96">24–96 h</option></select></label></div><p id="nw-explain" class="nw-note"></p><aside id="nw-type-tiles" class="nw-type-tiles" aria-label="Gefahren auf der Karte"></aside><div class="nw-map-layout"><div class="nw-map"><img class="nw-map-base" src="assets/national-map.svg" alt="Deutschland mit Bundeslandgrenzen"><svg id="nw-canvas" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${MAP_W} ${MAP_H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Deutschlandkarte der Wettergefahren. Ort antippen für Details."></svg><div id="nw-map-status" class="nw-map-status" role="status" aria-live="polite" hidden></div><div class="nw-zoom-controls" aria-label="Kartenzoom"><button type="button" id="nw-zoom-plus" aria-label="Hineinzoomen">+</button><button type="button" id="nw-zoom-minus" aria-label="Herauszoomen">−</button><button type="button" id="nw-zoom-reset" aria-label="Deutschlandübersicht" title="Deutschlandübersicht">⌂</button></div><span class="nw-zoom-level" id="nw-zoom-level">1×</span><section id="nw-popup" class="nw-popup" aria-label="Details zum gewählten Kartenpunkt" hidden><div class="nw-popup-head"><strong>Information zum Kartenpunkt</strong><button type="button" id="nw-close" aria-label="Information schließen">×</button></div><div id="nw-detail" class="nw-detail" aria-live="polite"></div></section></div></div><p class="nw-note nw-map-help">Warngebiet antippen für Details</p><p id="nw-station-freezing-note" class="nw-note" hidden>Violette Raute: DWD-Stationsmeldung zu gefrierendem Niederschlag. Nur am Messort, keine Flächenwarnung.</p>
 <button type="button" id="nw-my-location" class="nw-location">◎ Warnlage an meinem Ort</button>
 <label id="nw-radar-label" class="nw-radar"><input id="nw-radar" type="checkbox" checked> Radar-Gefahren</label>
-<div class="nw-legend" id="nw-level-legend"><span><i style="background:#edc844"></i>1 Leicht</span><span><i style="background:#f18b26"></i>2 Markant</span><span><i style="background:#e13c49"></i>3 Unwetter</span><span><i style="background:#912b8f"></i>4 Extrem</span><span><i style="background:#450568"></i>5 Außergewöhnlich*</span></div><details class="nw-more nw-note"><summary>Quellen und Hinweise</summary><p class="nw-note" id="nw-sources" role="status"></p><p>Eigene, nicht amtliche Warnlage. Rohdaten: Deutscher Wetterdienst (ICON-D2, KONRAD3D und Mesozyklonenerkennung), ECMWF IFS (CC BY 4.0), NOAA GFS. Geometrien © GeoBasis-DE / BKG 2021, modifiziert. Detailrelief: <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">Mapzen/Tilezen Terrain Tiles</a> · <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">Höhendaten und Lizenzen</a>. Warnauflösung bleibt modellabhängig. Keine Entwarnung bei fehlenden Daten. *L5 bezeichnet außergewöhnliche Gefahr; Modellprognose bleibt eine Prognose.</p></details>`;
+<div class="nw-legend" id="nw-level-legend"><span><i style="background:#edc844"></i>1 Leicht</span><span><i style="background:#f18b26"></i>2 Markant</span><span><i style="background:#e13c49"></i>3 Unwetter</span><span><i style="background:#912b8f"></i>4 Extrem</span><span><i style="background:#450568"></i>5 Außergewöhnlich*</span><span id="nw-rate-legend" hidden><i style="background:#557d92"></i>Hohe Radarrate · keine Warnstufe</span></div><details class="nw-more nw-note"><summary>Quellen und Hinweise</summary><p class="nw-note" id="nw-sources" role="status"></p><p>Eigene, nicht amtliche Warnlage. Rohdaten: Deutscher Wetterdienst (ICON-D2, KONRAD3D und Mesozyklonenerkennung), ECMWF IFS (CC BY 4.0), NOAA GFS. Geometrien © GeoBasis-DE / BKG 2021, modifiziert. Detailrelief: <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">Mapzen/Tilezen Terrain Tiles</a> · <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">Höhendaten und Lizenzen</a>. Warnauflösung bleibt modellabhängig. Keine Entwarnung bei fehlenden Daten. *L5 bezeichnet außergewöhnliche Gefahr; Modellprognose bleibt eine Prognose.</p></details>`;
 const $=s=>host.querySelector(s),canvas=$('#nw-canvas');
 // Compare our input, not serialized innerHTML: SVG parsing normalizes markup,
 // and terrain/viewport callbacks legitimately mutate the existing nodes.
@@ -799,18 +816,23 @@ let mask=new Uint8Array(0);function germanCell(g,i){if(mask.length!==g.nx*g.ny)m
 let radarCache={key:'',rows:[]};
 function radarRows(){try{const rows=globalThis.WEATHER_APP_CONTEXT?.radarSources?.()??(typeof radarObservationSources==='function'?radarObservationSources():[]),key=rows.map(s=>s.source+' '+s.time).join('|');if(key===radarCache.key)return radarCache.rows;
  radarCache={key,rows:rows.map(s=>({...s,raw:atob(s.amount)}))};return radarCache.rows}catch{return []}}
-function radarSampleAt(rows,p){let rate=NaN,time=NaN,latest=-Infinity,priority=Infinity,source=null,rateFactor=null;for(const s of rows){const g=s.grid,n=cellsForPoint(g,p);if(n<0)continue;const v=(s.raw.charCodeAt(n*2)|(s.raw.charCodeAt(n*2+1)<<8))<<16>>16;if(v<0)continue;if(latest===-Infinity)latest=s.time;if(latest-s.time>300000)break;const rank=s.priority??2;if(rank<priority){rate=v*g.scale*s.rateFactor;time=s.time;priority=rank;source=s.source;rateFactor=s.rateFactor}}return {rate,time,priority,source,rateFactor}}
+function radarSampleAt(rows,p){let rate=NaN,amount=NaN,time=NaN,latest=-Infinity,priority=Infinity,source=null,rateFactor=null;for(const s of rows){const g=s.grid,n=cellsForPoint(g,p);if(n<0)continue;const v=(s.raw.charCodeAt(n*2)|(s.raw.charCodeAt(n*2+1)<<8))<<16>>16;if(v<0)continue;if(latest===-Infinity)latest=s.time;if(latest-s.time>300000)break;const rank=s.priority??2;if(rank<priority){rate=v*g.scale*s.rateFactor;amount=s.rateFactor===12?v*g.scale:NaN;time=s.time;priority=rank;source=s.source;rateFactor=s.rateFactor}}return {rate,amount,time,priority,source,rateFactor}}
 function rateAt(rows,p){return radarSampleAt(rows,p).rate}
-function radarDecisionAt(sample,phase,p){
+function radarDecisionAt(sample,phase,p,phaseTime=null){
  if(radarKind(phase)!=='rain'||!(sample.rate>=15)||sample.priority!==0||sample.rateFactor!==12)return radarRateDecision(sample,phase,null);
  const o=globalThis.WeatherObservation,e=o?.radarQualityAt?.(p,sample.time,sample.rate);
- if(!e)return radarRateDecision(sample,phase,null);
- // A fresh nearby positive surface phase or an actually observed cell
- // footprint protects the hint. A forecast corridor alone is not observation.
- const ground=o.phaseAt?.(p,NaN,sample.time);
+ // Only a quality-flagged echo or large actual five-minute accumulation
+ // needs the more expensive nearby station / cell evidence lookup.
+ if(!e&&!(sample.amount>=RAIN_HOUR_LEVELS[0]))return radarRateDecision(sample,phase,null);
+ const ground=o?.phaseAt?.(p,NaN,sample.time);
  const observed=ground?.kind==='ground'&&ground.time<=sample.time&&sample.time-ground.time<=15*60000&&ground.code>=2&&ground.code<=11;
- const cell=stormFresh(stormData,now())&&Math.abs(stormData.observed*1000-sample.time)<=10*60000&&stormData.cells.some(c=>stormFootprint(c).some(r=>pointInRing(...p,r)));
- return radarRateDecision(sample,phase,e,observed||cell);
+ const groundRain=observed&&sample.time-ground.time<=300000&&radarKind(ground.code)==='rain';
+ const cells=stormFresh(stormData,now())&&Math.abs(stormData.observed*1000-sample.time)<=10*60000?stormData.cells.filter(c=>stormFootprint(c).some(r=>pointInRing(...p,r))):[];
+ return radarRateDecision(sample,phase,e,observed||cells.length>0,{
+  exactPhase:phaseTime===sample.time,
+  groundRainStrong:groundRain&&ground.intensity==='strong',
+  groundRainAndCell:groundRain&&Math.abs(stormData?.observed*1000-sample.time)<=300000&&cells.some(c=>c.rainFlag>0)
+ });
 }
 
 let phaseCache=null;function radarPhaseContext(){try{const d=globalThis.WEATHER_APP_CONTEXT?.radarPhase?.()??(typeof radarPhaseData==='undefined'?null:radarPhaseData),time=Date.parse(d?.time);if(!Number.isFinite(time)||time>Date.now()||Date.now()-time>1200000)return null;if(phaseCache?.time!==time)phaseCache={time,grid:d.grid,raw:atob(d.classes)};return phaseCache}catch{return null}}
@@ -893,10 +915,31 @@ function modelArea(g,ks,collector,t=now()){
  }
  return markup;
 }
+// Neutral rate observations are a separate binary layer and never enter
+// the warning colour or count collector. Existing model/cell masks render above.
+function neutralRadarArea(kindFilter='all'){
+ const a=activeRadarGeometry;if(!a.rateSignals||!['all','rain'].includes(kindFilter))return '';
+ const key='neutral-'+kindFilter;if(a.paths.has(key))return a.paths.get(key);
+ const mask=kindFilter==='rain'?Uint8Array.from(a.rateSignals,v=>v===1?1:0):a.rateSignals;
+ if(!mask.some(v=>v>0))return '';
+ const g=a.grid,[x,y]=project(g.west-g.step/2,g.south-g.step/2),transform=`translate(${x} ${y}) scale(${g.step*MAP_DX} ${-g.step*MAP_DY})`,color='#557d92';
+ const raster=typeof document!=='undefined'&&complexMask(mask,g.nx,g.ny,1)?rasterMask(mask,g,color,1,false):null;
+ const path=raster?'':cellMaskPath(mask,g.nx,g.ny,1,false);
+ const markup=`<g data-nw-radar-rate-signal aria-label="Hohe Radar-Niederschlagsrate, keine bestätigte Warnstufe" clip-path="url(#nw-de-clip)" opacity=".8" pointer-events="none">${raster||'<path transform="'+transform+'" fill="'+color+'" stroke="#385368" stroke-width="1" vector-effect="non-scaling-stroke" fill-rule="evenodd" d="'+path+'"/>'}</g>`;
+ a.paths.set(key,markup);return markup;
+}
 function radarWarningArea(rows,collector,kindFilter='all'){
- const phase=radarPhaseContext(),o=globalThis.WeatherObservation,q=o?.radar?.radarQuality,key=radarCache.key+'|'+(phase?.time??'unknown')+'|'+(q?.cells?.length?[q.end,o.radar.generated,o.surface?.generated,stormData?.observed].join('/'):'' );if(activeRadarGeometry.key!==key){const markers=[],step=.01,nx=961,ny=821,all=new Uint8Array(nx*ny),byKind=new Map();for(let y=0;y<ny;y++)for(let x=0;x<nx;x++){const p=[5.5+x*step,47+y*step],sample=radarSampleAt(rows,p),{rate,time}=sample,i=y*nx+x;if(!Number.isFinite(rate)||rate<=0)continue;for(const {kind,level:l} of radarDecisionAt(sample,radarPhaseCode(phase,p,time),p).hazards){if(!byKind.has(kind))byKind.set(kind,new Uint8Array(nx*ny));const levels=byKind.get(kind);levels[i]=l;all[i]=Math.max(all[i],l);if(((x%8===0&&y%8===0)||(!x||!levels[i-1])&&(!y||!levels[i-nx]))&&inGermany(p))markers.push({kind,level:l,p})}}activeRadarGeometry={key,grid:{west:5.5,south:47,step,nx,ny},all,byKind,paths:new Map(),markers}}
+ const phase=radarPhaseContext(),o=globalThis.WeatherObservation,q=o?.radar?.radarQuality,key=[radarCache.key,phase?.time??'unknown',q?.end??'',o?.radar?.generated??'',o?.surface?.generated??'',stormData?.observed??'',!!getGeometry()].join('|');
+ if(activeRadarGeometry.key!==key){const markers=[],step=.01,nx=961,ny=821,all=new Uint8Array(nx*ny),byKind=new Map(),rateSignals=new Uint8Array(nx*ny);let hasSignal=false,rainSignal=false;
+  for(let y=0;y<ny;y++)for(let x=0;x<nx;x++){const p=[5.5+x*step,47+y*step],sample=radarSampleAt(rows,p),{rate,time}=sample,i=y*nx+x;if(!Number.isFinite(rate)||rate<=0)continue;
+   const decision=radarDecisionAt(sample,radarPhaseCode(phase,p,time),p,phase?.time);
+   if(decision.rateSignal&&inGermany(p)){rateSignals[i]=decision.rateSignal.kind==='rain'?1:2;hasSignal=true;if(rateSignals[i]===1)rainSignal=true;}
+   for(const {kind,level:l} of decision.hazards){if(!byKind.has(kind))byKind.set(kind,new Uint8Array(nx*ny));const levels=byKind.get(kind);levels[i]=l;all[i]=Math.max(all[i],l);if(((x%8===0&&y%8===0)||(!x||!levels[i-1])&&(!y||!levels[i-nx]))&&inGermany(p))markers.push({kind,level:l,p})}
+  }activeRadarGeometry={key,grid:{west:5.5,south:47,step,nx,ny},all,byKind,paths:new Map(),markers,rateSignals,hasSignal,rainSignal}
+ }
  const a=activeRadarGeometry,levels=kindFilter==='all'?a.all:a.byKind.get(kindFilter);for(const m of a.markers)if(kindFilter==='all'||m.kind===kindFilter)collector.add(m.kind,m.level,m.p);if(!levels)return '';if(!a.paths.has(kindFilter))a.paths.set(kindFilter,contourMarkup(levels,a.grid));return a.paths.get(kindFilter);
 }
+
 let frostCache=null;
 function observedFrost(collector){
  const f=globalThis.WeatherObservation?.gridField('temp2');if(!f)return '';
@@ -940,7 +983,7 @@ function draw(t,stationFreezing){
  if(geo)out+='<image id="nw-detail-relief" clip-path="url(#nw-de-clip)" preserveAspectRatio="none" pointer-events="none"/>';
  const areas=[];
  if(geo&&periods.length&&g&&ks.length)areas.push(modelArea(g,ks,collector,t));
- if(geo&&currentRadarWindow()&&showRadar){const rows=radarRows();if(rows.length)areas.push(radarWarningArea(rows,collector,filter))}
+ if(geo&&currentRadarWindow()&&showRadar){const rows=radarRows();if(rows.length){areas.push(radarWarningArea(rows,collector,filter));out+=neutralRadarArea(filter)}}
  if(geo&&currentRadarWindow()&&(filter==='all'||filter==='frost'))areas.push(observedFrost(collector));
  if(geo&&fogWindow())areas.push(currentFogArea(collector));
  if(geo){out+=composeWarningAreas(areas.filter(Array.isArray));out+=terrainMarkup(displayRisk(t));out+='<image id="nw-detail-contours" clip-path="url(#nw-de-clip)" preserveAspectRatio="none" pointer-events="none"/>';}
@@ -974,16 +1017,21 @@ const stormNumber=(v,unit='')=>Number.isFinite(v)?Math.round(v).toLocaleString('
 function stormDirection(c){const d=direction(c);return d===null?'Keine sichere Zugrichtung':`${['N','NO','O','SO','S','SW','W','NW'][Math.round(d/45)%8]} · ${Math.round(d)}°`}
 function stormHazards(c){const out=[];if(c.lightning>0)out.push('Blitzaktivität');if(c.rainFlag>0)out.push('Starkregen');if(c.hailFlag>0||c.hailArea>0)out.push('Hagelsignal');if(c.gustFlag>0)out.push('Gewitterböen');return out.length?out.join(' · '):'Kein Gefahrensignal im Zellprodukt'}
 function stormModel(c,t){const d=riskData(t);if(!d)return 'Modellkontext nicht verfügbar';const n=cellsForPoint(d.grid,c.point);if(n<0)return 'Außerhalb des Modellrasters';const list=[];for(const k of ['storm','stormwind','stormrain','hail','rotation']){const levels=pickPeriods(d,t,'0-6').map(p=>p.decoded[k]?.[n]).filter(v=>modelStage(v));if(levels.length)list.push(TYPES[k])}return list.length?'Modellhinweise für die nächsten 6 h: '+list.join(' · '):'Keine passenden Modellhinweise am Zellzentrum (keine Entwarnung)'}
-function radarHourText(point,t){
+function radarHourText(point,t,quality=null){
  const h=point&&globalThis.WeatherObservation?.radarHourAt?.(point,t*1000);
  const future=point&&globalThis.WeatherRadarNowcast?.rollingHourAt?.(point,t*1000);
  if(!h&&!future)return '';
  const interval=v=>fmt(v.start/1000)+' – '+fmt(v.end/1000);
  const value=v=>v.amountMm.toLocaleString('de-DE',{maximumFractionDigits:2})+' l/m²';
  const rows=[];
+ // A suspect RY input is not a missing or dry interval. Qualify only a
+ // window including that very same five-minute observation at this point.
+ const includesQuality=v=>quality?.quality==='repeated-isolated-crosscheck'&&v.start<=quality.time-300000&&v.end>=quality.time;
+ const rawQuality=h?.raw&&includesQuality(h.raw);
+ const futureQuality=future&&future.observationMinutes>=5&&quality?.time===future.base&&includesQuality(future);
  if(h?.corrected)rows.push('<p><b>Stundenanalyse (DWD RW): '+esc(value(h.corrected))+'</b><br>'+esc(interval(h.corrected))+' · mit Niederschlagsmessstationen angeeichte Radaranalyse.</p>');
- if(h?.raw)rows.push('<p><b>Rollierende Radar-Rohsumme (DWD RY): '+esc(value(h.raw))+'</b><br>'+esc(interval(h.raw))+' · Wasseräquivalent; mögliche Radarartefakte, Niederschlagsphase nicht bestätigt.</p>');
- if(future)rows.push('<p data-nw-rv-rolling-hour><b>Höchste rollierende Stundenmenge bis +120 Min.: '+esc(value(future))+'</b><br>'+esc(interval(future))+' · DWD RV/RY, Lauf '+esc(fmt(future.base/1000))+' · '+(future.observationMinutes?future.observationMinutes+' Min. Radar-Messintervalle + '+(60-future.observationMinutes)+' Min. Prognose':'60 Min. Prognose')+'<br>'+future.complete+' von '+future.total+' noch nicht abgelaufenen Stundenfenstern vollständig. '+(future.complete<future.total?'Nur Maximum der vollständig verfügbaren Fenster. ':'')+'Wasseräquivalent, Niederschlagsphase und Prognosesicherheit nicht bestätigt.</p>');
+ if(h?.raw)rows.push('<p><b>Rollierende Radar-Rohsumme (DWD RY): '+esc(value(h.raw))+'</b><br>'+esc(interval(h.raw))+' · Wasseräquivalent; mögliche Radarartefakte, Niederschlagsphase nicht bestätigt.'+(rawQuality?' Enthält einen zeitlich zugeordneten auffälligen RY-Messschritt.':'')+'</p>');
+ if(future)rows.push('<p data-nw-rv-rolling-hour><b>Höchste rollierende Stundenmenge bis +120 Min.: '+esc(value(future))+'</b><br>'+esc(interval(future))+' · DWD RV/RY, Lauf '+esc(fmt(future.base/1000))+' · '+(future.observationMinutes?future.observationMinutes+' Min. Radar-Messintervalle + '+(60-future.observationMinutes)+' Min. Prognose':'60 Min. Prognose')+'<br>'+future.complete+' von '+future.total+' noch nicht abgelaufenen Stundenfenstern vollständig. '+(future.complete<future.total?'Nur Maximum der vollständig verfügbaren Fenster. ':'')+'Wasseräquivalent, Niederschlagsphase und Prognosesicherheit nicht bestätigt.'+(futureQuality?' Enthält einen zeitlich zugeordneten auffälligen RY-Messschritt; keine bestätigte Niederschlagsmenge.':'')+'</p>');
  return '<details class="nw-more" data-nw-radar-hour><summary>Radar-Niederschlagsmengen</summary>'+rows.join('')+'<small>Momentane Rate in mm/h ist keine gefallene Stundenmenge. '+(h?.sameWindow?'Beide Beobachtungsquellen haben denselben Bezugszeitraum. ':'Unterschiedliche Bezugszeiträume werden nicht addiert. ')+'Kein eigenständiger Nachweis einer Warnstufe, keine Entwarnung.</small></details>';
 }
 function mcdSourceText(t){
@@ -1021,10 +1069,11 @@ function render(){
  $('#nw-time-label').hidden=stage!=='risk';$('#nw-radar-label').hidden=!currentRadarWindow();$('#nw-level-legend').hidden=false;host.querySelectorAll('[data-nw-stage]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.nwStage===stage)));
  $('#nw-explain').textContent=stage==='active'?'Aktive Gefahren · aktueller Zeitraum':stage==='upcoming'?'Bevorstehende Warnungen':'Mögliche Gefahren · ausgewählter Zeitraum';
  $('#nw-sources').textContent=[r?'Warnpaket '+fmt(r.generated):'Modelldaten fehlen',...coverage.runs.map(m=>m.model+(m.model==='IFS'&&['ifs-fallback-de','ifs-short-fallback-de'].includes(m.sourceProduct)&&Math.abs(m.step-.25)<1e-8?' (0,25° Ersatzlauf)':'')+' '+fmt(m.run)),Array.isArray(r?.ifsSources)&&r.ifsSources.length>1?'IFS nach Gültigkeitszeit: '+r.ifsSources.map(m=>fmt(m.run)+' / '+String(m.step).replace('.',',')+'°').join(' · '):'',stage==='active'?(sf?'Radar '+fmt(stormData.observed):'Zellanalyse fehlt'):'',stage==='active'&&sf&&stormData.missingRadarSites?.length?'Radarabdeckung eingeschränkt':'',stage==='active'?mcdSourceText(t):''].filter(Boolean).join(' · ');
- const available=new Set(r?forecastKinds(r,t):[]);if(currentRadarWindow()){if(globalThis.WeatherObservation?.gridField('temp2')?.values.some(v=>v<0))available.add('frost');for(const c of stormFresh(stormData,t)?stormData.cells:[])if(inGermany(c.point)||c.path.some(p=>inGermany(p.point)))for(const k of stormKinds(c))available.add(k);const rows=showRadar?radarRows():[];if(rows.length){radarWarningArea(rows,markerCandidates());for(const m of activeRadarGeometry.markers)available.add(m.kind)}}
+ const available=new Set(r?forecastKinds(r,t):[]);if(currentRadarWindow()){if(globalThis.WeatherObservation?.gridField('temp2')?.values.some(v=>v<0))available.add('frost');for(const c of stormFresh(stormData,t)?stormData.cells:[])if(inGermany(c.point)||c.path.some(p=>inGermany(p.point)))for(const k of stormKinds(c))available.add(k);const rows=showRadar?radarRows():[];if(rows.length){radarWarningArea(rows,markerCandidates());for(const m of activeRadarGeometry.markers)available.add(m.kind);if(activeRadarGeometry.rainSignal)available.add('rain')}}
  if(fogWindow()){if(stage==='active'&&globalThis.WeatherObservation?.fogStations?.().some(r=>inGermany([r.lon,r.lat])))available.add('fog');if(stage==='risk'&&currentFogRisk()?.markers.length)available.add('fogpotential');}
  if(filter!=='all'&&!available.has(filter))filter='all';
  const stationFreezing=stationFreezingRows(t);$('#nw-station-freezing-note').hidden=stationFreezing.length===0;
+ const rateVisible=currentRadarWindow()&&showRadar&&radarRows().length>0&&activeRadarGeometry.hasSignal;$('#nw-rate-legend').hidden=!rateVisible;
  const status=$('#nw-map-status'),hasInputs=!!r||sf||stationFreezing.length>0||currentRadarWindow()&&((showRadar&&radarRows().length>0)||!!globalThis.WeatherObservation?.gridField('temp2'))||fogWindow()&&((globalThis.WeatherObservation?.fogStations?.().length||0)>0||!!currentFogRisk()?.markers.length);
  const noFresh=!hasInputs;
  const lastGenerated=longRiskWindow()?lastWatchGenerated:lastRiskGenerated;
@@ -1032,7 +1081,7 @@ function render(){
  const statusText=noFresh?'Keine aktuellen Warnkartendaten: Datenimport verzögert'+lastPacket+'. Keine Entwarnung.':
   r&&coverage.notice?coverage.notice:
   !r?'Aktuelles Modell-Warnpaket fehlt'+lastPacket+'. Verfügbare Beobachtungen werden separat angezeigt. Keine Entwarnung.':
-  available.size===0&&!stationFreezing.length?'Für diese Ansicht liegen keine erkannten Gefahrensignale vor. Das ist keine amtliche Entwarnung.':'';
+  available.size===0&&!stationFreezing.length?(rateVisible?'Hohe Radar-Niederschlagsrate ohne bestätigte Warnstufe. Keine Entwarnung.':'Für diese Ansicht liegen keine erkannten Gefahrensignale vor. Das ist keine amtliche Entwarnung.'):'';
  status.hidden=!statusText;status.textContent=statusText;
  const tiles=$('#nw-type-tiles');updateMarkup(tiles,[['all','Alle'],...Object.entries({...TYPES,...RADAR_ONLY}).filter(([k])=>available.has(k))].map(([k,v])=>`<button type="button" data-nw-kind="${k}" aria-pressed="${filter===k}">${k==='all'?'<span class="nw-all-icon">▦</span>':warningIcon(k)}<span>${esc(v)}</span></button>`).join(''));
  const signals=selectedModels(t),cells=storms(t),selected=cells.find(c=>c.id===selectedStorm),hits=point?cells.map(c=>({c,hit:stormHit(c,point,t)})).filter(x=>x.hit):[];
@@ -1045,8 +1094,10 @@ function render(){
    const requested=point.slice();globalThis.WeatherRadarNowcast.requestRollingHour(requested).then(changed=>{if(changed&&currentRadarWindow()&&point&&point[0]===requested[0]&&point[1]===requested[1])render()}).catch(()=>{});
   }
   const sample=currentRadarWindow()&&point&&showRadar?radarSampleAt(radarRows(),point):{rate:NaN,time:NaN},rate=sample.rate;
-  const decision=point&&currentRadarWindow()&&showRadar?radarDecisionAt(sample,radarPhaseCode(radarPhaseContext(),point,sample.time),point):{hazards:[],quality:null};
+  const pointPhase=radarPhaseContext(),decision=point&&currentRadarWindow()&&showRadar?radarDecisionAt(sample,radarPhaseCode(pointPhase,point,sample.time),point,pointPhase?.time):{hazards:[],quality:null,rateSignal:null};
   const radar=decision.hazards.filter(h=>filter==='all'||filter===h.kind);
+  const rateSignal=decision.rateSignal&&(filter==='all'||filter==='rain'&&decision.rateSignal.kind==='rain')?decision.rateSignal:null;
+  const rateText=rateSignal&&!decision.quality?'<p data-nw-neutral-rate><b>Hohe Radar-Niederschlagsrate · keine bestätigte Warnstufe</b><br>'+rateSignal.rate.toLocaleString('de-DE',{maximumFractionDigits:2})+' mm/h · '+esc(rateSignal.source||'Radar')+' · '+esc(fmt(rateSignal.time/1000))+'. Keine gesicherte Stundenmenge; mögliche örtliche Gefahr, keine Entwarnung.</p>':'';
   const quality=decision.quality&&(filter==='all'||filter==='rain')?decision.quality:null;
   const qualityText=quality?'<p data-nw-radar-quality><b>Radarauffälligkeit – Intensität unsicher</b><br>'+quality.rate.toLocaleString('de-DE',{maximumFractionDigits:2})+' mm/h Roh-Radarrate. Wiederholt isolierte Signale am selben Radarbildpunkt; '+quality.rawMm.toLocaleString('de-DE',{maximumFractionDigits:2})+' l/m² RY gegenüber '+quality.rwMm.toLocaleString('de-DE',{maximumFractionDigits:2})+' l/m² RW im selben abgeschlossenen Stundenfenster ('+esc(displayWarningWindow(quality.matchedStart/1000,quality.matchedEnd/1000))+'). Aus dieser Radarrate kein bestätigter Starkregenbeleg, keine Entwarnung.</p>':'';
   const stationIce=point&&stationFreezing.find(r=>r.lon===point[0]&&r.lat===point[1]);
@@ -1056,8 +1107,8 @@ function render(){
   const combinedIce=radar.some(h=>h.kind==='ice')?radarIceForecastIndex(signals,t):-1;
   const modelText=signals.map((x,i)=>`<article class="nw-warning-card" style="--warning-color:${OWN[(x.displayLevel??modelLevel(x.code))-1]}"><b class="nw-inline-kind">${warningIcon(x.kind,x.displayLevel??modelLevel(x.code))} ${x.daily?'Leichter Dauerfrost':x.durationrainOverview&&!x.minimumDurationProven?'Dauerregen-Signal':hazardTitle(x.kind,x.displayLevel??modelLevel(x.code))} · L${x.displayLevel??modelLevel(x.code)}</b><small>${stage==='risk'?'Prognostiziertes Risiko':stage==='upcoming'?'Bevorstehende Warnprognose':'Aktive Modellwarnprognose'}</small><small>${displayWarningWindow(x.start,x.end,(x.durationrainOverview&&x.horizonLimited||stage==='active'&&x.end>=(displayRisk(t)?.detailEnd??displayRisk(t)?.periods.at(-1)?.end))?'mindestens ':'')}</small>${x.overviewOnly?'<small>Zeitraum in der Kartenübersicht, vollständige Dauer noch nicht gesichert.</small>':''}<p>${esc(x.summary)}</p>${i===combinedIce?`<p><b>Aktuelle Radarbeobachtung · L2</b><br>${amount()} · ${freezingDetail}</p>`:''}<details class="nw-more"><summary>${stage==='risk'?'Potenzial':'Prognose'} · Details</summary><small>${x.durationrainOverview?'Modellpotenzial · Warnphasen separat':x.code>=31?'Regionalmodell':x.code>=11?'Mehrere Modellfamilien':'Ein Modell'}${HINT[x.kind]?'<br>'+HINT[x.kind]:''}</small>${x.variableSeverity&&!x.durationrainOverview?'<small>Höchste Stufe im angegebenen Zeitraum.</small>':''}${x.overviewOnly?'':renderDurationrainPhases(x)}${x.nextRisk?`<p class="nw-next-risk"><b>Danach möglich · keine Warnung</b><br>${displayWarningWindow(x.nextRisk.start,x.nextRisk.end)}<br>${esc(x.nextRisk.summary)}</p>`:''}</details></article>`).join('');
   const cellText=(selected?stormDetail(selected,t,hits.find(h=>h.c.id===selected.id)?.hit):'')+hits.filter(h=>h.c!==selected).map(h=>stormDetail(h.c,t,h.hit)).join('');
-  const radarText=radar.filter(h=>h.kind!=='ice'||combinedIce<0).map(h=>`<p><b>Aktueller Radar-Gefahrenhinweis · ${esc(h.kind==='ice'?hazardTitle('ice',h.level):({...TYPES,...RADAR_ONLY})[h.kind])} · L${h.level}</b><br>${amount()} · ${h.kind==='ice'?freezingDetail:'Momentane Radarrate (auf 1 h hochgerechnet), keine gemessene Stundenmenge.'}</p>`).join('');
-  const frostValue=currentRadarWindow()&&point&&(filter==='all'||filter==='frost')?globalThis.WeatherObservation?.gridValue('temp2',point):NaN;const frostText=frostValue<0?'<p><b>Aktueller Luftfrost · L'+frostLevel(frostValue)+' · DWD SYNOP</b><br>'+stormNumber(frostValue,'°C')+' · räumliche Beobachtungsanalyse, keine Prognose.</p>':'';const fog=fogWindow()&&point?globalThis.WeatherObservation?.fogAt?.(point,NaN):null, fogText=fog&&(stage==='active'&&fog.state==='observed'&&(filter==='all'||filter==='fog')||stage==='risk'&&fog.state==='risk'&&(filter==='all'||filter==='fogpotential'))?'<p><b>'+(fog.state==='observed'?'Nebel beobachtet':'Nebel möglich · nicht bestätigt')+'</b><br>'+(Number.isFinite(fog.visibility)?'Sicht an Messstation: '+stormNumber(fog.visibility,'m'):'Keine gesicherte Sichtweite')+'</p><details class="nw-more"><summary>Quelle</summary><small>'+esc(fog.source)+'</small></details>':'';const detailPending=point&&r?.overview&&inGermany(point)&&cellsForPoint(r.grid,point)>=0&&(!localDetail||localDetailKey!==detailKey(r,cellsForPoint(r.grid,point)));detail.innerHTML=heading+stationIceText+frostText+fogText+modelText+cellText+radarText+qualityText+(currentRadarWindow()&&point&&showRadar?radarHourText(point,t):'')+(detailPending?'<p>'+(localDetailError?'Örtliche Warnungsdetails derzeit nicht verfügbar. Keine Entwarnung.':'Örtliche Warnungsdetails werden geladen …')+'</p>':!modelText&&!cellText&&!radarText&&!qualityText&&!frostText&&!fogText&&!stationIceText?'<p>Keine Gefahr angezeigt. Keine Entwarnung.</p>':'');
+  const radarText=radar.filter(h=>h.kind!=='ice'||combinedIce<0).map(h=>`<p><b>Aktueller Radar-Gefahrenhinweis · ${esc(h.kind==='ice'?hazardTitle('ice',h.level):({...TYPES,...RADAR_ONLY})[h.kind])} · L${h.level}</b><br>${h.basis?('Mindestens '+h.basis.amountMm.toLocaleString('de-DE',{maximumFractionDigits:2})+' l/m² innerhalb von 5 Min. ('+esc(displayWarningWindow(h.basis.start/1000,h.basis.end/1000))+'). Damit ist die 1-h-Warnschwelle bereits erreicht; keine hochgerechnete Menge. '+esc(h.basis.support)+'.'):amount()+' · '+(h.kind==='ice'?freezingDetail:'Momentane Radarrate (auf 1 h hochgerechnet), keine gemessene Stundenmenge.')}</p>`).join('');
+  const frostValue=currentRadarWindow()&&point&&(filter==='all'||filter==='frost')?globalThis.WeatherObservation?.gridValue('temp2',point):NaN;const frostText=frostValue<0?'<p><b>Aktueller Luftfrost · L'+frostLevel(frostValue)+' · DWD SYNOP</b><br>'+stormNumber(frostValue,'°C')+' · räumliche Beobachtungsanalyse, keine Prognose.</p>':'';const fog=fogWindow()&&point?globalThis.WeatherObservation?.fogAt?.(point,NaN):null, fogText=fog&&(stage==='active'&&fog.state==='observed'&&(filter==='all'||filter==='fog')||stage==='risk'&&fog.state==='risk'&&(filter==='all'||filter==='fogpotential'))?'<p><b>'+(fog.state==='observed'?'Nebel beobachtet':'Nebel möglich · nicht bestätigt')+'</b><br>'+(Number.isFinite(fog.visibility)?'Sicht an Messstation: '+stormNumber(fog.visibility,'m'):'Keine gesicherte Sichtweite')+'</p><details class="nw-more"><summary>Quelle</summary><small>'+esc(fog.source)+'</small></details>':'';const detailPending=point&&r?.overview&&inGermany(point)&&cellsForPoint(r.grid,point)>=0&&(!localDetail||localDetailKey!==detailKey(r,cellsForPoint(r.grid,point)));detail.innerHTML=heading+stationIceText+frostText+fogText+modelText+cellText+radarText+rateText+qualityText+(currentRadarWindow()&&point&&showRadar?radarHourText(point,t,decision.rawQuality):'')+(detailPending?'<p>'+(localDetailError?'Örtliche Warnungsdetails derzeit nicht verfügbar. Keine Entwarnung.':'Örtliche Warnungsdetails werden geladen …')+'</p>':!modelText&&!cellText&&!radarText&&!rateText&&!qualityText&&!frostText&&!fogText&&!stationIceText?'<p>Keine Gefahr angezeigt. Keine Entwarnung.</p>':'');
   if(wasRadarOpen){const pane=detail.querySelector('[data-nw-radar-hour]');if(pane)pane.open=true;}
  }else{popup.hidden=true;detail.innerHTML=''}
  try{draw(t,stationFreezing)}catch(e){clearMapMarkup();console.warn('Warnkarte: lokale Grundkarte bleibt sichtbar',e);$('#nw-sources').textContent+=' · Kartenebene konnte nicht dargestellt werden.'}
