@@ -666,13 +666,13 @@ def valid_ifs_short_manifest(m,branch,now,max_age):
                     m.get('sourceProduct')==branch and m.get('sourceResolutionDegrees')==.25))
     except (KeyError,ValueError,TypeError,OverflowError):return False
 
-def load_model(name,branch,max_age,now,ends,require_complete=False,_coherence_retry=False):
+def load_model(name,branch,max_age,now,ends,require_complete=False,_coherence_retry=False,_native_bytes=None):
     root=ROOT+branch+'/'
     bundle_enabled=os.environ.get('WETTERNAH_WARNING_BUNDLE')=='1'
     native_bytes=None;bundle=None
     try:
         if bundle_enabled:
-            native_bytes=read_bulk_bytes(native_manifest_url(root,now,_coherence_retry));m=decode_packet(native_bytes)
+            native_bytes=_native_bytes if _native_bytes is not None and not _coherence_retry else read_bulk_bytes(native_manifest_url(root,now,_coherence_retry));m=decode_packet(native_bytes)
         else:m=read(root+'index.json')
     except Exception:
         model_handoff_log(name,'manifest_unreadable')
@@ -1512,6 +1512,15 @@ def write_split_snapshot(data,path,mode,tile_size=64):
         maximum=max(maximum,write_warning_payload(detail/f'{mode}-{x//tile_size}-{y//tile_size}.json.gz',tile,DETAIL_PACKET_LIMIT,mode))
     print('Mobile warning transport',mode,'overview bytes',size,'largest detail bytes',maximum,'tiles',len(tiles),flush=True)
 
+def probe_ifs_manifest(branch,now):
+    url=native_manifest_url(ROOT+branch+'/',now)
+    if os.environ.get('WETTERNAH_WARNING_BUNDLE')=='1':
+        # Apply the same bounded transient-error policy as normal manifest reads.
+        # Keep exact bytes for bundle SHA256 binding, rather than re-reading a mutable ref.
+        raw=read_bulk_bytes(url)
+        return decode_packet(raw),{'_native_bytes':raw}
+    return read(url),{}
+
 def load_warning_model(spec,now,ends):
     name,branch,max_age=spec
     if spec!=('IFS','ifs-de',24):
@@ -1521,35 +1530,37 @@ def load_warning_model(spec,now,ends):
     except Exception as error:failure=error
     fallback='ifs-fallback-de'
     try:
-        meta=read(native_manifest_url(ROOT+fallback+'/',now));fallback_run=timestamp(meta['run'])
+        meta,manifest=probe_ifs_manifest(fallback,now);fallback_run=timestamp(meta['run'])
         if (meta['schema']==2 and meta['model']==name and meta.get('sourceProduct')==fallback and meta.get('sourceResolutionDegrees')==.25 and abs(meta['grid']['step']-.25)<1e-8
                 and 0<=now-fallback_run<=max_age*3600 and meta['hours']==list(range(0,145,3))+list(range(150,361,6))
                 and (primary is None or fallback_run>primary['run'])):
             model_handoff_log(name,'fallback_attempt',branch=fallback,primaryFailure=type(failure).__name__ if failure else 'newer_available')
-            alternate=load_model(name,fallback,max_age,now,ends,require_complete=True)
+            alternate=load_model(name,fallback,max_age,now,ends,require_complete=True,**manifest)
             if primary is None or alternate['run']>primary['run']:primary=alternate
     except Exception as error:model_handoff_log(name,'fallback_unavailable',branch=fallback,error=type(error).__name__)
     # Probe short metadata before downloading another full packet. Newer short
     # sources live separately; never subtract accumulation fields across runs.
     candidates=[];short_native=None;short_meta=None;short_failure=None
     try:
-        m=read(native_manifest_url(ROOT+'ifs-short-de/',now))
+        m,manifest=probe_ifs_manifest('ifs-short-de',now)
         if valid_ifs_short_manifest(m,'ifs-short-de',now,max_age) and (primary is None or timestamp(m['run'])>primary.get('run',now)):
-            short_meta=m;short_native=load_model(name,'ifs-short-de',max_age,now,ends,require_complete=True)
+            short_meta=m;short_native=load_model(name,'ifs-short-de',max_age,now,ends,require_complete=True,**manifest)
     except Exception as error:short_failure=error
-    # Preserve the pre-existing native short fallback when no main is usable.
-    if primary is None and short_native is None and short_meta is None:
+    # The legacy unbundled path has no bounded probe retry. Preserve its
+    # existing native-short fallback; the bundle path already exhausted its
+    # transient retry or rejected invalid metadata and waits for the next cycle.
+    if primary is None and short_native is None and short_meta is None and os.environ.get('WETTERNAH_WARNING_BUNDLE')!='1':
         try:short_native=load_model(name,'ifs-short-de',max_age,now,ends,require_complete=True)
         except Exception as error:short_failure=error
     if short_native is not None:candidates.append(short_native)
     short_branch='ifs-short-fallback-de'
     try:
-        m=read(native_manifest_url(ROOT+short_branch+'/',now));run=timestamp(m['run'])
+        m,manifest=probe_ifs_manifest(short_branch,now);run=timestamp(m['run'])
         native_horizon=max(short_meta['hours']) if short_meta is not None else None
         if (valid_ifs_short_manifest(m,short_branch,now,max_age) and (primary is None or run>primary.get('run',now))
                 and (short_native is None or run>short_native.get('run',now) or (run==short_native.get('run') and native_horizon is not None and m['hours'][-1]>native_horizon))):
             model_handoff_log(name,'fallback_attempt',branch=short_branch,primaryFailure=type(short_failure).__name__ if short_failure else 'newer_or_extended_available')
-            candidates.append(load_model(name,short_branch,max_age,now,ends,require_complete=True))
+            candidates.append(load_model(name,short_branch,max_age,now,ends,require_complete=True,**manifest))
     except Exception as error:model_handoff_log(name,'fallback_unavailable',branch=short_branch,error=type(error).__name__)
     if primary is not None:candidates.insert(0,primary)
     if not candidates:raise short_failure or failure or ValueError('No valid IFS source')
