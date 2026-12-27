@@ -74,3 +74,26 @@ for(const path of (process.argv.length>2?process.argv.slice(2):['assets/app.js']
  assert.equal(test('liveMinute=-10; observedMapRadarPixel({grid:g,time:now},[1.3,52.63])'),'primary','no latest measurement in history');
  console.log('PASS: European radar supplement supports only co-timed live coverage outside the retained core.');
 }
+
+// The worker is an isolated execution scope. Testing only the main-window
+// renderer missed an actual ReferenceError for ordinary liquid model cells.
+// Serialize the *actual* production list, execute it without global helpers,
+// and compare its output byte for byte with the main-thread classifier.
+{
+ const source=fs.readFileSync('assets/app.js','utf8');
+ const list=source.match(/const src=\[([^\]]+)\]\.map\(f=>f\.toString\(\)\)/)[1].split(',');
+ const fn=name=>{const start=source.indexOf('function '+name+'('),line=source.indexOf('\n',start);assert.ok(start>=0,name);return source.slice(start,source.slice(start,line).endsWith('}')?line:source.indexOf('\n}',start)+2)};
+ const realm=names=>{const w=vm.createContext({console,Date,Math,Number,Map,Set,Uint8Array,Int8Array,Int16Array,Uint32Array,Float32Array,atob});for(const name of names)vm.runInContext(fn(name),w);return w};
+ const grid={west:8,south:50,step:1,nx:2,ny:2,scale:.1,missing:-32768};
+ const no=-32768,frame={grid,forecast:true,time:Date.now()+300000,rateFactor:12,amount:Buffer.from(new Int16Array([10,20,30,40]).buffer).toString('base64'),models:[{d:{nativeMap:true,grid,scales:{temp2:.1,ww:1}},fieldValues:{ww:new Int16Array([61,71,66,no]),temp2:new Int16Array([40,-20,-10,no])}}]};
+ const colors=vm.runInNewContext('('+source.match(/const ownRadarColors=(\{[\s\S]*?\n\});/)[1]+')');
+ const main=realm([...new Set(['diagnoseLiquidPhase',...list])]),worker=realm(list);
+ for(const mode of ['radar','types','snowfall']){
+  const expected=Buffer.from(main.radarWorkerPaint(frame,mode,colors,300000));
+  const result=Buffer.from(worker.radarWorkerPaint(frame,mode,colors,300000));
+  assert.deepEqual(result,expected,mode+' worker and main raster differ');
+  const pixels=new Uint32Array(result.buffer.slice(result.byteOffset,result.byteOffset+result.byteLength));
+  assert.equal(pixels.filter(Boolean).length,mode==='snowfall'?1:4);
+ }
+ console.log('PASS actual isolated radar worker source includes liquid-phase dependency; radar/phase/snowfall match main thread');
+}
