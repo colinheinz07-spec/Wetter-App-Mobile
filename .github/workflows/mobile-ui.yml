@@ -60,6 +60,7 @@ on:
       - 'scripts/test-warning-push-runtime.mjs'
       - 'scripts/test-warning-push-isolated-runtime.mjs'
       - 'scripts/test-observations.cjs'
+      - 'scripts/test-station-residual-provenance.cjs'
       - 'scripts/test-observation-cache-order.cjs'
       - 'scripts/test-live-gust-map.cjs'
       - 'scripts/test-station-freezing-observations.cjs'
@@ -211,6 +212,7 @@ jobs:
       - run: node scripts/test-single-location-render.cjs
         if: success() || failure()
       - run: node scripts/test-observations.cjs
+      - run: node scripts/test-station-residual-provenance.cjs
         if: success() || failure()
       - run: node scripts/test-observation-cache-order.cjs
       - run: node scripts/test-live-gust-map.cjs
