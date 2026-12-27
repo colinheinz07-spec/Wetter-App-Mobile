@@ -85,8 +85,26 @@ def read_scan(raw, site, now=None, size=None):
         rgba[:,:,:3] = COLORS[np.digitize(values,[-30,-20,-10,-2,2,10,20,30])]
         rgba[:,:,3] = np.where(keep,235,0)
         png = io.BytesIO(); Image.fromarray(rgba).save(png,format='PNG',optimize=True)
+        # Publish quality/geometry metadata without creating a surface-wind
+        # observation or applying an unvalidated velocity unfolding method.
+        def finite_attr(attrs, key, low=None):
+            try:
+                value=float(attrs[key])
+                return value if np.isfinite(value) and (low is None or value>=low) else None
+            except (KeyError,TypeError,ValueError):
+                return None
+        nyquist=finite_attr(d['how'].attrs,'NI',0.001)
+        nvalid=int(np.count_nonzero(valid));total=int(raw_values.size)
+        metadata={'quantity':'VRADH','unit':'m/s','positiveDirection':'away_from_radar',
+                  'nyquistMS':nyquist,'stationElevationMslM':finite_attr(w,'height'),
+                  'rays':rays,'gatesPerRay':bins,'rangeStartM':rstart,
+                  'validGates':nvalid,'totalGates':total,
+                  'missingGates':int(np.count_nonzero(raw_values==q['nodata'])),
+                  'undetectGates':int(np.count_nonzero(raw_values==q['undetect'])),
+                  'outsideNyquistGates':int(np.count_nonzero(valid&(np.abs(velocity)>nyquist))) if nyquist is not None else None,
+                  'velocityUnfolding':'not_performed_by_wetternah', 'surfaceWind':False}
         time_str = time.isoformat().replace('+00:00','Z')
-        return dict(schema=1,site=site,time=time_str,lon=lon,lat=lat,elevation=elevation,rangeGateM=rscale,raySpacingDeg=float(np.median(widths)),rasterSize=size,bounds=[west,south,east,north],png=base64.b64encode(png.getvalue()).decode(),source='DWD VRADH · '+site.upper())
+        return dict(schema=1,site=site,time=time_str,lon=lon,lat=lat,elevation=elevation,rangeGateM=rscale,raySpacingDeg=float(np.median(widths)),rasterSize=size,bounds=[west,south,east,north],png=base64.b64encode(png.getvalue()).decode(),source='DWD VRADH · '+site.upper(),scan=metadata)
 
 
 def fetch_site(site):
@@ -115,7 +133,7 @@ def main(out):
                 packet=job.result()
                 file=packet['site']+'-'+packet['time'].replace(':','').replace('-','')+'.json'
                 (out/file).write_text(json.dumps(packet,separators=(',',':')))
-                sites.append({k:packet[k] for k in ('site','time','lon','lat','elevation','bounds','source')}|{'file':file})
+                sites.append({k:packet[k] for k in ('site','time','lon','lat','elevation','bounds','source','scan')}|{'file':file})
             except Exception as exc:
                 print(jobs[job],exc,file=sys.stderr)
     if not sites:

@@ -56,4 +56,31 @@ class TestOfficialTransport(unittest.TestCase):
             return b'ok'
         self.assertEqual(m.get_official(fetch,delays.append),b'ok');self.assertEqual(delays,[8])
         calls.clear();self.assertEqual(m.get_official(lambda url:(calls.append(url),b'ok')[1],delays.append),b'ok');self.assertEqual(calls,[m.WFS])
+
+
+# Original DWD operational sequences, not synthetic storm classifications.
+class OriginalSourceTest(unittest.TestCase):
+    def test_exact_source_lineage_diagnostics(self):
+        import xml.etree.ElementTree as ET
+        path = Path(__file__).with_name('fixtures')/'konrad-20261227'
+        files = sorted(path.glob('KONRAD3D_*.xml'))
+        self.assertEqual(len(files), 7)
+        track = []
+        for f in files:
+            raw = f.read_bytes()
+            t = m.epoch(ET.fromstring(raw).findtext('head/metadata/reference_time'))
+            c = m.parse_storms(raw,t+300)['cells'][0]
+            d = c['diagnostics']
+            self.assertIsNotNone(d['vilKgM2'])
+            self.assertIsNotNone(d['vilDensityGM3'])
+            self.assertIsNone(d['rotationSpeedMS']) # original sentinel, never 0
+            if c['id']=='2026122702100000000000':track.append((t,c))
+        self.assertEqual(len(track),6)
+        for i,(t,c) in enumerate(track):
+            d=c['diagnostics'];self.assertEqual(d['detections'],i+1)
+            if i:self.assertIn({'id':c['id'],'observed':track[i-1][0],'probabilityPercent':100.0},d['predecessors'])
+        self.assertEqual(track[1][1]['diagnostics']['lightningHistory5Min'],[None,None,1.0])
+        self.assertEqual(track[1][1]['lightning'],0)
+        self.assertEqual(track[1][1]['rainMinutes'],60)
+
 if __name__=='__main__': unittest.main()
