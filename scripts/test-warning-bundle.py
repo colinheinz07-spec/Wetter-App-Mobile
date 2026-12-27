@@ -327,3 +327,40 @@ with patch.dict(os.environ,{'WETTERNAH_WARNING_BUNDLE':'1'}),patch.multiple(inge
  except urllib.error.HTTPError:pass
 assert len(persistent)==6 and len(set(persistent))==3
 print('PASS: persistent backend failure remains missing; each fallback probe has at most one retry')
+
+# Alternate small metadata transport, independent of the raw CDN.
+import importlib.util,os,base64,json,hashlib,io,urllib.error,urllib.request
+from unittest.mock import patch
+from pathlib import Path
+spec=importlib.util.spec_from_file_location('ingest',Path(__file__).with_name('ingest-mobile-warnings.py'));m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+root=m.ROOT+'ifs-short-de/';raw=root+'index.json?warning-cycle=1';api=m.alternate_metadata_url(raw)[0]
+assert api.endswith('/contents/index.json?ref=generated-native-ifs-short-de')
+a=json.dumps({'schema':2,'model':'IFS','run':'2026-12-26T18:00:00+00:00','generated':'2026-12-27T03:04:03+00:00','hours':[0,3,6]}).encode();doc={'path':'index.json','encoding':'base64','type':'file','size':len(a),'sha':hashlib.sha1(f'blob {len(a)}\0'.encode()+a).hexdigest(),'content':base64.b64encode(a).decode()};calls=[];wait=[]
+class R(io.BytesIO):
+ def __init__(self,d,remaining='50'):super().__init__(json.dumps(d).encode());self.headers={'X-RateLimit-Remaining':remaining}
+def api_read(req,timeout):calls.append(req.full_url);assert timeout==12;return R(doc)
+def err(code=503,reason='Backend.max_conn reached',after='2'):return urllib.error.HTTPError(raw,code,reason,{'Retry-After':after},None)
+def fail(*a):raise err()
+with patch.dict(os.environ,{'WETTERNAH_WARNING_METADATA_API':'1'}),patch.object(m,'read_bytes',fail),patch.object(m.time,'sleep',wait.append),patch.object(urllib.request,'urlopen',api_read):
+ assert m.read_bulk_bytes(raw)==a and calls==[api] and wait==[12]
+ for u,e in ((raw,err(429,'rate limited')),(raw,err(403,'denied')),(raw,err(503,after='60')),(root+'warning-bundle/000.zip',err()),('https://unrelated.invalid/index.json',err())):
+  old=len(calls)
+  with patch.object(m,'read_bytes',side_effect=e):
+   try:m.read_bulk_bytes(u);raise AssertionError('unapproved fallback')
+   except urllib.error.HTTPError:pass
+  assert len(calls)==old
+ with patch.object(m,'read_bytes',side_effect=[err(429,'limited'),err()]):
+  old=len(calls)
+  try:m.read_bulk_bytes(raw);raise AssertionError('rate limit circumvented')
+  except urllib.error.HTTPError:pass
+  assert len(calls)==old
+ with patch.object(urllib.request,'urlopen',return_value=R({**doc,'sha':'0'*40})):
+  try:m.read_bulk_bytes(raw);raise AssertionError('bad API digest accepted')
+  except ValueError:pass
+ with patch.object(urllib.request,'urlopen',return_value=R(doc,'2')):
+  assert m.read_bulk_bytes(raw)==a
+ old=len(calls)
+ try:m.read_bulk_bytes(raw);raise AssertionError('exhausted API budget accepted')
+ except ValueError:pass
+ assert len(calls)==old
+print('PASS exact bounded official metadata fallback, 429/403/long Retry-After preserved, non-metadata rejected, malformed blob rejected, rate budget stops.')
