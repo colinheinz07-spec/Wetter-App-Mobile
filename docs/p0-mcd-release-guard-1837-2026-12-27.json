@@ -1,0 +1,355 @@
+{
+  "observedAt": "2026-12-27T18:37:07Z",
+  "origin": "https://wetter-warning-preview.colinheinz07-f9f.workers.dev",
+  "evaluation": "blocked: each of two passes had 12 exact asset hash matches and 16 curl error 28 timeouts, including config; zero actual mismatches among successfully served bytes; no push/config assumption",
+  "priorWorker": "11e6439c-4eb4-4d52-b391-6d037457e72d",
+  "priorBackend": "c5b617bd3e56c07bcf3eb6d1f618bcb909600c40",
+  "targetTree": "cfc27dbb17edda95ae7fb70e2e04526b86aa7aa3",
+  "guardSelftest": "PASS local exact reviewed tree and public diff only assets/national-warnings.js; no network/no deployment",
+  "producerEvidence": {
+    "mainCI": "52153093667 all8 success",
+    "pushStormRun": "52153093642 completed success; actual source ref 18:25Z (raw path Git blob 5ad3f62edc5d2a5ec3510339ec0fb77768cdb5fc)",
+    "naturalRun": "52153414285 storm child 161269404445 success; second ref 18:30Z branch Git blob 70bf9abea6716f048c406479069bba2455d7e220; raw follow-up 18:37Z still prior 18:25, no fresh raw progression proof"
+  },
+  "prior": "a9f8c7e77eb41b666ff76cd4ec0df751fc937b64",
+  "target": "e295923a9916f0825fdcf6cbe0ccf09828d64525",
+  "expected": {
+    "/": "d491956f5b11efcff61150642b08d835d3fb21fb08ef2fd15c2244587d4d121a",
+    "/assets/app.js": "4f23b61f45cf651c4d6f8da5d931463d2ca4772b7e0d50e652980e47f5550597",
+    "/assets/mobile-design.css": "fbf20d9c83944792a6ff1f179659261a328189256d84956f33a261a9e67fe455",
+    "/assets/national-warnings.js": "430c8c044264de9f2dac8a77c98dc51a97f9b69d6b346cdca9144cca1b0efbe0",
+    "/assets/observations.js": "a2c1624e2aef40d9fa0bc4a720445a3c7678bef3d328ab995c149903204bfe82",
+    "/assets/satellite-timeline.js": "4046d3a28685a6772fd9783f33461453cef6acca2dfabe0840a37fa8e705499f",
+    "/assets/weather-icons.js": "339084f549ffa4a706b682e9671440a376b4a8ab10c9c2de5dff0abc5dbf3fca",
+    "/assets/nowcast-worker.js": "989e6de669b7ee8ac49f1f428dcb24008580c6aca9a38a332d9316de7df5ef22",
+    "/manifest.webmanifest": "73a8ef0c6e413a76bf54d1d04460b0062ccdb199538b3946ed635e516a04476f",
+    "/warning-sw.js": "a992c57980c5562b133e07ecb7fd0e9f455680368c71d86409ec2763b43218c3",
+    "/assets/app-icon.svg": "1b35ccec1eba15052e486d1aec4de3afc6564c3661a9e31dc807bec3274b5e5a",
+    "/assets/base.css": "dce0f0ab652e7906b3e5e403eebc2cddc17aeae56fae09f2c6f9095861a1ea11",
+    "/assets/basemap.js": "067b2c135c8e66e71c0e1ea1c34ad2957fea23b99e369a3d210b1410b974895c",
+    "/assets/geography.js": "34dc2b021c71f9652bf4c3b4666e7281a643a04d56ea77a1327413fb0aefb16c",
+    "/assets/hazards.js": "f7b1d159863bf96634f164b554d0025df1000550249665f8df8d818f2fd60113",
+    "/assets/icon-d2-eps.js": "30ef6f15d8bcae7d5304d3556baf240113be43bcd57f513804392c1e0cec7a79",
+    "/assets/national-map.svg": "945b08327ca61048aa8077f02f203c75bbf98e6b1dc6a0ec350c0165a7186ed9",
+    "/assets/national-warnings.css": "635f3105bd9ae33f67de4afa10d196bde41649e9a754da5884005f2010924b68",
+    "/assets/warning-push.js": "1710eb02ae0dff92dd208440154e969daa25c75886a7952947da45b6758523c0",
+    "/assets/warning-terrain.js": "c4cbad1b93b0e831e1b25f5e0c39a7d2fd30e77ed384086d3bf003803bfb32d9",
+    "/assets/app.js?v=4f23b61f45cf651c": "4f23b61f45cf651c4d6f8da5d931463d2ca4772b7e0d50e652980e47f5550597",
+    "/assets/mobile-design.css?v=fbf20d9c83944792": "fbf20d9c83944792a6ff1f179659261a328189256d84956f33a261a9e67fe455",
+    "/assets/national-warnings.js?v=430c8c044264de9f": "430c8c044264de9f2dac8a77c98dc51a97f9b69d6b346cdca9144cca1b0efbe0",
+    "/assets/observations.js?v=a2c1624e2aef40d9": "a2c1624e2aef40d9fa0bc4a720445a3c7678bef3d328ab995c149903204bfe82",
+    "/assets/satellite-timeline.js?v=4046d3a28685a677": "4046d3a28685a6772fd9783f33461453cef6acca2dfabe0840a37fa8e705499f",
+    "/assets/weather-icons.js?v=339084f549ffa4a7": "339084f549ffa4a706b682e9671440a376b4a8ab10c9c2de5dff0abc5dbf3fca",
+    "/assets/nowcast-worker.js?v=989e6de669b7ee8a": "989e6de669b7ee8ac49f1f428dcb24008580c6aca9a38a332d9316de7df5ef22"
+  },
+  "passes": [
+    [
+      {
+        "path": "/",
+        "ok": false,
+        "error": "28"
+      },
+      {
+        "path": "/assets/app.js",
+        "ok": false,
+        "error": "28"
+      },
+      {
+        "path": "/assets/mobile-design.css",
+        "ok": false,
+        "error": "28"
+      },
+      {
+        "path": "/assets/national-warnings.js",
+        "ok": false,
+        "error": "28"
+      },
+      {
+        "path": "/assets/observations.js",
+        "sha256": "a2c1624e2aef40d9fa0bc4a720445a3c7678bef3d328ab995c149903204bfe82",
+        "ok": true,
+        "bytes": 60812
+      },
+      {
+        "path": "/assets/satellite-timeline.js",
+        "sha256": "4046d3a28685a6772fd9783f33461453cef6acca2dfabe0840a37fa8e705499f",
+        "ok": true,
+        "bytes": 9994
+      },
+      {
+        "path": "/assets/weather-icons.js",
+        "sha256": "339084f549ffa4a706b682e9671440a376b4a8ab10c9c2de5dff0abc5dbf3fca",
+        "ok": true,
+        "bytes": 21446
+      },
+      {
+        "path": "/assets/nowcast-worker.js",
+        "sha256": "989e6de669b7ee8ac49f1f428dcb24008580c6aca9a38a332d9316de7df5ef22",
+        "ok": true,
+        "bytes": 14268
+      },
+      {
+        "path": "/manifest.webmanifest",
+        "ok": false,
+        "error": "28"
+      },
+      {
+        "path": "/warning-sw.js",
+        "ok": false,
+        "error": "28"
+      },
+      {
+        "path": "/assets/app-icon.svg",
+        "ok": false,
+        "error": "28"
+      },
+      {
+        "path": "/assets/base.css",
+        "ok": false,
+        "error": "28"
+      },
+      {
+        "path": "/assets/basemap.js",
+        "sha256": "067b2c135c8e66e71c0e1ea1c34ad2957fea23b99e369a3d210b1410b974895c",
+        "ok": true,
+        "bytes": 757281
+      },
+      {
+        "path": "/assets/geography.js",
+        "sha256": "34dc2b021c71f9652bf4c3b4666e7281a643a04d56ea77a1327413fb0aefb16c",
+        "ok": true,
+        "bytes": 783720
+      },
+      {
+        "path": "/assets/hazards.js",
+        "sha256": "f7b1d159863bf96634f164b554d0025df1000550249665f8df8d818f2fd60113",
+        "ok": true,
+        "bytes": 13585
+      },
+      {
+        "path": "/assets/icon-d2-eps.js",
+        "sha256": "30ef6f15d8bcae7d5304d3556baf240113be43bcd57f513804392c1e0cec7a79",
+        "ok": true,
+        "bytes": 5732
+      },
+      {
+        "path": "/assets/national-map.svg",
+        "ok": false,
+        "error": "28"
+      },
+      {
+        "path": "/assets/national-warnings.css",
+        "ok": false,
+        "error": "28"
+      },
+      {
+        "path": "/assets/warning-push.js",
+        "ok": false,
+        "error": "28"
+      },
+      {
+        "path": "/assets/warning-terrain.js",
+        "ok": false,
+        "error": "28"
+      },
+      {
+        "path": "/assets/app.js?v=4f23b61f45cf651c",
+        "sha256": "4f23b61f45cf651c4d6f8da5d931463d2ca4772b7e0d50e652980e47f5550597",
+        "ok": true,
+        "bytes": 726563
+      },
+      {
+        "path": "/assets/mobile-design.css?v=fbf20d9c83944792",
+        "sha256": "fbf20d9c83944792a6ff1f179659261a328189256d84956f33a261a9e67fe455",
+        "ok": true,
+        "bytes": 24943
+      },
+      {
+        "path": "/assets/national-warnings.js?v=430c8c044264de9f",
+        "sha256": "430c8c044264de9f2dac8a77c98dc51a97f9b69d6b346cdca9144cca1b0efbe0",
+        "ok": true,
+        "bytes": 137543
+      },
+      {
+        "path": "/assets/observations.js?v=a2c1624e2aef40d9",
+        "sha256": "a2c1624e2aef40d9fa0bc4a720445a3c7678bef3d328ab995c149903204bfe82",
+        "ok": true,
+        "bytes": 60812
+      },
+      {
+        "path": "/assets/satellite-timeline.js?v=4046d3a28685a677",
+        "ok": false,
+        "error": "28"
+      },
+      {
+        "path": "/assets/weather-icons.js?v=339084f549ffa4a7",
+        "ok": false,
+        "error": "28"
+      },
+      {
+        "path": "/assets/nowcast-worker.js?v=989e6de669b7ee8a",
+        "ok": false,
+        "error": "28"
+      },
+      {
+        "path": "/api/weather-push/config",
+        "ok": false,
+        "error": "28"
+      }
+    ],
+    [
+      {
+        "path": "/",
+        "ok": false,
+        "error": "28"
+      },
+      {
+        "path": "/assets/app.js",
+        "ok": false,
+        "error": "28"
+      },
+      {
+        "path": "/assets/mobile-design.css",
+        "ok": false,
+        "error": "28"
+      },
+      {
+        "path": "/assets/national-warnings.js",
+        "ok": false,
+        "error": "28"
+      },
+      {
+        "path": "/assets/observations.js",
+        "sha256": "a2c1624e2aef40d9fa0bc4a720445a3c7678bef3d328ab995c149903204bfe82",
+        "ok": true,
+        "bytes": 60812
+      },
+      {
+        "path": "/assets/satellite-timeline.js",
+        "sha256": "4046d3a28685a6772fd9783f33461453cef6acca2dfabe0840a37fa8e705499f",
+        "ok": true,
+        "bytes": 9994
+      },
+      {
+        "path": "/assets/weather-icons.js",
+        "sha256": "339084f549ffa4a706b682e9671440a376b4a8ab10c9c2de5dff0abc5dbf3fca",
+        "ok": true,
+        "bytes": 21446
+      },
+      {
+        "path": "/assets/nowcast-worker.js",
+        "sha256": "989e6de669b7ee8ac49f1f428dcb24008580c6aca9a38a332d9316de7df5ef22",
+        "ok": true,
+        "bytes": 14268
+      },
+      {
+        "path": "/manifest.webmanifest",
+        "ok": false,
+        "error": "28"
+      },
+      {
+        "path": "/warning-sw.js",
+        "ok": false,
+        "error": "28"
+      },
+      {
+        "path": "/assets/app-icon.svg",
+        "ok": false,
+        "error": "28"
+      },
+      {
+        "path": "/assets/base.css",
+        "ok": false,
+        "error": "28"
+      },
+      {
+        "path": "/assets/basemap.js",
+        "sha256": "067b2c135c8e66e71c0e1ea1c34ad2957fea23b99e369a3d210b1410b974895c",
+        "ok": true,
+        "bytes": 757281
+      },
+      {
+        "path": "/assets/geography.js",
+        "sha256": "34dc2b021c71f9652bf4c3b4666e7281a643a04d56ea77a1327413fb0aefb16c",
+        "ok": true,
+        "bytes": 783720
+      },
+      {
+        "path": "/assets/hazards.js",
+        "sha256": "f7b1d159863bf96634f164b554d0025df1000550249665f8df8d818f2fd60113",
+        "ok": true,
+        "bytes": 13585
+      },
+      {
+        "path": "/assets/icon-d2-eps.js",
+        "sha256": "30ef6f15d8bcae7d5304d3556baf240113be43bcd57f513804392c1e0cec7a79",
+        "ok": true,
+        "bytes": 5732
+      },
+      {
+        "path": "/assets/national-map.svg",
+        "ok": false,
+        "error": "28"
+      },
+      {
+        "path": "/assets/national-warnings.css",
+        "ok": false,
+        "error": "28"
+      },
+      {
+        "path": "/assets/warning-push.js",
+        "ok": false,
+        "error": "28"
+      },
+      {
+        "path": "/assets/warning-terrain.js",
+        "ok": false,
+        "error": "28"
+      },
+      {
+        "path": "/assets/app.js?v=4f23b61f45cf651c",
+        "sha256": "4f23b61f45cf651c4d6f8da5d931463d2ca4772b7e0d50e652980e47f5550597",
+        "ok": true,
+        "bytes": 726563
+      },
+      {
+        "path": "/assets/mobile-design.css?v=fbf20d9c83944792",
+        "sha256": "fbf20d9c83944792a6ff1f179659261a328189256d84956f33a261a9e67fe455",
+        "ok": true,
+        "bytes": 24943
+      },
+      {
+        "path": "/assets/national-warnings.js?v=430c8c044264de9f",
+        "sha256": "430c8c044264de9f2dac8a77c98dc51a97f9b69d6b346cdca9144cca1b0efbe0",
+        "ok": true,
+        "bytes": 137543
+      },
+      {
+        "path": "/assets/observations.js?v=a2c1624e2aef40d9",
+        "sha256": "a2c1624e2aef40d9fa0bc4a720445a3c7678bef3d328ab995c149903204bfe82",
+        "ok": true,
+        "bytes": 60812
+      },
+      {
+        "path": "/assets/satellite-timeline.js?v=4046d3a28685a677",
+        "ok": false,
+        "error": "28"
+      },
+      {
+        "path": "/assets/weather-icons.js?v=339084f549ffa4a7",
+        "ok": false,
+        "error": "28"
+      },
+      {
+        "path": "/assets/nowcast-worker.js?v=989e6de669b7ee8a",
+        "ok": false,
+        "error": "28"
+      },
+      {
+        "path": "/api/weather-push/config",
+        "ok": false,
+        "error": "28"
+      }
+    ]
+  ]
+}
