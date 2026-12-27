@@ -2437,7 +2437,7 @@ function workerNowcast(type,details){
  if(typeof Worker!=='function')return Promise.resolve(null);
  try{
   if(!nowcastWorker){
-   nowcastWorker=new Worker('assets/nowcast-worker.js?v=3ea94d383ad21262');
+   nowcastWorker=new Worker('assets/nowcast-worker.js?v=989e6de669b7ee8a');
    nowcastWorker.onmessage=({data})=>{const entry=nowcastMessages.get(data.id);if(entry){nowcastMessages.delete(data.id);clearTimeout(entry.timer);if(entry.type==='frame'){const rv=satelliteRvFrameReference(data.result);if(rv)noteSatelliteRvRun(rv.run)}else if(entry.type==='point'&&data.result&&Object.keys(data.result.frames||{}).length===24)noteSatelliteRvRun(Date.parse(data.result.time));entry.resolve(data.result)}};
    nowcastWorker.onerror=()=>{nowcastWorker?.terminate();nowcastWorker=null;for(const e of nowcastMessages.values()){clearTimeout(e.timer);e.resolve(null)}nowcastMessages.clear()};
   }
@@ -2454,6 +2454,39 @@ function radarForecastRows(d,point,now){
  const g=d.grid,x=Math.round((point[0]-g.west)/g.step),y=Math.round((point[1]-g.south)/g.step);if(x<0||x>=g.nx||y<0||y>=g.ny)return [];
  const rows=[];for(let lead=5;lead<=120;lead+=5){const end=base+lead*60000,start=end-300000,v=packedCell(d.frames[lead],y*g.nx+x);if(end>now&&Number.isFinite(v)&&v>=0)rows.push({start,end,amount:v*g.scale,source:'DWD RV'});}return rows;
 }
+// Selected-location rolling-hour diagnostic from the existing RV point tiles.
+const rollingRadarCache=new Map(),rollingRadarChecked=new Map();let rollingRadarPending=null;
+const rollingRadarKey=p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)&&p[0]>=3.995&&p[0]<=17.005&&p[1]>=45.995&&p[1]<=56.005?Math.round((p[0]-4)/.01)+'/'+Math.round((p[1]-46)/.01):'';
+function rollingRadarPacketMatches(d,p,now){
+ const g=d?.grid,base=Date.parse(d?.time),q=d?.rollingHourDiagnostic;
+ return !!(q&&q.time===d.time&&q.waterEquivalent===true&&q.phaseConfirmed===false&&g?.nx===1&&g.ny===1&&g.step===.01&&p&&Math.round((p[0]-g.west)/g.step)===0&&Math.round((p[1]-g.south)/g.step)===0&&base<=now&&now-base<=25*60000);
+}
+function rollingRadarPacketAt(p,now){
+ const k=rollingRadarKey(p);if(!k)return null;
+ const ds=[radarNowcastData,rollingRadarCache.get(k)].filter(d=>rollingRadarPacketMatches(d,p,now));
+ return ds.sort((a,b)=>Date.parse(b.time)-Date.parse(a.time))[0]||null;
+}
+function rollingRadarForecastAt(p,now=Date.now()){
+ const d=rollingRadarPacketAt(p,now);if(!d)return null;
+ const base=Date.parse(d.time),q=d.rollingHourDiagnostic,cut=Math.floor((now-base)/300000),v=q.maxima?.[cut];
+ if(!Number.isInteger(cut)||cut<0||cut>5||!v||!Number.isInteger(v.maxHundredthsMm)||v.maxHundredthsMm<0||!Number.isInteger(v.endLead)||v.endLead<=cut*5||v.endLead>120)return null;
+ const mask=q.completeWindows&~((1<<cut)-1),complete=Array.from({length:24},(_,j)=>Boolean(mask&(1<<j))).filter(Boolean).length;
+ if(!complete)return null;
+ const end=base+v.endLead*60000,start=end-3600000;if(end<=now)return null;
+ return {amountMm:v.maxHundredthsMm/100,start,end,base,complete,total:24-cut,observationMinutes:Math.max(0,60-v.endLead),waterEquivalent:true,phaseConfirmed:false};
+}
+async function requestRollingRadarForecast(p){
+ const now=Date.now(),key=rollingRadarKey(p);if(!key||document.hidden||rollingRadarPending)return false;
+ const have=rollingRadarPacketAt(p,now);if(have&&now-Date.parse(have.time)<7*60000)return false;
+ if(now-(rollingRadarChecked.get(key)||0)<60000)return false;
+ rollingRadarChecked.delete(key);rollingRadarChecked.set(key,now);while(rollingRadarChecked.size>8)rollingRadarChecked.delete(rollingRadarChecked.keys().next().value);
+ const task=workerNowcast('diagnostic',{point:p.slice()});rollingRadarPending=task;
+ try{
+  const d=await task;if(!rollingRadarPacketMatches(d,p,Date.now())||have&&Date.parse(d.time)<=Date.parse(have.time))return false;
+  rollingRadarCache.delete(key);rollingRadarCache.set(key,d);while(rollingRadarCache.size>4)rollingRadarCache.delete(rollingRadarCache.keys().next().value);return true;
+ }finally{if(rollingRadarPending===task)rollingRadarPending=null;}
+}
+globalThis.WeatherRadarNowcast={rollingHourAt:rollingRadarForecastAt,requestRollingHour:requestRollingRadarForecast};
 async function fetchRadarNowcast(){
  if(radarNowcastRequest)return radarNowcastRequest;
  const point=homeLocationPoint(location);if(!point)return;

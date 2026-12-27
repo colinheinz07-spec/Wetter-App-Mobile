@@ -10,6 +10,10 @@ async function verify(){
  const idx={schema:1,product:'RV-split',time,grid,intervalMinutes:5,leads,pointTileSize:128};
  const frame={schema:1,product:'RV-frame',time,grid,lead:10,intervalMinutes:5,amount};
  const tile={schema:1,product:'RV-point-tile',time,grid,intervalMinutes:5,x:0,y:0,frames:Object.fromEntries(leads.map(h=>[h,amount]))};
+
+ const diagnosticRow=rows=>Buffer.concat(rows.map(v=>{const b=Buffer.alloc(76);v.forEach((n,j)=>b.writeInt32LE(n,j*4));return b})).toString('base64');
+ const validMask=(1<<24)-(1<<11),maxima=Array.from({length:6},()=>[1200,60]).flat(),none=Array.from({length:6},()=>[-1,0]).flat();
+ tile.rollingHourDiagnostic={schema:1,product:'RV-RY-rolling-hour-diagnostic',time,grid:{...grid,missing:-1},intervalMinutes:60,forecastStepMinutes:5,waterEquivalent:true,phaseConfirmed:false,observedLeads:[],thresholds:[15,25,40,60,90],encoding:'row-rle-i32-suffix-v1',fields:['count','completeWindows','threshold15Windows','threshold25Windows','threshold40Windows','threshold60Windows','threshold90Windows',...Array.from({length:6},(_,i)=>['maxHundredthsMmAfter'+i*5,'maxEndLeadAfter'+i*5]).flat()],rows:[diagnosticRow([[2,validMask,0,0,0,0,0,...maxima]]),diagnosticRow([[1,validMask,0,0,0,0,0,...maxima],[1,0,0,0,0,0,0,...none]])]};
  const calls=[],sent=[];
  const ctx=vm.createContext({Date,atob,btoa,TextDecoder,AbortSignal,Uint8Array,Math,Number,
  fetch:async url=>{
@@ -33,8 +37,14 @@ async function verify(){
  await Promise.all([point(6,[7,50]),point(7,[8,51])]);
  assert.equal(calls.length,4,'one shared spatial tile');
  const a=sent.find(x=>x.id===6).result,b=sent.find(x=>x.id===7).result;
- assert.equal(a.pointOnly,true);assert.equal(a.grid.nx,1);assert.equal(a.frames[5], 'ZAA=');assert.equal(b.frames[120], 'AIA=');
+ assert.equal(a.pointOnly,true);assert.equal(a.grid.nx,1);assert.equal(a.frames[5], 'ZAA=');assert.equal(b.frames[120], 'AIA=');assert.equal(a.rollingHourDiagnostic.maxima[5].maxHundredthsMm,1200);assert.equal(a.rollingHourDiagnostic.completeWindows,validMask);assert.equal(b.rollingHourDiagnostic,undefined);
  await point(8,[7,50]);assert.equal(calls.length,4,'cached point tile');
+ const diagnostic=(id,p)=>ctx.self.onmessage({data:{id,type:'diagnostic',now,urls:['https://legacy.invalid/rv'],frameRoot:'https://example.invalid/',point:p}});
+ await diagnostic(11,[7,50]);assert.equal(calls.length,4);assert.equal(sent.at(-1).result.rollingHourDiagnostic.maxima[0].endLead,60);assert.equal(sent.at(-1).result.frames,undefined);
+ await diagnostic(12,[8,51]);assert.equal(calls.length,4);assert.equal(sent.at(-1).result,null,'unknown pixel never leads to nationwide legacy request');
+ ctx.badRow=diagnosticRow([[2,validMask,1,0,0,0,0,...maxima]]);const invalid=vm.runInContext('splitPointTiles.values().next().value.rollingHourDiagnostic.rows[0]=badRow;rollingHourPoint(splitPointTiles.values().next().value,0,0)',ctx);assert.equal(invalid,null,'inconsistent threshold cannot become a diagnostic');
+ await point(13,[7,50]);assert.equal(sent.at(-1).result.frames[5],'ZAA=','corrupt optional field preserves actual RV');
+
  // A shared index request may cross the 25-minute cutoff between callers.
  let release;
  const held=new Promise(resolve=>{release=resolve});
@@ -131,3 +141,34 @@ async function verifyHorizonMetadata(){
  console.log('PASS: independent RV horizon metadata, no full payload, shared requests, expiry and recovery.');
 }
 verifyHorizonMetadata().catch(e=>{console.error(e);process.exitCode=1});
+
+// The actual app's selected point reader excludes already-ended windows, never
+// treats missing cells as dry, and the warning UI does not create warning levels.
+function verifyRollingApp(){
+ const app=fs.readFileSync('assets/app.js','utf8'),warn=fs.readFileSync('assets/national-warnings.js','utf8');
+ const start=app.indexOf('const rollingRadarCache='),end=app.indexOf('async function fetchRadarNowcast()',start);assert.ok(start>0&&end>start);
+ const base=Date.parse('2026-12-27T14:55:00Z'),time=new Date(base).toISOString(),grid={west:7.83,south:50.56,step:.01,nx:1,ny:1};
+ const point=[7.83,50.56],q={time,waterEquivalent:true,phaseConfirmed:false,completeWindows:0xffffff,maxima:Array.from({length:6},(_,i)=>({maxHundredthsMm:2200-i*200,endLead:(i+1)*5}))};
+ const d={time,grid,rollingHourDiagnostic:q};
+ const ctx=vm.createContext({radarNowcastData:d,Date,Math,Number,Array,document:{hidden:false},workerNowcast:()=>Promise.resolve(null),point,base});
+ vm.runInContext(app.slice(start,end),ctx);
+ for(let j=0;j<6;j++){
+  const result=vm.runInContext('WeatherRadarNowcast.rollingHourAt(point,base+'+j+'*300000)',ctx);
+  assert.equal(result.amountMm,22-2*j);assert.equal(result.end,base+(j+1)*300000);
+  assert.equal(result.total,24-j);assert.equal(result.complete,24-j);assert.equal(result.observationMinutes,60-(j+1)*5);
+ }
+ assert.equal(vm.runInContext('WeatherRadarNowcast.rollingHourAt(point,base+25*60000+1)',ctx),null,'stale run cannot give future amounts');
+ assert.equal(vm.runInContext('WeatherRadarNowcast.rollingHourAt([7.84,50.56],base)',ctx),null,'never reuse another pixel');
+ q.completeWindows=1;q.maxima[1]={maxHundredthsMm:-1,endLead:0};
+ assert.equal(vm.runInContext('WeatherRadarNowcast.rollingHourAt(point,base+300000)',ctx),null,'expired sole valid window is not a dry forecast');
+ q.completeWindows=0xffffff;q.maxima[1]={maxHundredthsMm:2000,endLead:10};
+ const a=warn.indexOf('function radarHourText('),b=warn.indexOf('function stormDetail(',a);assert.ok(a>0&&b>a);
+ ctx.fmt=t=>new Date(t*1000).toISOString();ctx.esc=x=>String(x);ctx.WeatherObservation={radarHourAt:()=>null};
+ vm.runInContext(warn.slice(a,b),ctx);
+ const html=vm.runInContext('radarHourText(point,(base+300000)/1000)',ctx);
+ assert.match(html,/20 l\/m²/);assert.match(html,/50 Min. Radar-Messintervalle \+ 10 Min. Prognose/);
+ assert.match(html,/23 von 23/);assert.match(html,/kein eigenständiger Nachweis einer Warnstufe/i);
+ assert.ok(!html.includes('· L5'));
+ console.log('PASS: selected-point suffix maxima, stale and missing coverage, exact window and non-warning presentation');
+}
+verifyRollingApp();

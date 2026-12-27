@@ -79,6 +79,33 @@ async function splitFrame(root,now,time){
 }
 
 
+// Optional diagnostic: a corrupt or unavailable field never invalidates RV.
+function rollingHourPoint(tile,x,y){
+ const q=tile.rollingHourDiagnostic,g=tile.grid,t=q?.grid,limits=[15,25,40,60,90],fields=['count','completeWindows','threshold15Windows','threshold25Windows','threshold40Windows','threshold60Windows','threshold90Windows',...Array.from({length:6},(_,i)=>['maxHundredthsMmAfter'+i*5,'maxEndLeadAfter'+i*5]).flat()],stride=76;
+ if(q?.schema!==1||q.product!=='RV-RY-rolling-hour-diagnostic'||q.time!==tile.time||q.intervalMinutes!==60||q.forecastStepMinutes!==5||q.waterEquivalent!==true||q.phaseConfirmed!==false||q.encoding!=='row-rle-i32-suffix-v1'||!t||t.missing!==-1||!['west','south','step','nx','ny','scale'].every(k=>t[k]===g[k])||JSON.stringify(q.fields)!==JSON.stringify(fields)||JSON.stringify(q.thresholds)!==JSON.stringify(limits)||!Array.isArray(q.rows)||q.rows.length!==g.ny||!Array.isArray(q.observedLeads)||q.observedLeads.length>12||!q.observedLeads.every((h,i,a)=>Number.isInteger(h)&&h>=-55&&h<=0&&h%5===0&&(!i||a[i-1]<h)))return null;
+ const row=q.rows[y];if(typeof row!=='string'||row.length>4*Math.ceil(g.nx*stride/3))return null;
+ try{
+  const b=atob(row);if(!b.length||b.length%stride)return null;
+  const read=i=>b.charCodeAt(i)|b.charCodeAt(i+1)<<8|b.charCodeAt(i+2)<<16|b.charCodeAt(i+3)<<24;
+  let pos=0,found=null,possible=0;
+  for(let h=5;h<=120;h+=5){let ok=true;for(let t=h-55;t<=0;t+=5)if(!q.observedLeads.includes(t))ok=false;if(ok)possible|=1<<(h/5-1);}
+  for(let i=0;i<b.length;i+=stride){
+   const count=read(i),complete=read(i+4),hits=limits.map((_,j)=>read(i+8+j*4));
+   if(count<=0||pos+count>g.nx||complete<0||(complete&~possible)!==0||hits.some((v,j)=>v<0||(v&~(j?hits[j-1]:complete))!==0))return null;
+   const maxima=[];
+   for(let j=0;j<6;j++){
+    const max=read(i+28+j*8),end=read(i+32+j*8),mask=complete&~((1<<j)-1);
+    if(max< -1||max>32767*12||(!mask&&(max!==-1||end!==0))||(mask&&(max<0||end<=j*5||end>120||end%5!==0||!(mask&(1<<(end/5-1)))))||hits.some((v,k)=>Boolean(v&mask)!==(max>=limits[k]*100)))return null;
+    // A surviving earlier peak cannot change. Later cutoffs cannot increase it.
+    if(j&&((max>maxima[j-1].maxHundredthsMm)||(maxima[j-1].endLead>j*5&&(max!==maxima[j-1].maxHundredthsMm||end!==maxima[j-1].endLead))))return null;
+    maxima.push({maxHundredthsMm:max,endLead:end});
+   }
+   if(x>=pos&&x<pos+count&&complete)found={time:q.time,waterEquivalent:true,phaseConfirmed:false,maxima,completeWindows:complete,thresholdWindows:hits,observedLeads:q.observedLeads};
+   pos+=count;
+  }
+  return pos===g.nx?found:null;
+ }catch{return null;}
+}
 const splitPointTiles=new Map(),splitPointPending=new Map();
 async function splitPoint(root,now,p){
  const idx=await loadSplitIndex(root,now);if(!idx||idx.pointTileSize!==128||!Array.isArray(p)||!p.every(Number.isFinite))return null;
@@ -105,7 +132,7 @@ async function splitPoint(root,now,p){
  if(!tile)return null;
  // Sample by integer offsets: edge tiles can legitimately be one cell wide.
  const frames={};for(const h of idx.leads)frames[h]=sample(tile.frames[h],(y-ty)*nx+x-tx);
- return {schema:1,product:'RV',intervalMinutes:5,time:idx.time,grid:{...g,west:g.west+x*g.step,south:g.south+y*g.step,nx:1,ny:1},frames,pointOnly:true};
+ const diagnostic=rollingHourPoint(tile,x-tx,y-ty);return {schema:1,product:'RV',intervalMinutes:5,time:idx.time,grid:{...g,west:g.west+x*g.step,south:g.south+y*g.step,nx:1,ny:1},frames,pointOnly:true,...(diagnostic?{rollingHourDiagnostic:diagnostic}:{})};
 }
 
 
@@ -173,6 +200,11 @@ self.onmessage=async({data:m})=>{
   if(m.type==='horizon'){
    const idx=typeof m.frameRoot==='string'?await loadSplitIndex(m.frameRoot,m.now):null;
    self.postMessage({id:m.id,result:idx?{time:idx.time,leadMinutes:idx.leads.at(-1)}:null});return;
+  }
+  if(m.type==='diagnostic'){
+   // Warning details never trigger the nationwide compatibility download.
+   const point=typeof m.frameRoot==='string'?await splitPoint(m.frameRoot,m.now,m.point):null;
+   self.postMessage({id:m.id,result:point?.rollingHourDiagnostic?{time:point.time,grid:point.grid,rollingHourDiagnostic:point.rollingHourDiagnostic}:null});return;
   }
   if(typeof m.frameRoot==='string'){
    const result=m.type==='frame'?await splitFrame(m.frameRoot,m.now,m.time):m.type==='point'?await splitPoint(m.frameRoot,m.now,m.point):null;
