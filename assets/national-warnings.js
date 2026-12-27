@@ -911,7 +911,8 @@ function radarWarningArea(rows,collector,kindFilter='all'){
  const phase=radarPhaseContext(),key=[radarCache.key,phase?.time??'unknown',!!getGeometry()].join('|');
  if(activeRadarGeometry.key!==key){const markers=[],step=.01,nx=961,ny=821,all=new Uint8Array(nx*ny),byKind=new Map(),rateSignals=new Uint8Array(nx*ny);let hasSignal=false,rainSignal=false;
   for(let y=0;y<ny;y++)for(let x=0;x<nx;x++){const p=[5.5+x*step,47+y*step],sample=radarSampleAt(rows,p),{rate,time}=sample,i=y*nx+x;if(!Number.isFinite(rate)||rate<=0)continue;
-   const decision=radarRateDecision(sample,radarPhaseCode(phase,p,time),null);
+   const code=radarPhaseCode(phase,p,time);if(rate<15&&code!==4&&code!==5)continue;
+   const decision=radarRateDecision(sample,code,null);
    if(decision.rateSignal){rateSignals[i]=decision.rateSignal.kind==='rain'?1:2;if((!hasSignal||rateSignals[i]===1&&!rainSignal)&&inGermany(p)){hasSignal=true;if(rateSignals[i]===1)rainSignal=true;}}
    for(const {kind,level:l} of decision.hazards){if(!byKind.has(kind))byKind.set(kind,new Uint8Array(nx*ny));const levels=byKind.get(kind);levels[i]=l;all[i]=Math.max(all[i],l);if(((x%8===0&&y%8===0)||(!x||!levels[i-1])&&(!y||!levels[i-nx]))&&inGermany(p))markers.push({kind,level:l,p})}
   }activeRadarGeometry={key,grid:{west:5.5,south:47,step,nx,ny},all,byKind,paths:new Map(),markers,rateSignals,hasSignal,rainSignal}
