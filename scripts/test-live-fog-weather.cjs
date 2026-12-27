@@ -3,7 +3,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
 const source=fs.readFileSync('assets/app.js','utf8');
 const a=source.indexOf('function rucFogEligible('),b=source.indexOf('function liveEscape(',a);
 assert.ok(a>=0&&b>a,'live fog logic must exist');
-const now=Date.parse('2026-11-23T19:00:00Z'),point=[7.85,50.55],live={cloud:{value:5,source:'Cloud analysis'}};
+const now=Date.parse('2026-11-23T19:00:00Z'),point=[7.85,50.55],live={cloud:{value:5,kind:'analysis',time:now,source:'Cloud analysis'}};
 const ctx=vm.createContext({
  WeatherObservation:{fogAt:()=>null},
  observationHeight:()=>420,isNightAt:()=>true,cloudWeather:()=>({icon:'63_heiter_nacht',condition:'Heiter'}),

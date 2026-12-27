@@ -20,6 +20,7 @@ on:
       - 'scripts/test-live-fog-weather.cjs'
       - 'scripts/test-freilingen-*.cjs'
       - 'scripts/fixtures/freilingen-cloud-conflict-20261206.json'
+      - 'scripts/fixtures/freilingen-cloud-conflict-20261227.json'
       - 'scripts/test-local-warning-signals.cjs'
       - 'scripts/test-national-warnings.cjs'
       - 'scripts/test-warning-detail-retry.cjs'
@@ -175,6 +176,8 @@ jobs:
       - run: node scripts/test-live-fog-weather.cjs
         if: success() || failure()
       - run: node scripts/test-freilingen-cloud-conflict.cjs
+        if: success() || failure()
+      - run: node scripts/test-freilingen-real-cloud-20261227.cjs
         if: success() || failure()
       - run: node scripts/test-local-warning-signals.cjs
         if: success() || failure()

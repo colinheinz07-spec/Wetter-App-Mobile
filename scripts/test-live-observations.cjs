@@ -15,6 +15,7 @@ const ev=s=>vm.runInContext(s,ctx);
 ev(source.match(/function packedCell\(packed,n\)\{[^\n]+/)[0]);
 ev(chunk('const frameAt=','function forecastCandidates('));
 ev(chunk('const liveAnalysisRoot=','let radarPhaseData='));
+ev(chunk('function validCurrentCloud(','function currentCloudWeather('));
 ev(`const m=validateLiveAnalysis(manifest,now),sample=decodeLiveTile(m,tile,point),sampleOther=decodeLiveTile(m,tile,other);
  liveAnalysisCache.set(pointKey(point),sample);liveAnalysisCache.set(pointKey(other),sampleOther);
  const frame={time:now-45*60000,d:{model:'ICON-D2'},values:{temp2:10,wind:12,gust:48}};`);

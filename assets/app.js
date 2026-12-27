@@ -2296,6 +2296,8 @@ function liveLocalWeather(f,point,now){
  const initial=liveInitialState(f,point,now);
  const observed=typeof WeatherObservation!=='undefined'?WeatherObservation.current(point,observationHeight(point),now):null;
  const values=Object.fromEntries(liveFields.map(id=>[id,observed?.[id]||liveSample(id,f,point,now,initial)]));
+ const cloud=resolveCurrentCloud(f,point,now,values.cloud,initial);
+ if(cloud.sample)values.cloud=cloud.sample;
  if(!Number.isFinite(values.dew?.value)&&matchingLiveSamples(values.temp2,values.rh2)){
   const dew=derivedDewpoint(values.temp2.value,values.rh2.value);
   if(Number.isFinite(dew))values.dew={value:dew,kind:'estimate',time:values.temp2.time,cell:values.temp2.cell,analysisId:values.temp2.analysisId,source:'Taupunkt aus zeitgleicher Orts-Temperatur und relativer Feuchte berechnet (Magnus-Näherung, keine direkte Messung)'};
@@ -4428,8 +4430,12 @@ function weatherSymbolEvidence(product,point,now){
  return {hours:duration/3600000,amount:Number.isFinite(product.rain)?product.rain:NaN,eventFraction:cover===duration?wet/duration:NaN,cloud:fullCloud?cloudSum/duration:NaN,clearFraction,sky,...(sunshine?{sunshineObservedMin:sunshine.minutes,sunshineStart:sunshine.start,sunshineEnd:sunshine.end,sunshineSource:sunshine.source}:{}),daylightCloud:day>0&&Math.abs(dayCloudCover-day)<1000?dayCloudSum/day:NaN,fogFraction:fogCover===duration?fogTime/duration:NaN,astronomicalBody:day>0&&dayProduct?'day':Number.isFinite(day)?(day>=duration/2?'day':'night'):'none',wetCoverage:cover/duration,cloudCoverage:cloudCover/duration,durationBasis:'wet-interval-support'};
 }
 function finiteGraphicWeight(value){return Number.isFinite(value)&&value>0?value:1;}
-function currentWeatherSymbolEvidence(live,radar,point,now){
- const cloud=live?.cloud?.value,valid=Number.isFinite(cloud)&&cloud>=0&&cloud<=100;
+function currentWeatherSymbolEvidence(live,radar,point,now,state=null){
+ // The icon's sky geometry must use the chosen classification evidence,
+ // not a conflicting nearby-station estimate. A CTH cloud mask is an
+ // opaque/clear status, not a local percentage of visible sky.
+ const cloud=state?.opaqueSky?NaN:state?.classificationCloud??live?.cloud?.value,valid=Number.isFinite(cloud)&&cloud>=0&&cloud<=100;
+ if(state?.opaqueSky)return {cloud:NaN,clearFraction:0,sky:'none',astronomicalBody:point?.every(Number.isFinite)&&Number.isFinite(now)?(isNightAt(now,point)?'night':'day'):'none',eventFraction:Number.isFinite(radar?.rate)?Number(radar.rate>0):NaN};
  return {cloud:valid?cloud:NaN,clearFraction:valid?(cloud<85?1-cloud/100:0):NaN,sky:valid&&cloud<85?(isNightAt(now,point)?'night':'day'):'none',astronomicalBody:point?.every(Number.isFinite)&&Number.isFinite(now)?(isNightAt(now,point)?'night':'day'):'none',eventFraction:Number.isFinite(radar?.rate)?Number(radar.rate>0):NaN};
 }
 
@@ -4580,36 +4586,59 @@ function currentFogWeather(point,now){
  }
  return null;
 }
+// Cloud evidence denotes a measured, spatially interpolated or modeled
+// LOCAL value. An opaque CTH neighborhood confirms a cloud field aloft,
+// not exact hemispheric cloud cover, cloud base or ground-level fog.
+function validCurrentCloud(sample,now){
+ return ['observation','analysis','estimate'].includes(sample?.kind)&&Number.isFinite(sample.value)&&sample.value>=0&&sample.value<=100.000001&&Number.isFinite(sample.time)&&sample.time<=now&&now-sample.time<=(sample.kind==='observation'?75:90)*60000;
+}
+// Use the very same selected cloud sample in the hero, detail rows and
+// current-hour calculation. The CTH signal constrains an estimate but never
+// supplies a numeric ground cloud fraction itself.
+function resolveCurrentCloud(f,point,now,sample,initial){
+ const valid=validCurrentCloud(sample,now),direct=valid&&sample.kind==='observation'&&sample.provenance==='station';
+ const cth=globalThis.WeatherObservation?.opaqueSatelliteCloudAt?.(point,now);
+ const satellite=Number.isFinite(cth?.time)&&cth.time<=now&&now-cth.time<=45*60000?cth:null;
+ const matches=(a,b)=>a&&b&&Math.abs(a.time-b.time)<=30*60000;
+ if(direct||valid&&!(sample.value<30&&matches(sample,satellite)))return {sample,satellite,direct};
+ const model=typeof liveSample==='function'?liveSample('cloud',f,point,now,initial):null;
+ const modelValid=validCurrentCloud(model,now)&&['analysis','estimate'].includes(model.kind);
+ if(modelValid&&(!satellite||matches(model,satellite)&&model.value>=30)){
+  const other=[valid?'Abweichend: '+sample.source+' ('+Math.round(sample.value)+' %)':null,satellite&&matches(model,satellite)?satellite.source:null].filter(Boolean).join(' · ');
+  return {sample:{...model,source:[model.source,other].filter(Boolean).join(' · '),cloudEvidence:'Ortsbewölkung modellgestützt geschätzt'},satellite,direct:false};
+ }
+ return {sample, satellite,direct:false, unresolved:!!satellite};
+}
 function currentCloudWeather(f,point,now,live=null){
  const fog=currentFogWeather(point,now);
  if(fog?.fogObserved)return fog;
- const sample=live?.cloud,cloud=sample?.value,night=isNightAt(now,point);
+ const selected=resolveCurrentCloud(f,point,now,live?.cloud),sample=selected.sample,night=isNightAt(now,point),valid=validCurrentCloud(sample,now);
+ const {satellite,direct}=selected;
+ const matches=(a,b)=>a&&b&&Math.abs(a.time-b.time)<=30*60000;
+ const fromSample=(a,evidence='',other='')=>({...cloudWeather(Math.min(a.value,100),night),classificationCloud:Math.min(a.value,100),...(evidence?{evidence}:{}),source:[a.source||'Bewölkungsanalyse',other].filter(Boolean).join(' · ')});
  if(fog?.fogRisk){
   // Fog potential is an independent note, not a veto on corroborated sky cover.
   // CTH sees clouds aloft; it can neither confirm nor rule out ground fog.
-  const cth=globalThis.WeatherObservation?.opaqueSatelliteCloudAt?.(point,now);
+  const cth=satellite;
   const cthCurrent=Number.isFinite(cth?.time)&&cth.time<=now&&now-cth.time<=45*60000&&Math.abs(cth.time-fog.fogTime)<=30*60000;
   const observedCloud=sample?.kind==='observation'&&Number.isFinite(sample.time)&&sample.time<=now&&now-sample.time<=60*60000&&
-   Number.isFinite(cloud)&&cloud>=85&&cloud<=100.000001;
+   valid&&sample.value>=85;
   if(observedCloud||cthCurrent){
-   const sky=observedCloud?cloudWeather(Math.min(cloud,100),night):{icon:night?'10_nachts_bedeckt':'05_stark_bewoelkt',rank:0};
+   const sky=observedCloud?fromSample(sample):{icon:night?'10_nachts_bedeckt':'05_stark_bewoelkt',rank:0,opaqueSky:true};
    const condition=observedCloud?sky.condition:'Dichte Bewölkung';
    const source=[observedCloud?(sample.source||'Beobachtungsanalyse'):null,cthCurrent?cth.source:null,fog.source].filter(Boolean).join(' · ');
    return {...fog,...sky,condition,baseCondition:condition,evidence:fog.condition,skyWithFogRisk:true,source};
   }
   return fog;
  }
- if(!Number.isFinite(cloud))return {icon:null,condition:'Bewölkung nicht verfügbar',source:'Keine aktuelle Beobachtungsanalyse'};
- // The point's SYNOP interpolation or model estimate can be clear while the
- // place itself lies under low stratus. A dry radar cannot corroborate sky cover.
- const inferred=sample.provenance==='spatial'||['analysis','estimate'].includes(sample.kind);
- if(cloud<30&&inferred){
-  const cth=globalThis.WeatherObservation?.opaqueSatelliteCloudAt?.(point,now);
-  if(cth&&Number.isFinite(sample.time)&&Math.abs(cth.time-sample.time)<=30*60000)
-   return {icon:null,condition:'Wolken im Satellitenbild · örtliche Bewölkung unklar',evidence:'Wolken im Satellitenbild · örtliche Bewölkung unklar',uncertainSky:true,source:(sample.source||'Bewölkungsanalyse')+' · abweichend: '+cth.source+' · '+localTime(cth.time,{hour:'2-digit',minute:'2-digit'})+' Uhr'};
-  return {icon:null,condition:'Wenig Bewölkung geschätzt · örtlich nicht bestätigt',evidence:'Örtliche Bewölkung nicht bestätigt',uncertainSky:true,source:sample.source||'Bewölkungsanalyse'};
- }
- return {...cloudWeather(cloud,night),source:sample.source||'Bewölkungsanalyse'};
+ // A sufficiently local, height-compatible direct cloud observation
+ // remains authoritative, even if a broader satellite footprint disagrees.
+ if(direct)return fromSample(sample,'',sample.value<30&&matches(sample,satellite)?'Abweichung: '+satellite.source:'');
+ if(selected.unresolved)return {icon:null,condition:'Wolken im Satellitenbild · örtliche Bewölkung unklar',evidence:'Wolken im Satellitenbild · örtliche Bewölkung unklar',uncertainSky:true,source:[valid?sample.source:undefined,satellite.source].filter(Boolean).join(' · ')};
+ if(!valid)return {icon:null,condition:'Bewölkung nicht verfügbar',source:'Keine aktuelle Beobachtungs- oder Modellanalyse'};
+ // Reports without a local direct observation remain explicit estimates,
+ // but a usable quantitative cloud class does not become missing.
+ return fromSample(sample,sample.cloudEvidence||'Ortsbewölkung geschätzt · nicht direkt gemessen');
 }
 function livePhaseWeather(f,radar,phase,point,now,live=null){
  const wet=radar&&radar.rate>0,night=isNightAt(now,point),rate=radar?.rate;
@@ -4629,8 +4658,7 @@ function livePhaseWeather(f,radar,phase,point,now,live=null){
    if(!skyWithFog.skyWithFogRisk)return skyWithFog;
    return {...skyWithFog,evidence:skyWithFog.evidence+' · Niederschlag nicht bestätigt'};
   }
-  const cloud=live?.cloud;
-  if(cloud&&['observation','analysis','estimate'].includes(cloud.kind)&&Number.isFinite(cloud.value)&&cloud.value>=0&&cloud.value<=100&&Number.isFinite(cloud.time)&&cloud.time<=now&&now-cloud.time<=liveAge){
+  if(skyWithFog.icon||skyWithFog.uncertainSky){
    const sky=skyWithFog;
    return {...sky,condition:sky.condition+' · Niederschlag nicht bestätigt',baseCondition:sky.condition,evidence:[sky.evidence,'Niederschlag nicht bestätigt'].filter(Boolean).join(' · '),source:sky.source+' · keine aktuelle Radar- oder Bodenbestätigung für Niederschlag'};
   }
@@ -4655,6 +4683,7 @@ const liveCompatible=(a,b)=>a.kind===b.kind&&['analysis','observation'].includes
 function liveSourceShort(s){
  const source=s.source||'';
  if(/Bodenbeobachtung/.test(source))return source.split(' · ')[0];
+ if(/^ICON-D2-RUC/.test(source))return 'ICON-D2-RUC';
  if(/SYNOP/.test(source))return 'DWD SYNOP';
  if(/ICON-D2-RUC/.test(source))return 'ICON-D2-RUC';
  return s.kind==='observation'?'Beobachtung':s.kind==='analysis'?'Modellanalyse':s.kind==='estimate'?'Schätzung':'Keine aktuellen Daten';
@@ -4693,7 +4722,7 @@ function liveHeroWeatherHTML(f,radar,point,now,live=liveLocalWeather(f,point,now
  const clouds=live.cloud.value,oldCloud=!Number.isFinite(clouds)?lastLocalAnalysis(point,now,'cloud'):null;
  const cloudText=Number.isFinite(clouds)?' · Bewölkung '+localFormat(clouds,0)+' % ('+liveKind(live.cloud)+')':oldCloud?' · Letzte Bewölkungsanalyse '+localFormat(oldCloud.value,0)+' % ('+localTime(oldCloud.time,{hour:'2-digit',minute:'2-digit'})+' Uhr · veraltet)':'';
  const age=['observation','analysis','estimate'].includes(live.temp2.kind)?' · vor '+Math.max(0,Math.floor((now-live.temp2.time)/60000))+' min':'',last=current.temperatureDisplay.kind==='stale'?current.temperatureDisplay:null;
- return '<div><div class="temp">'+temperatureText(current.temperatureDisplay.value)+'<span>°C</span></div><div class="condition">'+liveEscape(condition)+'</div>'+(observed.evidence?'<div class="feels weather-evidence">'+liveEscape(observed.evidence)+'</div>':'')+(Number.isFinite(comfort.value)?'<div class="feels">Gefühlt '+temperatureText(comfort.value)+' °C</div>':'')+'<div class="feels live-temp-source">'+liveEscape(last?'Veraltet · vor '+Math.floor((now-last.time)/60000)+' min':liveSourceShort(live.temp2)+age)+'</div>'+(radar&&radar.rate>0?'<div class="feels">'+precipitationRateText(radar.rate)+' mm/h · Radar</div>':'')+'</div>'+summaryWeatherIcon(observed,live.gust?.value,warningSymbolLevels(globalThis.WeatherWarningSystem?.pointWarnings?.(point,now),now,now+1),currentWeatherSymbolEvidence(live,radar,point,now));
+ return '<div><div class="temp">'+temperatureText(current.temperatureDisplay.value)+'<span>°C</span></div><div class="condition">'+liveEscape(condition)+'</div>'+(observed.evidence?'<div class="feels weather-evidence">'+liveEscape(observed.evidence)+'</div>':'')+(Number.isFinite(comfort.value)?'<div class="feels">Gefühlt '+temperatureText(comfort.value)+' °C</div>':'')+'<div class="feels live-temp-source">'+liveEscape(last?'Veraltet · vor '+Math.floor((now-last.time)/60000)+' min':liveSourceShort(live.temp2)+age)+'</div>'+(radar&&radar.rate>0?'<div class="feels">'+precipitationRateText(radar.rate)+' mm/h · Radar</div>':'')+'</div>'+summaryWeatherIcon(observed,live.gust?.value,warningSymbolLevels(globalThis.WeatherWarningSystem?.pointWarnings?.(point,now),now,now+1),currentWeatherSymbolEvidence(live,radar,point,now,observed));
 }
 const liveDetailFields={'Temperatur':['temp2','°C'],'Taupunkt':['dew','°C'],'Relative Feuchtigkeit':['rh2','%'],'Windgeschwindigkeit':['wind','km/h'],'Windböen':['gust','km/h'],'Windrichtung':['winddir','°'],'Luftdruck (NN)':['slp','hPa'],'Gesamtbewölkung':['cloud','%']};
 function liveDetailValue(label,live){const [id,unit]=liveDetailFields[label],s=live[id];return [label,displayValue(s.value,unit),unit,liveEscape((id==='cloud'?'Lokaler Wert · ':'')+s.source)]}
@@ -4989,7 +5018,7 @@ function renderRealWeather(){
  const values=details([['Temperatur',temperatureText(a.currentHour?a.temperatureDisplay?.value:a.temperature)+' °C'],['Wetter',liveEscape(shown?.condition||'—')],['Niederschlagsmenge',rain],['<span aria-label="Niederschlagswahrscheinlichkeit">Niederschlags­chance</span>',Number.isFinite(hourPrecipProbability(a,now))?localFormat(hourPrecipProbability(a,now),0)+' %':'—'],['Neuschnee',snowfallRangeText(a)],['Schneehöhe',localFormat(a.currentHour?globalThis.WeatherObservation?.snowDepthAt?.(point,elevation,now)?.value:read('snowdepth'),0)+' cm'],['Wind',localFormat(read('wind'))+' km/h'],['Böen',localFormat(read('gust'))+' km/h'+(a.historicalGust?.unverified?' · Meldeintervall nicht belegt':'')],...warningDetailItems(levelsFor(a)),['Windrichtung',plainWindDirection(read('winddir'),read('wind'),true)],['Taupunkt',temperatureText(read('dew'))+' °C'],['Feuchte',localFormat(read('rh2'))+' %'],['Bewölkung',localFormat(read('cloud'))+' %'],['Luftdruck',localFormat(read('slp'))+' hPa']]);
  const sources=[['Modell',model],['Temperatur',liveEscape(a.currentHour?a.temperatureDisplay?.source||'Keine aktuelle Ortsanalyse':temperatureHourOrigin(a))],['Wetter',liveEscape(a.weather?.source||'Modell')],...(a.nowcastAdjusted?[['Kurzfristkorrektur','Örtliche Analyse + Modelltrend (abklingend bis 4 h, Schätzung)']]:[]),['Niederschlag',liveEscape(a.rainSource||'—')],...(a.currentHour?[['Radar',Number.isFinite(a.observedRate)?precipitationRateText(a.observedRate)+' mm/h':'—']]:[])];
  return '<div class="hour-detail-heading">'+localIntervalLabel(a.start,a.end)+' Uhr'+(a.currentHour?' · Jetzt':'')+'</div>'+values+'<details class="hourly-info hour-source-details"><summary>ⓘ Datenquellen</summary>'+sources.map(([key,value])=>'<p><b>'+key+':</b> '+value+'</p>').join('')+'</details>';};
- const hourly='<section class="panel hourly"><div class="section-head"><div><h2>Stundenverlauf</h2></div><span class="badge">24 h</span></div>'+nightHint+'<div class="hour-scroll">'+next.map((a,i)=>'<button class="hour '+(selectedHour===i?'active':'')+'" data-hour="'+i+'" aria-pressed="'+(selectedHour===i)+'"><span class="hour-time">'+localIntervalLabel(a.start,a.end).replace(/:00/g,'')+' Uhr</span>'+ (summaryWeatherIcon(a.currentHour?currentWeatherDisplay(a.weather):a.weather,readHourWeatherField(a,'gust'),levelsFor(a),a.currentHour?currentWeatherSymbolEvidence(live,radar,point,now):graphicFor(a))||'<span class="hour-empty">—</span>')+'<strong>'+temperatureText(a.currentHour?a.temperatureDisplay?.value:a.temperature)+'°</strong><span class="rain">'+(a.currentHour?'<small class="snow-label">'+(a.temperatureSample?'Jetzt':a.temperatureDisplay?.kind==='stale'?'Letzte Ortsanalyse · nicht aktuell':'Keine aktuelle Temperatur')+'</small>'+liveEscape(currentWeatherDisplay(a.weather).condition)+(Number.isFinite(a.observedRate)&&a.observedRate>0?'<small class="snow-label">'+precipitationRateText(a.observedRate)+' mm/h Radar</small>':''):forecastPrecipText(a,'',true))+'</span>'+hourOverviewHTML(a,now)+'</button>').join('')+'</div><details class="hourly-info"><summary>ⓘ Prognoseinformationen</summary><p>— bedeutet: kein verlässlicher Wert vorhanden. Niederschlagsrisiko wird nur bei einer ausdrücklich verfügbaren stündlichen Modellwahrscheinlichkeit gezeigt. Für die laufende Stunde wird kein Prozentwert aus Messungen abgeleitet.</p><p>Die laufende Stunde übernimmt Temperatur und Wetterzustand aus der aktuellen Ortsanalyse bzw. dem Radar. Die nächsten zwei Stunden verwenden bei frischer Ortsanalyse die volle Abweichung zum Modell. Bis vier Stunden klingt die Korrektur ab; echte Modelltrends bleiben erhalten. Niederschlags-Stundensummen bleiben Prognosen (Radar-Nowcast + Modell), keine Messsummen.</p>'+(!next.every(a=>Number.isFinite(a.rain))?'<p>Stundenmengen aus DWD-Radarprognose und stündlichen Modellwerten, soweit vollständig verfügbar. Temperatur zwischen gröberen Modellzeitpunkten zeitlich interpoliert; keine erfundenen Stundenmengen.</p>':'')+'</details><div class="hour-detail" id="hour-detail">'+detail(next[selectedHour])+'</div></section>';
+ const hourly='<section class="panel hourly"><div class="section-head"><div><h2>Stundenverlauf</h2></div><span class="badge">24 h</span></div>'+nightHint+'<div class="hour-scroll">'+next.map((a,i)=>'<button class="hour '+(selectedHour===i?'active':'')+'" data-hour="'+i+'" aria-pressed="'+(selectedHour===i)+'"><span class="hour-time">'+localIntervalLabel(a.start,a.end).replace(/:00/g,'')+' Uhr</span>'+ (summaryWeatherIcon(a.currentHour?currentWeatherDisplay(a.weather):a.weather,readHourWeatherField(a,'gust'),levelsFor(a),a.currentHour?currentWeatherSymbolEvidence(live,radar,point,now,a.weather):graphicFor(a))||'<span class="hour-empty">—</span>')+'<strong>'+temperatureText(a.currentHour?a.temperatureDisplay?.value:a.temperature)+'°</strong><span class="rain">'+(a.currentHour?'<small class="snow-label">'+(a.temperatureSample?'Jetzt':a.temperatureDisplay?.kind==='stale'?'Letzte Ortsanalyse · nicht aktuell':'Keine aktuelle Temperatur')+'</small>'+liveEscape(currentWeatherDisplay(a.weather).condition)+(Number.isFinite(a.observedRate)&&a.observedRate>0?'<small class="snow-label">'+precipitationRateText(a.observedRate)+' mm/h Radar</small>':''):forecastPrecipText(a,'',true))+'</span>'+hourOverviewHTML(a,now)+'</button>').join('')+'</div><details class="hourly-info"><summary>ⓘ Prognoseinformationen</summary><p>— bedeutet: kein verlässlicher Wert vorhanden. Niederschlagsrisiko wird nur bei einer ausdrücklich verfügbaren stündlichen Modellwahrscheinlichkeit gezeigt. Für die laufende Stunde wird kein Prozentwert aus Messungen abgeleitet.</p><p>Die laufende Stunde übernimmt Temperatur und Wetterzustand aus der aktuellen Ortsanalyse bzw. dem Radar. Die nächsten zwei Stunden verwenden bei frischer Ortsanalyse die volle Abweichung zum Modell. Bis vier Stunden klingt die Korrektur ab; echte Modelltrends bleiben erhalten. Niederschlags-Stundensummen bleiben Prognosen (Radar-Nowcast + Modell), keine Messsummen.</p>'+(!next.every(a=>Number.isFinite(a.rain))?'<p>Stundenmengen aus DWD-Radarprognose und stündlichen Modellwerten, soweit vollständig verfügbar. Temperatur zwischen gröberen Modellzeitpunkten zeitlich interpoliert; keine erfundenen Stundenmengen.</p>':'')+'</details><div class="hour-detail" id="hour-detail">'+detail(next[selectedHour])+'</div></section>';
  document.querySelector('#page-weather .main-grid')?.classList.add('weather-overview');
  el('weather-left').innerHTML=hero+hourly+homeMapCards('radar');
  const dayExtremes=days.flatMap(d=>[periodDisplay(d,'lo'),periodDisplay(d,'hi')]).filter(Number.isFinite),rangeMin=dayExtremes.length?Math.min(...dayExtremes):NaN,rangeSpan=dayExtremes.length?Math.max(...dayExtremes)-rangeMin:NaN;
