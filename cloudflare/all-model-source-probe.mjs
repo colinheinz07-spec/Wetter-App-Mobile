@@ -32,7 +32,7 @@ export function sourcePlan(slot){
  ];
 }
 const cooldown=(response,now)=>{const header=response.headers?.get?.('Retry-After');const wait=header&&(/^\d+$/.test(header)?Number(header)*1000:Date.parse(header)-now);return Math.min(8640000000000000,now+Math.max(300000,Number.isFinite(wait)?wait:900000))};
-export async function allSourceShadow({slot,now,head,peekCooldown=async()=>null,writeCooldown=async()=>{},clock=()=>now}){
+export async function allSourceShadow({slot,now,head,peekCooldown=async(_provider)=>null,writeCooldown=async(_provider,_until)=>{},clock=()=>now}){
  if(!Number.isSafeInteger(slot)||slot<0||slot%T||!Number.isSafeInteger(now)||now<slot||now-slot>=T)return {state:'invalid_slot'};
  const plan=sourcePlan(slot),cache=new Map(),reports=[],providers=['DWD','ECMWF','NOAA'],providerState={};let requests=0;
  // Each provider runs serially, different providers concurrently: never
