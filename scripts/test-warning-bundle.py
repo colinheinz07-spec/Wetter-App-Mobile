@@ -364,3 +364,61 @@ with patch.dict(os.environ,{'WETTERNAH_WARNING_METADATA_API':'1'}),patch.object(
  except ValueError:pass
  assert len(calls)==old
 print('PASS exact bounded official metadata fallback, 429/403/long Retry-After preserved, non-metadata rejected, malformed blob rejected, rate budget stops.')
+
+# Cross-run exact bytes: metadata is always freshly retrieved and pair verified.
+import tempfile
+import warning_bundle as cache_bundle
+from warning_cache_budget import inventory as budget_inventory,eligible as cache_eligible,PREFIX as CACHE_PREFIX,FREE_GUARD,CAP
+with tempfile.TemporaryDirectory() as td,patch.dict(os.environ,{'WETTERNAH_WARNING_SHARD_CACHE':td}):
+    cache_bundle._cache_used.clear()
+    d,z,p=fixture(new,7);names=['0-temp2.json.gz'];calls=collections.Counter()
+    def meta_read(_):calls['meta']+=1;return d
+    def shard_read(_):calls['shard']+=1;return z
+    origin=WarningBundle(meta_read,root,new,names,shard_read)
+    original=origin.packet(names[0])
+    def outage(_):calls['outage']+=1;raise TimeoutError()
+    cached=WarningBundle(meta_read,root,new,names,outage)
+    assert cached.packet(names[0])==original and calls=={'meta':2,'shard':1}
+    assert cached.cache_hits==1 and cached.cache_misses==0
+    digest=hashlib.sha256(z).hexdigest();path=cache_bundle.cache_path(digest)
+    path.write_bytes(z[:-1]+bytes([z[-1]^1]))
+    recovered=WarningBundle(meta_read,root,new,names,shard_read)
+    assert recovered.packet(names[0])==original and calls['shard']==2
+    try:WarningBundle(outage,root,new,names,shard_read);raise AssertionError('stale cached metadata admitted')
+    except TimeoutError:pass
+    try:WarningBundle(meta_read,root,native('2026-12-24T09:00:00+00:00'),names,shard_read);raise AssertionError('old generation admitted')
+    except ValueError:pass
+    assert cache_bundle.cache_inventory(False) is None
+    d=cache_bundle.cache_inventory(True)
+    assert d['bytes']==len(z) and d['shards']==1
+    marker=Path(td).parent/'inventory-test.json'
+    try:
+        marker.write_text(json.dumps(d));assert budget_inventory(Path(td),marker)==d
+        assert cache_eligible(d,'',0) and not cache_eligible(d,CACHE_PREFIX+d['key'],0)
+        assert not cache_eligible(d,'',None) and not cache_eligible(d,'',FREE_GUARD-CAP)
+        path.write_bytes(z[:-1]+bytes([z[-1]^1]))
+        assert budget_inventory(Path(td),marker) is None
+        assert cache_bundle.cache_inventory(True) is None
+    finally:
+        marker.unlink(missing_ok=True)
+        cache_bundle._cache_used.clear()
+print('PASS verified exact cross-run shard cache; corruption and metadata failure never admitted, partial run and excess budget never saved')
+# Rotation keeps verified current-run entries, prunes only unused exact files,
+# and refuses to save if the working set does not fully fit.
+with tempfile.TemporaryDirectory() as td,patch.dict(os.environ,{'WETTERNAH_WARNING_SHARD_CACHE':td}),patch.object(cache_bundle,'CACHE_LIMIT',48):
+    def make_shard(n):
+        b=bytes([n])*16;return dict(sha256=hashlib.sha256(b).hexdigest(),bytes=len(b)),b
+    a,b,c,e=[make_shard(i) for i in range(1,5)]
+    for i,(s,p) in enumerate((a,b,c)):
+        cache_bundle.persist_shard(s,p);os.utime(cache_bundle.cache_path(s['sha256']),(100+i,100+i))
+    assert cache_bundle.cached_shard(b[0])==b[1]
+    cache_bundle.record_validated_shard(b[0])
+    cache_bundle.persist_shard(e[0],e[1]);cache_bundle.record_validated_shard(e[0])
+    assert not cache_bundle.cache_path(a[0]['sha256']).exists()
+    assert cache_bundle.cache_path(b[0]['sha256']).exists()
+    assert sum(x.stat().st_size for x in Path(td).glob('*.zip'))<=48
+    result=cache_bundle.cache_inventory(True)
+    assert result['bytes']==32 and result['shards']==2
+    assert cache_bundle.cache_inventory(True)==result
+    cache_bundle._cache_used.clear()
+print('PASS bounded shard cache rotation and deterministic content-only inventory keys')
