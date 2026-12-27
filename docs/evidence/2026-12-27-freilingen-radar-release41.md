@@ -1,0 +1,25 @@
+# P0: Freilingen radar coverage and reviewed release 41 — 27 Dec 2026
+
+Scope: read-only verification of actual original-source-derived published radar ledgers, forecast fields, and production browser. All times UTC unless explicitly MEZ (UTC+1). No code changes, new workers, warning criteria changes, or invented observations. This is narrow evidence, not 48-hour/7-day acceptance.
+
+## Production release
+
+- Guard / workflow main: `dfc739774f873b35dcad3316ef36fb47172c1d5a`; main CI 52142423441 passed all eight jobs. Reviewed UI: `a9f8c7e77eb41b666ff76cd4ec0df751fc937b64`.
+- Reviewed release #41 [run 52142994135](https://github.com/colinheinz07-spec/Wetter-App-Mobile/actions/runs/52142994135), job 161236062100 SUCCESS. Stage matched all 28 requested byte hashes twice, then active matched all 28 twice at 17:14:50Z and 17:14:56Z. Active version `11e6439c-4eb4-4d52-b391-6d037457e72d`, deployment `b6a96e37-cc17-43bf-a954-9eefe8f14dfb`. Push remains paused.
+- Independent live HTTP downloaded and hashed: HTML `d491956f5b11efcff61150642b08d835d3fb21fb08ef2fd15c2244587d4d121a`; app.js `4f23b61f45cf651c4d6f8da5d931463d2ca4772b7e0d50e652980e47f5550597`; observations.js `a2c1624e2aef40d9fa0bc4a720445a3c7678bef3d328ab995c149903204bfe82`. Actual browser script URLs matched versioned app and observations hashes.
+
+## Exact point, raw quantities and disjoint time coverage
+
+Selected municipality Freilingen per existing basemap: 7.8347 E, 50.5592 N. Local day bounds: 23:00 previous day,05:00,11:00,17:00,23:00 UTC. In immutable Mobile radar-history ref `4873c4b49dc58daa4d672c093b2e72935ecbbd06`, generated 17:16:01 / published 17:16:12, exact closed totals 0.3 mm night + 0.3 mm morning (0.1+0.2) + 0 mm afternoon; three completed evening five-minute RY scans to17:15 each valid zero. Packet SHA256 `849efd0e4240ec080b3bb8a2d45de1ba3bff1fd3e840a580c51331c1b795545d`. Independent RY ref `6d517a480c1b06955ce25fbaf18a14ef33cda013` valid17:15, same cell0. RV index `be5cf5f1cb736b9196ebc3314abf0a55e03df0df` basis17:10; all 24 point forecast increments0 for tile256-384 row72 col127. Hourly ICON-D2 `Wetter-App/020c44f06c18a90adf8a4a1500ad75aedbd71543` run15:00 generated16:59:49.845596; native mapped point tile point-8-8.json.gz cell514, rainTotal h2..8 all0, all relevant hourly differences0. Total exact 0.6 mm = 0.3+0.3+0+0. Display bands computed after aggregation (0–0.5, 0–0.5, 0, 0; daily 0.5–1 mm). Coordinates are a municipal public map point, not user GPS.
+
+Source files radar-history.json.gz and radar-points.json.gz lie at root of their respective immutable Wetter-App-Mobile refs; RV index.json and point tiles at root of its ref. Original source publication refs and times below.
+
+| Scan valid UTC | History commit / generated / published | Independent RY ref (same point amount) | Actual ongoing live browser MEZ |
+|---|---|---|---|
+| 17:20 | `923ec223c03d692568eff34f71db9f64a69a42a0` / 17:21:05 / ~17:21 | `9b89fcd8efd31415701ff5d2e252655dec93f0c6` (0 mm) | 18:21 partial, source18:15; at 18:22 automatically source18:20 and full. |
+| 17:25 | `f10c505dede98db2617d5d103315fe1e7e6b433c` / 17:26:04 / 17:26:16 | `2858d06fb7aeb78407c725066fadeaaed2a4f384` (0 mm) | at18:27 source18:25, full. |
+| 17:30 | `3884c84a7d006aca119c6d9e4cc9362391f2127f` / 17:31:04 / 17:31:16 | `fd6f627bea478967e77abfda98c30f4e4529a7f0` (0 mm) | 18:31–18:32 partial, source18:25; at18:33 automatically source18:30 and full. |
+
+Every successful refresh: evening “Gesamt: 0 mm”, day “Gesamt: 0,5–1 mm”, exact “Rechenwert ca. 0,6 mm”, “Bisher gefallen 0,6 l/m²” without “Teilmenge”; source detail “vollständig bis zum letzten Intervall · Laufendes 5-Minuten-Intervall ist in der Restprognose enthalten.” No manual reload or repair during three natural cycles. During real gaps displayed “Teilmenge: 0 mm” (evening) and “Teilmenge: 0,5–1 mm” (day), observed balance0.6 partial and actual older data time. Publication delay about 1:05–1:16 after completed scan plus client refresh. This is genuine short-lived observation lag, not a persistent aggregation defect. Keep missing intervals unknown; only open five-minute interval enters clearly forecast remainder, no forecast as observed. Do not mask partial coverage or fabricate zero. No code change required for this verified example.
+
+Additional #41 browser checks: Notzingen near station (86m), local temperature5°C with explicit “DWD SYNOP · stationsnahe Schätzung”, hour5°C/wind4/gust9 km/h. Brocken raster tap 51.798N 10.620E showed 10m model wind26 km/h and gust66 (16:00 UTC raster) separately from 27m measured wind61, gust76 last10min/77 last60min (17:00 UTC station), matching independently sampled originals26.4/65.6 and61.2/76.32/76.68. Freilingen four historical/current daypart temperatures4/3/6/4°C, 14 daycards. ICON-EU Originalkarte latest12:00Z (0.0625° rendering), radar DWD18:10/MeteoSwiss18:10 local, satellite17:50, RV basis18:05 through20:05; first future step loaded and labelled forecast. These are sample observations and do not certify every location, weather setting, or the long-term operation.
