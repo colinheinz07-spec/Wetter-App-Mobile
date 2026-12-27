@@ -182,3 +182,13 @@ const oldFetch=global.fetch;global.fetch=async url=>new Response(JSON.stringify(
  const invalid=obs.radarPacket({...packet,radarQuality:{...q,cells:[[0,end-1800,1111,100,2,end-4200,248]]}},(end+60)*1000);
  assert.equal(invalid.radarQuality,undefined);assert.deepEqual(invalid.intervals,[]);
  console.log('PASS: optional RY/RW quality, exact pixel/scan/rate, malformed crosscheck discarded without losing observations');}
+
+{const obs=require('../assets/observations.js'),end=1798387200,t=end+300,grid={west:10.13,south:54.05,step:.01,nx:1,ny:1,scale:.01,missing:-32768},q={schema:1,product:'RY-RW-isolated-crosscheck',end:t,cells:[[0,end,3293,0,5,end,200]]};
+ const packet={schema:1,product:'RADOLAN-observed-history',generated:t+60,grid,intervals:[],radarQuality:q};
+ const d=obs.radarPacket(packet,(t+60)*1000),e=obs.radarQualityEvidence(d,[10.13,54.05],t*1000,24,(t+60)*1000);
+ assert.equal(e.rawMm,32.93);assert.equal(e.rwMm,0);assert.equal(e.lastPulse,end*1000);
+ for(const a of [[0,end,3293,1,5,end,200],[0,end,3293,0,2,end,200],[0,end,3293,0,5,end+300,200]]){
+  const invalid=obs.radarPacket({...packet,radarQuality:{...q,cells:[a]}},(t+60)*1000);
+  assert.equal(invalid.radarQuality,undefined);assert.deepEqual(invalid.intervals,[]);
+ }
+ console.log('PASS: end-slot quality requires exact zero RW and at least three native high pulses; wrong metadata discarded without dropping raw history');}

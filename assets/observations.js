@@ -76,7 +76,7 @@ function rollingRawHourAt(packet,point,now=Date.now()){
 // history or create a missing-to-zero conversion when this metadata is absent.
 function validRadarQuality(q,g,now){
  if(q?.schema!==1||q.product!=='RY-RW-isolated-crosscheck'||!Number.isInteger(q.end)||q.end%300!==0||q.end*1000>now||!Array.isArray(q.cells)||q.cells.length>4096)return false;
- return q.cells.every((a,j)=>Array.isArray(a)&&a.length===7&&a.every(Number.isInteger)&&a[0]>=0&&a[0]<g.nx*g.ny&&(!j||q.cells[j-1][0]<a[0])&&a[1]%3600===0&&a[1]<q.end&&q.end-a[1]<=90*60&&a[2]>=500&&a[2]<=32767*12&&a[3]>=0&&a[3]<=20&&a[4]>=2&&a[4]<=11&&a[5]%300===0&&a[5]>a[1]-3600&&a[5]<a[1]&&a[6]>=125&&a[6]<=32767);
+ return q.cells.every((a,j)=>Array.isArray(a)&&a.length===7&&a.every(Number.isInteger)&&a[0]>=0&&a[0]<g.nx*g.ny&&(!j||q.cells[j-1][0]<a[0])&&a[1]%3600===0&&a[1]<q.end&&q.end-a[1]<=90*60&&a[2]>=500&&a[2]<=32767*12&&a[3]>=0&&a[3]<=20&&a[4]>=2&&a[4]<=11&&a[5]%300===0&&a[5]>a[1]-3600&&a[5]<=a[1]&&(a[5]<a[1]||a[3]===0&&a[4]>=3)&&a[6]>=125&&a[6]<=32767);
 }
 const radarQualityIndexes=new WeakMap();
 function radarQualityEvidence(packet,p,time,rate,now=Date.now()){
