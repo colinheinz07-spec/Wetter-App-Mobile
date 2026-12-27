@@ -66,9 +66,11 @@ jobs:
           ref=refs/heads/mobile-eps-data
           previous="$EPS_PREVIOUS"
           run="$EPS_RUN"
+          python scripts/test-eps-publication-metadata.py
           python scripts/ingest-icon-d2-eps-grid.py --run "$run" --output "$dir/temperature.json.gz"
+          python scripts/eps-publication-metadata.py --packet "$dir/temperature.json.gz" --output "$dir/index.json"
           git -C "$dir" config user.name 'github-actions[bot]'
           git -C "$dir" config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git -C "$dir" add temperature.json.gz
+          git -C "$dir" add temperature.json.gz index.json
           git -C "$dir" commit -qm 'Generated ICON-D2-EPS temperature snapshot'
           git -C "$dir" push --force-with-lease="$ref:$previous" origin "HEAD:$ref"

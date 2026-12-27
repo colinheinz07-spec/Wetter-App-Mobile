@@ -125,6 +125,9 @@ on:
       - 'scripts/test-storm-browser.cjs'
       - 'scripts/test-warning-cross-browser.cjs'
       - '.github/workflows/mobile-ui.yml'
+      - '.github/workflows/mobile-eps.yml'
+      - 'scripts/eps-publication-metadata.py'
+      - 'scripts/test-eps-publication-metadata.py'
   pull_request:
 permissions:
   contents: read
@@ -150,6 +153,8 @@ jobs:
       - run: node scripts/test-weather-state.cjs
         if: success() || failure()
       - run: node scripts/test-hazard-data.cjs
+        if: success() || failure()
+      - run: python3 scripts/test-eps-publication-metadata.py
         if: success() || failure()
       - run: python3 scripts/test-observed-surface.py
         if: success() || failure()
