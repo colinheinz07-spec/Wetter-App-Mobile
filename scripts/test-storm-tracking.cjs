@@ -16,3 +16,15 @@ const d=w.normalizeOfficial({type:'FeatureCollection',numberMatched:1,features:[
 assert.equal(d.alerts.length,1);assert.equal(w.alertStage(d.alerts[0],t),'active');assert.equal(w.normalizeOfficial({type:'FeatureCollection',features:[{geometry,properties}]},t+301).alerts.length,0);
 assert.throws(()=>w.normalizeOfficial({type:'FeatureCollection',numberMatched:3,features:[]},t));
 console.log('PASS: live official warnings, expiry, independent radar time, lightning, hazard flags and forecast corridor');
+
+const observed={...cell,lightning:0,diagnostics:{detections:6,lightningHistory5Min:[null,null,1],vilKgM2:0,vilDensityGM3:0.6,verticalExtentM:3200,assignedMesocyclones:1,splitEvent:true,mergeEvent:false}};
+assert.deepEqual(w.stormKinds(observed),w.stormKinds({...cell,lightning:0}));
+assert.equal(w.stormLevel(observed),w.stormLevel(cell));
+const evidence=w.stormObservationEvidence(observed);
+assert.ok(evidence.some(r=>r[0]==='Blitze in früheren Zellscans'));
+assert.ok(evidence.some(r=>r[0]==='VIL · Flüssigwasser-Säulenwert'&&r[1]===0));
+assert.ok(evidence.some(r=>r[0]==='Radar-Rotationssignal'&&r[1].includes('kein Tornadonachweis')));
+assert.ok(evidence.some(r=>r[0]==='Zellteilung'));
+assert.ok(!evidence.some(r=>r[0]==='Zellverschmelzung'));
+assert.deepEqual(w.stormObservationEvidence({...cell,diagnostics:{vilKgM2:null,vilDensityGM3:-1,detections:.5,assignedMesocyclones:0,lightningHistory5Min:[null,0]}}),[]);
+console.log('PASS: observed evidence stays separate from warning decision and missing fields');

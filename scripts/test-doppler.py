@@ -16,11 +16,17 @@ with h5py.File(buf,'w') as f:
     d=f.create_group('dataset1')
     d.create_group('where').attrs.update(nrays=360,nbins=100,rscale=1000.,rstart=0.,elangle=.5)
     d.create_group('what').attrs.update(startdate='20261122',starttime='180000')
-    d.create_group('how').attrs.update(startazA=np.arange(360.),stopazA=(np.arange(360.)+1)%360)
+    d.create_group('how').attrs.update(startazA=np.arange(360.),stopazA=(np.arange(360.)+1)%360,NI=8.)
     a=d.create_group('data1'); a.create_group('what').attrs.update(quantity='VRADH',gain=.5,offset=-64.,nodata=255,undetect=0)
     v=np.full((360,100),88,dtype=np.uint8);v[90:270]=168;v[:,0:5]=255
     a.create_dataset('data',data=v)
 packet=m.read_scan(buf.getvalue(),'ess',now,size=128)
+scan=packet['scan']
+assert scan['quantity']=='VRADH' and scan['unit']=='m/s' and scan['positiveDirection']=='away_from_radar'
+assert scan['nyquistMS']==8 and scan['totalGates']==36000
+assert scan['validGates']==34200 and scan['missingGates']==1800 and scan['undetectGates']==0
+assert scan['outsideNyquistGates']==34200 and scan['surfaceWind'] is False
+assert scan['velocityUnfolding']=='not_performed_by_wetternah'
 assert packet['time']=='2026-11-22T18:00:00Z'
 im=np.asarray(Image.open(io.BytesIO(base64.b64decode(packet['png']))))
 assert im[20,64,1]>im[20,64,0] # north: negative velocity, green

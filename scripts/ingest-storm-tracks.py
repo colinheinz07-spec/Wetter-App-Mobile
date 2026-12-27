@@ -37,6 +37,82 @@ def position(node, prefix='geodetic_coordinate/'):
 def ellipse(node):
     return [num(node, 'uncertainty_ellipse/'+k) for k in ('major_axis','minor_axis','angle')]
 
+def unit_number(node, path, units=(), low=0, high=None):
+    """Optional source value with known units and no sentinel substitution."""
+    element = node.find(path)
+    if element is None or (units and element.get('unit') not in units):
+        return None
+    value = num(node, path)
+    if value is None or value < low or (high is not None and value > high):
+        return None
+    return value
+
+
+def history_values(node, path, units, low=0):
+    element = node.find(path)
+    if element is None or element.get('unit') not in units:
+        return None
+    out = []
+    for value in (element.text or '').split():
+        try:
+            value = float(value)
+            out.append(value if math.isfinite(value) and value >= low else None)
+        except ValueError:
+            out.append(None)
+    return out or None
+
+
+def source_bool(node, path):
+    value = node.findtext(path)
+    return {'true': True, 'false': False}.get(value)
+
+
+def cell_diagnostics(feature, reference):
+    """Keep DWD's independent 3-D diagnostics separate from WetterNah warnings.
+
+    Rates, estimates and flags retain their native meaning. Rotation does
+    not prove a tornado and neither a radar gust estimate nor hail class
+    is a surface measurement. Never infer hazards from missing values.
+    """
+    fields = {
+        'vilKgM2': ('intensity/cell_based_VIL', ('kg/m2', 'kg/m^2'), 0),
+        'vilDensityGM3': ('intensity/cell_based_VIL_density', ('g/m3', 'g/m^3'), 0),
+        'viiKgM2': ('intensity/cell_based_VII', ('kg/m2', 'kg/m^2'), 0),
+        'viiDensityGM3': ('intensity/cell_based_VII_density', ('g/m3', 'g/m^3'), 0),
+        'echoBottomMslM': ('geometry/echo_bottom_msl', ('m',), -1000),
+        'verticalExtentM': ('geometry/vertical_extent', ('m',), 0),
+        'cloudTopM': ('satellite/cloud_top_height', ('m',), 0),
+        'lightningDensity': ('lightning/lightning_density', ('strokes/(5min*km2)', 'strokes/(5min*km^2)'), 0),
+        'rotationSpeedMS': ('mesocyclone/mesocyclone_velocity_rotational_max', ('m/s',), 0),
+        'rotationDiameterKm': ('mesocyclone/mesocyclone_diameter_equivalent', ('km',), 0),
+        'rotationTopM': ('mesocyclone/mesocyclone_height_top', ('m',), 0),
+        'rotationBaseM': ('mesocyclone/mesocyclone_height_base', ('m',), -1000),
+        'vilTrend': ('intensity/trends/cell_based_VIL_trend', ('(kg/m2)/5min','(kg/m^2)/5min'), -1e4),
+        'dbzTrend': ('intensity/trends/max_value_trend', ('dBZ/5min',), -1e3),
+    }
+    out = {k:unit_number(feature,*v) for k,v in fields.items()}
+    for k,path in {'detections':'tracking/number_detections','rainPotentialQuality':'intensity/heavy_rain_potential_quality',
+        'assignedMesocyclones':'mesocyclone/number_assigned_mesocyclones','lightningJumps':'lightning/number_detected_lightning_jumps',
+        'rotationSeverity':'mesocyclone/mesocyclone_severity_index','mergeCount':'tracking/mergers/number_merge_events_along_track',
+        'splitCount':'tracking/splits/number_split_events_along_track'}.items():
+        out[k]=unit_number(feature,path)
+    out['lightningHistory5Min']=history_values(feature,'lightning/lightning_rate_history',('strokes/5min',))
+    out['rotationHistory']=history_values(feature,'mesocyclone/mesocyclone_severity_index_history',('severity_points',))
+    out['mergeEvent']=source_bool(feature,'tracking/mergers/merge_event')
+    out['splitEvent']=source_bool(feature,'tracking/splits/split_event')
+    for k,path in {'lastMerge':'tracking/mergers/reference_time_last_merge','lastSplit':'tracking/splits/reference_time_last_split',
+        'lastLightningJump':'lightning/reference_time_last_lightning_jump','lastMesocyclone':'mesocyclone/reference_time_last_mesocyclone'}.items():
+        t=epoch(feature.findtext(path)); out[k]=t if t is not None and t<=reference else None
+    predecessors=[]
+    for pred in feature.findall('tracking/predecessors/predecessor'):
+        code=pred.findtext('code'); t=epoch(pred.findtext('time'))
+        probability=unit_number(pred,'probability',('%',),0,100)
+        if code and t is not None and t<reference:
+            predecessors.append({'id':code,'observed':t,'probabilityPercent':probability})
+    out['predecessors']=predecessors
+    return out
+
+
 def parse_storms(xml, now):
     root = ET.fromstring(xml)
     if root.tag != 'konrad3d':
@@ -72,6 +148,7 @@ def parse_storms(xml, now):
                       gustFlag='intensity/gust_flag', hailArea='hymec/area_hail_total', largeHailArea='hymec/area_large_hail',
                       lightning='lightning/lightning_rate', speedKmh='tracking/cell_speed', trend='intensity/trends/severity_trend_category')
         out.append(dict(id=code, point=center, polygons=rings, path=path, firstSeen=epoch(f.findtext('tracking/reference_time_first_detection')),
+                        diagnostics=cell_diagnostics(f,t),
                         **{k:num(f,v) for k,v in fields.items()}))
     return dict(schema=1, generated=now, observed=t, source='DWD KONRAD3D', cells=out,
                 radarSites=len(root.findall('head/data/radar/available_sweeps/elevations')),
