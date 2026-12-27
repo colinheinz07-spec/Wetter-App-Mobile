@@ -37,6 +37,12 @@ vm.runInContext(observations+'\n'+read('function cloudWeather(', '// Some hourly
  assert.equal(state.condition,target);
  assert.equal(state.icon,null);
  assert.equal(state.fogObserved,undefined);
+ const unresolvedWithoutRadar=vm.runInContext('livePhaseWeather',context)(null,null,null,point,t,{cloud:sky});
+ assert.equal(unresolvedWithoutRadar.icon,null);
+ assert.equal(unresolvedWithoutRadar.uncertainSky,true);
+ assert.match(unresolvedWithoutRadar.evidence,/Wolken im Satellitenbild/);
+ assert.match(unresolvedWithoutRadar.evidence,/Niederschlag nicht bestätigt/);
+ assert.match(unresolvedWithoutRadar.source,/SYNOP.*Meteosat CTH/);
  assert.match(state.source,/SYNOP.*Meteosat CTH/);
  const model={value:74,kind:'analysis',time:cth.time*1000,source:'ICON-D2-RUC'};
  context.liveSample=()=>model;

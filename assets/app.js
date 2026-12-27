@@ -4658,7 +4658,7 @@ function livePhaseWeather(f,radar,phase,point,now,live=null){
    if(!skyWithFog.skyWithFogRisk)return skyWithFog;
    return {...skyWithFog,evidence:skyWithFog.evidence+' · Niederschlag nicht bestätigt'};
   }
-  if(skyWithFog.icon){
+  if(skyWithFog.icon||skyWithFog.uncertainSky){
    const sky=skyWithFog;
    return {...sky,condition:sky.condition+' · Niederschlag nicht bestätigt',baseCondition:sky.condition,evidence:[sky.evidence,'Niederschlag nicht bestätigt'].filter(Boolean).join(' · '),source:sky.source+' · keine aktuelle Radar- oder Bodenbestätigung für Niederschlag'};
   }
