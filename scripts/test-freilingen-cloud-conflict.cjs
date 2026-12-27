@@ -52,6 +52,19 @@ vm.runInContext(observations+'\n'+read('function cloudWeather(', '// Some hourly
  assert.match(revised.source,/ICON-D2-RUC.*SYNOP.*Meteosat CTH/);
  assert.equal(cloud(null,point,t,{cloud:{...sky,time:cth.time*1000-31*60000}}).condition,'Heiter');
  assert.equal(cloud(null,point,t,{cloud:sky}).icon,'09_nachts_wolkig');
+ // Regression for source timing after production refresh: previous native
+ // analysis still physically valid, opaque CTH plus recent spatial station
+ // conflict. Preserve older source timestamp; never relabel as observation.
+ context.liveSample=()=>({...model,time:cth.time*1000-60*60000});
+ const older=cloud(null,point,t,{cloud:sky});
+ assert.equal(older.condition,'Wolkig');assert.match(older.evidence,/älterer Modellstand/);assert.match(older.source,/Ältere, noch gültige Modellanalyse/);
+ const retained=vm.runInContext('resolveCurrentCloud',context)(null,point,t,sky).sample;
+ assert.equal(retained.kind,'estimate');assert.equal(retained.time,cth.time*1000-60*60000);
+ const forecastAtCth={d:{model:'ICON-D2',run:new Date(cth.time*1000-3600000).toISOString()},hour:1,time:cth.time*1000,point,values:[82,70,30,10]};
+ const coTimed=cloud(forecastAtCth,point,t,{cloud:sky});assert.equal(coTimed.classificationCloud,82);assert.match(coTimed.source,/Modellprognose zur Beobachtungszeit/);
+ const rejected=cloud({...forecastAtCth,point:[0,0]},point,t,{cloud:sky});assert.equal(rejected.classificationCloud,74);
+ context.liveSample=()=>({...model,time:t-91*60000});
+ assert.equal(cloud(null,point,t,{cloud:sky}).icon,null,'expired analysis never republished');
  context.liveSample=()=>({...model,time:t+1});
  assert.equal(cloud(null,point,t,{cloud:sky}).icon,null,'future analysis rejected');
  context.liveSample=()=>({...model,value:8});

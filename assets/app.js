@@ -4603,9 +4603,19 @@ function resolveCurrentCloud(f,point,now,sample,initial){
  if(direct||valid&&!(sample.value<30&&matches(sample,satellite)))return {sample,satellite,direct};
  const model=typeof liveSample==='function'?liveSample('cloud',f,point,now,initial):null;
  const modelValid=validCurrentCloud(model,now)&&['analysis','estimate'].includes(model.kind);
- if(modelValid&&(!satellite||matches(model,satellite)&&model.value>=30)){
-  const other=[valid?'Abweichend: '+sample.source+' ('+Math.round(sample.value)+' %)':null,satellite&&matches(model,satellite)?satellite.source:null].filter(Boolean).join(' · ');
-  return {sample:{...model,source:[model.source,other].filter(Boolean).join(' · '),cloudEvidence:'Ortsbewölkung modellgestützt geschätzt'},satellite,direct:false};
+ // If the latest +0 analysis is not co-timed, use a verified forecast
+ // frame valid near the observation time only as a cloud estimate. A
+ // still-fresh older analysis can corroborate an opaque satellite field,
+ // but must retain its age and must never be promoted to a measurement.
+ const forecast=satellite&&!matches(model,satellite)?f:null;
+ const run=Date.parse(forecast?.d?.run),fv=forecast&&typeof frameVal==='function'?frameVal(forecast,'cloud'):NaN;
+ const forecastValid=forecast&&Number.isFinite(run)&&run<=now&&forecast.time===run+forecast.hour*3600000&&forecast.time<=now&&now-forecast.time<=45*60000&&Math.abs(forecast.time-satellite.time)<=30*60000&&typeof modelAgeLimit==='function'&&now-run<=modelAgeLimit(forecast.d.model)*3600000&&forecast.point?.every((v,i)=>v===point[i])&&Number.isFinite(fv)&&fv>=30&&fv<=100;
+ const supported=modelValid&&(!satellite||model.value>=30)?model:null;
+ const selected=supported&&(!satellite||matches(supported,satellite))?supported:forecastValid?{value:fv,kind:'estimate',time:forecast.time,cell:point,analysisId:'cloud-forecast/'+forecast.d.model+'/'+run,source:forecast.d.model+' · '+localTime(forecast.time,{hour:'2-digit',minute:'2-digit'})+' Uhr · Modellprognose zur Beobachtungszeit'}:supported;
+ if(selected){
+  const older=!!satellite&&!matches(selected,satellite);
+  const other=[valid?'Abweichend: '+sample.source+' ('+Math.round(sample.value)+' %)':null,satellite?satellite.source:null,older?'Ältere, noch gültige Modellanalyse; Satellitenbild stützt Bewölkung, nicht den exakten Bedeckungsgrad':null].filter(Boolean).join(' · ');
+  return {sample:{...selected,kind:older?'estimate':selected.kind,source:[selected.source,other].filter(Boolean).join(' · '),cloudEvidence:'Ortsbewölkung modellgestützt geschätzt'+(older?' · älterer Modellstand, durch Satellit gestützt':'')},satellite,direct:false};
  }
  return {sample, satellite,direct:false, unresolved:!!satellite};
 }
