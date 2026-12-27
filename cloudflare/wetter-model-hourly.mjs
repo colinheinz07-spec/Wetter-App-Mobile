@@ -78,7 +78,7 @@ export default {
     claim:(key,slot)=>reserveRecoverySlot(env.MODEL_RECOVERY_DB,key,slot),
     peekCooldown:provider=>readRecoverySlot(env.MODEL_RECOVERY_DB,'source-shadow/cooldown/'+provider),
     writeCooldown:(provider,until)=>reserveRecoverySlot(env.MODEL_RECOVERY_DB,'source-shadow/cooldown/'+provider,until),
-    head:url=>fetch(url,{method:'HEAD',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(6500)})});
+    head:url=>fetch(url,{method:'HEAD',redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(6500)})});
    console.log('weather-model-source-hints',JSON.stringify({...report,scheduledTime:controller.scheduledTime}));return;
   }
   if(kind!=='hourly'){console.log('weather-model-unknown-trigger');return;}
