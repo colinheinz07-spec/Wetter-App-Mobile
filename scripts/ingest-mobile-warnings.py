@@ -4,6 +4,9 @@ Compare independent model families in identical 3-hour windows. No event is
 declared observed, and convective/road-ice signals remain potential only.
 """
 import base64
+import hashlib
+import re
+import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 import datetime as dt
 from zoneinfo import ZoneInfo
@@ -613,19 +616,80 @@ def read_bytes(url):
         finally:
             with _warning_http_lock:_warning_http_stats['inFlight']-=1
 
+# Independent documented GitHub Contents route for small public source
+# metadata only. Never invoke it to circumvent a 429/403 or Retry-After.
+_metadata_api_lock=threading.Lock()
+_metadata_api_remaining=8
+_metadata_api_stopped=False
+
+def alternate_metadata_url(raw):
+    p=urllib.parse.urlsplit(raw)
+    prefix='/colinheinz07-spec/Wetter-App/'
+    if p.scheme!='https' or p.netloc!='raw.githubusercontent.com' or not p.path.startswith(prefix):return None
+    parts=p.path[len(prefix):].split('/',1)
+    if len(parts)!=2:return None
+    branch,path=parts
+    if not re.fullmatch(r'generated-native-[a-z0-9-]+',branch) or path not in ('index.json','warning-bundle/index.json'):return None
+    return 'https://api.github.com/repos/colinheinz07-spec/Wetter-App/contents/'+path+'?ref='+urllib.parse.quote(branch,safe=''),path
+
+def alternate_metadata_from_api(raw):
+    global _metadata_api_remaining,_metadata_api_stopped
+    target=alternate_metadata_url(raw)
+    if target is None:raise ValueError('not an eligible metadata path')
+    url,path=target
+    with _metadata_api_lock:
+        if _metadata_api_stopped or _metadata_api_remaining<=0:raise ValueError('metadata API budget exhausted')
+        _metadata_api_remaining-=1
+    try:
+        req=urllib.request.Request(url,headers={'Accept':'application/vnd.github+json','User-Agent':'WetterNah/1.0'})
+        # Same global HTTP lane budget as the primary source; bounded body.
+        with _warning_http_slots:
+            with _warning_http_lock:
+                _warning_http_stats['requests']+=1;_warning_http_stats['inFlight']+=1
+                _warning_http_stats['maxInFlight']=max(_warning_http_stats['maxInFlight'],_warning_http_stats['inFlight'])
+            try:
+                with urllib.request.urlopen(req,timeout=12) as res:
+                    remaining=res.headers.get('X-RateLimit-Remaining')
+                    if remaining is not None and int(remaining)<=2:
+                        with _metadata_api_lock:_metadata_api_stopped=True
+                    raw_doc=res.read(1024*1024+1)
+            finally:
+                with _warning_http_lock:_warning_http_stats['inFlight']-=1
+        if len(raw_doc)>1024*1024:raise ValueError('metadata response too large')
+        doc=json.loads(raw_doc)
+        if doc.get('path')!=path or doc.get('encoding')!='base64' or doc.get('type')!='file':raise ValueError('wrong API source path')
+        b=base64.b64decode(''.join(doc['content'].split()),validate=True)
+        if not 0<len(b)<=512*1024 or len(b)!=doc.get('size') or hashlib.sha1(f'blob {len(b)}\0'.encode()+b).hexdigest()!=doc.get('sha'):raise ValueError('wrong API blob identity')
+        print('warning-transport-metadata-api',json.dumps({'path':path,'blob':doc['sha'],'bytes':len(b)}),flush=True)
+        return b
+    except urllib.error.HTTPError as error:
+        if error.code in (403,429) or error.headers and error.headers.get('Retry-After'):
+            with _metadata_api_lock:_metadata_api_stopped=True
+        raise
+
 def read_bulk_bytes(url):
     # Retry a single bounded request, never hammer the service with one
     # request per missing shard member. Respect a longer Retry-After by
     # letting this cycle finish with remaining models.
-    try:return read_bytes(url)
-    except urllib.error.HTTPError as error:
-        from warning_bundle import backend_max_conn,warning_retry_delay
-        delay=warning_retry_delay(error)
-        if delay is None:raise
-        if backend_max_conn(error):
-            print('warning-transport-backoff',json.dumps({'stage':'metadata','backendMaxConn':1,'delaySeconds':delay},separators=(',',':')),flush=True)
-        time.sleep(delay)
-        return read_bytes(url)
+    from warning_bundle import backend_max_conn,warning_retry_delay,read_timeout
+    initial_rate_limit=False
+    try:
+        try:return read_bytes(url)
+        except urllib.error.HTTPError as error:
+            initial_rate_limit=error.code in (403,429)
+            delay=warning_retry_delay(error)
+            if delay is None:raise
+            if backend_max_conn(error):
+                print('warning-transport-backoff',json.dumps({'stage':'metadata','backendMaxConn':1,'delaySeconds':delay},separators=(',',':')),flush=True)
+            time.sleep(delay)
+            return read_bytes(url)
+    except Exception as error:
+        # No additional call if rate-limited, rejected, invalid, or the source
+        # requested a long wait. Only known infrastructure saturation/timeout.
+        if (not initial_rate_limit and os.environ.get('WETTERNAH_WARNING_METADATA_API')=='1' and alternate_metadata_url(url) and
+            (backend_max_conn(error) and warning_retry_delay(error) is not None or read_timeout(error))):
+            return alternate_metadata_from_api(url)
+        raise
 
 def decode_packet(b):
     return json.loads(gzip.decompress(b) if b[:2]==b'\x1f\x8b' else b)
