@@ -7,11 +7,11 @@ from urllib.error import HTTPError
 
 WORKER='wetter-warning-preview'
 ORIGIN='https://wetter-warning-preview.colinheinz07-f9f.workers.dev'
-PRIOR_PREFIX='c4452f21-3e5b-4a8b-8514-53329c8bb099'
-PRIOR_UI_SOURCE='aff491a13e0a65e859f7aa4a1b726dd8a44d1747'
+PRIOR_PREFIX='11e6439c-4eb4-4d52-b391-6d037457e72d'
+PRIOR_UI_SOURCE='a9f8c7e77eb41b666ff76cd4ec0df751fc937b64'
 PRIOR_SOURCE='c5b617bd3e56c07bcf3eb6d1f618bcb909600c40'
-UI='a9f8c7e77eb41b666ff76cd4ec0df751fc937b64'
-UI_TREE='049fe0dc9e510942a82737c2cf59d8c8fa7464ee'
+UI='e295923a9916f0825fdcf6cbe0ccf09828d64525'
+UI_TREE='cfc27dbb17edda95ae7fb70e2e04526b86aa7aa3'
 VERSION=re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
 CHANGED=('app.js','mobile-design.css','national-warnings.js','observations.js','satellite-timeline.js','weather-icons.js')
 # Browser worker is referenced by app.js, not directly by index.html.
@@ -144,7 +144,7 @@ def live_data_ready():
 def verify_reviewed_tree():
     require(re.fullmatch('[a-f0-9]{40}',UI_TREE),'Tree pin is not a full SHA-1')
     require(run_git('rev-parse',UI+'^{tree}').decode().strip()==UI_TREE,'Reviewed UI tree not present')
-    require(run_git('diff','--name-only',PRIOR_UI_SOURCE,UI,'--','assets','index.html','manifest.webmanifest','warning-sw.js').decode().splitlines()==['assets/app.js','assets/observations.js'],
+    require(run_git('diff','--name-only',PRIOR_UI_SOURCE,UI,'--','assets','index.html','manifest.webmanifest','warning-sw.js').decode().splitlines()==['assets/national-warnings.js'],
             'Public UI scope differed from reviewed meteorological repair')
     require(not run_git('diff','--name-only',UI,'HEAD','--','assets','index.html','manifest.webmanifest','warning-sw.js').strip(),'Main does not contain exactly the reviewed public UI (or newer change needs review)')
     html=run_git('show',UI+':index.html')
@@ -235,7 +235,7 @@ def main():
              'assets':{'directory':'../../../public','run_worker_first':['/api/*']}}
         config=w/'wrangler.jsonc'
         config.write_text(json.dumps(cfg)); config.chmod(0o600)
-        result=subprocess.run([str(runtime/'.bin'/'wrangler'),'versions','upload','--config',str(config),'--message','Reviewed P0 station measurement provenance and compatible wind residuals; unchanged Worker backend'],cwd=w,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=110)
+        result=subprocess.run([str(runtime/'.bin'/'wrangler'),'versions','upload','--config',str(config),'--message','Reviewed P0 DWD MCD observation diagnostics; unchanged Worker backend'],cwd=w,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=110)
         if result.returncode:
             # Do not publish expanded Wrangler or provider logs, which may contain configuration.
             code=re.search(r'\[code:\s*(\d+)\]',result.stdout)
@@ -317,7 +317,7 @@ def selftest():
     try: matching(expected,'candidate',own=stolen,fetch=lambda p,v:p.encode(),clock=lambda:logical[0],pause=wait,timeout=20)
     except RuntimeError as err: assert 'Production changed' in str(err)
     else: raise AssertionError('Unowned deployment accepted')
-    print('Release guard self-test passed: exact reviewed tree, two exact changed source assets, exact browser-worker hash, unchanged server runtime (no network)')
+    print('Release guard self-test passed: exact reviewed tree, one exact changed public source asset, exact browser-worker hash, unchanged server runtime (no network)')
 
 if __name__=='__main__':
     try: selftest() if sys.argv[1:]==['--self-test'] else main()
