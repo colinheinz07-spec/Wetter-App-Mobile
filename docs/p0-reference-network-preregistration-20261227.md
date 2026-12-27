@@ -84,3 +84,7 @@ except ValueError:pass
 print('fixture assertions passed',q['rejects'])
 ```
 Fixture assertions: correct MAE, sensor-height mismatch, reserved-donor leak, post-target freeze, missing row and duplicate row rejection passed. 
+
+## Brocken original source bytes (metadata generated 2026-12-27)
+- TU metadata ZIP 8182c96759b844d2efb688d3b89b2d6fe77db395c0da8992883ba6e63136e6e7; `Metadaten_Geraete_Lufttemperatur_00722.txt` cc60e773480b2919b0c291527d051122ac5328c7d8d7a387d8988de58b6b60c9; raw last row: `722;Brocken;10.62;51.8;1134.68;22.8;19971016;20261226;PT 100 (Luft);Temperaturmessung, elektr.;eor;`.
+- FF metadata ZIP b79d97d5df29bfeb44d9ae3e95a695d861e42d136d840d90cdf4c7fef6d5384c and FX ZIP b0fd36b9f4e1712b723fbe0014454dfe20ebdf745c7f99b645160fa09fc18389. Both exact instrument text files (Mittel, Maxwind) SHA 9ac8f2dc695b6a6b1bf01cc301590571aa0412d79e148583f9251be6c73f149a; raw last row `722;Brocken;10.62;51.8;1134.68;27;20260601;20261226;Ultrasonic Anemometer 3D;Windmessung, elektr.;eor;`. Instrument-specific station altitude 1134.68 m distinct from sensor height above ground. Strict physical-height validation excludes these instrument epochs; separate exposure diagnostics only.
