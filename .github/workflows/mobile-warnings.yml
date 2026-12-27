@@ -20,10 +20,22 @@ jobs:
       - run: pip install numpy
       - run: python scripts/test-mobile-warning-ingest.py
       - run: python scripts/test-warning-bundle.py
+      - name: Restore bounded validated source shard cache
+        id: source-cache
+        continue-on-error: true
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/wetternah-warning-shards
+          key: wetternah-warning-v1-lookup-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: wetternah-warning-v1-
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: '1'
       - run: python scripts/ingest-mobile-warnings.py "$RUNNER_TEMP/warning-snapshot/national-risks.json.gz"
         env:
           WETTERNAH_WARNING_BUNDLE: '1'
           WETTERNAH_WARNING_METADATA_API: '1'
+          WETTERNAH_WARNING_SHARD_CACHE: ${{ runner.temp }}/wetternah-warning-shards
+          WETTERNAH_WARNING_CACHE_MARKER: ${{ runner.temp }}/wetternah-warning-inventory.json
       - name: Publish the validated rolling warning grid
         run: |
           git config user.name 'Wetter Mobile Data'
@@ -64,3 +76,17 @@ jobs:
           commit=$(git commit-tree "$publication_tree" -p "$snapshot" -m 'Generated mobile warning snapshot')
           git push --force-with-lease="$ref:$previous" origin "$commit:$ref"
 
+      - name: Check free cache budget and changed validated inventory
+        id: source-cache-budget
+        continue-on-error: true
+        env:
+          MATCHED_KEY: ${{ steps.source-cache.outputs.cache-matched-key }}
+        run: |
+          python scripts/warning_cache_budget.py
+      - name: Retain only newly validated source shard inventory
+        if: steps.source-cache-budget.outputs.save == '1'
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/wetternah-warning-shards
+          key: ${{ steps.source-cache-budget.outputs.key }}

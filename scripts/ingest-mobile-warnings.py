@@ -817,6 +817,8 @@ def load_model(name,branch,max_age,now,ends,require_complete=False,_coherence_re
     state=('no_eligible_fields' if not jobs else 'field_processing_failed' if not fields else
            'partial_field_processing' if len(fields)!=len(jobs) else 'loaded_manifest_fields')
     model_handoff_log(name,state,run=run,requestedFields=len(jobs),loadedFields=len(fields))
+    if bundle is not None and os.environ.get('WETTERNAH_WARNING_SHARD_CACHE'):
+        model_handoff_log(name,'bulk_cache_reads',branch=branch,cacheHits=bundle.cache_hits,networkShards=bundle.cache_misses)
     loaded_dynamic=sum((run+h*3600,k) in fields for h,k in dynamic_jobs)
     if not loaded_dynamic or require_complete and loaded_dynamic!=len(dynamic_jobs):
         raise ValueError('no valid fields or incomplete fallback download')
@@ -831,7 +833,7 @@ def load_model(name,branch,max_age,now,ends,require_complete=False,_coherence_re
         model_handoff_log(name,'fallback_validated',branch=branch,run=run,
                           requestedFields=len(jobs))
 
-    return dict(model=name,run=run,fields=fields,step=g['step'],sourceProduct=branch)
+    return dict(model=name,run=run,fields=fields,step=g['step'],sourceProduct=branch,cacheComplete=bundle is not None and len(fields)==len(jobs) and len(jobs)>0)
 
 def levels(v,limits):
     result=np.zeros(N,dtype=np.uint8)
@@ -1682,6 +1684,17 @@ def main():
     used_sources.update({(m['model'],m['run'],m.get('sourceProduct')):m for m in [*watch['models'],*watch.get('ifsSources',[])]})
     del watch
     print('Regional forecast',[(m['model'],len(m['fields'])) for m in models],len(ends),'windows',path.stat().st_size,flush=True)
+    if os.environ.get('WETTERNAH_WARNING_SHARD_CACHE'):
+        try:
+            from warning_bundle import cache_inventory
+            complete={m['model'] for m in models}=={spec[0] for spec in MODELS} and all(m.get('cacheComplete') for m in models)
+            inventory=cache_inventory(complete)
+            if inventory is not None:
+                marker=Path(os.environ['WETTERNAH_WARNING_CACHE_MARKER'])
+                marker.write_text(json.dumps(inventory,separators=(',',':')))
+                print('warning-shard-cache '+json.dumps(inventory,separators=(',',':')),flush=True)
+        except Exception as error:
+            print('warning-shard-cache unavailable',type(error).__name__,flush=True)
     for model in used_sources.values():
         model_handoff_log(model['model'],'warning_snapshot_built',run=model['run'],sourceProduct=model.get('sourceProduct'),step=model.get('step'),snapshotGenerated=now)
 
