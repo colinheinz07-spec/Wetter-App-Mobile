@@ -47,7 +47,7 @@ def select(new,previous,now):
 def git(*args,data=None):
     return subprocess.check_output(['git',*args],input=data).decode().strip()
 
-def publish(out):
+def publish(out,now=None):
     new=json.loads((out/'index.json').read_text())
     remote=git('ls-remote','--heads','origin',REF)
     previous=remote.split()[0] if remote else ''
@@ -57,9 +57,33 @@ def publish(out):
         git('fetch','--depth=1','origin',previous)
         if git('log','-1','--format=%s',previous)!=SUBJECT:raise ValueError('not our exact generated branch')
         prior=json.loads(git('show',previous+':index.json'))
-    chosen=select(new,prior,dt.datetime.now(UTC))
-    if not chosen or all(origin=='previous' for _,origin in chosen):
-        print('No newer complete usable volume; preserving publication');return
+    chosen=select(new,prior,now or dt.datetime.now(UTC))
+    cache=out/'partial-volume.json.gz'
+    cache_blob=None
+    if cache.exists():
+        if cache.stat().st_size>12_000_000:raise ValueError('partial cache exceeds cap')
+        cache_blob=git('hash-object','-w',str(cache))
+    new_complete=any(origin=='new' for _,origin in chosen)
+    if not new_complete and previous:
+        # A partial recovery is not a new complete meteorological snapshot.
+        # Keep the existing index, sweep blobs and immutable pointer byte for
+        # byte, even when all prior sweeps have aged out. Their original
+        # timestamps still identify age; the frontend rejects stale sweeps.
+        # Persist only a changed cache in the mutable publication wrapper.
+        if cache_blob is None:
+            print('No newer complete usable volume; preserving publication');return
+        rows=git('ls-tree',previous).splitlines()
+        cache_row=f'100644 blob {cache_blob}\tpartial-volume.json.gz'
+        if cache_row in rows:
+            print('No newer complete volume or changed partial cache; preserving publication');return
+        rows=[r for r in rows if not r.endswith('\tpartial-volume.json.gz')]
+        rows.append(cache_row)
+        tree=git('mktree',data=('\n'.join(sorted(rows))+'\n').encode())
+        commit=git('commit-tree',tree,'-p',previous,'-m',SUBJECT)
+        git('push','--force-with-lease='+REF+':'+previous,'origin',commit+':'+REF)
+        print('Persisted changed partial cache; existing complete snapshot and data times unchanged');return
+    if not new_complete and cache_blob is None:
+        print('No verified complete or partial volume; preserving publication');return
     rows=[]
     for site,origin in chosen:
         for f in site['sweeps']:
@@ -76,6 +100,8 @@ def publish(out):
     idx=dict(schema=1,product='DWD-VRADH-volume',completeSites=len(names),expectedSites=len(SITES),unavailableSites=sorted(set(SITES)-names),retainedSites=sorted(s['site'] for s,o in chosen if o=='previous'),sites=[s for s,_ in chosen])
     content=json.dumps(idx,separators=(',',':'),allow_nan=False).encode()
     blob=git('hash-object','-w','--stdin',data=content);rows.append(f'100644 blob {blob}\tindex.json')
+    if cache_blob is not None:
+        rows.append(f'100644 blob {cache_blob}\tpartial-volume.json.gz')
     tree=git('mktree',data=('\n'.join(sorted(rows))+'\n').encode())
     snap=git('commit-tree',tree,'-m',SUBJECT)
     pointer=json.dumps(dict(schema=1,product='DWD-VRADH-volume',snapshot=snap),separators=(',',':')).encode()
@@ -87,3 +113,4 @@ def publish(out):
 
 if __name__=='__main__':
     a=argparse.ArgumentParser();a.add_argument('out',type=Path);publish(a.parse_args().out)
+

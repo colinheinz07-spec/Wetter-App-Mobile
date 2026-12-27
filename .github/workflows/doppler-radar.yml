@@ -57,8 +57,18 @@ jobs:
           set -euo pipefail
           python scripts/test-doppler-volume-unit.py
           out="$RUNNER_TEMP/doppler-volume"
-          # Four concurrent official-source requests; no retries of complete jobs.
+          # Four persistent concurrent official-source requests; bounded per-transfer retries.
           # PCP has ALREADY been published; timeout/failure leaves that branch intact.
+          previous_dir="$RUNNER_TEMP/doppler-volume-previous"
+          mkdir -p "$previous_dir"
+          ref=refs/heads/doppler-volume-data
+          previous=$(timeout 6s git ls-remote --heads origin "$ref" | cut -f1 || true)
+          if [[ "$previous" =~ ^[a-f0-9]{40}$ ]] && timeout 10s git fetch --depth=1 origin "$previous"; then
+            if [[ "$(git log -1 --format=%s "$previous")" == 'Generated Doppler VRADH volume snapshot' ]]; then
+              git show "$previous:index.json" > "$previous_dir/index.json" || rm -f "$previous_dir/index.json"
+              git show "$previous:partial-volume.json.gz" > "$previous_dir/partial-volume.json.gz" 2>/dev/null || rm -f "$previous_dir/partial-volume.json.gz"
+            fi
+          fi
           elapsed=$(($(date +%s)-DOPPLER_JOB_STARTED))
           remaining=$((285-elapsed))
           # Preserve the already-published PCP and leave time for cleanup.
@@ -71,5 +81,6 @@ jobs:
           (( producer > 200 )) && producer=200
           network=$((producer-70))
           (( network > 110 )) && network=110
-          timeout "${producer}s" python scripts/ingest-doppler-volume.py "$out" --preview --budget "$network"
+          timeout "${producer}s" python scripts/ingest-doppler-volume.py "$out" --preview --budget "$network" --previous "$previous_dir"
           timeout 20s python scripts/publish-doppler-volume.py "$out"
+

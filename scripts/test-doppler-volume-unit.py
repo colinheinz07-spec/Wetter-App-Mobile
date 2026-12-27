@@ -41,3 +41,80 @@ with tempfile.TemporaryDirectory() as t:
     try:m.write_site(scans[:-1],output);raise AssertionError('accepted incomplete volume')
     except ValueError:pass
 print('PASS: native uint16, exact ray/height and velocity sign, explicit missing/undetect/Nyquist, all 10 elevations, stale/incomplete rejection, immutable volume selection')
+
+# Recovery across identical source cycle without redownloading valid partials.
+original=dict(fixture(i,5.5) for i in range(10))
+urls={m.ROOT+'ess/hdf5/filter_polarimetric/'+k:v for k,v in original.items()}
+ess=m.ROOT+'ess/hdf5/filter_polarimetric/'
+seen=[]
+def transport(jobs,cap,deadline,max_time,connect):
+    seen.append(jobs)
+    if cap==3_000_000:return {ess:''.join(f'<a href="{k}">x</a>' for k in original).encode()}
+    return {u:urls[u] for u in jobs[:5]}
+with tempfile.TemporaryDirectory() as t:
+    output=Path(t)
+    first,raws=m.fetch_all(now,1000000000,transport=transport)
+    assert len(first)==5
+    ix=m.run(output,first);assert ix['completeSites']==0
+    assert m.write_partial(output,raws,ix)==5
+    cached=m.read_partial(output/'partial-volume.json.gz',now);assert len(cached)==5
+    second,raws=m.fetch_all(now,1000000000,cache=cached,transport=transport)
+    assert len(second)==10 and len(seen[-1])==5
+    ix=m.run(output,second);assert ix['completeSites']==1
+    assert m.write_partial(output,raws,ix)==0
+    assert not m.read_partial(output/'partial-volume.json.gz',now+dt.timedelta(hours=1))
+    third,raws=m.fetch_all(now,1000000000,prior=ix,transport=transport)
+    assert not third and not seen[-1]
+print('PASS: partial same-cycle recovery, no stale cache or duplicate complete import')
+# Test actual immutable pointer/wrapper semantics against an isolated bare
+# repository. No network, no production ref, deterministic meteorological times.
+import os,subprocess
+with tempfile.TemporaryDirectory() as t:
+    root=Path(t);origin=root/'origin.git';work=root/'work'
+    subprocess.run(['git','init','-q','--bare',str(origin)],check=True)
+    subprocess.run(['git','init','-q',str(work)],check=True)
+    old_cwd=Path.cwd()
+    try:
+        os.chdir(work)
+        pub.git('config','user.name','Local regression')
+        pub.git('config','user.email','local@example.invalid')
+        pub.git('remote','add','origin',str(origin))
+        out=root/'complete';m.run(out,scans)
+        pub.publish(out,now)
+        ref=lambda:pub.git('ls-remote','--heads','origin',pub.REF).split()[0]
+        initial=ref()
+        pointer=pub.git('show',initial+':publication.json')
+        index=pub.git('show',initial+':index.json')
+        # A new partial cycle does not refresh the old meteorological snapshot.
+        cycle+=dt.timedelta(minutes=5)
+        name,raw=fixture(0,5.5);partial=root/'partial';partial.mkdir()
+        ix=m.run(partial,[])
+        assert m.write_partial(partial,{name:raw},ix)==1
+        pub.publish(partial,cycle+dt.timedelta(minutes=5))
+        wrapper=ref();assert wrapper!=initial
+        assert pub.git('show',wrapper+':publication.json')==pointer
+        assert pub.git('show',wrapper+':index.json')==index
+        pub.publish(partial,cycle+dt.timedelta(minutes=5))
+        assert ref()==wrapper, 'identical cache created publication churn'
+        # Even when all prior complete sweeps are outside age limits, a newer
+        # partial cache must not erase the last valid snapshot or its timestamps.
+        cycle+=dt.timedelta(hours=1)
+        name,raw=fixture(0,5.5);assert m.write_partial(partial,{name:raw},ix)==1
+        pub.publish(partial,cycle+dt.timedelta(minutes=5))
+        stale_wrapper=ref();assert stale_wrapper!=wrapper
+        assert pub.git('show',stale_wrapper+':publication.json')==pointer
+        assert pub.git('show',stale_wrapper+':index.json')==index
+        pub.publish(partial,cycle+dt.timedelta(minutes=5))
+        assert ref()==stale_wrapper
+        # A full newly validated cycle advances the immutable pointer, and no
+        # longer persists partial bytes already replaced by complete data.
+        fresh=root/'fresh'
+        verified=[m.decode(raw,name,cycle+dt.timedelta(minutes=5)) for name,raw in [fixture(i,5.5) for i in range(10)]]
+        m.run(fresh,verified)
+        pub.publish(fresh,cycle+dt.timedelta(minutes=5))
+        complete_ref=ref();assert complete_ref!=stale_wrapper
+        assert pub.git('show',complete_ref+':publication.json')!=pointer
+        assert 'partial-volume.json.gz' not in pub.git('ls-tree',complete_ref)
+        assert pub.stamp(json.loads(pub.git('show',complete_ref+':index.json'))['sites'][0]['cycle'])==cycle
+    finally:os.chdir(old_cwd)
+print('PASS: changed partial cache persists without changing immutable complete pointer; duplicate cache no ref update; expired complete index preserved with original times')

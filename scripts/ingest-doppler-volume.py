@@ -7,8 +7,8 @@ refraction, height relative to radar altitude MSL); not terrain AGL.
 No velocity unfolding, surface wind or hazard inference takes place.
 """
 from __future__ import annotations
-import argparse, base64, concurrent.futures as cf, datetime as dt, gzip
-import hashlib, io, json, math, re, sys, time, urllib.request
+import argparse, base64, datetime as dt, gzip
+import hashlib, io, json, math, re, sys, time, subprocess, tempfile
 from pathlib import Path
 import h5py
 import numpy as np
@@ -171,24 +171,33 @@ def write_site(scans,out,with_preview=False,size_cap=1536):
                           elevation=scan['elevation'],start=scan['start'],end=scan['end'],validGates=scan['validGates'],outsideNyquistGates=scan['outsideNyquistGates']))
     return dict(site=site,cycle=cycle,lon=scans[0]['lon'],lat=scans[0]['lat'],heightMslM=scans[0]['heightMslM'],sweeps=files)
 
-def read_url(url,cap,deadline):
+def curl_pool(jobs,cap,deadline,max_time,connect):
+    """One bounded persistent libcurl connection pool, at most four transfers.
+    A timed-out process may leave files; only completed, successful HTTP 200
+    transfer records with exact byte counts are considered."""
     left=deadline-time.monotonic()
-    if left<=0:raise TimeoutError('volume deadline')
-    with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'WetterNah Doppler volume'}),timeout=min(15,left)) as r:
-        parts=[];n=0
-        while True:
-            if time.monotonic()>=deadline:raise TimeoutError('volume deadline')
-            data=r.read(min(65536,cap+1-n))
-            if not data:break
-            parts.append(data);n+=len(data)
-            if n>cap:raise ValueError('source too large')
-        return b''.join(parts)
+    if not jobs or left<=0:return {}
+    with tempfile.TemporaryDirectory() as t:
+        args=['curl','--parallel','--parallel-max','4','--silent','--show-error',
+              '--fail','--retry','1','--retry-all-errors','--retry-max-time',str(max_time*2),
+              '--connect-timeout',str(connect),'--max-time',str(max_time),
+              '--max-filesize',str(cap),'--write-out','%{json}\n']
+        for k,url in enumerate(jobs):args.extend(['--url',url,'--output',f'{t}/{k}'])
+        try:r=subprocess.run(args,capture_output=True,timeout=left);stdout=r.stdout
+        except subprocess.TimeoutExpired as e:stdout=e.stdout or b''
+        results={}
+        for line in stdout.splitlines():
+            try:
+                x=json.loads(line); i=int(x['urlnum']);data=Path(t,str(i)).read_bytes()
+                if 0<=i<len(jobs) and x['exitcode']==0 and x['http_code']==200 and 0<len(data)<=cap and len(data)==int(x['size_download']) and x['url']==jobs[i]:results[jobs[i]]=data
+            except (KeyError,ValueError,TypeError,OSError):continue
+        print(f'Volume transport: {len(results)}/{len(jobs)} completed',file=sys.stderr)
+        return results
 
-def listing(site,now,deadline):
+def parse_listing(site,now,html):
     url=ROOT+site+'/hdf5/filter_polarimetric/'
-    html=read_url(url,3_000_000,deadline).decode()
     cycles={}
-    for name in set(re.findall(r'href="([^"/]+)"',html)):
+    for name in set(re.findall(r'href="([^"/]+)"',html.decode())):
         try:idx,t,ns,wmo,cycle=filename_info(name)
         except ValueError:continue
         if ns!=site or not 0<=(now-t).total_seconds()<=900:continue
@@ -199,19 +208,75 @@ def listing(site,now,deadline):
     if not complete:return []
     return [(url,name) for _,name in sorted(cycles[complete[0]].items())]
 
-def fetch_all(now,deadline):
-    def list_one(site):
-        try:return listing(site,now,deadline)
-        except Exception as e:print(site,'listing:',e,file=sys.stderr);return []
-    def fetch_one(job):
-        url,name=job
-        try:return decode(read_url(url+name,4_000_000,deadline),name,now)
-        except Exception as e:print(name,'decode/download:',e,file=sys.stderr);return None
-    with cf.ThreadPoolExecutor(max_workers=4) as pool:
-        listed=list(pool.map(list_one,SITES))
-        # Listing/downloads are bounded to four connections; no repeated polling.
-        result=[r for r in pool.map(fetch_one,[j for jobs in listed for j in jobs]) if r is not None]
-    return result
+def fetch_all(now,deadline,prior=None,cache=None,transport=curl_pool):
+    prior=prior or {};cache=cache or {}
+    # Missing and oldest published sites first; rotate ties each five-minute cycle.
+    previous={v['site']:v['cycle'] for v in prior.get('sites',[]) if v.get('site') in SITES}
+    rotation=int(now.timestamp()//300)%len(SITES)
+    order=sorted(SITES,key=lambda s:(previous.get(s,''),-sum(filename_info(n)[2]==s for n in cache),(SITES.index(s)-rotation)%len(SITES)))
+    paths={s:ROOT+s+'/hdf5/filter_polarimetric/' for s in order}
+    listing=transport(list(paths.values()),3_000_000,deadline,12,8)
+    jobs=[];result=[];raws={}
+    for site in order:
+        if paths[site] not in listing:continue
+        try:group=parse_listing(site,now,listing[paths[site]])
+        except Exception as e:print(site,'listing:',e,file=sys.stderr);continue
+        if not group:continue
+        cycle=iso(filename_info(group[0][1])[4])
+        if cycle<=previous.get(site,''):continue
+        for url,name in group:
+            if name in cache:
+                try:result.append(decode(cache[name],name,now));raws[name]=cache[name];continue
+                except Exception:pass
+            jobs.append((url,name))
+    data=transport([u+n for u,n in jobs],4_000_000,deadline,8,4)
+    for url,name in jobs:
+        if url+name not in data:continue
+        try:
+            raw=data[url+name];result.append(decode(raw,name,now));raws[name]=raw
+        except Exception as e:print(name,'decode/download:',e,file=sys.stderr)
+    # Salvage verified cache when a listing temporarily failed. Never mix cycles.
+    cycles={v['site']:v['cycle'] for v in result}
+    for name,raw in cache.items():
+        if name in raws:continue
+        try:
+            v=decode(raw,name,now)
+            if v['site'] in cycles and cycles[v['site']]!=v['cycle']:continue
+            if v['cycle']<=previous.get(v['site'],''):continue
+            result.append(v);raws[name]=raw;cycles[v['site']]=v['cycle']
+        except Exception:continue
+    return result,raws
+
+def read_partial(path,now):
+    if not path or not path.exists():return {}
+    try:
+        if path.stat().st_size>12_000_000:raise ValueError('cache size')
+        with gzip.open(path,'rb') as f:raw=f.read(24_000_001)
+        if len(raw)>24_000_000:raise ValueError('cache inflated size')
+        rows=json.loads(raw);result={};total=0
+        if not isinstance(rows,list) or len(rows)>153:raise ValueError('cache count')
+        for row in rows:
+            name=row['file'];data=base64.b64decode(row['data'],validate=True);total+=len(data)
+            if total>10_000_000:raise ValueError('cache raw size')
+            if hashlib.sha256(data).hexdigest()!=row['sha256']:continue
+            try:decode(data,name,now)
+            except Exception:continue
+            result[name]=data
+        return result
+    except Exception as e:print('Partial cache rejected:',e,file=sys.stderr);return {}
+
+def write_partial(out,raws,index):
+    published={s['site']:s['cycle'] for s in index['sites']}
+    rows=[];total=0
+    for name,data in sorted(raws.items()):
+        _,_,site,_,cycle=filename_info(name)
+        if iso(cycle)<=published.get(site,''):continue
+        if len(rows)>=153 or total+len(data)>10_000_000:break
+        total+=len(data);rows.append(dict(file=name,sha256=hashlib.sha256(data).hexdigest(),data=base64.b64encode(data).decode()))
+    path=out/'partial-volume.json.gz'
+    if not rows:path.unlink(missing_ok=True)
+    if rows:path.write_bytes(gzip.compress(json.dumps(rows,separators=(',',':')).encode(),compresslevel=5,mtime=0))
+    return len(rows)
 
 def run(out,scans,with_preview=False,size_cap=1536):
     out.mkdir(parents=True,exist_ok=True)
@@ -221,7 +286,7 @@ def run(out,scans,with_preview=False,size_cap=1536):
     for site,values in sorted(by.items()):
         try:sites.append(write_site(values,out,with_preview,size_cap))
         except ValueError as e:print(site,'volume excluded:',e,file=sys.stderr)
-    if not sites:raise SystemExit('No verified complete current site volume; refusing publication')
+    
     index=dict(schema=1,product='DWD-VRADH-volume',completeSites=len(sites),expectedSites=len(SITES),unavailableSites=sorted(set(SITES)-{s['site'] for s in sites}),sites=sites)
     (out/'index.json').write_text(json.dumps(index,separators=(',',':'),allow_nan=False))
     return index
@@ -229,7 +294,7 @@ def run(out,scans,with_preview=False,size_cap=1536):
 def main():
     arg=argparse.ArgumentParser();arg.add_argument('out',type=Path);arg.add_argument('--capture',type=Path)
     arg.add_argument('--preview',action='store_true');arg.add_argument('--budget',type=float,default=125);arg.add_argument('--size-cap',type=int,default=1536)
-    a=arg.parse_args();start=time.monotonic()
+    arg.add_argument('--previous',type=Path);a=arg.parse_args();start=time.monotonic();raws={}
     if a.capture:
         sources=json.loads((a.capture/'source.json').read_text());cycle=dt.datetime.fromisoformat(sources['cycle'])
         now=cycle+dt.timedelta(minutes=5);scans=[]
@@ -237,8 +302,16 @@ def main():
             raw=(a.capture/r['file']).read_bytes()
             if hashlib.sha256(raw).hexdigest()!=r['sha256']:raise ValueError('capture hash mismatch')
             scans.append(decode(raw,r['file'],now))
-    else:scans=fetch_all(dt.datetime.now(UTC),start+a.budget)
+    else:
+        now=dt.datetime.now(UTC);prior={}
+        if a.previous:
+            try:prior=json.loads((a.previous/'index.json').read_text())
+            except (OSError,ValueError):pass
+        cache=read_partial(a.previous/'partial-volume.json.gz',now) if a.previous else {}
+        scans,raws=fetch_all(now,start+a.budget,prior,cache)
     index=run(a.out,scans,a.preview,a.size_cap)
+    write_partial(a.out,raws,index)
     print(json.dumps(dict(sites=index['completeSites'],sweeps=sum(len(s['sweeps']) for s in index['sites']),
                          bytes=sum(s.stat().st_size for s in a.out.iterdir()),seconds=time.monotonic()-start)))
 if __name__=='__main__':main()
+

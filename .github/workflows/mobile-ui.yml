@@ -168,6 +168,7 @@ jobs:
       - run: node scripts/test-nowcast-worker.cjs
         if: success() || failure()
       - run: node scripts/test-rv-split.cjs
+      - run: node scripts/test-doppler-volume-ui.cjs
         if: success() || failure()
       - run: node scripts/test-ui-responsiveness.cjs
         if: success() || failure()
