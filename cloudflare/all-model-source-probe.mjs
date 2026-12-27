@@ -31,10 +31,13 @@ export function sourcePlan(slot){
   row('AIFS-ENS','control 360h','ECMWF',c6,[0,360].map(h=>ecmwf(c6,h,{model:'aifs-ens',res:'0p25',stream:'enfo',type:'cf'})))
  ];
 }
+// Count only fixed diagnostic categories, never raw errors, URLs or response headers.
+const failureType=e=>e?.name==='TimeoutError'?'timeout':e?.name==='AbortError'?'aborted':e?.name==='TypeError'&&/Invalid redirect value|fetch_redirect_error/.test(String(e?.message))?'redirect_option_unsupported':e?.name==='TypeError'?'network_type_error':'request_error';
 const cooldown=(response,now)=>{const header=response.headers?.get?.('Retry-After');const wait=header&&(/^\d+$/.test(header)?Number(header)*1000:Date.parse(header)-now);return Math.min(8640000000000000,now+Math.max(300000,Number.isFinite(wait)?wait:900000))};
 export async function allSourceShadow({slot,now,head,peekCooldown=async(_provider)=>null,writeCooldown=async(_provider,_until)=>{},clock=()=>now}){
  if(!Number.isSafeInteger(slot)||slot<0||slot%T||!Number.isSafeInteger(now)||now<slot||now-slot>=T)return {state:'invalid_slot'};
- const plan=sourcePlan(slot),cache=new Map(),reports=[],providers=['DWD','ECMWF','NOAA'],providerState={};let requests=0;
+ const plan=sourcePlan(slot),cache=new Map(),reports=[],providers=['DWD','ECMWF','NOAA'],providerState={},failureTypes={};let requests=0;
+ const failure=type=>{failureTypes[type]=(failureTypes[type]||0)+1;};
  // Each provider runs serially, different providers concurrently: never
  // start another request to a provider after its first explicit block.
  await Promise.all(providers.map(async provider=>{
@@ -45,11 +48,12 @@ export async function allSourceShadow({slot,now,head,peekCooldown=async(_provide
    if(cache.has(url))return cache.get(url);
    if(requests>=40)return 'budget_exhausted';if(clock()<slot||clock()-slot>=T-10000)return 'tick_deadline';
    requests++;let r,state;
-   try{r=await head(url);}catch{state='unknown';}
+   try{r=await head(url);}catch(e){state='unknown';failure(failureType(e));}
    if(r){
-    const retry=r.headers?.get?.('Retry-After');if([401,403,429].includes(r.status)||retry){state='blocked';blockedUntil=cooldown(r,now);reason='provider_backoff';try{await writeCooldown(provider,blockedUntil)}catch{}}
-    else state=r.status===200?'available':r.status===404?'pending':'unknown';
+    const retry=r.headers?.get?.('Retry-After');if([401,403,429].includes(r.status)||retry){failure([401,403,429].includes(r.status)?'http_'+r.status:'retry_after');state='blocked';blockedUntil=cooldown(r,now);reason='provider_backoff';try{await writeCooldown(provider,blockedUntil)}catch{}}
+    else {state=r.status===200?'available':r.status===404?'pending':'unknown';if(state==='unknown')failure(r.status>=300&&r.status<400?'redirect_response':'unexpected_http_status');}
    }
+   if(!r&&!state)failure('invalid_response');
    cache.set(url,state||'unknown');return state||'unknown';
   };
   const test=async urls=>{const states=[];for(const url of urls)states.push(await check(url));
@@ -60,5 +64,5 @@ export async function allSourceShadow({slot,now,head,peekCooldown=async(_provide
   }
   providerState[provider]={blockedUntil:Number.isFinite(blockedUntil)&&blockedUntil>now?iso(blockedUntil):null,reason:reason||null};
  }));
- return {state:'read_only_source_hints_not_publication',slot:iso(slot),requests,providerState,reports:plan.map(p=>reports.find(r=>r.family===p.family&&r.product===p.product))};
+ return {state:'read_only_source_hints_not_publication',slot:iso(slot),requests,providerState,failureTypes,reports:plan.map(p=>reports.find(r=>r.family===p.family&&r.product===p.product))};
 }
