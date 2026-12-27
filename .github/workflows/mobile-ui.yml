@@ -131,6 +131,10 @@ on:
       - 'scripts/test-ui-responsiveness.cjs'
       - 'scripts/test-storm-tracking.cjs'
       - 'scripts/test-storm-browser.cjs'
+      - 'scripts/test-mcd-browser.cjs'
+      - 'scripts/fixtures/mcd-20261226/**'
+      - 'scripts/test-storm-ingest.py'
+      - 'scripts/ingest-storm-tracks.py'
       - 'scripts/test-warning-cross-browser.cjs'
       - '.github/workflows/mobile-ui.yml'
       - '.github/workflows/mobile-eps.yml'
@@ -250,6 +254,8 @@ jobs:
         if: success() || failure()
       - run: node scripts/test-storm-tracking.cjs
         if: success() || failure()
+      - run: python3 scripts/test-storm-ingest.py
+        if: success() || failure()
       - run: node scripts/test-unified-hourly.cjs
         if: success() || failure()
       - run: node scripts/test-home-outlook.cjs
@@ -344,7 +350,7 @@ jobs:
         run: node scripts/test-station-freezing-browser.cjs
       - name: Test storm tracking and live warning lifecycle
         if: success() || failure()
-        run: node scripts/test-storm-browser.cjs
+        run: node scripts/test-storm-browser.cjs && node scripts/test-mcd-browser.cjs
       - name: Test the location overview on a phone and desktop
         run: node scripts/test-home-overview-browser.cjs
       - name: Test model and radar availability, caching and explanations

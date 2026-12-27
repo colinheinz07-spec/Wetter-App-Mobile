@@ -34,3 +34,18 @@ jobs:
           git add -- *.json
           git diff --cached --quiet || git commit -m 'Refresh live DWD observations'
           git push origin HEAD:refs/heads/storm-tracks-data
+
+      - name: Optional DWD MCD observation diagnostics (after core publication)
+        continue-on-error: true
+        timeout-minutes: 1
+        run: |
+          set -euo pipefail
+          # Two bounded source requests; never delay or replace core publication.
+          # The prior committed packet is retained on source failure, with its
+          # original observed and fetched timestamps plus a fresh error check.
+          timeout 20s python3 scripts/ingest-storm-tracks.py --mcd "$RUNNER_TEMP/storm-publish/mesocyclones.json"
+          cd "$RUNNER_TEMP/storm-publish"
+          git add -- mesocyclones.json
+          git diff --cached --quiet && exit 0
+          git commit -m 'Refresh DWD MCD observation status'
+          timeout 20s git push origin HEAD:refs/heads/storm-tracks-data

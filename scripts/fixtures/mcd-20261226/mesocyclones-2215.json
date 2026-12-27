@@ -1,0 +1,73 @@
+{
+  "schema": 1,
+  "product": "DWD-MCD-observed",
+  "source": "Deutscher Wetterdienst – Mesozyklonenerkennung",
+  "check": {
+    "status": "ok",
+    "checkedAt": 1798323600,
+    "error": null
+  },
+  "snapshot": {
+    "observed": 1798323300,
+    "sourceLastModifiedAt": 1798323587,
+    "fetchedAt": 1798323600,
+    "sourceFile": "meso_20261226_2215.xml",
+    "sourceSha256": "397f6f4720fe7c545fef03ec424924daa1ad2584a228235933d840db70a8368e",
+    "radarSites": [
+      "ASB",
+      "BOO",
+      "DRS",
+      "EIS",
+      "ESS",
+      "FBG",
+      "FLD",
+      "HNR",
+      "ISN",
+      "MEM",
+      "NEU",
+      "NHB",
+      "OFT",
+      "PRO",
+      "ROS",
+      "TUR",
+      "UMD"
+    ],
+    "missingRadarSites": [],
+    "objects": [
+      {
+        "id": "dwd-mcd:1798323300:3",
+        "sourceId": "3",
+        "observed": 1798323300,
+        "point": [
+          6.984141,
+          54.21318
+        ],
+        "sourceIntensity": 2,
+        "elevations": [
+          {
+            "site": "ASB",
+            "angles": [
+              0.5,
+              1.5
+            ]
+          }
+        ],
+        "ellipse": {
+          "majorAxisKm": 11.5,
+          "minorAxisKm": 11.5,
+          "orientationDeg": 0.0
+        },
+        "diagnostics": {
+          "shearMeanMSKm": 2.979792,
+          "shearMaxMSKm": 6.926766,
+          "rotationalMaxMS": 13.87347,
+          "rotationalMeanMS": 8.001861,
+          "diameterKm": 11.5,
+          "equivalentDiameterKm": 6.959161,
+          "meanDbz": 30.29,
+          "maxDbz": 51.25
+        }
+      }
+    ]
+  }
+}
