@@ -255,3 +255,22 @@ console.log('PASS actual ICON-EU anchor, GFS dry endpoint plus same-run explicit
  for(const d of [a,b]){const frame={d,hour:d.hours.at(-1)};assert.equal(nw.modelSnowFraction(frame),0);assert.equal(nw.summaryPhase(nw.frameWeather(frame)),'unknown','insufficient phase evidence must not become invented rain or snow');}
  console.log('PASS actual Freilingen 01 Jan, six metadata-loss/availability cases, constant three-family 0.6277778 mm and two AIFS genuine unknown controls.');
 }
+
+// Actual GFS 27 Dec 06 UTC point packets (immutable source SHA and exact cells
+// recorded in fixture). Endpoint ptype 0 cannot describe the whole wet
+// accumulation. Use model melting-layer height above model terrain only if
+// warm wetbulb/ground at BOTH interval edges. No assumption from 2m alone.
+{
+ const fixture=JSON.parse(fs.readFileSync(require('node:path').join(__dirname,'fixtures/gfs-warm-phase-20261227.json')));
+ let improved=0,unresolved=0;
+ for(const row of fixture){const d={...row,vals:{...row.vals}},h=d.hours.at(-1),p=d.hours[0],step=h-p;d.vals[h].rainrate=row.amount/step;
+  const f={d,hour:h,point:d.point,time:Date.parse(d.run)+h*3600000},w=nw.frameWeather(f),phase=nw.summaryPhase(w);
+  assert.equal(phase,row.unresolved?'unknown':'rain',row.name+' '+h+' '+row.branch);
+  if(row.unresolved)unresolved++;else{improved++;assert.equal(w.estimatedPhase,true);assert.match(w.source,/Nullgradgrenze/);assert.equal(nw.newSnowInterval({frame:f,before:{d,hour:p},amount:row.amount,hours:step},true),NaN);}
+ }
+ assert.equal(improved,11);assert.equal(unresolved,5);
+ const row=fixture[0],h=row.hours.at(-1),p=row.hours[0],make=(valuesBefore,valuesAfter)=>{const d={...row,vals:{[p]:{...row.vals[p],...valuesBefore},[h]:{...row.vals[h],rainrate:row.amount/(h-p),...valuesAfter}}};return nw.frameWeather({d,hour:h,point:d.point})};
+ for(const [name,b,a] of [['missing prior freezing',{freezing:undefined},{}],['cold previous ground',{tground:-1},{}],['cold current ground',{},{tground:-1}],['frozen prior endpoint',{ptype:5},{}],['no prior ptype',{ptype:undefined},{}],['low freezing level',{},{freezing:row.vals[h].orog+200}],['missing terrain',{},{orog:undefined}],['no explicit dry endpoint',{},{ptype:undefined}]])assert.equal(nw.summaryPhase(make(b,a)),'unknown',name);
+ assert.equal(nw.summaryPhase(make({},{ptype:3})),'freezing');assert.equal(nw.summaryPhase(make({},{ptype:5})),'snow');
+ console.log('PASS 11 actual warm GFS phase recoveries, 5 still unsupported, and 10 guards');
+}

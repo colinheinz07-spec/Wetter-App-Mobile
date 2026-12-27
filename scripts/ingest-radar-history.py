@@ -263,6 +263,12 @@ def main():
         except Exception as exc:
             print('Rolling previous ledger rejected, recover exact current source:',str(exc)[:120],flush=True);previous_rolling=[]
         ledger,hour=supplement_rolling_ry(ry,fresh_rows,previous_rolling,get,now)
+        # Reuse the exact RY scans already verified by the rolling producer.
+        # A scan recovered here may have failed in the main history batch.
+        # The same disjoint merge preserves valid RW and never adds RY to it.
+        if ledger:
+            rows=retain_intervals(rows,ledger,start,end)
+            data['intervals']=rows
         if hour is not None:data.update(rollingHour=hour)
     except Exception as exc:
         # Existing observed-history package remains usable. No fabricated hour.

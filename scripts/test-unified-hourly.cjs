@@ -128,5 +128,8 @@ console.log('PASS: shared current/hourly values; night through 06:00; daytime ma
  assert.equal(f([row(start,10,80)],start,end),null,'previous-hour endpoint');
  assert.equal(f([row(end+60000,10,80)],start,end),null,'later-hour endpoint');
  assert.equal(f([row(start+10*60000,10,30)],start,end).value,30,'exact boundary containment');
+ assert.equal(f([actual,short],start,end).complete,true);
+ assert.equal(f([short],start,end).complete,false);
+ assert.equal(f(Array.from({length:6},(_,i)=>row(start+(i+1)*600000,10,i)),start,end).complete,true);
 }
 console.log('PASS historical gust interval containment, separate unknown legacy fallback');

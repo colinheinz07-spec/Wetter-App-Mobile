@@ -73,6 +73,8 @@ const rangeCases=[[3,7],[3,3],[7,3],[NaN,7],[3,NaN],[-12,23]].map(([low,high])=>
   await afternoon.click();
   assert.equal(await afternoon.getAttribute('aria-expanded'),'true');
   assert.match(await page.locator('#period-details').innerText(),/Nachmittag/);
+  assert.doesNotMatch(await page.locator('#period-details').innerText(),/Niederschlagsdauer|Taupunkt/,'Technical details stay collapsed in the compact weather view');
+  await page.locator('#period-details details summary').click();
   assert.match(await page.locator('#period-details').innerText(),/Niederschlagsdauer/);
   assert.match(await page.locator('#period-details').innerText(),/Taupunkt/);
   await page.locator('[data-period="1"]').click();

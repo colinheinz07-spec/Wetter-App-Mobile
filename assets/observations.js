@@ -287,9 +287,28 @@ function pointHistory(point,start,end){const key=historyTile(point),rows=pointHi
 // A timestamped local value at an elapsed instant, never a forecast.
 function localHistoricalSurface(point,height,start,end){
  const archive=pointHistory(point,start,end),bins=new Map(),history=new Map(archive.map(r=>[r.time,r]));
+ // The co-timed +0 live sidecar may already exist when its identical
+ // history tile is still in the publication queue. Only a genuinely
+ // contained, validated 60-minute maximum can close that history slot.
+ const f=analysisGust;
+ if(analysis&&f?.run===analysis.run&&f.generated===analysis.generated&&f.gustInterval===60&&f.time>start&&f.time<=end&&f.gustStart>=start){
+  const value=sampleField(f,point),previous=history.get(f.time);
+  if(finite(value)&&value>=0&&!finite(previous?.values?.gust)){
+   history.set(f.time,{...previous,time:f.time,kind:'analysis',source:previous?.source||f.source,gustInterval:60,values:{...previous?.values,gust:value}});
+  }
+ }
  for(const {r,d,dh} of nearby(stationHistoryRows(point,start,end),point,height,12)){const time=r.time*1000;if(time<start||time>end)continue;if(!bins.has(time))bins.set(time,[]);bins.get(time).push({r,d,dh});}
  for(const [time,rows] of bins){const previous=history.get(time),values={...previous?.values};let direct=null,gustInterval=previous?.gustInterval;
-  for(const id of [...fields,'snowDepth']){const hit=rows.find(q=>q.d<=1.5&&heightMatches(q,height)&&finite(q.r.values[id]));if(hit){values[id]=hit.r.values[id];if(id==='gust')gustInterval=hit.r.gustEvidence?.durationMinutes??null;continue;}
+  for(const id of [...fields,'snowDepth']){const hit=rows.find(q=>q.d<=1.5&&heightMatches(q,height)&&finite(q.r.values[id]));if(hit){
+   if(id==='gust'){
+    const e=hit.r.gustEvidence;
+    // A native reported hour maximum is distinct from a ten-minute
+    // maximum. Use only a complete hour inside the requested interval.
+    if(finite(e?.hourlyKmh)&&time-60*MIN>=start){values[id]=e.hourlyKmh;gustInterval=60;}
+    else if(!finite(values[id])||gustInterval!==60){values[id]=hit.r.values[id];gustInterval=e?.durationMinutes??null;}
+   }else values[id]=hit.r.values[id];
+   continue;
+  }
    // Only tightly constrained local interpolation; never infer phase from distant sites.
    const close=fieldSites(rows.filter(q=>q.d<=10&&heightMatches(q,height)),id);
    if(close.length>=2&&close[0].d<=5){const v=interpolate(close.map(q=>q.r),point,height,id);if(finite(v)&&!finite(values[id])){values[id]=v;if(id==='gust')gustInterval=commonGustDuration(close.slice(0,8));}}

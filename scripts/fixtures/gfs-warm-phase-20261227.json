@@ -1,0 +1,951 @@
+[
+  {
+    "name": "Freilingen",
+    "branch": "generated-native-gfs",
+    "sourceCommit": "80c5f4b79e9df45cce971ace2a24862ed53e3fae",
+    "tileSha256": "8cce3b44cb310edf079cb6ba494c042abde66b70c37c5c0371e7159c9d69b3d7",
+    "grid": {
+      "west": 7.75,
+      "south": 50.5,
+      "step": 0.25,
+      "nx": 1,
+      "ny": 1,
+      "scale": 0.1,
+      "missing": -32768
+    },
+    "point": [
+      7.84,
+      50.56
+    ],
+    "run": "2026-12-27T06:00:00+00:00",
+    "generated": "2026-12-27T11:03:45.472135+00:00",
+    "model": "GFS",
+    "hours": [
+      42,
+      48
+    ],
+    "scales": {
+      "ptype": 1,
+      "orog": 1,
+      "rh2": 0.1,
+      "rainTotal": 0.1,
+      "dew": 0.1,
+      "temp2": 0.1,
+      "tground": 0.1,
+      "freezing": 1
+    },
+    "vals": {
+      "42": {
+        "ptype": 0,
+        "orog": 305,
+        "rh2": 84.0,
+        "rainTotal": 3.3000000000000003,
+        "dew": 2.6,
+        "temp2": 5.1000000000000005,
+        "tground": 4.4,
+        "freezing": 964
+      },
+      "48": {
+        "ptype": 0,
+        "orog": 305,
+        "rh2": 79.5,
+        "rainTotal": 3.4000000000000004,
+        "dew": 1.4000000000000001,
+        "temp2": 4.7,
+        "tground": 3.8000000000000003,
+        "freezing": 896
+      }
+    },
+    "amount": 0.10000000000000009
+  },
+  {
+    "name": "Freilingen",
+    "branch": "generated-native-gfs-de",
+    "sourceCommit": "51eea3b863c5c9e686ad497bbe6714c412591d6f",
+    "tileSha256": "7358646f3b3b6c4ea9792572a74d470d47076ffa25064efd0636eab4895ff2bd",
+    "grid": {
+      "west": 7.75,
+      "south": 50.5,
+      "step": 0.25,
+      "nx": 1,
+      "ny": 1,
+      "scale": 0.1,
+      "missing": -32768
+    },
+    "point": [
+      7.84,
+      50.56
+    ],
+    "run": "2026-12-27T06:00:00+00:00",
+    "generated": "2026-12-27T12:03:41.825566+00:00",
+    "model": "GFS",
+    "hours": [
+      40,
+      41
+    ],
+    "scales": {
+      "dew": 0.1,
+      "tground": 0.1,
+      "ptype": 1,
+      "rainTotal": 0.1,
+      "freezing": 1,
+      "rh2": 0.1,
+      "orog": 1,
+      "temp2": 0.1
+    },
+    "vals": {
+      "40": {
+        "dew": 2.1,
+        "tground": 3.2,
+        "ptype": 0,
+        "rainTotal": 3.2,
+        "freezing": 1068,
+        "rh2": 88.7,
+        "orog": 305,
+        "temp2": 3.8000000000000003
+      },
+      "41": {
+        "dew": 2.6,
+        "tground": 4.4,
+        "ptype": 0,
+        "rainTotal": 3.3000000000000003,
+        "freezing": 986,
+        "rh2": 84.9,
+        "orog": 305,
+        "temp2": 4.9
+      }
+    },
+    "amount": 0.10000000000000009
+  },
+  {
+    "name": "Freilingen",
+    "branch": "generated-native-gfs-de",
+    "sourceCommit": "51eea3b863c5c9e686ad497bbe6714c412591d6f",
+    "tileSha256": "7358646f3b3b6c4ea9792572a74d470d47076ffa25064efd0636eab4895ff2bd",
+    "grid": {
+      "west": 7.75,
+      "south": 50.5,
+      "step": 0.25,
+      "nx": 1,
+      "ny": 1,
+      "scale": 0.1,
+      "missing": -32768
+    },
+    "point": [
+      7.84,
+      50.56
+    ],
+    "run": "2026-12-27T06:00:00+00:00",
+    "generated": "2026-12-27T12:03:41.825566+00:00",
+    "model": "GFS",
+    "hours": [
+      75,
+      76
+    ],
+    "scales": {
+      "dew": 0.1,
+      "tground": 0.1,
+      "ptype": 1,
+      "rainTotal": 0.1,
+      "freezing": 1,
+      "rh2": 0.1,
+      "orog": 1,
+      "temp2": 0.1
+    },
+    "vals": {
+      "75": {
+        "dew": 3.9000000000000004,
+        "tground": 5.800000000000001,
+        "ptype": 0,
+        "rainTotal": 3.6,
+        "freezing": 1413,
+        "rh2": 84.30000000000001,
+        "orog": 305,
+        "temp2": 6.300000000000001
+      },
+      "76": {
+        "dew": 3.6,
+        "tground": 5.800000000000001,
+        "ptype": 0,
+        "rainTotal": 3.7,
+        "freezing": 1404,
+        "rh2": 81.80000000000001,
+        "orog": 305,
+        "temp2": 6.5
+      }
+    },
+    "amount": 0.10000000000000009
+  },
+  {
+    "name": "Hamburg",
+    "branch": "generated-native-gfs",
+    "sourceCommit": "80c5f4b79e9df45cce971ace2a24862ed53e3fae",
+    "tileSha256": "ef1f635bd7f95ad447f19c185b4650763e039e8eaa277436b5dd348464daf559",
+    "grid": {
+      "west": 10.0,
+      "south": 53.5,
+      "step": 0.25,
+      "nx": 1,
+      "ny": 1,
+      "scale": 0.1,
+      "missing": -32768
+    },
+    "point": [
+      10,
+      53.55
+    ],
+    "run": "2026-12-27T06:00:00+00:00",
+    "generated": "2026-12-27T11:03:45.472135+00:00",
+    "model": "GFS",
+    "hours": [
+      48,
+      54
+    ],
+    "scales": {
+      "ptype": 1,
+      "orog": 1,
+      "rh2": 0.1,
+      "rainTotal": 0.1,
+      "dew": 0.1,
+      "temp2": 0.1,
+      "tground": 0.1,
+      "freezing": 1
+    },
+    "vals": {
+      "48": {
+        "ptype": 0,
+        "orog": 23,
+        "rh2": 86.0,
+        "rainTotal": 6.5,
+        "dew": 3.8000000000000003,
+        "temp2": 6.0,
+        "tground": 5.4,
+        "freezing": 810
+      },
+      "54": {
+        "ptype": 0,
+        "orog": 23,
+        "rh2": 83.9,
+        "rainTotal": 6.6000000000000005,
+        "dew": 3.8000000000000003,
+        "temp2": 6.300000000000001,
+        "tground": 6.0,
+        "freezing": 896
+      }
+    },
+    "amount": 0.10000000000000053
+  },
+  {
+    "name": "Hamburg",
+    "branch": "generated-native-gfs-de",
+    "sourceCommit": "51eea3b863c5c9e686ad497bbe6714c412591d6f",
+    "tileSha256": "896f639eca11a027d17f48ddf6a9aada577328a2177b80270bcbc766f229c4dc",
+    "grid": {
+      "west": 10.0,
+      "south": 53.5,
+      "step": 0.25,
+      "nx": 1,
+      "ny": 1,
+      "scale": 0.1,
+      "missing": -32768
+    },
+    "point": [
+      10,
+      53.55
+    ],
+    "run": "2026-12-27T06:00:00+00:00",
+    "generated": "2026-12-27T12:03:41.825566+00:00",
+    "model": "GFS",
+    "hours": [
+      45,
+      46
+    ],
+    "scales": {
+      "dew": 0.1,
+      "tground": 0.1,
+      "ptype": 1,
+      "rainTotal": 0.1,
+      "freezing": 1,
+      "rh2": 0.1,
+      "orog": 1,
+      "temp2": 0.1
+    },
+    "vals": {
+      "45": {
+        "dew": 3.5,
+        "tground": 4.800000000000001,
+        "ptype": 0,
+        "rainTotal": 6.4,
+        "freezing": 815,
+        "rh2": 88.10000000000001,
+        "orog": 23,
+        "temp2": 5.300000000000001
+      },
+      "46": {
+        "dew": 3.8000000000000003,
+        "tground": 5.300000000000001,
+        "ptype": 0,
+        "rainTotal": 6.5,
+        "freezing": 855,
+        "rh2": 86.4,
+        "orog": 23,
+        "temp2": 5.9
+      }
+    },
+    "amount": 0.09999999999999964
+  },
+  {
+    "name": "Hamburg",
+    "branch": "generated-native-gfs-de",
+    "sourceCommit": "51eea3b863c5c9e686ad497bbe6714c412591d6f",
+    "tileSha256": "896f639eca11a027d17f48ddf6a9aada577328a2177b80270bcbc766f229c4dc",
+    "grid": {
+      "west": 10.0,
+      "south": 53.5,
+      "step": 0.25,
+      "nx": 1,
+      "ny": 1,
+      "scale": 0.1,
+      "missing": -32768
+    },
+    "point": [
+      10,
+      53.55
+    ],
+    "run": "2026-12-27T06:00:00+00:00",
+    "generated": "2026-12-27T12:03:41.825566+00:00",
+    "model": "GFS",
+    "hours": [
+      50,
+      51
+    ],
+    "scales": {
+      "dew": 0.1,
+      "tground": 0.1,
+      "ptype": 1,
+      "rainTotal": 0.1,
+      "freezing": 1,
+      "rh2": 0.1,
+      "orog": 1,
+      "temp2": 0.1
+    },
+    "vals": {
+      "50": {
+        "dew": 3.8000000000000003,
+        "tground": 5.1000000000000005,
+        "ptype": 0,
+        "rainTotal": 6.5,
+        "freezing": 870,
+        "rh2": 88.80000000000001,
+        "orog": 23,
+        "temp2": 5.5
+      },
+      "51": {
+        "dew": 3.8000000000000003,
+        "tground": 5.5,
+        "ptype": 0,
+        "rainTotal": 6.6000000000000005,
+        "freezing": 882,
+        "rh2": 86.0,
+        "orog": 23,
+        "temp2": 5.9
+      }
+    },
+    "amount": 0.10000000000000053
+  },
+  {
+    "name": "Athen",
+    "branch": "generated-native-gfs",
+    "sourceCommit": "80c5f4b79e9df45cce971ace2a24862ed53e3fae",
+    "tileSha256": "9fabd5f9909d23a474b6cd3240449401445429ce2424e0d0253b74830862d69e",
+    "grid": {
+      "west": 23.75,
+      "south": 38.0,
+      "step": 0.25,
+      "nx": 1,
+      "ny": 1,
+      "scale": 0.1,
+      "missing": -32768
+    },
+    "point": [
+      23.73,
+      37.98
+    ],
+    "run": "2026-12-27T06:00:00+00:00",
+    "generated": "2026-12-27T11:03:45.472135+00:00",
+    "model": "GFS",
+    "hours": [
+      156,
+      162
+    ],
+    "scales": {
+      "ptype": 1,
+      "orog": 1,
+      "rh2": 0.1,
+      "rainTotal": 0.1,
+      "dew": 0.1,
+      "temp2": 0.1,
+      "tground": 0.1,
+      "freezing": 1
+    },
+    "vals": {
+      "156": {
+        "ptype": 0,
+        "orog": 237,
+        "rh2": 86.7,
+        "rainTotal": 4.9,
+        "dew": 8.700000000000001,
+        "temp2": 10.9,
+        "tground": 9.5,
+        "freezing": 2016
+      },
+      "162": {
+        "ptype": 0,
+        "orog": 237,
+        "rh2": 87.4,
+        "rainTotal": 5.4,
+        "dew": 8.3,
+        "temp2": 10.3,
+        "tground": 8.9,
+        "freezing": 2017
+      }
+    },
+    "amount": 0.5
+  },
+  {
+    "name": "London",
+    "branch": "generated-native-gfs",
+    "sourceCommit": "80c5f4b79e9df45cce971ace2a24862ed53e3fae",
+    "tileSha256": "8fe5e58d8d41814550c732bc6aed35448c522cb95c445448ce66a66e0324a8f7",
+    "grid": {
+      "west": -0.25,
+      "south": 51.5,
+      "step": 0.25,
+      "nx": 1,
+      "ny": 1,
+      "scale": 0.1,
+      "missing": -32768
+    },
+    "point": [
+      -0.13,
+      51.51
+    ],
+    "run": "2026-12-27T06:00:00+00:00",
+    "generated": "2026-12-27T11:03:45.472135+00:00",
+    "model": "GFS",
+    "hours": [
+      174,
+      180
+    ],
+    "scales": {
+      "ptype": 1,
+      "orog": 1,
+      "rh2": 0.1,
+      "rainTotal": 0.1,
+      "dew": 0.1,
+      "temp2": 0.1,
+      "tground": 0.1,
+      "freezing": 1
+    },
+    "vals": {
+      "174": {
+        "ptype": 0,
+        "orog": 36,
+        "rh2": 87.80000000000001,
+        "rainTotal": 11.0,
+        "dew": 6.300000000000001,
+        "temp2": 8.200000000000001,
+        "tground": 8.1,
+        "freezing": 1414
+      },
+      "180": {
+        "ptype": 0,
+        "orog": 36,
+        "rh2": 83.4,
+        "rainTotal": 11.100000000000001,
+        "dew": 5.1000000000000005,
+        "temp2": 7.7,
+        "tground": 7.1000000000000005,
+        "freezing": 1215
+      }
+    },
+    "amount": 0.10000000000000142
+  },
+  {
+    "name": "London",
+    "branch": "generated-native-gfs",
+    "sourceCommit": "80c5f4b79e9df45cce971ace2a24862ed53e3fae",
+    "tileSha256": "8fe5e58d8d41814550c732bc6aed35448c522cb95c445448ce66a66e0324a8f7",
+    "grid": {
+      "west": -0.25,
+      "south": 51.5,
+      "step": 0.25,
+      "nx": 1,
+      "ny": 1,
+      "scale": 0.1,
+      "missing": -32768
+    },
+    "point": [
+      -0.13,
+      51.51
+    ],
+    "run": "2026-12-27T06:00:00+00:00",
+    "generated": "2026-12-27T11:03:45.472135+00:00",
+    "model": "GFS",
+    "hours": [
+      186,
+      192
+    ],
+    "scales": {
+      "ptype": 1,
+      "orog": 1,
+      "rh2": 0.1,
+      "rainTotal": 0.1,
+      "dew": 0.1,
+      "temp2": 0.1,
+      "tground": 0.1,
+      "freezing": 1
+    },
+    "vals": {
+      "186": {
+        "ptype": 0,
+        "orog": 36,
+        "rh2": 84.2,
+        "rainTotal": 11.100000000000001,
+        "dew": 4.7,
+        "temp2": 7.2,
+        "tground": 6.6000000000000005,
+        "freezing": 1333
+      },
+      "192": {
+        "ptype": 0,
+        "orog": 36,
+        "rh2": 83.10000000000001,
+        "rainTotal": 11.200000000000001,
+        "dew": 4.2,
+        "temp2": 6.800000000000001,
+        "tground": 5.7,
+        "freezing": 1057
+      }
+    },
+    "amount": 0.09999999999999964
+  },
+  {
+    "name": "London",
+    "branch": "generated-native-gfs",
+    "sourceCommit": "80c5f4b79e9df45cce971ace2a24862ed53e3fae",
+    "tileSha256": "8fe5e58d8d41814550c732bc6aed35448c522cb95c445448ce66a66e0324a8f7",
+    "grid": {
+      "west": -0.25,
+      "south": 51.5,
+      "step": 0.25,
+      "nx": 1,
+      "ny": 1,
+      "scale": 0.1,
+      "missing": -32768
+    },
+    "point": [
+      -0.13,
+      51.51
+    ],
+    "run": "2026-12-27T06:00:00+00:00",
+    "generated": "2026-12-27T11:03:45.472135+00:00",
+    "model": "GFS",
+    "hours": [
+      192,
+      198
+    ],
+    "scales": {
+      "ptype": 1,
+      "orog": 1,
+      "rh2": 0.1,
+      "rainTotal": 0.1,
+      "dew": 0.1,
+      "temp2": 0.1,
+      "tground": 0.1,
+      "freezing": 1
+    },
+    "vals": {
+      "192": {
+        "ptype": 0,
+        "orog": 36,
+        "rh2": 83.10000000000001,
+        "rainTotal": 11.200000000000001,
+        "dew": 4.2,
+        "temp2": 6.800000000000001,
+        "tground": 5.7,
+        "freezing": 1057
+      },
+      "198": {
+        "ptype": 0,
+        "orog": 36,
+        "rh2": 69.60000000000001,
+        "rainTotal": 11.3,
+        "dew": 2.5,
+        "temp2": 7.7,
+        "tground": 7.9,
+        "freezing": 855
+      }
+    },
+    "amount": 0.09999999999999964
+  },
+  {
+    "name": "London",
+    "branch": "generated-native-gfs",
+    "sourceCommit": "80c5f4b79e9df45cce971ace2a24862ed53e3fae",
+    "tileSha256": "8fe5e58d8d41814550c732bc6aed35448c522cb95c445448ce66a66e0324a8f7",
+    "grid": {
+      "west": -0.25,
+      "south": 51.5,
+      "step": 0.25,
+      "nx": 1,
+      "ny": 1,
+      "scale": 0.1,
+      "missing": -32768
+    },
+    "point": [
+      -0.13,
+      51.51
+    ],
+    "run": "2026-12-27T06:00:00+00:00",
+    "generated": "2026-12-27T11:03:45.472135+00:00",
+    "model": "GFS",
+    "hours": [
+      198,
+      204
+    ],
+    "scales": {
+      "ptype": 1,
+      "orog": 1,
+      "rh2": 0.1,
+      "rainTotal": 0.1,
+      "dew": 0.1,
+      "temp2": 0.1,
+      "tground": 0.1,
+      "freezing": 1
+    },
+    "vals": {
+      "198": {
+        "ptype": 0,
+        "orog": 36,
+        "rh2": 69.60000000000001,
+        "rainTotal": 11.3,
+        "dew": 2.5,
+        "temp2": 7.7,
+        "tground": 7.9,
+        "freezing": 855
+      },
+      "204": {
+        "ptype": 0,
+        "orog": 36,
+        "rh2": 71.8,
+        "rainTotal": 11.4,
+        "dew": 1.3,
+        "temp2": 5.9,
+        "tground": 5.5,
+        "freezing": 777
+      }
+    },
+    "amount": 0.09999999999999964
+  },
+  {
+    "name": "Freilingen",
+    "branch": "generated-native-gfs-de",
+    "sourceCommit": "51eea3b863c5c9e686ad497bbe6714c412591d6f",
+    "tileSha256": "7358646f3b3b6c4ea9792572a74d470d47076ffa25064efd0636eab4895ff2bd",
+    "grid": {
+      "west": 7.75,
+      "south": 50.5,
+      "step": 0.25,
+      "nx": 1,
+      "ny": 1,
+      "scale": 0.1,
+      "missing": -32768
+    },
+    "point": [
+      7.84,
+      50.56
+    ],
+    "run": "2026-12-27T06:00:00+00:00",
+    "generated": "2026-12-27T12:03:41.825566+00:00",
+    "model": "GFS",
+    "hours": [
+      115,
+      116
+    ],
+    "scales": {
+      "dew": 0.1,
+      "tground": 0.1,
+      "ptype": 1,
+      "rainTotal": 0.1,
+      "freezing": 1,
+      "rh2": 0.1,
+      "orog": 1,
+      "temp2": 0.1
+    },
+    "vals": {
+      "115": {
+        "dew": 0.2,
+        "tground": 1.5,
+        "ptype": 0,
+        "rainTotal": 6.6000000000000005,
+        "freezing": 531,
+        "rh2": 88.10000000000001,
+        "orog": 305,
+        "temp2": 1.9000000000000001
+      },
+      "116": {
+        "dew": 0.1,
+        "tground": 1.5,
+        "ptype": 0,
+        "rainTotal": 6.7,
+        "freezing": 534,
+        "rh2": 87.4,
+        "orog": 305,
+        "temp2": 1.9000000000000001
+      }
+    },
+    "amount": 0.09999999999999964,
+    "unresolved": true
+  },
+  {
+    "name": "Hamburg",
+    "branch": "generated-native-gfs",
+    "sourceCommit": "80c5f4b79e9df45cce971ace2a24862ed53e3fae",
+    "tileSha256": "ef1f635bd7f95ad447f19c185b4650763e039e8eaa277436b5dd348464daf559",
+    "grid": {
+      "west": 10.0,
+      "south": 53.5,
+      "step": 0.25,
+      "nx": 1,
+      "ny": 1,
+      "scale": 0.1,
+      "missing": -32768
+    },
+    "point": [
+      10,
+      53.55
+    ],
+    "run": "2026-12-27T06:00:00+00:00",
+    "generated": "2026-12-27T11:03:45.472135+00:00",
+    "model": "GFS",
+    "hours": [
+      144,
+      150
+    ],
+    "scales": {
+      "ptype": 1,
+      "orog": 1,
+      "rh2": 0.1,
+      "rainTotal": 0.1,
+      "dew": 0.1,
+      "temp2": 0.1,
+      "tground": 0.1,
+      "freezing": 1
+    },
+    "vals": {
+      "144": {
+        "ptype": 1,
+        "orog": 23,
+        "rh2": 91.10000000000001,
+        "rainTotal": 19.200000000000003,
+        "dew": 1.4000000000000001,
+        "temp2": 2.7,
+        "tground": 2.2,
+        "freezing": 367
+      },
+      "150": {
+        "ptype": 0,
+        "orog": 23,
+        "rh2": 76.9,
+        "rainTotal": 19.3,
+        "dew": -0.2,
+        "temp2": 3.4000000000000004,
+        "tground": 3.7,
+        "freezing": 375
+      }
+    },
+    "amount": 0.09999999999999787,
+    "unresolved": true
+  },
+  {
+    "name": "Fischen",
+    "branch": "generated-native-gfs",
+    "sourceCommit": "80c5f4b79e9df45cce971ace2a24862ed53e3fae",
+    "tileSha256": "8cce3b44cb310edf079cb6ba494c042abde66b70c37c5c0371e7159c9d69b3d7",
+    "grid": {
+      "west": 10.25,
+      "south": 47.5,
+      "step": 0.25,
+      "nx": 1,
+      "ny": 1,
+      "scale": 0.1,
+      "missing": -32768
+    },
+    "point": [
+      10.27,
+      47.46
+    ],
+    "run": "2026-12-27T06:00:00+00:00",
+    "generated": "2026-12-27T11:03:45.472135+00:00",
+    "model": "GFS",
+    "hours": [
+      42,
+      48
+    ],
+    "scales": {
+      "ptype": 1,
+      "orog": 1,
+      "rh2": 0.1,
+      "rainTotal": 0.1,
+      "dew": 0.1,
+      "temp2": 0.1,
+      "tground": 0.1,
+      "freezing": 1
+    },
+    "vals": {
+      "42": {
+        "ptype": 1,
+        "orog": 1131,
+        "rh2": 96.80000000000001,
+        "rainTotal": 9.1,
+        "dew": 0.8,
+        "temp2": 1.2000000000000002,
+        "tground": 1.2000000000000002,
+        "freezing": 1581
+      },
+      "48": {
+        "ptype": 0,
+        "orog": 1131,
+        "rh2": 94.5,
+        "rainTotal": 9.200000000000001,
+        "dew": -2.7,
+        "temp2": -1.9000000000000001,
+        "tground": -2.6,
+        "freezing": 835
+      }
+    },
+    "amount": 0.10000000000000142,
+    "unresolved": true
+  },
+  {
+    "name": "Fischen",
+    "branch": "generated-native-gfs",
+    "sourceCommit": "80c5f4b79e9df45cce971ace2a24862ed53e3fae",
+    "tileSha256": "8cce3b44cb310edf079cb6ba494c042abde66b70c37c5c0371e7159c9d69b3d7",
+    "grid": {
+      "west": 10.25,
+      "south": 47.5,
+      "step": 0.25,
+      "nx": 1,
+      "ny": 1,
+      "scale": 0.1,
+      "missing": -32768
+    },
+    "point": [
+      10.27,
+      47.46
+    ],
+    "run": "2026-12-27T06:00:00+00:00",
+    "generated": "2026-12-27T11:03:45.472135+00:00",
+    "model": "GFS",
+    "hours": [
+      150,
+      156
+    ],
+    "scales": {
+      "ptype": 1,
+      "orog": 1,
+      "rh2": 0.1,
+      "rainTotal": 0.1,
+      "dew": 0.1,
+      "temp2": 0.1,
+      "tground": 0.1,
+      "freezing": 1
+    },
+    "vals": {
+      "150": {
+        "ptype": 0,
+        "orog": 1131,
+        "rh2": 69.5,
+        "rainTotal": 30.0,
+        "dew": -5.0,
+        "temp2": -0.1,
+        "tground": 0.8,
+        "freezing": 1108
+      },
+      "156": {
+        "ptype": 0,
+        "orog": 1131,
+        "rh2": 77.10000000000001,
+        "rainTotal": 30.1,
+        "dew": -5.6000000000000005,
+        "temp2": -2.1,
+        "tground": -2.9000000000000004,
+        "freezing": 804
+      }
+    },
+    "amount": 0.10000000000000142,
+    "unresolved": true
+  },
+  {
+    "name": "Fischen",
+    "branch": "generated-native-gfs-de",
+    "sourceCommit": "51eea3b863c5c9e686ad497bbe6714c412591d6f",
+    "tileSha256": "68f5c20d1b64d783204143e73227b92a0a647bf522591185c4e19d0db2f28c55",
+    "grid": {
+      "west": 10.25,
+      "south": 47.5,
+      "step": 0.25,
+      "nx": 1,
+      "ny": 1,
+      "scale": 0.1,
+      "missing": -32768
+    },
+    "point": [
+      10.27,
+      47.46
+    ],
+    "run": "2026-12-27T06:00:00+00:00",
+    "generated": "2026-12-27T12:03:41.825566+00:00",
+    "model": "GFS",
+    "hours": [
+      43,
+      44
+    ],
+    "scales": {
+      "dew": 0.1,
+      "tground": 0.1,
+      "ptype": 1,
+      "rainTotal": 0.1,
+      "freezing": 1,
+      "rh2": 0.1,
+      "orog": 1,
+      "temp2": 0.1
+    },
+    "vals": {
+      "43": {
+        "dew": -1.5,
+        "tground": -0.7000000000000001,
+        "ptype": 0,
+        "rainTotal": 9.1,
+        "freezing": 1018,
+        "rh2": 94.80000000000001,
+        "orog": 1131,
+        "temp2": -0.7000000000000001
+      },
+      "44": {
+        "dew": -2.4000000000000004,
+        "tground": -2.0,
+        "ptype": 0,
+        "rainTotal": 9.200000000000001,
+        "freezing": 901,
+        "rh2": 93.9,
+        "orog": 1131,
+        "temp2": -1.5
+      }
+    },
+    "amount": 0.10000000000000142,
+    "unresolved": true
+  }
+]

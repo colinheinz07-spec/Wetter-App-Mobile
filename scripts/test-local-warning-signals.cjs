@@ -124,7 +124,18 @@ assert.match(fogObserved,/Sicht an Messstation: 100 m/);
 assert.match(fogObserved,/<details[^>]*><summary>Quellen und Details<\/summary><p>DWD SYNOP<\/p><p>Sicht gemessen &lt;Station&gt;<\/p>/);
 assert.doesNotMatch(fogObserved.split('<details')[0],/DWD SYNOP|Modell-Sichtweite/);
 const fogModeled=presentation.warningLine({type:'Nebel',state:'forecast',level:2,start:now,end:now+hour,unit:'m',models:['ICON-D2'],value:100});
-assert.match(fogModeled,/Prognose/);assert.match(fogModeled,/Modell-Sichtweite: 100 m/);assert.doesNotMatch(fogModeled,/Sicht an Messstation|Aktuell beobachtet/);
+assert.match(fogModeled,/Warnprognose/);assert.match(fogModeled,/Modell-Sichtweite: 100 m/);assert.doesNotMatch(fogModeled,/Sicht an Messstation|Aktuell beobachtet/);
 const fogPotential=presentation.warningLine({type:'Nebelpotenzial',state:'risk',level:1,start:now,end:now+hour,unit:'m',models:['ICON-D2-RUC'],value:NaN});
-assert.match(fogPotential,/Nicht bestätigt/);assert.match(fogPotential,/Keine gesicherte Sichtweite/);assert.doesNotMatch(fogPotential,/NaN|0 m|Aktuell beobachtet/);
+assert.match(fogPotential,/Modelliertes Risiko|Prognostiziertes Risiko/);assert.match(fogPotential,/Keine gesicherte Sichtweite/);assert.doesNotMatch(fogPotential,/NaN|0 m|Aktuell beobachtet/);
 console.log('PASS: fog observations, potential and modeled visibility correctly labeled; source details collapsed and escaped.');
+
+const future=Date.now()+hour;
+const futureRisk=presentation.warningLine({type:'Nebel',state:'risk',level:2,start:future,end:future+hour,unit:'m',models:['ICON-D2'],value:100});
+assert.match(futureRisk,/Prognostiziertes Risiko/);assert.match(futureRisk,/100 m/);assert.doesNotMatch(futureRisk,/Aktuell beobachtet|Nicht bestätigt/);
+const futureWarning=presentation.warningLine({type:'Nebel',state:'forecast',level:2,start:future,end:future+hour,unit:'m',models:['Regionale Warnanalyse'],value:NaN,kind:'fog',note:'Sichtweite 100 m.'});
+assert.match(futureWarning,/Bevorstehende Warnprognose/);assert.match(futureWarning,/100 m/);
+console.log('PASS: predicted risk, forthcoming warning and current observation are separate statuses');
+
+const stationRisk=presentation.warningLine({type:'Nebelpotenzial',state:'risk',level:1,start:Date.now()-hour,end:Date.now()+hour,unit:'m',models:['DWD SYNOP'],value:100});
+assert.match(stationRisk,/Beobachtungsbasierter Risikohinweis/);assert.match(stationRisk,/Sicht an Messstation: 100 m/);assert.doesNotMatch(stationRisk,/Aktuell beobachtet|Modelliertes Risiko/);
+console.log('PASS: observed low visibility does not falsely confirm fog or become a model prediction');

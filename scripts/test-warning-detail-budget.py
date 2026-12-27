@@ -41,3 +41,22 @@ with tempfile.TemporaryDirectory() as tmp:
     except ValueError:pass
     else:raise AssertionError('unsafe payload accepted')
 print('PASS: measured-size transport preserves every byte of quantitative evidence; bounded fallback protects legacy warnings')
+
+# Optional matching source terrain can never force existing quantities out.
+terrain=r.compact_pack(np.arange(n,dtype='<i2'))
+with tempfile.TemporaryDirectory() as tmp:
+    path=Path(tmp)/'risk-5-0.json.gz'
+    d=packet(9_000_000);before=copy.deepcopy(d)
+    r.write_warning_payload(path,d,r.DETAIL_PACKET_LIMIT,'risk',terrain)
+    result=json.load(gzip.open(path));assert result.pop('terrain')==terrain and result==before
+    d=packet(r.DETAIL_PACKET_LIMIT-50);before=copy.deepcopy(d)
+    r.write_warning_payload(path,d,r.DETAIL_PACKET_LIMIT,'risk',terrain)
+    result=json.load(gzip.open(path));assert 'terrain' not in result and result==before
+    grid={'west':7.,'south':50.,'step':.02,'nx':3,'ny':2}
+    terrain_values=np.array([[100,200,300],[600,700,-32768]],dtype='<i2')
+    gdata={'schema':1,'generated':1,'grid':grid,'models':[],'periods':[], 'terrain':r.compact_pack(terrain_values)}
+    r.write_split_snapshot(gdata,Path(tmp)/'national-risks.json.gz','risk',tile_size=2)
+    for i,expected in [(0,terrain_values[:,:2]),(1,terrain_values[:,2:])]:
+        part=json.load(gzip.open(Path(tmp)/'details'/f'risk-{i}-0.json.gz'))
+        np.testing.assert_array_equal(r.unpack_packet(part['terrain'],2,part['grid']),expected)
+print('PASS: exact source terrain preserved in matching tile, omitted when budget unavailable, pre-existing warning bytes unchanged')

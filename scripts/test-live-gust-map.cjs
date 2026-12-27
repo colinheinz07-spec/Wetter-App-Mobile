@@ -16,6 +16,11 @@ let wall=now,main=primary,side=extras,requests=0,changes=0;const actualNow=Date.
 Date.now=()=>wall;global.fetch=async url=>{if(url.includes('analysis-map'))return new Response(JSON.stringify(main));if(url.includes('history-source')){requests++;return new Response(JSON.stringify(side));}return new Response('unavailable',{status:503});};
 (async()=>{try{
  await obs.refresh(()=>changes++,true);assert.equal(requests,1);assert.equal(changes,2);assert.equal(obs.mapValue('gust',[2,45]),22);
+ const elapsed=obs.localHistoricalSurface([2,45],100,(run-3600)*1000,run*1000);
+ assert.equal(elapsed.length,1);assert.equal(elapsed[0].values.gust,22);assert.equal(elapsed[0].gustInterval,60);
+ assert.equal(obs.localHistoricalSurface([2.02,45],100,(run-3600)*1000,run*1000)[0].values.gust,0);
+ assert.equal(obs.localHistoricalSurface([2.04,45],100,(run-3600)*1000,run*1000).length,0);
+ assert.equal(obs.localHistoricalSurface([2,45],100,(run-3500)*1000,run*1000).length,0,'contained hour required');
  await obs.refresh(()=>changes++,true);assert.equal(requests,1,'unchanged run does not download sidecar again');assert.equal(changes,2);
  main={...primary,generated:run+130};await obs.refresh(()=>changes++,true);assert.equal(requests,2);assert.equal(obs.mapField('gust'),null,'old sidecar must not match revised analysis');assert(obs.diagnostics().sources.gustAnalysis.error);
  await obs.refresh(()=>changes++,true);assert.equal(requests,2,'failed sidecar backs off for 5 minutes');
