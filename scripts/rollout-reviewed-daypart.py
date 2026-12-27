@@ -7,11 +7,11 @@ from urllib.error import HTTPError
 
 WORKER='wetter-warning-preview'
 ORIGIN='https://wetter-warning-preview.colinheinz07-f9f.workers.dev'
-PRIOR_PREFIX='e3805dc8-a782-4d79-8139-1f7f87cce681'
-PRIOR_UI_SOURCE='e295923a9916f0825fdcf6cbe0ccf09828d64525'
+PRIOR_PREFIX='236b6b19-0133-442f-b332-4a46ccd967fe'
+PRIOR_UI_SOURCE='5a729e18fe3e5e7f2636835435f967bb74f646b3'
 PRIOR_SOURCE='c5b617bd3e56c07bcf3eb6d1f618bcb909600c40'
-UI='5a729e18fe3e5e7f2636835435f967bb74f646b3'
-UI_TREE='708220a7355530e0688c5b7866b30f75ef46235c'
+UI='7526719261f1f87cd8f9344cf5e49ba8d4525659'
+UI_TREE='0d2c26824c7ab35497097c5251891f3c9e6444ad'
 VERSION=re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
 CHANGED=('app.js','mobile-design.css','national-warnings.js','observations.js','satellite-timeline.js','weather-icons.js')
 # Browser worker is referenced by app.js, not directly by index.html.
@@ -144,8 +144,8 @@ def live_data_ready():
 def verify_reviewed_tree():
     require(re.fullmatch('[a-f0-9]{40}',UI_TREE),'Tree pin is not a full SHA-1')
     require(run_git('rev-parse',UI+'^{tree}').decode().strip()==UI_TREE,'Reviewed UI tree not present')
-    require(run_git('diff','--name-only',PRIOR_UI_SOURCE,UI,'--','assets','index.html','manifest.webmanifest','warning-sw.js').decode().splitlines()==['assets/app.js'],
-            'Public UI scope differed from reviewed forecast pointer repair')
+    require(run_git('diff','--name-only',PRIOR_UI_SOURCE,UI,'--','assets','index.html','manifest.webmanifest','warning-sw.js').decode().splitlines()==['assets/national-warnings.js'],
+            'Public UI scope differed from reviewed radar evidence repair')
     require(not run_git('diff','--name-only',UI,'HEAD','--','assets','index.html','manifest.webmanifest','warning-sw.js').strip(),'Main does not contain exactly the reviewed public UI (or newer change needs review)')
     html=run_git('show',UI+':index.html')
     render_html(html,{name:run_git('show',UI+':assets/'+name) for name in CHANGED})
@@ -235,7 +235,7 @@ def main():
              'assets':{'directory':'../../../public','run_worker_first':['/api/*']}}
         config=w/'wrangler.jsonc'
         config.write_text(json.dumps(cfg)); config.chmod(0o600)
-        result=subprocess.run([str(runtime/'.bin'/'wrangler'),'versions','upload','--config',str(config),'--message','Reviewed P0 forecast pointer refresh continuity; unchanged Worker backend'],cwd=w,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=110)
+        result=subprocess.run([str(runtime/'.bin'/'wrangler'),'versions','upload','--config',str(config),'--message','Reviewed P0 radar phase and rate evidence; unchanged Worker backend'],cwd=w,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=110)
         if result.returncode:
             # Do not publish expanded Wrangler or provider logs, which may contain configuration.
             code=re.search(r'\[code:\s*(\d+)\]',result.stdout)
