@@ -28,3 +28,32 @@ assert.ok(evidence.some(r=>r[0]==='Zellteilung'));
 assert.ok(!evidence.some(r=>r[0]==='Zellverschmelzung'));
 assert.deepEqual(w.stormObservationEvidence({...cell,diagnostics:{vilKgM2:null,vilDensityGM3:-1,detections:.5,assignedMesocyclones:0,lightningHistory5Min:[null,0]}}),[]);
 console.log('PASS: observed evidence stays separate from warning decision and missing fields');
+
+// Real standalone DWD MCD: no simultaneous KONRAD cell, no warning created.
+const mcd=require('./fixtures/mcd-20261226/mesocyclones-2215.json'),k2215=require('./fixtures/mcd-20261226/konrad-2215.json');
+const mt=mcd.snapshot.observed+300,mo=mcd.snapshot.objects[0];
+assert.ok(w.validMcdPacket(mcd,mt));assert.equal(w.mcdState(mcd,mt).state,'observed');
+assert.equal(k2215.cells.length,0);assert.deepEqual(w.linkedMcdObjects(mcd,k2215,undefined,mt),[]);
+assert.equal(mo.sourceIntensity,2);assert.equal(w.stormLevel(mo),0);assert.deepEqual(w.stormKinds(mo),[]);
+assert.equal(mo.level,undefined);assert.equal(mo.gustKmh,undefined);
+assert.equal(w.mcdState(mcd,mt+1201).state,'degraded');
+const degraded={...mcd,check:{status:'error',checkedAt:mt+60,error:'source-unavailable'}};
+assert.equal(w.mcdState(degraded,mt+60).state,'degraded');assert.deepEqual(w.mcdState(degraded,mt+60).snapshot,mcd.snapshot);
+const malformed={...mcd,snapshot:{...mcd.snapshot,objects:[{...mo,observed:mo.observed+300}]}};
+assert.equal(w.mcdState(malformed,mt).state,'unavailable');
+// Synthetic polygon for *mechanical association only*, no claim of real linked case.
+const [mlon,mlat]=mo.point;
+const c={id:'link-test',point:[mlon,mlat],polygons:[[[mlon-.02,mlat-.02],[mlon+.02,mlat-.02],[mlon+.02,mlat+.02],[mlon-.02,mlat+.02]]],
+ lightning:0,rainFlag:0,hailFlag:0,gustFlag:0,path:[]};
+const equalTime={...k2215,cells:[c]};
+const beforeKinds=w.stormKinds(c),beforeLevel=w.stormLevel(c),beforeHit=w.stormHit(c,mo.point,mt);
+assert.deepEqual(w.linkedMcdObjects(mcd,equalTime,c,mt),[mo]);
+assert.deepEqual(w.stormKinds(c),beforeKinds);assert.equal(w.stormLevel(c),beforeLevel);assert.deepEqual(w.stormHit(c,mo.point,mt),beforeHit);
+assert.deepEqual(w.linkedMcdObjects(mcd,{...equalTime,observed:equalTime.observed-300},c,mt),[]);
+assert.deepEqual(w.linkedMcdObjects(degraded,equalTime,c,mt+60),[]);
+assert.deepEqual(w.linkedMcdObjects(mcd,equalTime,c,mt,true),[]);
+const second={...c,id:'second'};
+assert.deepEqual(w.linkedMcdObjects(mcd,{...equalTime,cells:[c,second]},c,mt),[]);
+const nearby={...c,polygons:[],path:[{time:mt+900,point:mo.point,ellipse:[10,10,0]}]};
+assert.deepEqual(w.linkedMcdObjects(mcd,{...equalTime,cells:[nearby]},nearby,mt),[]);
+console.log('PASS real standalone MCD stays diagnostic; exact-time unique polygon linking only, no warning-level conversion/degraded links or forecast-corridor inference');

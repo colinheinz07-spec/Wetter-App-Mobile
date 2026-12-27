@@ -1,9 +1,12 @@
 """Publish independent, timestamped DWD KONRAD3D and official warning snapshots."""
 import datetime as dt
+import hashlib
 import json
 import math
 import re
 import sys
+import subprocess
+import tempfile
 import urllib.request
 import urllib.error
 import http.client
@@ -13,6 +16,9 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 RADAR = 'https://opendata.dwd.de/weather/radar/konrad3d/'
+MCD = 'https://opendata.dwd.de/weather/radar/mesocyclones/'
+MCD_SITES=set('ASB BOO DRS EIS ESS FBG FLD HNR ISN MEM NEU NHB OFT PRO ROS TUR UMD'.split())
+MCD_NAME=re.compile(r'meso_(\d{8})_(\d{4})\.xml')
 WFS = ('https://maps.dwd.de/geoserver/dwd/ows?service=WFS&version=2.0.0'
        '&request=GetFeature&typeNames=dwd:Warnungen_Gemeinden_vereinigt'
        '&outputFormat=application/json&srsName=EPSG:4326')
@@ -154,6 +160,148 @@ def parse_storms(xml, now):
                 radarSites=len(root.findall('head/data/radar/available_sweeps/elevations')),
                 missingRadarSites=[n.get('site') for n in root.findall('head/data/radar/missing_sweeps/elevations')])
 
+def mcd_reference(name):
+    match=MCD_NAME.fullmatch(name)
+    if not match: raise ValueError('invalid MCD filename')
+    t=dt.datetime.strptime(''.join(match.groups()),'%Y%m%d%H%M').replace(tzinfo=dt.timezone.utc)
+    if t.minute%5:raise ValueError('invalid MCD reference cycle')
+    return int(t.timestamp())
+
+
+def mcd_number(node,path,units,minimum=0,maximum=None):
+    item=node.find(path)
+    if item is None or item.get('units') not in units:return None
+    v=num(node,path)
+    return v if v is not None and v>=minimum and (maximum is None or v<=maximum) else None
+
+
+def parse_mcd(raw,name,available,fetched):
+    """Native DWD observed MCD objects, NOT a weather warning classification.
+    Empty documents lack an embedded reference time: require exact timestamped
+    filename and plausible HTTP Last-Modified, never mutable meso_latest.xml.
+    """
+    t=mcd_reference(name)
+    if not 0<=fetched-t<=1200 or type(available)is not int or not t<=available<=fetched+30:
+        raise ValueError('missing or stale MCD reference/availability')
+    if not isinstance(raw,bytes) or len(raw)>1_000_000:raise ValueError('MCD payload limit')
+    root=ET.fromstring(raw)
+    if root.tag!='nowcast-data' or any(n.tag not in ('radar-stations','event') for n in root) or len(root.findall('radar-stations'))!=1:
+        raise ValueError('invalid MCD root/coverage')
+    sites=(root.findtext('radar-stations') or '').split(',')
+    if not sites or len(sites)!=len(set(sites)) or any(s not in MCD_SITES for s in sites):
+        raise ValueError('invalid MCD coverage')
+    events=root.findall('event')
+    if len(events)>300:raise ValueError('MCD event limit')
+    out=[];seen=set()
+    for e in events:
+        original=e.get('ID'); stamp=e.find('time')
+        if not original or not re.fullmatch(r'[A-Za-z0-9._-]{1,48}',original) or original in seen:
+            raise ValueError('invalid MCD source identity')
+        seen.add(original)
+        if stamp is None or stamp.get('time-coordinate')!='UTC' or epoch((stamp.text or '')+'Z')!=t:
+            raise ValueError('MCD reference mismatch')
+        ellipse=e.find('location/area/ellipse'); pars=e.find('nowcast-parameters')
+        if ellipse is None or pars is None:raise ValueError('missing MCD object geometry')
+        lon=num(ellipse,'moving-point/longitude');lat=num(ellipse,'moving-point/latitude')
+        if lon is None or lat is None or not -180<=lon<=180 or not -90<=lat<=90:
+            raise ValueError('invalid MCD position')
+        elev=[]
+        for item in pars.findall('elevations/elevation'):
+            site=(item.get('site') or '').upper()
+            if site not in sites or item.get('units')!='°':raise ValueError('invalid MCD elevation source')
+            try: angles=[float(v) for v in (item.text or '').split(',')]
+            except ValueError:raise ValueError('invalid MCD elevation angles')
+            if not angles or len(angles)>10 or any(not math.isfinite(v) or not 0<=v<=30 for v in angles):raise ValueError('invalid MCD elevation angles')
+            if any(row['site']==site for row in elev):raise ValueError('duplicate MCD elevation site')
+            elev.append(dict(site=site,angles=angles))
+        intensity=num(pars,'meso_intensity')
+        # Quellintensität is strictly native metadata; never exported as level.
+        native=int(intensity) if intensity is not None and intensity.is_integer() and 0<=intensity<=5 else None
+        values=dict(shearMeanMSKm=mcd_number(pars,'mesocyclone_shear_mean',('m/s/km',),-1000,1000),
+                    shearMaxMSKm=mcd_number(pars,'mesocyclone_shear_max',('m/s/km',),-1000,1000),
+                    rotationalMaxMS=mcd_number(pars,'mesocyclone_velocity_rotational_max',('m/s',)),
+                    rotationalMeanMS=mcd_number(pars,'mesocyclone_velocity_rotational_mean',('m/s',)),
+                    diameterKm=mcd_number(pars,'mesocyclone_diameter',('km',)),
+                    equivalentDiameterKm=mcd_number(pars,'mesocyclone_diameter_equivalent',('km',)),
+                    meanDbz=mcd_number(pars,'mean_dbz',('DBZ',),-60,100),
+                    maxDbz=mcd_number(pars,'max_dbz',('DBZ',),-60,100))
+        out.append(dict(id=f'dwd-mcd:{t}:{original}',sourceId=original,observed=t,point=[lon,lat],
+                        sourceIntensity=native,elevations=elev,ellipse=dict(majorAxisKm=mcd_number(ellipse,'major_axis',('km',)),
+                        minorAxisKm=mcd_number(ellipse,'minor_axis',('km',)),orientationDeg=mcd_number(ellipse,'orientation',('degrees true',),0,360)),
+                        diagnostics=values))
+    return dict(observed=t,sourceLastModifiedAt=available,fetchedAt=fetched,sourceFile=name,sourceSha256=hashlib.sha256(raw).hexdigest(),
+                radarSites=sorted(sites),missingRadarSites=sorted(MCD_SITES-set(sites)),objects=out)
+
+
+def mcd_get(url,cap):
+    # A strict wall-clock bound and no redirects/retries. This optional
+    # diagnostic runs after the core branch was already published.
+    with tempfile.TemporaryDirectory() as td:
+        body=Path(td)/'body';headers=Path(td)/'headers'
+        try:
+            r=subprocess.run(['curl','--fail','--silent','--show-error','--connect-timeout','6','--max-time','8',
+                              '--max-filesize',str(cap),'--dump-header',str(headers),'--output',str(body),
+                              '--header','Cache-Control: no-cache','--user-agent','WetterApp-Mobile/1.0',
+                              '--write-out','%{http_code}\n%{url_effective}',url],capture_output=True,timeout=9,check=True)
+        except (subprocess.CalledProcessError,subprocess.TimeoutExpired) as exc:raise OSError('bounded MCD source request failed') from exc
+        if r.stdout.decode().splitlines()!=['200',url] or body.stat().st_size>cap or headers.stat().st_size>64_000:
+            raise ValueError('MCD exact source URL or payload limit')
+        # Proxy CONNECT headers may precede the actual response; choose last
+        # HTTP response block, not metadata supplied by another response.
+        blocks=re.split(r'\r?\n\r?\n',headers.read_text(encoding='latin1'))
+        final=next((x for x in reversed(blocks) if x.startswith('HTTP/')), '')
+        avail=re.findall(r'^last-modified:\s*([^\r\n]+)',final,re.I|re.M)
+        return body.read_bytes(),avail[0].strip() if len(avail)==1 else None
+
+
+def fetch_mcd(fetch=mcd_get,clock=lambda:int(dt.datetime.now(dt.timezone.utc).timestamp())):
+    raw,_=fetch(MCD,512_000)
+    names=sorted(set(re.findall(r'href="(meso_\d{8}_\d{4}\.xml)"',raw.decode('utf8'))))
+    if not names:raise ValueError('no exact MCD filename')
+    name=names[-1];t=mcd_reference(name)
+    # Stale/invalid listings do not cause secondary requests.
+    if not 0<=clock()-t<=1200:raise ValueError('stale MCD listing')
+    raw,header=fetch(MCD+name,1_000_000)
+    try:
+        timestamp=parsedate_to_datetime(header)
+        if timestamp.tzinfo is None:raise ValueError('MCD HTTP Last-Modified timezone missing')
+        available=int(timestamp.timestamp())
+    except (ValueError,TypeError,OverflowError,AttributeError):raise ValueError('MCD file availability unknown')
+    return parse_mcd(raw,name,available,clock())
+
+
+def merge_mcd(previous,snapshot,checked,error=None):
+    prior=previous.get('snapshot') if isinstance(previous,dict) and previous.get('schema')==1 and previous.get('product')=='DWD-MCD-observed' else None
+    # Retain exact previously verified snapshot unchanged, including first
+    # successful fetch time. A late older or conflicting source is degraded.
+    if snapshot is not None and prior is not None:
+        if snapshot['observed']<prior['observed'] or snapshot['observed']==prior['observed'] and snapshot['sourceSha256']!=prior['sourceSha256']:
+            error='source-regression';snapshot=None
+        elif snapshot['observed']==prior['observed']:
+            snapshot=prior
+    state='error' if error else 'ok'
+    return dict(schema=1,product='DWD-MCD-observed',source='Deutscher Wetterdienst – Mesozyklonenerkennung',
+                check=dict(status=state,checkedAt=checked,error=error),snapshot=snapshot if snapshot is not None else prior)
+
+
+def publish_mcd(path,fetch=fetch_mcd,clock=lambda:int(dt.datetime.now(dt.timezone.utc).timestamp())):
+    previous=None
+    if path.exists():
+        if path.stat().st_size>1_000_000:raise ValueError('prior MCD packet exceeds cap')
+        previous=json.loads(path.read_text(encoding='utf8'))
+        if previous.get('schema')!=1 or previous.get('product')!='DWD-MCD-observed':raise ValueError('invalid prior MCD packet')
+    snapshot=None;error=None
+    try:snapshot=fetch()
+    except Exception as exc:
+        # Keep previous true reference, and explicitly publish degraded state.
+        error='source-unavailable' if isinstance(exc,(OSError,TimeoutError,urllib.error.URLError)) else 'source-invalid'
+    data=merge_mcd(previous,snapshot,clock(),error)
+    tmp=path.with_suffix('.tmp')
+    tmp.write_text(json.dumps(data,ensure_ascii=False,separators=(',',':'),allow_nan=False),encoding='utf8');tmp.replace(path)
+    print('MCD source check:',data['check']['status'],data['check']['error'], 'last actual snapshot:',data['snapshot']['observed'] if data['snapshot'] else None,flush=True)
+    return data
+
+
 def parse_alerts(doc, now):
     if doc.get('type') != 'FeatureCollection' or not isinstance(doc.get('features'), list):
         raise ValueError('Invalid official warning data')
@@ -225,4 +373,6 @@ def main():
             print(f'::warning::{name}: {e}',file=sys.stderr)
     if not successes: raise SystemExit(1)
 
-if __name__=='__main__': main()
+if __name__=='__main__':
+    if len(sys.argv)==3 and sys.argv[1]=='--mcd':publish_mcd(Path(sys.argv[2]))
+    else:main()

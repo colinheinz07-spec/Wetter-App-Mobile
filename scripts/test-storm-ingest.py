@@ -83,4 +83,71 @@ class OriginalSourceTest(unittest.TestCase):
         self.assertEqual(track[1][1]['lightning'],0)
         self.assertEqual(track[1][1]['rainMinutes'],60)
 
+class TestMcdActualSource(unittest.TestCase):
+    def setUp(self):
+        self.p=Path(__file__).with_name('fixtures')/'mcd-20261226'
+        self.ref=m.epoch('2026-12-26T22:15:00Z')
+    def read(self,suffix,available):
+        name='meso_20261226_'+suffix+'.xml'
+        return m.parse_mcd((self.p/name).read_bytes(),name,m.epoch(available),m.mcd_reference(name)+300)
+    def test_independent_observed_object_and_disappearance(self):
+        before=self.read('2210','2026-12-26T22:14:48Z')
+        observed=self.read('2215','2026-12-26T22:19:47Z')
+        after=self.read('2220','2026-12-26T22:24:38Z')
+        self.assertEqual(len(before['objects']),0); self.assertEqual(len(after['objects']),0)
+        self.assertEqual(observed['sourceSha256'],'397f6f4720fe7c545fef03ec424924daa1ad2584a228235933d840db70a8368e')
+        self.assertEqual(len(observed['radarSites']),17);self.assertEqual(observed['missingRadarSites'],[])
+        self.assertEqual(len(observed['objects']),1)
+        o=observed['objects'][0]
+        self.assertEqual(o['id'],f'dwd-mcd:{self.ref}:3')
+        self.assertEqual(o['sourceIntensity'],2);self.assertNotIn('level',o);self.assertNotIn('gustKmh',o);self.assertNotIn('tornado',o)
+        self.assertEqual(o['point'],[6.984141,54.21318]);self.assertEqual(o['elevations'],[{'site':'ASB','angles':[0.5,1.5]}])
+        self.assertEqual(o['diagnostics']['shearMaxMSKm'],6.926766)
+        self.assertEqual(o['diagnostics']['rotationalMaxMS'],13.87347)
+        # Exact simultaneous official KONRAD source has no convective cells.
+        source=m.parse_storms((self.p/'KONRAD3D_20261226T221500.xml').read_bytes(),self.ref+300)
+        self.assertEqual(source['cells'],[])
+        a=m.merge_mcd(None,observed,self.ref+300)
+        same=m.merge_mcd(a,{**observed,'fetchedAt':self.ref+360},self.ref+360)
+        self.assertEqual(same['snapshot'],observed) # true original fetch time
+        err=m.merge_mcd(same,None,self.ref+400,'source-unavailable')
+        self.assertEqual(err['check']['status'],'error');self.assertEqual(err['snapshot'],observed)
+        old=m.merge_mcd(err,before,self.ref+420)
+        self.assertEqual(old['check']['error'],'source-regression');self.assertEqual(old['snapshot'],observed)
+        cleared=m.merge_mcd(old,after,self.ref+600)
+        self.assertEqual(cleared['check']['status'],'ok');self.assertEqual(cleared['snapshot']['objects'],[])
+        self.assertEqual(cleared['snapshot']['observed'],self.ref+300)
+    def test_stale_mismatch_and_bounds(self):
+        name='meso_20261226_2215.xml'; raw=(self.p/name).read_bytes()
+        for bad in (b'<html/>',raw.replace(b'22:15:00',b'22:20:00'),raw.replace(b'ASB,BOO',b'ASB,ASB')):
+            with self.assertRaises((ValueError,m.ET.ParseError)):m.parse_mcd(bad,name,self.ref+287,self.ref+300)
+        with self.assertRaises(ValueError):m.parse_mcd(raw,name,self.ref+287,self.ref+1201)
+        with self.assertRaises(ValueError):m.parse_mcd(raw,'meso_latest.xml',self.ref+287,self.ref+300)
+        with self.assertRaises(ValueError):m.parse_mcd(raw,name,None,self.ref+300)
+        with self.assertRaises(ValueError):m.parse_mcd(raw,name,self.ref-10,self.ref+300)
+        # Unsupported native intensity cannot be reclassified as a level.
+        o=m.parse_mcd(raw.replace(b'<meso_intensity>2',b'<meso_intensity>99'),name,self.ref+287,self.ref+300)['objects'][0]
+        self.assertIsNone(o['sourceIntensity']);self.assertNotIn('level',o)
+    def test_fetch_exact_no_extra_requests_and_degraded_file(self):
+        import tempfile,json
+        calls=[]
+        name='meso_20261226_2215.xml'
+        def get(url,cap):
+            calls.append(url)
+            if url==m.MCD:return ('<a href="meso_latest.xml">latest</a><a href="'+name+'">exact</a>').encode(),None
+            return (self.p/name).read_bytes(),'Sat, 26 Dec 2026 22:19:47 GMT'
+        observed=m.fetch_mcd(get,lambda:self.ref+300)
+        self.assertEqual(calls,[m.MCD,m.MCD+name])
+        calls.clear()
+        with self.assertRaises(ValueError):m.fetch_mcd(get,lambda:self.ref+1201)
+        self.assertEqual(calls,[m.MCD])
+        with tempfile.TemporaryDirectory() as td:
+            out=Path(td)/'mesocyclones.json'
+            m.publish_mcd(out,lambda:observed,lambda:self.ref+300)
+            def fail():raise TimeoutError('unavailable')
+            m.publish_mcd(out,fail,lambda:self.ref+600)
+            d=json.loads(out.read_text());self.assertEqual(d['snapshot'],observed);self.assertEqual(d['check']['status'],'error')
+            m.publish_mcd(out,lambda:self.read('2220','2026-12-26T22:24:38Z'),lambda:self.ref+601)
+            d=json.loads(out.read_text());self.assertEqual(d['snapshot']['objects'],[]);self.assertEqual(d['check']['status'],'ok')
+
 if __name__=='__main__': unittest.main()
