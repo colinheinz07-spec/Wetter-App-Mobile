@@ -58,7 +58,8 @@ def publish(out):
         if git('log','-1','--format=%s',previous)!=SUBJECT:raise ValueError('not our exact generated branch')
         prior=json.loads(git('show',previous+':index.json'))
     chosen=select(new,prior,dt.datetime.now(UTC))
-    if not chosen or all(origin=='previous' for _,origin in chosen):
+    cache=out/'partial-volume.json.gz'
+    if not cache.exists() and (not chosen or all(origin=='previous' for _,origin in chosen)):
         print('No newer complete usable volume; preserving publication');return
     rows=[]
     for site,origin in chosen:
@@ -76,6 +77,9 @@ def publish(out):
     idx=dict(schema=1,product='DWD-VRADH-volume',completeSites=len(names),expectedSites=len(SITES),unavailableSites=sorted(set(SITES)-names),retainedSites=sorted(s['site'] for s,o in chosen if o=='previous'),sites=[s for s,_ in chosen])
     content=json.dumps(idx,separators=(',',':'),allow_nan=False).encode()
     blob=git('hash-object','-w','--stdin',data=content);rows.append(f'100644 blob {blob}\tindex.json')
+    if cache.exists():
+        if cache.stat().st_size>12_000_000:raise ValueError('partial cache exceeds cap')
+        b=git('hash-object','-w',str(cache));rows.append(f'100644 blob {b}\tpartial-volume.json.gz')
     tree=git('mktree',data=('\n'.join(sorted(rows))+'\n').encode())
     snap=git('commit-tree',tree,'-m',SUBJECT)
     pointer=json.dumps(dict(schema=1,product='DWD-VRADH-volume',snapshot=snap),separators=(',',':')).encode()
@@ -87,3 +91,4 @@ def publish(out):
 
 if __name__=='__main__':
     a=argparse.ArgumentParser();a.add_argument('out',type=Path);publish(a.parse_args().out)
+
