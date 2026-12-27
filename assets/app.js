@@ -5944,6 +5944,7 @@ const radarModelCellCache=new Map();
 function radarPhaseModels(at,forecast=false){
  if(typeof mapModelRuns!=='function'||typeof prepareLiveArea!=='function')return [];
  prepareLiveArea(true);
+ let profileOwner=null;
  const models=['ICON-D2','ICON-EU','IFS','GFS'],out=[],basic=['temp2','dew','rh2','ww','ptype'],profile=['orog','t975','z975','t950','z950','t925','z925','t900','z900','t850','z850'];
  for(const model of models){
   const candidates=[...new Set([...mapModelRuns(model,true),...mapModelRuns(model,false),...modelRuns(model)])];
@@ -5951,10 +5952,18 @@ function radarPhaseModels(at,forecast=false){
   for(const d of candidates.filter(d=>!d.pointLocation&&Date.parse(d.run)<=Date.now()&&Date.now()-Date.parse(d.run)<=modelAgeLimit(model)*3600000&&d.hours.some(h=>mapLeadTime(d,h)<=at&&at-mapLeadTime(d,h)<=maxAge&&d.frames[h]?.temp2))){
   const hour=d.hours.filter(h=>mapLeadTime(d,h)<=at&&d.frames[h]?.temp2).at(-1),time=mapLeadTime(d,hour);
   if(!Number.isFinite(time)||at-time>maxAge)continue;
-  const ids=forecast&&out.length===0?[...basic,...profile]:basic;
+  // Keep the expensive profile request restricted to one eligible product,
+  // even when earlier candidates are still waiting for their basic inputs.
+  const canUseProfile=forecast&&out.length===0;
+  const wantsProfile=canUseProfile&&d.nativeMap&&!profileOwner&&profile.some(id=>d.frames[hour]?.[id]&&!d.decoded.has(hour+'/'+id));
+  if(wantsProfile)profileOwner=d;
+  const ids=canUseProfile?[...basic,...(wantsProfile||!d.nativeMap?profile:profile.filter(id=>d.decoded.has(hour+'/'+id)))]:basic;
   if(d.nativeMap&&out.length<2)for(const id of ids)if(d.frames[hour]?.[id]&&!d.decoded.has(hour+'/'+id))fetchNativeMapFields(d,{id,interval:0},hour,basic.includes(id));
   const ready=ids.filter(id=>d.nativeMap?d.decoded.has(hour+'/'+id):typeof d.frames[hour]?.[id]==='string');
-  if(!ready.includes('temp2')&&!ready.includes('ww')&&!ready.includes('ptype'))continue;
+  // A bare temperature field cannot diagnose the phase and must not occupy
+  // one of the two priority slots, which would prevent ready fallback model
+  // inputs from being fetched. A phase code or supported wet-bulb basis is needed.
+  if(!ready.includes('ww')&&!ready.includes('ptype')&&!(ready.includes('temp2')&&(ready.includes('rh2')||ready.includes('dew'))))continue;
   const key=[d.model,d.file||'',d.run,d.generated,hour,ready.join(',')].join('/');let cells=radarModelCellCache.get(key);if(!cells){cells=new Uint8Array(d.grid.nx*d.grid.ny);radarModelCellCache.set(key,cells);while(radarModelCellCache.size>8)radarModelCellCache.delete(radarModelCellCache.keys().next().value)}
   out.push({d,hour,time,key,cells,fieldValues:d.nativeMap?Object.fromEntries(ready.map(id=>[id,d.decoded.get(hour+'/'+id)])):null});break;
   }
