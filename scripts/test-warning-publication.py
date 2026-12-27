@@ -2,6 +2,7 @@
 import gzip,json,os,pathlib,re,subprocess,tempfile
 workflow=pathlib.Path(__file__).resolve().parents[1]/'.github/workflows/mobile-warnings.yml'
 yml=workflow.read_text();block=yml.split('      - name: Publish the validated rolling warning grid\n        run: |\n',1)[1]
+block=block.split('\n      - ',1)[0]  # isolate this exact YAML step, even with subsequent optional steps
 shell='\n'.join(line[10:] for line in block.splitlines() if not line or line.startswith('          '))
 assert 'git push --force-with-lease' in shell
 with tempfile.TemporaryDirectory() as td:
