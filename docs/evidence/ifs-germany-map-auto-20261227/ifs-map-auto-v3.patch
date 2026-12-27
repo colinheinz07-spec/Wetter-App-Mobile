@@ -1,0 +1,113 @@
+diff --git a/assets/app.js b/assets/app.js
+index a5f72b9..bdffb17 100644
+--- a/assets/app.js
++++ b/assets/app.js
+@@ -1506,34 +1506,77 @@ const nativeReads=new Map(),nativeMapFailures=new Map(),nativeFieldFailures=new
+ const germanyMapFiles=new Set(['icon-d2','icon-eu','gfs','ifs','ifs-short','ifs-fallback','ifs-short-fallback']);
+ const mapFiles=model=>[realModelFiles[model],...(model==='IFS'?['ifs-short','ifs-fallback','ifs-short-fallback']:[])].filter(Boolean);
+ const germanyMapRegion=()=>typeof mapRegion!=='undefined'&&mapRegion==='Deutschland';
+-function mapModelRuns(model,germany=germanyMapRegion()){
++// The nominal German model-map viewport (baseBounds); fullscreen padding
++// outside it may remain outside coverage, and missing cells stay missing.
++function ifsGermanyCoverage(d){
++ const g=d?.grid,e=1e-8;
++ return !!g&&Number.isFinite(g.step)&&g.step>0&&Number.isInteger(g.nx)&&Number.isInteger(g.ny)&&g.west<=3.8+e&&g.south<=46.3+e&&g.west+(g.nx-1)*g.step>=16.7-e&&g.south+(g.ny-1)*g.step>=55.8-e;
++}
++function mapModelRuns(model,germany=germanyMapRegion(),automaticIFS=false){
+  const files=mapFiles(model),order=(a,b)=>Date.parse(b.run)-Date.parse(a.run)||ifsResolutionOrder(a,b);
+  const detailed=germany?files.map(f=>nativeMapModels.get(f+'-de')).filter(d=>d&&mapLeadTime(d,d.hours.at(-1))>Date.now()).sort(order):[];
+  if(detailed.length){
+   if(model!=='IFS')return detailed;
+-  // At equal initialization, any available 0.1° product outranks 0.25°;
+-  // keep same-resolution regional products ahead of global alternatives.
+-  const sameCycle=files.map(f=>nativeMapModels.get(f)).filter(d=>d&&detailed.some(r=>r.run===d.run)&&mapLeadTime(d,d.hours.at(-1))>Date.now());
+-  return [...detailed,...sameCycle].sort(order);
++  if(!automaticIFS){
++   const sameCycle=files.map(f=>nativeMapModels.get(f)).filter(d=>d&&detailed.some(r=>r.run===d.run)&&mapLeadTime(d,d.hours.at(-1))>Date.now());
++   return [...detailed,...sameCycle].sort(order);
++  }
++  // All complete global IFS snapshots that cover the German viewport
++  // participate by initialization; at equal cycle prefer finer resolution,
++  // then the regional product at equal resolution (stable sort).
++  const global=files.map(f=>nativeMapModels.get(f)).filter(d=>d&&ifsGermanyCoverage(d)&&mapLeadTime(d,d.hours.at(-1))>Date.now());
++  return [...detailed,...global].sort(order);
+  }
+  const native=files.map(f=>nativeMapModels.get(f)).filter(Boolean).sort(order);
+  return native.length?native:modelRuns(model);
+ }
+ // A model's initialization time is not the validity time of a forecast.
+ const mapLeadTime=(d,h)=>Date.parse(d.run)+h*3600000;
+-function futureMapRuns(model,now=Date.now()){
++function futureMapRuns(model,now=Date.now(),legacyIFS=false){
+  const valid=d=>Date.parse(d.run)<=now&&mapLeadTime(d,d.hours.at(-1))>now;
+- const native=mapModelRuns(model).filter(valid);
++ const native=mapModelRuns(model,germanyMapRegion(),!legacyIFS).filter(valid);
+  const alternatives=germanyMapRegion()?mapFiles(model).map(f=>nativeMapModels.get(f)).filter(d=>d&&valid(d)&&!native.includes(d)):[];
+  return native.length?[...native,...alternatives]:modelRuns(model).filter(valid);
+ }
++// For German IFS auto, field availability and actual selection must use
++// identical eligible grids. Preserve the exact old explicit-run ordering,
++// including the old ability to inspect a spatially limited named run.
++function ifsGermanyMapSelection(now=Date.now(),forceAuto=false){
++ const explicit=forceAuto||selectedMapRun===null?[]:futureMapRuns('IFS',now,true).filter(d=>Date.parse(d.run)===selectedMapRun);
++ return explicit.length?{candidates:explicit,automatic:false}:{candidates:futureMapRuns('IFS',now).filter(d=>d.file?.endsWith('-de')||ifsGermanyCoverage(d)),automatic:true};
++}
+ function realData(now=Date.now()){
+- if(modelDataMode!=='real')return null;const runs=futureMapRuns(mapModel,now),explicit=runs.filter(d=>Date.parse(d.run)===selectedMapRun);
+- const candidates=explicit.length?explicit:runs,p=fields[mapLayer];
+- // Prefer the regional original grid, but do not hide a parameter merely
+- // because one of the same model's available snapshots lacks that field.
++ if(modelDataMode!=='real')return null;const p=fields[mapLayer];
++ let candidates;
++ if(mapModel==='IFS'&&germanyMapRegion()){
++  const selection=ifsGermanyMapSelection(now);candidates=selection.candidates;
++  const target=selection.automatic&&typeof mapTargetTime==='number'&&mapTargetTime>now?mapTargetTime:null;
++  if(target!==null){
++   const supported=candidates.find(d=>futureMapHours(d,p,now).some(h=>mapLeadTime(d,h)>=target));
++   if(supported)return supported;
++  }
++ }else{
++  const runs=futureMapRuns(mapModel,now),explicit=runs.filter(d=>Date.parse(d.run)===selectedMapRun);
++  candidates=explicit.length?explicit:runs;
++ }
++ // Never synthesize a field, time step or a missing value. The existing
++ // timeline reports the actual available time when no run reaches a target.
+  return candidates.find(d=>futureMapHours(d,p,now).length)||candidates[0]||null;
+ }
++// A named, spatially limited run can remain available for explicit inspection
++// without being eligible for automatic Germany-wide IFS display.
++function mapAutoRunOptionLabel(runs){
++ if(!runs.length)return 'Modell wird geladen …';
++ const d=realData();
++ if(!d&&mapModel==='IFS'&&germanyMapRegion()&&selectedMapRun===null)return 'Automatisch · keine geeigneten Kartendaten';
++ return 'Aktuell · '+timeText(new Date((d||runs[0]).run));
++}
++function mapRunSelectorDisabled(runs){
++ // A single named run remains a meaningful manual choice when automatic
++ // Germany-wide selection has no eligible product; allow switching back too.
++ const namedOnly=runs.length===1&&mapModel==='IFS'&&germanyMapRegion()&&!ifsGermanyMapSelection(Date.now(),true).candidates.length;
++ return modelDataMode==='real'&&runs.length<2&&!namedOnly;
++}
+ function nativeMapRoot(file){return 'https://raw.githubusercontent.com/colinheinz07-spec/Wetter-App/generated-native-'+file+'/'}
+ async function cachedNativePacket(url){try{if(typeof caches==='undefined')return null;return (await (await caches.open('wetter-native-fields-v1')).match(url))||null}catch{return null}}
+ async function rememberNativePacket(url,bytes){try{if(typeof caches==='undefined'||bytes.byteLength>2_000_000)return;const c=await caches.open('wetter-native-fields-v1');await c.put(url,new Response(bytes));const keys=await c.keys();for(const k of keys.slice(0,Math.max(0,keys.length-24)))await c.delete(k)}catch{}}
+@@ -1678,7 +1721,7 @@ function nextMapSelection(d,hours,target=null,now=Date.now()){
+ }
+ function realModelSupported(p,step,max,anyHour=false){
+  const d=realData(),id=p.id==='rh'?'rh2':p.id;if(!d)return false;
+- if(anyHour){const runs=futureMapRuns(mapModel).filter(r=>selectedMapRun===null||Date.parse(r.run)===selectedMapRun);return runs.some(r=>futureMapHours(r,p).length>0)}
++ if(anyHour){const runs=mapModel==='IFS'&&germanyMapRegion()?ifsGermanyMapSelection().candidates:futureMapRuns(mapModel).filter(r=>selectedMapRun===null||Date.parse(r.run)===selectedMapRun);return runs.some(r=>futureMapHours(r,p).length>0)}
+  if(p.interval>max)return false;
+  const available=h=>mapFieldRequirements(d,p,h).every(([t,k])=>!!d.frames?.[t]?.[k]);
+  return mapLeadTime(d,mapHour)>Date.now()&&available(mapHour);
+@@ -7514,8 +7557,8 @@ function renderMap(){
+  const data=realData(),available=mapParameters,groups=[...new Set(available.map(p=>p.group))];
+  parameterSelect.disabled=modelDataMode==='real'&&!data&&mapModel!=='ICON-D2-RUC';
+  parameterSelect.innerHTML=groups.map(g=>'<optgroup label="'+g+'">'+available.filter(p=>p.group===g).map(p=>'<option value="'+p.id+'" '+(p.id===mapLayer?'selected':'')+'>'+p.label+(data&&p.id!=='hail'&&!realModelSupported(p,model.step,model.max,true)?' · nicht verfügbar':'')+'</option>').join('')+'</optgroup>').join('');
+- const run=el('map-run'),runs=modelDataMode==='real'?futureMapRuns(mapModel).filter((d,i,a)=>a.findIndex(r=>r.run===d.run)===i):mapModelRuns(mapModel);if(selectedMapRun!==null&&!runs.some(d=>Date.parse(d.run)===selectedMapRun))selectedMapRun=null;run.disabled=modelDataMode==='real'&&runs.length<2;el('map-run-label').textContent=modelDataMode==='real'?'Modelllauf ('+modelProvider(mapModel)+', UTC)':'Modelllauf (Demo)';
+- run.innerHTML=modelDataMode==='real'?'<option value="auto">'+(runs.length?'Aktuell · '+timeText(new Date((realData()||runs[0]).run)):'Modell wird geladen …')+'</option>'+runs.map(d=>'<option value="'+Date.parse(d.run)+'" '+(Date.parse(d.run)===selectedMapRun?'selected':'')+'>'+timeText(new Date(d.run))+' (+'+d.hours.at(-1)+' h)</option>').join(''):[0,6,12].map(h=>'<option value="'+h+'" '+(mapRun===h?'selected':'')+'>15.11. · '+String(h).padStart(2,'0')+' UTC</option>').join('');
++ const run=el('map-run'),runs=modelDataMode==='real'?futureMapRuns(mapModel,Date.now(),mapModel==='IFS'&&germanyMapRegion()).filter((d,i,a)=>a.findIndex(r=>r.run===d.run)===i):mapModelRuns(mapModel);if(selectedMapRun!==null&&!runs.some(d=>Date.parse(d.run)===selectedMapRun))selectedMapRun=null;run.disabled=mapRunSelectorDisabled(runs);el('map-run-label').textContent=modelDataMode==='real'?'Modelllauf ('+modelProvider(mapModel)+', UTC)':'Modelllauf (Demo)';
++ run.innerHTML=modelDataMode==='real'?'<option value="auto">'+mapAutoRunOptionLabel(runs)+'</option>'+runs.map(d=>'<option value="'+Date.parse(d.run)+'" '+(Date.parse(d.run)===selectedMapRun?'selected':'')+'>'+timeText(new Date(d.run))+' (+'+d.hours.at(-1)+' h)</option>').join(''):[0,6,12].map(h=>'<option value="'+h+'" '+(mapRun===h?'selected':'')+'>15.11. · '+String(h).padStart(2,'0')+' UTC</option>').join('');
+  el('map-data-mode').value=modelDataMode;el('map-data-refresh').hidden=modelDataMode!=='real';
+  const time=el('map-time');if(mapSource==='live'){syncLiveTimeControls()}
+  else if(modelDataMode!=='real'){time.max=model.max;time.step=model.step;time.min=Math.min(minHour(),model.max);mapHour=clamp(Math.round((Number.isFinite(mapHour)?mapHour:0)/model.step)*model.step,+time.min,model.max);time.value=mapHour;time.setAttribute('aria-label','Vorhersagezeit');time.removeAttribute('aria-valuetext');for(const id of ['map-time','map-back','map-next','map-play'])el(id).disabled=false}

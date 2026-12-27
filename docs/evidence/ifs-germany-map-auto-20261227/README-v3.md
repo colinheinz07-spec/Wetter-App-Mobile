@@ -1,0 +1,11 @@
+# Inert V3: narrow German IFS automatic-run label and selection edge
+Parent review of V2 evidence commit 6bfeebaa9b2a84cad73df3614cbbba57d75423d9. Original Mobile base remains 857056f45ea6ac94daef387ce3120a67c44bad76. Earlier scope and conclusions in README.md and README-v2.md remain binding.
+
+When validated named global IFS map manifests exist but none satisfy automatic German viewport coverage, realData() is null in Auto. The old run option used runs[0] and deceptively displayed "Aktuell · [run]" even without an eligible automatic map. V3 renders "Automatisch · keine geeigneten Kartendaten" in this precise state. The named run remains an explicit inspection option, including the sole-run case where the old selector disabled itself when fewer than two named runs existed. Switching back to Auto also remains possible. Other models/regions, valid automatic time, named run selection and empty loading labels retain the existing behavior. No synthetic data or forecasts. No source, worker, warning, point or radar changes.
+
+The actual production selector helpers were executed with one validated original-derived metadata-only partial global IFS manifest: run list length 1, no auto data, explicit available and selectable; after manual selection can return to Auto; Europe, GFS, empty list, and complete eligible Germany controls retain old labels, and normal single-run disable behavior is preserved. All 7 dedicated test groups pass, including the actual three-consumer execution from V2. Final candidate syntax passes. 55 existing offline CJS static/unit regression commands as listed in README-v2.md rerun on this exact V3 candidate: all 55 exit 0. Browser tests still unavailable due missing browser binaries; no browser downloads/installation. HTTP declared-but-unavailable field recovery remains unimplemented/unverified. No remote weather reads, production workflow dispatch, PR, merge, or deploy.
+
+Apply full inert V3 patch to ORIGINAL exact base, not on top of V1 or V2; original app.js hash 51507236c61ccf4068e9bb711c2a90b6220637605403040fffdadf9a33243a97.
+- V3 patch SHA256 f7db0ad4d25dc322a7fae34531b9274812772e6d114fb1900b703c68c2be0872
+- V3 test SHA256 f2687bafaea7bd0cc3df259125aea0760ae3457a2c8053c59dbda2d81f84c18c
+- V3 candidate app.js SHA256 e555fdb00efb7578e5b2e7bf40f63d2dd517d367b59daec17b763a534569e086
