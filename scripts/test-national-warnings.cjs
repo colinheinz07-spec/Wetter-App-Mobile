@@ -440,24 +440,22 @@ console.log('PASS: observed available interval extrema, not invented uncertainty
  assert.deepEqual(w.radarRateDecision(sample,3,null).hazards,w.radarHazards(sample.rate,3));
  assert.ok(qualified.rateSignal);assert.equal(w.radarRateDecision(sample,3,evidence,true).rawQuality,evidence);console.log('PASS: suspect RY evidence retained; rain rates do not set a warning level and all other hazards keep original levels');}
 
+
 { // Exact real original Heidenheim 19:15Z, one native 1km cell maps to two display cells.
- const time=1798398900000,sample={rate:76.44,amount:6.37,priority:0,rateFactor:12,time,source:'DWD RADOLAN RY'};
+ const time=1798398900000,sample={rate:76.44,priority:0,rateFactor:12,time,source:'DWD RADOLAN RY'};
  const d=w.radarRateDecision(sample,2,null);
  assert.deepEqual(d.hazards,[]);assert.equal(d.rateSignal.rate,76.44);
- // Actual accumulated observation lower bound, never inferred hourly rate.
- // Synthetic corroboration: these test matrix boundaries, not claims of live events.
- for(const [amount,level] of [[15,1],[25,2],[40,3],[60,4],[90,5]]){
-  const cell={...sample,rate:amount*12,amount};
-  const positive=w.radarRateDecision(cell,2,null,true,{groundRainStrong:true,exactPhase:true});
-  assert.equal(positive.hazards[0].level,level);assert.equal(positive.hazards[0].basis.amountMm,amount);assert.equal(positive.hazards[0].basis.end-positive.hazards[0].basis.start,300000);
-  assert.equal(positive.rateSignal,null);
-  for(const [test,evidence,support] of [[cell,null,{}],[cell,null,{groundRainStrong:true,exactPhase:false}],[{...cell,source:'OPERA NIMBUS',priority:1,rateFactor:1},null,{groundRainStrong:true,exactPhase:true}],[cell,{quality:'repeated-isolated-crosscheck',time,rate:cell.rate},{groundRainStrong:true,exactPhase:true}],[{...cell,amount:amount-1},null,{groundRainStrong:true,exactPhase:true}]]){
-   const result=w.radarRateDecision(test,2,evidence,false,support);assert.deepEqual(result.hazards,[]);assert.ok(result.rateSignal);
-  }
-  assert.equal(w.radarRateDecision(cell,2,null,true,{groundRainAndCell:true,exactPhase:true}).hazards[0].level,level);
+ // No new autonomous leveled warning from one unchecked RY pixel,
+ // even for very intense signals or a separately reported rain phase.
+ // Existing model/observed cell/official warnings are unchanged.
+ for(const rate of [15,30,60,180,300,480,720,1080]){
+   for(const support of [true,false]){
+     const result=w.radarRateDecision({...sample,rate},2,null,support);
+     assert.deepEqual(result.hazards,[]);assert.equal(result.rateSignal.rate,rate);
+   }
  }
  assert.deepEqual(w.radarRateDecision(sample,4,null).hazards,[{kind:'ice',level:2}]);
  assert.equal(w.radarRateDecision(sample,255,null).rateSignal.kind,'precip');
- assert.equal(w.radarRateDecision({...sample,rate:0,amount:0},2,null).rateSignal,null);
- assert.equal(w.radarRateDecision({...sample,rate:NaN,amount:NaN},2,null).rateSignal,null);
- console.log('PASS: actual 19:15 RY 6.37mm/5min is neutral, exact amount plus independent rain evidence uses established 15/25/40/60/90mm 1h matrix, no inferred continuation, ice unchanged');}
+ assert.equal(w.radarRateDecision({...sample,rate:0},2,null).rateSignal,null);
+ assert.equal(w.radarRateDecision({...sample,rate:NaN},2,null).rateSignal,null);
+ console.log('PASS: actual 19:15 RY is neutral, very intense or corroborated raw rates remain visible without autonomous warning levels; ice unchanged');}

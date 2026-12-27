@@ -279,30 +279,14 @@ function pickPeriods(d,t,window){if(!d)return [];if(window==='now')return d.peri
 function radarKind(code){return code===2||code===3?'rain':code===4||code===5?'freezing':code===7?'snow':code===6?'mixed':code===9||code===10?'hail':'precip'}
 // A time-matched HymecNG freezing-phase classification is a glatteis signal even at trace rates.
 // Not proof that every road surface is icy; missing or unclassified phase cannot create this signal.
-// Existing 1-hour matrix: ingest-mobile-warnings.py SHORT_RAIN[1].
-// The 3/6-hour model windows remain unchanged in the production producer.
-// No rainfall rate in mm/h is itself a warning quantity.
-const RAIN_HOUR_LEVELS=[15,25,40,60,90];
+// Rain rates are observation signals, not measured 1/3/6-hour totals.
+ // Existing model, KONRAD, official and non-rain radar warnings are unchanged.
 function radarHazards(rate,phase){if(!Number.isFinite(rate)||rate<=0)return [];const kind=radarKind(phase);if(kind==='precip'||kind==='rain')return [];if(kind==='freezing')return [{kind:'ice',level:2}];const level=rate>=60?3:rate>=30?2:rate>=15?1:0;return level?[{kind,level}]:[]}
-function radarRainLowerBound(sample,phase,quality,groundRainStrong,groundRainAndCell,exactPhase){
- // DWD RY alone supplies a five-minute actual amount, not a future hour.
- // A positive exact accumulation can already exceed a 1h threshold without
- // assuming any future rain. Only a separate, nearby observed strong-rain
- // report or ground rain AND a co-timed observed KONRAD rain footprint is
- // sufficient corroboration here. No qualification on an uncertain input.
- if(radarKind(phase)!=='rain'||!exactPhase||quality||!sample||sample.priority!==0||sample.rateFactor!==12||!/DWD/.test(sample.source||'')||
-    !Number.isFinite(sample.time)||!Number.isFinite(sample.amount)||sample.amount<0||Math.abs(sample.amount*12-sample.rate)>1e-6||
-    !(groundRainStrong||groundRainAndCell))return null;
- const level=RAIN_HOUR_LEVELS.filter(limit=>sample.amount>=limit-1e-9).length;
- return level?{kind:'rain',level,basis:{amountMm:sample.amount,start:sample.time-300000,end:sample.time,hours:1,lowerBound:true,source:sample.source,support:groundRainStrong?'Naher SYNOP-Starkregenbericht':'Naher SYNOP-Regenbericht und beobachtete KONRAD-Starkregenzelle'}}:null;
-}
-function radarRateDecision(sample,phase,evidence,corroborated=false,support={}){
+function radarRateDecision(sample,phase,evidence,corroborated=false){
  const hazards=radarHazards(sample?.rate,phase),kind=radarKind(phase);
- const confirmedQuality=!!sample&&evidence?.quality==='repeated-isolated-crosscheck'&&evidence.time===sample?.time&&Math.abs(evidence.rate-sample.rate)<1e-6;
+ const confirmedQuality=!!sample&&evidence?.quality==='repeated-isolated-crosscheck'&&evidence.time===sample.time&&Math.abs(evidence.rate-sample.rate)<1e-6;
  const qualify=kind==='rain'&&sample?.priority===0&&sample.rateFactor===12&&/DWD/.test(sample.source||'')&&confirmedQuality&&!corroborated;
- const hit=radarRainLowerBound(sample,phase,confirmedQuality,support.groundRainStrong,support.groundRainAndCell,support.exactPhase);
- if(hit)hazards.push(hit);
- const rateSignal=!hit&&['rain','precip'].includes(kind)&&Number.isFinite(sample?.rate)&&sample.rate>=15?{kind,rate:sample.rate,time:sample.time,source:sample.source}:null;
+ const rateSignal=['rain','precip'].includes(kind)&&Number.isFinite(sample?.rate)&&sample.rate>=15?{kind,rate:sample.rate,time:sample.time,source:sample.source}:null;
  // Keep the original suspect measurement and unqualified signal visible.
  return {hazards,quality:qualify?evidence:null,rawQuality:confirmedQuality?evidence:null,rateSignal};
 }
@@ -816,23 +800,18 @@ let mask=new Uint8Array(0);function germanCell(g,i){if(mask.length!==g.nx*g.ny)m
 let radarCache={key:'',rows:[]};
 function radarRows(){try{const rows=globalThis.WEATHER_APP_CONTEXT?.radarSources?.()??(typeof radarObservationSources==='function'?radarObservationSources():[]),key=rows.map(s=>s.source+' '+s.time).join('|');if(key===radarCache.key)return radarCache.rows;
  radarCache={key,rows:rows.map(s=>({...s,raw:atob(s.amount)}))};return radarCache.rows}catch{return []}}
-function radarSampleAt(rows,p){let rate=NaN,amount=NaN,time=NaN,latest=-Infinity,priority=Infinity,source=null,rateFactor=null;for(const s of rows){const g=s.grid,n=cellsForPoint(g,p);if(n<0)continue;const v=(s.raw.charCodeAt(n*2)|(s.raw.charCodeAt(n*2+1)<<8))<<16>>16;if(v<0)continue;if(latest===-Infinity)latest=s.time;if(latest-s.time>300000)break;const rank=s.priority??2;if(rank<priority){rate=v*g.scale*s.rateFactor;amount=s.rateFactor===12?v*g.scale:NaN;time=s.time;priority=rank;source=s.source;rateFactor=s.rateFactor}}return {rate,amount,time,priority,source,rateFactor}}
+function radarSampleAt(rows,p){let rate=NaN,time=NaN,latest=-Infinity,priority=Infinity,source=null,rateFactor=null;for(const s of rows){const g=s.grid,n=cellsForPoint(g,p);if(n<0)continue;const v=(s.raw.charCodeAt(n*2)|(s.raw.charCodeAt(n*2+1)<<8))<<16>>16;if(v<0)continue;if(latest===-Infinity)latest=s.time;if(latest-s.time>300000)break;const rank=s.priority??2;if(rank<priority){rate=v*g.scale*s.rateFactor;time=s.time;priority=rank;source=s.source;rateFactor=s.rateFactor}}return {rate,time,priority,source,rateFactor}}
 function rateAt(rows,p){return radarSampleAt(rows,p).rate}
-function radarDecisionAt(sample,phase,p,phaseTime=null){
+function radarDecisionAt(sample,phase,p){
  if(radarKind(phase)!=='rain'||!(sample.rate>=15)||sample.priority!==0||sample.rateFactor!==12)return radarRateDecision(sample,phase,null);
  const o=globalThis.WeatherObservation,e=o?.radarQualityAt?.(p,sample.time,sample.rate);
- // Only a quality-flagged echo or large actual five-minute accumulation
- // needs the more expensive nearby station / cell evidence lookup.
- if(!e&&!(sample.amount>=RAIN_HOUR_LEVELS[0]))return radarRateDecision(sample,phase,null);
- const ground=o?.phaseAt?.(p,NaN,sample.time);
+ if(!e)return radarRateDecision(sample,phase,null);
+ // A fresh nearby positive surface phase or an actually observed cell
+ // footprint protects the hint. A forecast corridor alone is not observation.
+ const ground=o.phaseAt?.(p,NaN,sample.time);
  const observed=ground?.kind==='ground'&&ground.time<=sample.time&&sample.time-ground.time<=15*60000&&ground.code>=2&&ground.code<=11;
- const groundRain=observed&&sample.time-ground.time<=300000&&radarKind(ground.code)==='rain';
- const cells=stormFresh(stormData,now())&&Math.abs(stormData.observed*1000-sample.time)<=10*60000?stormData.cells.filter(c=>stormFootprint(c).some(r=>pointInRing(...p,r))):[];
- return radarRateDecision(sample,phase,e,observed||cells.length>0,{
-  exactPhase:phaseTime===sample.time,
-  groundRainStrong:groundRain&&ground.intensity==='strong',
-  groundRainAndCell:groundRain&&Math.abs(stormData?.observed*1000-sample.time)<=300000&&cells.some(c=>c.rainFlag>0)
- });
+ const cell=stormFresh(stormData,now())&&Math.abs(stormData.observed*1000-sample.time)<=10*60000&&stormData.cells.some(c=>stormFootprint(c).some(r=>pointInRing(...p,r)));
+ return radarRateDecision(sample,phase,e,observed||cell);
 }
 
 let phaseCache=null;function radarPhaseContext(){try{const d=globalThis.WEATHER_APP_CONTEXT?.radarPhase?.()??(typeof radarPhaseData==='undefined'?null:radarPhaseData),time=Date.parse(d?.time);if(!Number.isFinite(time)||time>Date.now()||Date.now()-time>1200000)return null;if(phaseCache?.time!==time)phaseCache={time,grid:d.grid,raw:atob(d.classes)};return phaseCache}catch{return null}}
@@ -918,7 +897,7 @@ function modelArea(g,ks,collector,t=now()){
 // Neutral rate observations are a separate binary layer and never enter
 // the warning colour or count collector. Existing model/cell masks render above.
 function neutralRadarArea(kindFilter='all'){
- const a=activeRadarGeometry;if(!a.rateSignals||!['all','rain'].includes(kindFilter))return '';
+ const a=activeRadarGeometry;if(!a.rateSignals||!['all','rain'].includes(kindFilter)||!(kindFilter==='rain'?a.rainSignal:a.hasSignal))return '';
  const key='neutral-'+kindFilter;if(a.paths.has(key))return a.paths.get(key);
  const mask=kindFilter==='rain'?Uint8Array.from(a.rateSignals,v=>v===1?1:0):a.rateSignals;
  if(!mask.some(v=>v>0))return '';
@@ -929,11 +908,11 @@ function neutralRadarArea(kindFilter='all'){
  a.paths.set(key,markup);return markup;
 }
 function radarWarningArea(rows,collector,kindFilter='all'){
- const phase=radarPhaseContext(),o=globalThis.WeatherObservation,q=o?.radar?.radarQuality,key=[radarCache.key,phase?.time??'unknown',q?.end??'',o?.radar?.generated??'',o?.surface?.generated??'',stormData?.observed??'',!!getGeometry()].join('|');
+ const phase=radarPhaseContext(),key=[radarCache.key,phase?.time??'unknown',!!getGeometry()].join('|');
  if(activeRadarGeometry.key!==key){const markers=[],step=.01,nx=961,ny=821,all=new Uint8Array(nx*ny),byKind=new Map(),rateSignals=new Uint8Array(nx*ny);let hasSignal=false,rainSignal=false;
   for(let y=0;y<ny;y++)for(let x=0;x<nx;x++){const p=[5.5+x*step,47+y*step],sample=radarSampleAt(rows,p),{rate,time}=sample,i=y*nx+x;if(!Number.isFinite(rate)||rate<=0)continue;
-   const decision=radarDecisionAt(sample,radarPhaseCode(phase,p,time),p,phase?.time);
-   if(decision.rateSignal&&inGermany(p)){rateSignals[i]=decision.rateSignal.kind==='rain'?1:2;hasSignal=true;if(rateSignals[i]===1)rainSignal=true;}
+   const decision=radarRateDecision(sample,radarPhaseCode(phase,p,time),null);
+   if(decision.rateSignal){rateSignals[i]=decision.rateSignal.kind==='rain'?1:2;if((!hasSignal||rateSignals[i]===1&&!rainSignal)&&inGermany(p)){hasSignal=true;if(rateSignals[i]===1)rainSignal=true;}}
    for(const {kind,level:l} of decision.hazards){if(!byKind.has(kind))byKind.set(kind,new Uint8Array(nx*ny));const levels=byKind.get(kind);levels[i]=l;all[i]=Math.max(all[i],l);if(((x%8===0&&y%8===0)||(!x||!levels[i-1])&&(!y||!levels[i-nx]))&&inGermany(p))markers.push({kind,level:l,p})}
   }activeRadarGeometry={key,grid:{west:5.5,south:47,step,nx,ny},all,byKind,paths:new Map(),markers,rateSignals,hasSignal,rainSignal}
  }
@@ -1094,7 +1073,7 @@ function render(){
    const requested=point.slice();globalThis.WeatherRadarNowcast.requestRollingHour(requested).then(changed=>{if(changed&&currentRadarWindow()&&point&&point[0]===requested[0]&&point[1]===requested[1])render()}).catch(()=>{});
   }
   const sample=currentRadarWindow()&&point&&showRadar?radarSampleAt(radarRows(),point):{rate:NaN,time:NaN},rate=sample.rate;
-  const pointPhase=radarPhaseContext(),decision=point&&currentRadarWindow()&&showRadar?radarDecisionAt(sample,radarPhaseCode(pointPhase,point,sample.time),point,pointPhase?.time):{hazards:[],quality:null,rateSignal:null};
+  const pointPhase=radarPhaseContext(),decision=point&&currentRadarWindow()&&showRadar?radarDecisionAt(sample,radarPhaseCode(pointPhase,point,sample.time),point):{hazards:[],quality:null,rateSignal:null};
   const radar=decision.hazards.filter(h=>filter==='all'||filter===h.kind);
   const rateSignal=decision.rateSignal&&(filter==='all'||filter==='rain'&&decision.rateSignal.kind==='rain')?decision.rateSignal:null;
   const rateText=rateSignal&&!decision.quality?'<p data-nw-neutral-rate><b>Hohe Radar-Niederschlagsrate · keine bestätigte Warnstufe</b><br>'+rateSignal.rate.toLocaleString('de-DE',{maximumFractionDigits:2})+' mm/h · '+esc(rateSignal.source||'Radar')+' · '+esc(fmt(rateSignal.time/1000))+'. Keine gesicherte Stundenmenge; mögliche örtliche Gefahr, keine Entwarnung.</p>':'';
@@ -1107,7 +1086,7 @@ function render(){
   const combinedIce=radar.some(h=>h.kind==='ice')?radarIceForecastIndex(signals,t):-1;
   const modelText=signals.map((x,i)=>`<article class="nw-warning-card" style="--warning-color:${OWN[(x.displayLevel??modelLevel(x.code))-1]}"><b class="nw-inline-kind">${warningIcon(x.kind,x.displayLevel??modelLevel(x.code))} ${x.daily?'Leichter Dauerfrost':x.durationrainOverview&&!x.minimumDurationProven?'Dauerregen-Signal':hazardTitle(x.kind,x.displayLevel??modelLevel(x.code))} · L${x.displayLevel??modelLevel(x.code)}</b><small>${stage==='risk'?'Prognostiziertes Risiko':stage==='upcoming'?'Bevorstehende Warnprognose':'Aktive Modellwarnprognose'}</small><small>${displayWarningWindow(x.start,x.end,(x.durationrainOverview&&x.horizonLimited||stage==='active'&&x.end>=(displayRisk(t)?.detailEnd??displayRisk(t)?.periods.at(-1)?.end))?'mindestens ':'')}</small>${x.overviewOnly?'<small>Zeitraum in der Kartenübersicht, vollständige Dauer noch nicht gesichert.</small>':''}<p>${esc(x.summary)}</p>${i===combinedIce?`<p><b>Aktuelle Radarbeobachtung · L2</b><br>${amount()} · ${freezingDetail}</p>`:''}<details class="nw-more"><summary>${stage==='risk'?'Potenzial':'Prognose'} · Details</summary><small>${x.durationrainOverview?'Modellpotenzial · Warnphasen separat':x.code>=31?'Regionalmodell':x.code>=11?'Mehrere Modellfamilien':'Ein Modell'}${HINT[x.kind]?'<br>'+HINT[x.kind]:''}</small>${x.variableSeverity&&!x.durationrainOverview?'<small>Höchste Stufe im angegebenen Zeitraum.</small>':''}${x.overviewOnly?'':renderDurationrainPhases(x)}${x.nextRisk?`<p class="nw-next-risk"><b>Danach möglich · keine Warnung</b><br>${displayWarningWindow(x.nextRisk.start,x.nextRisk.end)}<br>${esc(x.nextRisk.summary)}</p>`:''}</details></article>`).join('');
   const cellText=(selected?stormDetail(selected,t,hits.find(h=>h.c.id===selected.id)?.hit):'')+hits.filter(h=>h.c!==selected).map(h=>stormDetail(h.c,t,h.hit)).join('');
-  const radarText=radar.filter(h=>h.kind!=='ice'||combinedIce<0).map(h=>`<p><b>Aktueller Radar-Gefahrenhinweis · ${esc(h.kind==='ice'?hazardTitle('ice',h.level):({...TYPES,...RADAR_ONLY})[h.kind])} · L${h.level}</b><br>${h.basis?('Mindestens '+h.basis.amountMm.toLocaleString('de-DE',{maximumFractionDigits:2})+' l/m² innerhalb von 5 Min. ('+esc(displayWarningWindow(h.basis.start/1000,h.basis.end/1000))+'). Damit ist die 1-h-Warnschwelle bereits erreicht; keine hochgerechnete Menge. '+esc(h.basis.support)+'.'):amount()+' · '+(h.kind==='ice'?freezingDetail:'Momentane Radarrate (auf 1 h hochgerechnet), keine gemessene Stundenmenge.')}</p>`).join('');
+  const radarText=radar.filter(h=>h.kind!=='ice'||combinedIce<0).map(h=>`<p><b>Aktueller Radar-Gefahrenhinweis · ${esc(h.kind==='ice'?hazardTitle('ice',h.level):({...TYPES,...RADAR_ONLY})[h.kind])} · L${h.level}</b><br>${amount()} · ${h.kind==='ice'?freezingDetail:'Momentane Radarrate (auf 1 h hochgerechnet), keine gemessene Stundenmenge.'}</p>`).join('');
   const frostValue=currentRadarWindow()&&point&&(filter==='all'||filter==='frost')?globalThis.WeatherObservation?.gridValue('temp2',point):NaN;const frostText=frostValue<0?'<p><b>Aktueller Luftfrost · L'+frostLevel(frostValue)+' · DWD SYNOP</b><br>'+stormNumber(frostValue,'°C')+' · räumliche Beobachtungsanalyse, keine Prognose.</p>':'';const fog=fogWindow()&&point?globalThis.WeatherObservation?.fogAt?.(point,NaN):null, fogText=fog&&(stage==='active'&&fog.state==='observed'&&(filter==='all'||filter==='fog')||stage==='risk'&&fog.state==='risk'&&(filter==='all'||filter==='fogpotential'))?'<p><b>'+(fog.state==='observed'?'Nebel beobachtet':'Nebel möglich · nicht bestätigt')+'</b><br>'+(Number.isFinite(fog.visibility)?'Sicht an Messstation: '+stormNumber(fog.visibility,'m'):'Keine gesicherte Sichtweite')+'</p><details class="nw-more"><summary>Quelle</summary><small>'+esc(fog.source)+'</small></details>':'';const detailPending=point&&r?.overview&&inGermany(point)&&cellsForPoint(r.grid,point)>=0&&(!localDetail||localDetailKey!==detailKey(r,cellsForPoint(r.grid,point)));detail.innerHTML=heading+stationIceText+frostText+fogText+modelText+cellText+radarText+rateText+qualityText+(currentRadarWindow()&&point&&showRadar?radarHourText(point,t,decision.rawQuality):'')+(detailPending?'<p>'+(localDetailError?'Örtliche Warnungsdetails derzeit nicht verfügbar. Keine Entwarnung.':'Örtliche Warnungsdetails werden geladen …')+'</p>':!modelText&&!cellText&&!radarText&&!rateText&&!qualityText&&!frostText&&!fogText&&!stationIceText?'<p>Keine Gefahr angezeigt. Keine Entwarnung.</p>':'');
   if(wasRadarOpen){const pane=detail.querySelector('[data-nw-radar-hour]');if(pane)pane.open=true;}
  }else{popup.hidden=true;detail.innerHTML=''}
