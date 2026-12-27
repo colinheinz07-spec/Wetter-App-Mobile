@@ -281,8 +281,49 @@ with patch.dict(os.environ,{'WETTERNAH_WARNING_BUNDLE':'1'}):
  probes=[]
  def probe(url):probes.append(url);raise FileNotFoundError('fixture no fallback')
  def primary(name,branch,max_age,now,ends,require_complete=False):return {'model':name,'run':now-3600,'sourceProduct':branch}
- with patch.multiple(ingest,load_model=primary,read=probe):
+ with patch.multiple(ingest,load_model=primary,read_bulk_bytes=probe):
   assert ingest.load_warning_model(('IFS','ifs-de',24),t+5,ends)['sourceProduct']=='ifs-de'
  assert probes==[ingest.ROOT+branch+'/index.json?warning-cycle='+str(cycle) for branch in ('ifs-fallback-de','ifs-short-de','ifs-short-fallback-de')]
 with patch.dict(os.environ,{'WETTERNAH_WARNING_BUNDLE':'0'}):assert ingest.native_manifest_url(root,now)==root+'index.json'
 print('PASS: coherent old versus current five-minute native pointer, exact generation binding, same 3-request plan, bounded shared cache key, original IFS probe count and legacy route')
+
+# IFS eligibility probes and field loads share exact native-manifest bytes. A
+# transient 503 on a probe gets the same bounded retry, not an unlogged miss.
+import datetime as dt
+now=int(dt.datetime(2026,12,27,2,tzinfo=dt.timezone.utc).timestamp()); run=now-8*3600
+iso=lambda t:dt.datetime.fromtimestamp(t,dt.timezone.utc).isoformat()
+short='ifs-short-fallback-de';native_short='ifs-short-de';calls=[];loads=[]
+metadata=dict(schema=2,model='IFS',run=iso(run),generated=iso(now),grid={'step':.25},sourceProduct=short,sourceResolutionDegrees=.25,hours=list(range(0,145,3)))
+# Preserve exact formatting (the warning bundle binds to byte hash).
+raw=json.dumps(metadata,indent=2).encode()
+def read_probe(url):
+ calls.append(url)
+ if url!=ingest.native_manifest_url(ingest.ROOT+short+'/',now):raise FileNotFoundError(url)
+ if calls.count(url)==1:raise urllib.error.HTTPError(url,503,'Backend.max_conn reached',{},None)
+ return raw
+def load_probe(name,branch,max_age,t,ends,require_complete=False,**kw):
+ loads.append((branch,kw))
+ if branch=='ifs-de':raise ValueError('primary unavailable')
+ assert branch==short and require_complete and kw['_native_bytes'] is raw
+ return dict(model=name,run=run,step=.25,sourceProduct=branch)
+with patch.dict(os.environ,{'WETTERNAH_WARNING_BUNDLE':'1'}),patch.multiple(ingest,read_bytes=read_probe,load_model=load_probe):
+ assert ingest.load_warning_model(('IFS','ifs-de',24),now,[])['sourceProduct']==short
+assert len(calls)==4 and len(loads)==2 and sum(ingest.ROOT+short+'/' in u for u in calls)==2
+# Actual bundled load uses the passed native bytes, not another index read.
+requests=[]
+fixture_now=ingest.timestamp(json.loads(n_new)['run'])
+with patch.multiple(ingest,N=1,GRID=grid,read_bulk_bytes=read_cycle,read_bytes=read_cycle,read=forbidden_read),patch.dict(os.environ,{'WETTERNAH_WARNING_BUNDLE':'1'}):
+ result=ingest.load_model('ICON-D2','icon-d2-de',18,fixture_now,ends,_native_bytes=n_new)
+assert len(requests)==2 and all('/warning-bundle/' in u for u in requests)
+assert len(result['fields'])==1 and np.isclose(next(iter(result['fields'].values()))[0],7)
+print('PASS: IFS fallback probe retry, exact bytes reused, no redundant native-short read after failed bounded probe')
+# Persistent transport failure must remain a real failure; no third attempt,
+# no false successful model or bypass of the 24h eligibility constraints.
+persistent=[]
+def persistent_read(url):
+ persistent.append(url);raise urllib.error.HTTPError(url,503,'Backend.max_conn reached',{},None)
+with patch.dict(os.environ,{'WETTERNAH_WARNING_BUNDLE':'1'}),patch.multiple(ingest,read_bytes=persistent_read,load_model=load_probe):
+ try:ingest.load_warning_model(('IFS','ifs-de',24),now,[]);raise AssertionError('missing data accepted')
+ except urllib.error.HTTPError:pass
+assert len(persistent)==6 and len(set(persistent))==3
+print('PASS: persistent backend failure remains missing; each fallback probe has at most one retry')
