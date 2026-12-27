@@ -9,6 +9,7 @@ import base64
 import concurrent.futures as cf
 import datetime as dt
 import gzip
+import hashlib
 import io
 import json
 import os
@@ -103,6 +104,22 @@ def retain_intervals(fresh,previous,start,end):
 def stamp(a,prefix):
     return int(dt.datetime.strptime(a[prefix+'date'].decode()+a[prefix+'time'].decode(),'%Y%m%d%H%M%S').replace(tzinfo=UTC).timestamp())
 
+# Strongly anomalous fixed raw echoes are a quality annotation, never a
+# substitute for either original RY/RW measurements or the warning matrix.
+ISOLATED_CAP=4096
+QUALITY_MAX_AGE=90*60
+
+def isolated_native_rate(rate):
+    # A true 1-km native pixel, not the duplicated 0.01-degree display cells.
+    # Require complete 5x5 observation and all 24 neighbors below 2 mm/h.
+    # This alone is NOT an artifact decision: an actual short shower can be isolated.
+    out=np.zeros(rate.shape,dtype=bool)
+    for y,x in zip(*np.where(rate>=15)):
+        if y<2 or x<2 or y>=rate.shape[0]-2 or x>=rate.shape[1]-2:continue
+        region=rate[y-2:y+3,x-2:x+3].copy();region[2,2]=0
+        if np.isfinite(region).all() and np.min(region)>=0 and np.max(region)<2:out[y,x]=True
+    return out
+
 def decode(blob,product,end):
     with h5py.File(io.BytesIO(blob),'r') as h:
         d=h['dataset1']; a=d['what'].attrs; item=d['data1']; m=item['what'].attrs; w=h['where'].attrs
@@ -111,8 +128,9 @@ def decode(blob,product,end):
         raw=item['data'][...]; q=m['quantity'].decode()
         if q not in ('ACRR','RATE') or raw.shape!=(int(w['ysize']),int(w['xsize'])):raise ValueError('wrong data layout')
         values=raw.astype(np.float32)*float(m['gain'])+float(m['offset'])
-        if q=='RATE':values*=period/3600
         values[raw==m['undetect']]=0;values[raw==m['nodata']]=np.nan
+        isolated=isolated_native_rate(values) if product=='ry' and q=='RATE' else None
+        if q=='RATE':values*=period/3600
         crs=CRS.from_user_input(w['projdef'].decode()); project=Transformer.from_crs('EPSG:4326',crs,always_xy=True)
         unit=crs.axis_info[0].unit_conversion_factor; dx=float(w['xscale'])/unit;dy=float(w['yscale'])/unit
         west,south=project.transform(float(w['LL_lon']),float(w['LL_lat']));north=south+raw.shape[0]*dy
@@ -128,7 +146,15 @@ def decode(blob,product,end):
             edges=np.r_[0,np.flatnonzero(row[1:]!=row[:-1])+1,len(row)]
             runs=np.empty((len(edges)-1,2),dtype='<i2');runs[:,0]=np.diff(edges);runs[:,1]=row[edges[:-1]]
             rows.append(base64.b64encode(runs.tobytes()).decode('ascii'))
-        return dict(start=start,end=end,product=product.upper(),encoding='row-rle-v1',rows=rows)
+        geometry=hashlib.sha256(json.dumps([w['projdef'].decode(),float(w['LL_lon']),float(w['LL_lat']),float(w['UR_lon']),float(w['UR_lat']),float(w['xscale']),float(w['yscale']),int(w['xsize']),int(w['ysize'])],separators=(',',':')).encode()).hexdigest()
+        record=dict(start=start,end=end,product=product.upper(),encoding='row-rle-v1',rows=rows,qualityGeometry=geometry)
+        if isolated is not None:
+            mask=np.zeros(ok.shape,dtype=bool);mask[ok]=isolated[iy[ok],ix[ok]]
+            ids=np.flatnonzero(mask)
+            # If unexpectedly many raw isolated pixels, skip annotation instead
+            # of arbitrarily discarding candidates. The original amount is unchanged.
+            if len(ids)<=ISOLATED_CAP:record['isolatedRateCells']=ids.tolist()
+        return record
 
 def choose_intervals(rw,ry,start,end):
     # Prefer full UTC hours; use RY only for missing hourly windows and for
@@ -226,6 +252,86 @@ def supplement_rolling_ry(ry,rows,previous,fetch,now):
     return ledger,rolling_hour(ledger,actual,GRID)
 
 
+def quality_ids(record,grid):
+    a=record.get('isolatedRateCells')
+    if not isinstance(a,list) or len(a)>ISOLATED_CAP or any(type(i)is not int or i<0 or i>=grid['nx']*grid['ny'] for i in a) or any(b<=a for a,b in zip(a,a[1:])):return None
+    return set(a)
+
+
+def quality_previous(blob,now,grid):
+    if not blob:return []
+    try:
+        cap=96*1024*1024
+        with gzip.GzipFile(fileobj=io.BytesIO(blob)) as stream: raw=stream.read(cap+1)
+        if len(raw)>cap:return []
+        d=json.loads(raw);q=d.get('radarQuality',{})
+        if d.get('grid')!=grid or q.get('schema')!=1 or q.get('product')!='RY-RW-isolated-crosscheck':return []
+        records=q.get('history',[])
+        if not isinstance(records,list) or len(records)>ISOLATED_CAP:return []
+        return [r for r in records if quality_case_valid(r,now,grid)]
+    except (ValueError,TypeError,KeyError,OSError):return []
+
+
+def quality_case_valid(r,now,grid):
+    # index, exact matched UTC hour end, raw hundredths mm, RW hundredths mm,
+    # number of isolated high-rate observations, last isolated pulse time.
+    return (isinstance(r,list) and len(r)==7 and all(type(x)is int for x in r[:6]) and isinstance(r[6],str) and re.fullmatch(r'[0-9a-f]{64}',r[6]) and
+      0<=r[0]<grid['nx']*grid['ny'] and r[1]%3600==0 and 0<=now-r[1]<=QUALITY_MAX_AGE and
+      500<=r[2]<=32767*12 and 0<=r[3]<=20 and 2<=r[4]<=11 and
+      r[5]%300==0 and r[1]-3600<r[5]<r[1])
+
+
+def radar_quality(rows,prior_rows,ledger,prior_quality,grid,now):
+    if not ledger:return None
+    # Prior raw records survive the exact cycle in which gauge-adjusted RW
+    # replaces them, allowing a like-for-like comparison without new downloads.
+    ry={r['end']:r for r in [*prior_rows,*rows,*ledger] if r.get('product')=='RY'}
+    rw={r['end']:r for r in rows if r.get('product')=='RW'}
+    cache={}
+    def at(r,i):
+        y,x=divmod(i,grid['nx']);key=(r['product'],r['end'],id(r),y)
+        if key not in cache:cache[key]=decode_row(r['rows'][y],grid['nx'],grid['missing'])
+        return int(cache[key][x])
+    history={}
+    for v in prior_quality:
+        if quality_case_valid(v,now,grid) and v[1] in rw and rw[v[1]].get('qualityGeometry')==v[6] and at(rw[v[1]],v[0])==v[3] and not any(t>v[1] and at(r,v[0])>20 for t,r in rw.items()):history[v[0]]=v
+    for end in sorted(t for t in rw if 0<=now-t<=QUALITY_MAX_AGE):
+        times=list(range(end-3300,end+1,300))
+        if any(t not in ry for t in times):continue
+        scans=[ry[t] for t in times]
+        geometry=rw[end].get('qualityGeometry')
+        if not isinstance(geometry,str) or not re.fullmatch(r'[0-9a-f]{64}',geometry) or any(r.get('qualityGeometry')!=geometry for r in scans):continue
+        ids=[quality_ids(r,grid) for r in scans]
+        if any(x is None for x in ids):continue
+        counts={}
+        for cells in ids:
+            for i in cells:counts[i]=counts.get(i,0)+1
+        for i,n in counts.items():
+            if n<2 or n>11:continue
+            corrected=at(rw[end],i)
+            if not 0<=corrected<=20:continue
+            v=[at(r,i) for r in scans]
+            if any(a<0 for a in v) or sum(v)<500:continue
+            pulses=[j for j,cells in enumerate(ids) if i in cells]
+            last=pulses[-1]
+            # Require a known dry interval AFTER the final isolated pulse,
+            # before any later recurrence. No missing-to-zero conversion.
+            if not any(a==0 for a in v[last+1:]):continue
+            case=[i,end,sum(v),corrected,n,times[last],geometry]
+            if quality_case_valid(case,now,grid) and not any(t>end and at(r,i)>20 for t,r in rw.items()):history[i]=case
+    if len(history)>ISOLATED_CAP:return None
+    latest=max(ledger,key=lambda r:r['end']);actual=latest['end'];current_ids=quality_ids(latest,grid)
+    active=[]
+    if current_ids is not None:
+        for i in current_ids:
+            h=history.get(i);amount=at(latest,i)
+            # Another later pulse at the same isolated native cell, at the exact
+            # current observed interval; don't extrapolate an older classification.
+            if h and h[1]<actual and latest.get('qualityGeometry')==h[6] and amount>=125:active.append([*h[:6],amount])
+    if not history:return None
+    return {'schema':1,'product':'RY-RW-isolated-crosscheck','end':actual,'history':sorted(history.values()),'cells':sorted(active)}
+
+
 def main():
     now=int(dt.datetime.now(UTC).timestamp());start=(now//3600-26)*3600;end=now//300*300
     rw=listing('rw',now);ry=listing('ry',now);jobs=choose_intervals(rw,ry,start,end)
@@ -235,7 +341,7 @@ def main():
         except Exception as e:print(product,t,str(e)[:100],flush=True);return None
     with cf.ThreadPoolExecutor(max_workers=5) as pool:rows=[r for r in pool.map(get,jobs) if r]
     if not rows:raise RuntimeError('No newly validated radar history; keep previous publication')
-    fresh_rows=list(rows);prior_blob=None
+    fresh_rows=list(rows);prior_blob=None;previous=[]
     through=max(r['end'] for r in rows)
     # Preserve the last valid history, without substituting timestamps or
     # accumulating duplicate product intervals. Older records age out naturally.
@@ -270,6 +376,11 @@ def main():
             rows=retain_intervals(rows,ledger,start,end)
             data['intervals']=rows
         if hour is not None:data.update(rollingHour=hour)
+        # Optional quality evidence must never prevent valid history publication.
+        try:
+            q=radar_quality(rows,[*previous,*previous_rolling],ledger,quality_previous(prior_blob,now,GRID),GRID,now)
+            if q is not None:data['radarQuality']=q
+        except Exception as exc:print('Optional radar quality crosscheck unavailable:',str(exc)[:120],flush=True)
     except Exception as exc:
         # Existing observed-history package remains usable. No fabricated hour.
         print('Rolling RY hour unavailable:',str(exc)[:120],flush=True)
