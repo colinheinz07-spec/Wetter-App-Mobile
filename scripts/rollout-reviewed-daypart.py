@@ -7,11 +7,11 @@ from urllib.error import HTTPError
 
 WORKER='wetter-warning-preview'
 ORIGIN='https://wetter-warning-preview.colinheinz07-f9f.workers.dev'
-PRIOR_PREFIX='45b4e974-1f00-4224-9873-4f32573217d2'
-PRIOR_UI_SOURCE='623ba52c5d1b4c1b521d2a0fbfb40e3e9d309160'
+PRIOR_PREFIX='f4cf1e37-4d0d-4077-98e5-67d9227340d0'
+PRIOR_UI_SOURCE='3ed377ded8a29e534826ed91e0814696102bfd38'
 PRIOR_SOURCE='c5b617bd3e56c07bcf3eb6d1f618bcb909600c40'
-UI='3ed377ded8a29e534826ed91e0814696102bfd38'
-UI_TREE='b765af69b83edc8b20f22ba647d3e43d2fe3be50'
+UI='42156a756a0d2d0b787514619a279e069f6cb5ea'
+UI_TREE='847aa25c0e1f09230da118e898e15fda7ccf7337'
 VERSION=re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
 CHANGED=('app.js','mobile-design.css','national-warnings.js','observations.js','satellite-timeline.js','weather-icons.js')
 # Browser worker is referenced by app.js, not directly by index.html.
@@ -144,7 +144,7 @@ def live_data_ready():
 def verify_reviewed_tree():
     require(re.fullmatch('[a-f0-9]{40}',UI_TREE),'Tree pin is not a full SHA-1')
     require(run_git('rev-parse',UI+'^{tree}').decode().strip()==UI_TREE,'Reviewed UI tree not present')
-    require(run_git('diff','--name-only',PRIOR_UI_SOURCE,UI,'--','assets','index.html','manifest.webmanifest','warning-sw.js').decode().splitlines()==['assets/app.js','assets/national-warnings.js','assets/nowcast-worker.js'],
+    require(run_git('diff','--name-only',PRIOR_UI_SOURCE,UI,'--','assets','index.html','manifest.webmanifest','warning-sw.js').decode().splitlines()==['assets/app.js','assets/mobile-design.css','assets/national-warnings.js','assets/observations.js','index.html'],
             'Public UI scope differed from reviewed meteorological repair')
     require(not run_git('diff','--name-only',UI,'HEAD','--','assets','index.html','manifest.webmanifest','warning-sw.js').strip(),'Main does not contain exactly the reviewed public UI (or newer change needs review)')
     html=run_git('show',UI+':index.html')
