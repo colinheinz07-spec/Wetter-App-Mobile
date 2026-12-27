@@ -34,7 +34,14 @@ print('PASS exact observed intervals, no overlap, RW priority, newer valid same-
 # Exercise the producer's publication boundary with validated synthetic frames;
 # no remote source, no real publication, no fake observations in production.
 import tempfile,os
-now=int(dt.datetime.now(dt.timezone.utc).timestamp());end=now//300*300;hour=end//3600*3600
+now=start+7200+1800;end=now//300*300;hour=end//3600*3600
+# Fix the synthetic clock so the retry fixture never overlaps the prior RW
+# hour merely because CI runs in the first five minutes of a real hour.
+actual_datetime=m.dt.datetime
+class FixtureDatetime(actual_datetime):
+    @classmethod
+    def now(cls,tz=None):return actual_datetime.fromtimestamp(now,tz)
+m.dt.datetime=FixtureDatetime
 if end==hour:hour-=3600
 old=frame(hour-3600,3600,'RW',42);new=frame(end-300,300,'RY',12)
 m.listing=lambda p,n:{hour:'failed-old'} if p=='rw' else {end:'fresh'}
@@ -73,7 +80,18 @@ try:
         assert calls['retry']==2 and recovered in d['intervals'] and new in d['intervals']
         assert d['intervals']==sorted(d['intervals'],key=lambda x:x['start'])
         print('PASS recovered exact RY scan reaches main history packet in same run')
+        # At a real hour boundary the recovered 5-minute RY overlaps a
+        # higher-quality prior RW hour. Keep the RW in the history and retain
+        # the recovered RY only in the rolling raw ledger; never double count.
+        dest.unlink();now=start+7200+300;end=now//300*300;hour=end//3600*3600
+        old=frame(hour-3600,3600,'RW',42);new=frame(end-300,300,'RY',12);recovered=frame(end-600,300,'RY',27);calls={}
+        m.listing=lambda p,n:{} if p=='rw' else {end-300:'retry',end:'fresh'}
+        Path(os.environ['RADAR_PREVIOUS_FILE']).write_bytes(packet([old],now=now))
+        m.main();d=json.loads(gzip.decompress(dest.read_bytes()));ledger=json.loads(gzip.decompress(dest.with_name('radar-rolling-ledger.json.gz').read_bytes()))
+        assert calls['retry']==2 and d['intervals']==[old,new] and recovered in ledger['rollingRy']
+        print('PASS hour boundary: recovered RY only in raw ledger, RW remains authoritative')
 finally:
+    m.dt.datetime=actual_datetime
     os.chdir(cwd)
     if previous_env is None:os.environ.pop('RADAR_PREVIOUS_FILE',None)
     else:os.environ['RADAR_PREVIOUS_FILE']=previous_env
