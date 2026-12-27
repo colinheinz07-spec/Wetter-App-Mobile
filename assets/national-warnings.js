@@ -927,7 +927,7 @@ function stormModel(c,t){const d=riskData(t);if(!d)return 'Modellkontext nicht v
 function radarHourText(point,t){
  const h=point&&globalThis.WeatherObservation?.radarHourAt?.(point,t*1000);if(!h)return '';
  const interval=v=>fmt(v.start/1000)+' – '+fmt(v.end/1000);
- const value=v=>stormNumber(v.amountMm,'l/m²');
+ const value=v=>v.amountMm.toLocaleString('de-DE',{maximumFractionDigits:2})+' l/m²';
  const rows=[];
  if(h.corrected)rows.push('<p><b>Stundenanalyse (DWD RW): '+esc(value(h.corrected))+'</b><br>'+esc(interval(h.corrected))+' · mit Niederschlagsmessstationen angeeichte Radaranalyse.</p>');
  if(h.raw)rows.push('<p><b>Rollierende Radar-Rohsumme (DWD RY): '+esc(value(h.raw))+'</b><br>'+esc(interval(h.raw))+' · Wasseräquivalent; mögliche Radarartefakte, Niederschlagsphase nicht bestätigt.</p>');
