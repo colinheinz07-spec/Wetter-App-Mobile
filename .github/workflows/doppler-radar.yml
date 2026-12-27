@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['scripts/ingest-doppler.py', 'scripts/test-doppler.py', '.github/workflows/doppler-radar.yml']
+    paths: ['scripts/ingest-doppler.py', 'scripts/test-doppler.py', 'scripts/ingest-doppler-volume.py', 'scripts/publish-doppler-volume.py', 'scripts/test-doppler-volume-unit.py', '.github/workflows/doppler-radar.yml']
 permissions:
   contents: write
 concurrency:
@@ -15,6 +15,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: Record Doppler job budget
+        run: echo "DOPPLER_JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
@@ -47,3 +49,27 @@ jobs:
           git add -- *.json
           git diff --cached --quiet || git commit -m 'Refresh validated Doppler sweeps'
           git push origin HEAD:refs/heads/doppler-data
+
+      - name: Optional complete Doppler volume snapshot (after PCP publication)
+        continue-on-error: true
+        timeout-minutes: 4
+        run: |
+          set -euo pipefail
+          python scripts/test-doppler-volume-unit.py
+          out="$RUNNER_TEMP/doppler-volume"
+          # Four concurrent official-source requests; no retries of complete jobs.
+          # PCP has ALREADY been published; timeout/failure leaves that branch intact.
+          elapsed=$(($(date +%s)-DOPPLER_JOB_STARTED))
+          remaining=$((285-elapsed))
+          # Preserve the already-published PCP and leave time for cleanup.
+          # A slow PCP/source cycle never starts an unbounded volume job.
+          if (( remaining < 150 )); then
+            echo "Optional volume deferred: only ${remaining}s available after PCP"
+            exit 0
+          fi
+          producer=$((remaining-20))
+          (( producer > 200 )) && producer=200
+          network=$((producer-70))
+          (( network > 110 )) && network=110
+          timeout "${producer}s" python scripts/ingest-doppler-volume.py "$out" --preview --budget "$network"
+          timeout 20s python scripts/publish-doppler-volume.py "$out"
