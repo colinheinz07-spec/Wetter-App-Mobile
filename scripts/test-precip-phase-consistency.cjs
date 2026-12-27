@@ -186,3 +186,72 @@ console.log('PASS warm zero SWE, genuinely unresolved cold liquid, positive-temp
  assert.equal(nw.summaryPhase(nw.frameWeather(frame)),'unknown','contrary solid evidence prevents liquid estimate');
 }
 console.log('PASS actual ICON-EU anchor, GFS dry endpoint plus same-run explicit neighboring liquid and contradictory-solid control');
+
+// Live regression: Freilingen 7.8347E/50.5592N, 01 Jan 2027 00–06 MEZ.
+// Original packed nearest-cell fields from immutable Wetter-App snapshots:
+// ICON-EU 06Z 4cd510f44539bc697ae26c40504c78f1c668bf38 (0.0625°);
+// IFS 00Z 3d360065aefc41d038744c19c97b37c389c1fcc8 (0.1°);
+// GFS 06Z 80c5f4b79e9df45cce971ace2a24862ed53e3fae (0.25°).
+// Values below are exact signed 16-bit integers; original scales apply.
+// Null means the published packet had no such field, never an observed zero.
+{
+ const keys=['rainTotal','snowWaterTotal','snowGspTotal','snowConTotal','ptype','ww','temp2','dew','rh2','tground','orog','cloud'];
+ const specs=[
+  ['ICON-EU','DWD','2026-12-27T06:00:00Z',[
+   [108,121,null,0,1,null,80,26,20,958,21,349,924],
+   [114,124,null,0,1,null,2,15,11,969,11,349,812],
+   [120,126,null,0,1,null,3,13,5,944,8,349,993]]],
+  ['IFS','ECMWF','2026-12-27T00:00:00Z',[
+   [114,194,1,null,null,1,null,24,3,860,19,null,953],
+   [120,209,4,null,null,1,null,18,14,973,16,null,875],
+   [126,223,7,null,null,1,null,10,8,986,12,null,969]]],
+  ['GFS','NOAA','2026-12-27T06:00:00Z',[
+   [108,66,null,null,null,5,null,27,-8,781,21,305,931],
+   [114,66,null,null,null,0,null,17,3,903,13,305,1000],
+   [120,69,null,null,null,5,null,17,-7,843,13,305,1000],
+   [126,71,null,null,null,5,null,24,-2,832,23,305,876]]]
+ ];
+ function sourceFixture(model,family,run,rows,drop=[]){
+  const scales=Object.fromEntries(keys.map(k=>[k,['ptype','ww','orog'].includes(k)?1:.1]));
+  const d={model,run,hours:rows.map(r=>r[0]),scales,vals:{}};
+  for(const [h,...packed] of rows)d.vals[h]=Object.fromEntries(keys.flatMap((k,i)=>packed[i]!=null&&!drop.includes(k)?[[k,packed[i]*scales[k]]]:[]));
+  for(let i=1;i<d.hours.length;i++){const h=d.hours[i],prev=d.hours[i-1];d.vals[h].rainrate=(d.vals[h].rainTotal-d.vals[prev].rainTotal)/(h-prev);}
+  return {d,family};
+ }
+ const H=3600000,start=Date.parse('2026-12-31T23:00:00Z'),end=start+6*H;
+ for(const [desc,drop,expected] of [
+  ['actual unchanged packets',{},'mixed_interval'],
+  ['IFS ptype not delivered; SWE retained',{IFS:['ptype']},'mixed_interval'],
+  ['NOAA ptype not delivered; IFS phase + SWE retained',{GFS:['ptype']},'mixed_interval'],
+  ['both ptype fields absent; SWE retained',{IFS:['ptype'],GFS:['ptype']},'mixed_interval'],
+  ['ECMWF phase and SWE absent; NOAA phase retained',{IFS:['ptype','snowWaterTotal']},'snow'],
+  ['all ECMWF/NOAA phase-bearing fields absent',{IFS:['ptype','snowWaterTotal'],GFS:['ptype']},'unknown']
+ ]){
+  const intervals=specs.flatMap(spec=>{
+   const {d,family}=sourceFixture(...spec,drop[spec[0]]),run=Date.parse(d.run);
+   return d.hours.slice(1).map((h,i)=>{
+    const previous=d.hours[i],a=run+previous*H,b=run+h*H,s=Math.max(start,a),e=Math.min(end,b);
+    const hours=(e-s)/H,originalAmount=(d.vals[h].rainTotal-d.vals[previous].rainTotal)*hours/(h-previous);
+    return {start:s,end:e,hours,amount:originalAmount/3,originalAmount,weight:1/3,family,primaryPhase:family==='DWD',frame:{d,hour:h,time:b,point:[7.8347,50.5592]}};
+   }).filter(r=>r.hours>0);
+  });
+  const total=intervals.reduce((sum,r)=>sum+r.amount,0);
+  assert(Math.abs(total-.6277777777777778)<1e-10,desc+' water balance unchanged');
+  assert.equal(new Set(intervals.map(r=>r.family)).size,3);
+  assert.equal(nw.summaryPhase(nw.forecastIcon(intervals,total,6,93,true)),expected,desc);
+ }
+ // Actual long-horizon AIFS: minor interval water, flat SWE at 0.1mm
+ // quantization, no native ptype. Compact +270h has only 925/850 lower
+ // pressure levels, no model orography. Native +258h is below freezing,
+ // with no vertical profile. Neither is enough for a credible phase guess.
+ const a=sourceFixture('AIFS','ECMWF','2026-12-27T00:00:00Z',[
+  [264,492,104,null,null,null,null,14,5,943,7,null,930],
+  [270,495,104,null,null,null,null,14,8,963,8,null,950]]).d;
+ Object.assign(a.vals[264],{t925:.4,z925:76.9,t850:-2.2,z850:144.4});
+ Object.assign(a.vals[270],{t925:.8,z925:78.2,t850:-1.8,z850:145.8});
+ const b=sourceFixture('AIFS','ECMWF','2026-12-27T06:00:00Z',[
+  [252,442,69,null,null,null,null,-16,-34,877,-18,null,880],
+  [258,444,69,null,null,null,null,-11,-24,909,-5,null,1000]]).d;
+ for(const d of [a,b]){const frame={d,hour:d.hours.at(-1)};assert.equal(nw.modelSnowFraction(frame),0);assert.equal(nw.summaryPhase(nw.frameWeather(frame)),'unknown','insufficient phase evidence must not become invented rain or snow');}
+ console.log('PASS actual Freilingen 01 Jan, six metadata-loss/availability cases, constant three-family 0.6277778 mm and two AIFS genuine unknown controls.');
+}
