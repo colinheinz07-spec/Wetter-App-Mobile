@@ -780,3 +780,11 @@ if(require.main===module){
  const ready=replay(['temp2','rh2'],['temp2','dew'],true);assert.deepEqual(ready.sources,['ICON-D2','ICON-EU']);assert.ok(!ready.calls.some(s=>s.startsWith('IFS/')));
  console.log('PASS: incomplete phase input cannot starve original fallback fields; explicit freezing/snow retained, genuinely missing stays unknown; complete primary sources unchanged.');
 }
+{
+ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');const src=fs.readFileSync(process.env.RADAR_APP||'assets/app.js','utf8');
+ const defs=src.slice(src.indexOf('function precipitationRateText('),src.indexOf('function liveLegend('));const fmt=src.match(/const localFormat=.+?;/)[0];const display=src.match(/const displayValue=.+?;/)[0];
+ const ctx=vm.createContext({liveLayer:'types',realLiveEnabled:true,liveMinute:5,solarLayers:new Set(),imageLayers:new Set(),realLiveInfo:()=>({available:true,radar:true,date:new Date()}),readyRadarFrame:()=>({forecast:true}),ownRadarFrame:()=>({}),ownRadarPixel:()=>({code:3,rate:.24,estimated:true,source:'RV'}),radarTypeNames:{3:'Regen',0:'Trocken'},temperatureText:x=>String(x)});
+ vm.runInContext(fmt+defs+display+';this.rate=precipitationRateText;this.sample=liveSampleText;this.label=radarSampleLabel;this.display=displayValue;',ctx);
+ assert.equal(ctx.rate(.24),'0,2');assert.equal(ctx.rate(.72),'0,7');assert.equal(ctx.rate(.04),'unter 0,1');assert.equal(ctx.rate(0),'0');assert.equal(ctx.rate(NaN),'—');assert.equal(ctx.rate(-.01),'—');assert.equal(ctx.display(.24,'mm/h'),'0,2');assert.equal(ctx.display(3.2,'km/h'),'3');assert.equal(ctx.sample(7.84,47.877),'Regen · geschätzt · 0,2 mm/h · RV');assert.equal(ctx.label({code:3,rate:.24,estimated:true}),'Regen (geschätzt) · 0,2 mm/h');assert.equal(ctx.label({code:0,rate:0}),'Trocken · 0 mm/h');assert.equal(ctx.label({rate:NaN}),'Keine Messung');
+ console.log('PASS positive source RV 0.02 mm/5 min (=0.24 mm/h) remains positive in live point label, model rate, zero and missing distinct');
+}

@@ -129,14 +129,16 @@ class Clock extends Date {constructor(...args){super(...(args.length?args:[now])
  const absent={run:'2026-12-03T00:00:00Z',hours:[0,30],data:{}};
  const runs=[future,recent,absent,old];
  const ctx=vm.createContext({modelProvider:()=>'NOAA',locationRuns:()=>runs,forecastPriority:['GFS'],modelAgeLimit:()=>24,
-  localTime:(t,opts)=>new Date(t).toISOString(),temperatureText:v=>Number.isFinite(v)?String(v):'—',localFormat:v=>Number.isFinite(v)?String(v):'—',
+  localTime:(t,opts)=>new Date(t).toISOString(),temperatureText:v=>Number.isFinite(v)?String(v):'—',localFormat:(v,digits=0)=>Number.isFinite(v)?v.toLocaleString('de-DE',{maximumFractionDigits:digits}):'—',
   realModelRequests:new Map(),frameVal:(f,id)=>id==='temp2'?f.d.data[f.hour]??NaN:NaN});
- const api=vm.runInContext(chunk('function comparisonFrame(','function isNightAt(')+'\n({comparisonFrame,modelComparison})',ctx);
+ const api=vm.runInContext(chunk('function precipitationRateText(','function radarSampleLabel(')+chunk('function comparisonFrame(','function isNightAt(')+'\n({comparisonFrame,modelComparison})',ctx);
  assert.equal(api.comparisonFrame('GFS',[8,51],target,comparisonNow)?.d,old);
  assert.equal(api.comparisonFrame('GFS',[8,51],target+2*hour,comparisonNow),null);
  const html=api.modelComparison([8,51],comparisonNow);
  assert.match(html,/Lauf 2026-12-01T18:00:00\.000Z · Ortskachel · \+60 h · Archiv/);
  assert.match(html,/<span>7<\/span><span>—<\/span><span>—<\/span>/);
  assert.doesNotMatch(html,/03T03:00|<span>200<|<span>999</);
+ ctx.frameVal=(f,id)=>id==='temp2'?f.d.data[f.hour]??NaN:id==='rainrate'?.24:NaN;
+ assert.match(api.modelComparison([8,51],comparisonNow),/<span>0,2<\/span>/,'a positive model rate is not rounded to zero');
  console.log('PASS: model comparison displays the actual run, lead and product; unavailable or future data are excluded.');
 }
