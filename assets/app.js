@@ -3632,8 +3632,24 @@ function shortRangeWeight(sample,now,target){
  const lead=(target-now)/HOUR_MS,age=(now-sample.time)/60000;
  return Math.min(1,Math.max(0,(4-lead)/2))*Math.min(1,Math.max(0,(90-age)/60));
 }
+// A raw station value remains visible in the current hour, but its
+// residual may be transported to a forecast only when it represents the
+// actual site, measurement height and a sufficiently fresh observation.
+// Interpolated and station-nearby values are not validated residuals.
+function compatibleSurfaceResidual(sample,id,now){
+ if(!['temp2','wind','winddir'].includes(id))return true;
+ if(!sample)return false;
+ const stationBased=['station','station-nearby','spatial'].includes(sample.provenance);
+ if(stationBased){
+  if(sample.provenance!=='station'||sample.sameSite!==true||sample.kind!=='observation'||!Number.isFinite(sample.time)||now-sample.time>60*60000)return false;
+  return id==='temp2'?sample.sensorHeightM===2:sample.nominal10m===true&&Number.isFinite(sample.sensorHeightM)&&sample.sensorHeightM>=9.5&&sample.sensorHeightM<=10.5;
+ }
+ // Native model analyses already use screen temperature / 10-m wind.
+ // Unverified observation/estimate provenance is not a comparable wind.
+ return id==='temp2'||sample.kind==='analysis';
+}
 function adjustedShortRangeValue(raw,baseline,sample,now,target,id){
- const weight=shortRangeWeight(sample,now,target);
+ const weight=compatibleSurfaceResidual(sample,id,now)?shortRangeWeight(sample,now,target):0;
  if(!weight||!Number.isFinite(raw)||!Number.isFinite(baseline))return raw;
  const circular=id==='winddir',anomaly=circular?((sample.value-baseline+540)%360)-180:sample.value-baseline;
  const value=raw+weight*anomaly;
@@ -3677,11 +3693,9 @@ function applyCurrentHour(h,current){
   const value=id==='gust'?raw:adjustedShortRangeValue(raw,baseline(id,v),v,current.now,h.end,id);
   forecastValues[id]=value;if(Number.isFinite(value)&&Math.abs(value-raw)>.01)adjustedFields.push(id);
  }
- // Preserve the model's gust excess above the mean wind when adjusting wind.
- if(adjustedFields.includes('wind')&&Number.isFinite(forecastValues.gust)){
-  const rawWind=shortRangeFrameValue(h.frame,'wind');
-  if(Number.isFinite(rawWind)){forecastValues.gust=Math.max(forecastValues.wind,forecastValues.gust+forecastValues.wind-rawWind);adjustedFields.push('gust');}
- }
+ // Mean wind and gust maxima require separate validated corrections.
+ // Leave the original model gust interval unchanged, even if an admissible
+ // directly measured mean-wind anomaly adjusts the wind forecast.
  const temperature=forecastValues.temp2,cloud=forecastValues.cloud;
  if(Number.isFinite(temperature)&&Number.isFinite(forecastValues.dew)&&adjustedFields.some(id=>id==='temp2'||id==='dew')){
   forecastValues.dew=Math.min(temperature,forecastValues.dew);
@@ -4268,7 +4282,7 @@ function localWarnings(days,now,elevation=NaN,point=null){
  if(point&&typeof liveLocalWeather==='function'){
   const live=liveLocalWeather(null,point,now),s=live.temp2;
   if(['observation','analysis','estimate'].includes(s.kind)&&Number.isFinite(s.value)&&s.value<0)
-   add('Luftfrost',frostLevel(s.value),s.time,now+30*60000,s.value,'°C',0,[s.kind==='observation'?'DWD SYNOP':'Ortsanalyse'],s.source,s.kind==='observation'?'observed':'analysis');
+   add('Luftfrost',frostLevel(s.value),s.time,now+30*60000,s.value,'°C',0,[s.kind==='observation'||s.provenance==='station-nearby'?'DWD SYNOP':'Ortsanalyse'],s.source,s.kind==='observation'?'observed':'analysis');
   const fog=typeof WeatherObservation!=='undefined'?WeatherObservation.fogAt(point,elevation,now):null;
   if(fog){
     const observed=fog.state==='observed',v=fog.visibility;
@@ -4683,7 +4697,7 @@ function warningDisplayName(w){if(w.kind==='durationrain'&&w.regionalEpisode===t
 function warningLine(w){
  const observed=w.state==='observed',fog=['Nebel','Gefrierender Nebel','Nebelpotenzial'].includes(w.type),stationFog=fog&&w.models.includes('DWD SYNOP');
  const future=Number.isFinite(w.start)&&w.start>Date.now();
- const state=observed?'Aktuell beobachtet':w.state==='analysis'?'Aktuelle Modellanalyse':w.state==='risk'?(future?'Prognostiziertes Risiko':stationFog?'Beobachtungsbasierter Risikohinweis':'Modelliertes Risiko'):(future?'Bevorstehende Warnprognose':'Aktive Warnprognose');
+ const state=observed?'Aktuell beobachtet':w.state==='analysis'?(w.type==='Luftfrost'&&w.models.includes('DWD SYNOP')&&/^DWD SYNOP · Stationsnahe Schätzung/.test(w.note||'')?'Aktuelle stationsnahe Schätzung':'Aktuelle Modellanalyse'):w.state==='risk'?(future?'Prognostiziertes Risiko':stationFog?'Beobachtungsbasierter Risikohinweis':'Modelliertes Risiko'):(future?'Bevorstehende Warnprognose':'Aktive Warnprognose');
  const regional=Object.hasOwn(w,'kind')&&w.models.includes('Regionale Warnanalyse')&&Boolean(w.note);
  const value=regional?'':fog?(Number.isFinite(w.value)?(stationFog?'Sicht an Messstation: ':'Modell-Sichtweite: ')+displayValue(w.value,w.unit)+' '+w.unit:'Keine gesicherte Sichtweite'):
   w.type==='Schneefall'&&w.range?'Möglicher Neuschnee: '+snowfallText(w.range):
@@ -4872,10 +4886,11 @@ function currentWeatherDisplay(state){
  return state?.baseCondition?{...state,condition:state.baseCondition}:state;
 }
 function liveEscape(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-function liveKind(s){return s.kind==='observation'?'Beobachtungsanalyse':s.kind==='analysis'?'Modellgestützte Analyse':s.kind==='estimate'?'Modellschätzung':s.kind==='interval'?'Intervallmodell':s.kind==='model'?'Letzter Modellwert':'Keine Daten'}
+function liveKind(s){return s.provenance==='station-nearby'?'Stationsnahe Schätzung':s.kind==='observation'?'Beobachtungsanalyse':s.kind==='analysis'?'Modellgestützte Analyse':s.kind==='estimate'?'Modellschätzung':s.kind==='interval'?'Intervallmodell':s.kind==='model'?'Letzter Modellwert':'Keine Daten'}
 function liveHeroTag(s,last){return s.kind==='observation'?'BEOBACHTUNGSANALYSE':s.kind==='analysis'?'MODELLGESTÜTZTE ANALYSE':s.kind==='estimate'?'ORTSSCHÄTZUNG':last?'LETZTE ANALYSE':'ANALYSE FEHLT'}
 const liveCompatible=(a,b)=>a.kind===b.kind&&['analysis','observation'].includes(a.kind)&&a.time===b.time&&a.analysisId===b.analysisId&&a.cell?.[0]===b.cell?.[0]&&a.cell?.[1]===b.cell?.[1];
 function liveSourceShort(s){
+ if(s.provenance==='station-nearby')return 'DWD SYNOP · stationsnahe Schätzung';
  const source=s.source||'';
  if(/Bodenbeobachtung/.test(source))return source.split(' · ')[0];
  if(/^ICON-D2-RUC/.test(source))return 'ICON-D2-RUC';
@@ -4893,7 +4908,7 @@ function liveMetricHTML(icon,label,s,unit,point,now,id){
  const old=s.kind==='missing'?lastLocalAnalysis(point,now,id):null,value=old?old.value:s.value;
  const kind=old?'Letzter Wert · nicht aktuell':liveKind(s);
  const source=old?'Stand '+localTime(old.time,{hour:'2-digit',minute:'2-digit'})+' Uhr · vor '+Math.floor((now-old.time)/60000)+' min · neue Analyse ausstehend':s.source;
- const status=old?'Veraltet':s.kind==='missing'?'Keine Daten':s.kind==='estimate'?'Geschätzt':s.kind==='analysis'?'Modell':s.kind==='interval'?'Letzte Std. · Modell':s.kind==='observation'?(['wind','gust'].includes(id)&&s.provenance==='station'?(Number.isFinite(s.sensorHeightM)?'Messung · '+s.sensorHeightM.toLocaleString('de-DE',{maximumFractionDigits:2})+' m':'Messung · Höhe offen'):'Beobachtung'):'';
+ const status=old?'Veraltet':s.kind==='missing'?'Keine Daten':s.kind==='estimate'?(s.provenance==='station-nearby'?'Stationsnah geschätzt':'Geschätzt'):s.kind==='analysis'?'Modell':s.kind==='interval'?'Letzte Std. · Modell':s.kind==='observation'?(['wind','gust'].includes(id)&&s.provenance==='station'?(Number.isFinite(s.sensorHeightM)?'Messung · '+s.sensorHeightM.toLocaleString('de-DE',{maximumFractionDigits:2})+' m':'Messung · Höhe offen'):'Beobachtung'):'';
  return '<div class="metric"><div class="metric-label">'+ui(icon,13)+label+'</div><strong>'+displayValue(value,unit)+' <span>'+unit+'</span></strong><div class="live-metric-source">'+liveEscape(status)+'</div></div>';
 }
 function liveMetricsHTML(live,point,now){return liveMetricHTML('wind','Wind',live.wind,'km/h',point,now,'wind')+liveMetricHTML('wind','Böen',live.gust,'km/h',point,now,'gust')+liveMetricHTML('drop','Feuchte',live.rh2,'%',point,now,'rh2')}

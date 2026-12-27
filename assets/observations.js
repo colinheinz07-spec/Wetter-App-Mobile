@@ -132,7 +132,18 @@ function current(point,height,now=Date.now()){
  if(!surface||now-surface.generated*1000>3*H)return null;
  const key=['current',revision,point?.join(','),height,Math.floor(now/MIN)].join('/');if(memo.has(key))return memo.get(key);
  const result={},localRows=nearby(surface.rows,point,height,65).map(x=>x.r);for(const id of fields){const rows=latestRows(localRows,now,75*MIN,id),near=nearby(rows,point,height,65),direct=near.find(x=>x.d<=1.5&&heightMatches(x,height)&&finite(x.r.values[id]));
-  if(direct){const r=direct.r;result[id]={value:r.values[id],kind:'observation',provenance:'station',time:r.time*1000,cell:point,analysisId:'synop/'+r.id+'/'+r.time,source:'DWD SYNOP · Messstation '+r.name+' ('+Math.round(direct.d*1000)+' m Entfernung)'+(id==='gust'?(r.gustEvidence?.durationMinutes?' · Böenmaximum der letzten '+r.gustEvidence.durationMinutes+' Min.':' · Böen-Meldeintervall nicht belegt'):'')+(isWindMeasurement(id)?' · '+windHeightLabel(windSensorHeight(r,id)):''),...(isWindMeasurement(id)?{sensorHeightM:windSensorHeight(r,id),nominal10m:windSensorHeight(r,id)!==null&&windSensorHeight(r,id)>=9.5&&windSensorHeight(r,id)<=10.5}: {}),...(id==='gust'?{gustInterval:r.gustEvidence?.durationMinutes??null}: {})};continue;}
+  if(direct){
+   const r=direct.r,localField=['temp2','wind','winddir','gust'].includes(id),atSite=sameSite(direct),nearbyEstimate=localField&&!atSite;
+   const distanceM=Math.round(direct.d*1000),sensorHeightM=id==='temp2'?(surface.temperatureSensorHeightM===2?2:null):isWindMeasurement(id)?windSensorHeight(r,id):null;
+   // Do not turn a neighbouring station's value into an observed value at
+   // the user's coordinate. Keep its actual time, position and height.
+   const source='DWD SYNOP · '+(nearbyEstimate?'Stationsnahe Schätzung aus Messstation ':'Messstation ')+r.name+' ('+distanceM+' m Entfernung)'+(nearbyEstimate&&!finite(height)?' · Geländehöhe am Ort nicht bestätigt':'');
+   result[id]={value:r.values[id],kind:nearbyEstimate?'estimate':'observation',provenance:nearbyEstimate?'station-nearby':'station',time:r.time*1000,cell:point,analysisId:'synop/'+r.id+'/'+r.time,
+    source:source+(id==='gust'?(r.gustEvidence?.durationMinutes?' · Böenmaximum der letzten '+r.gustEvidence.durationMinutes+' Min.':' · Böen-Meldeintervall nicht belegt'):'')+(isWindMeasurement(id)?' · '+windHeightLabel(sensorHeightM):''),
+    ...(localField?{stationPoint:[r.lon,r.lat],distanceM,stationHeightM:r.height,sameSite:atSite,sensorHeightM}:{}),
+    ...(isWindMeasurement(id)?{nominal10m:sensorHeightM!==null&&sensorHeightM>=9.5&&sensorHeightM<=10.5}:{}),
+    ...(id==='gust'?{gustInterval:r.gustEvidence?.durationMinutes??null}:{})};continue;
+  }
   const value=interpolate(near.map(x=>x.r),point,height,id);if(!finite(value))continue;
   // Observation timestamps are not model valid times. Use the oldest of the
   // contributing sites as conservative source age for this estimate.
