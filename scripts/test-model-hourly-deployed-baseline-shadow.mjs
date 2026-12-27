@@ -17,7 +17,7 @@ const head=async u=>{called.push(u);return {status:200,headers:{get:()=>null}}};
 let post=0;const github=async(t,method)=>{if(method==='POST')post++;return {workflow_runs:[]};};
 const args={controller:source,now,enabled:true,head,peekCooldown:async()=>null,writeCooldown:async()=>{},claim};
 const [x,y,z]=await Promise.all([m.shadowForSlot(args),m.shadowForSlot(args),m.fullHour({slot,now,enabled:true,github,reserve:claim})]);
-assert.equal(x.state,'read_only_source_hints_not_publication');assert.equal(y.state,'already_claimed');assert.equal(z.status,'checked');assert.equal(post,2);assert.equal(called.length,new Set(called).size);
+assert.equal(x.state,'read_only_source_hints_not_publication');assert.equal(y.state,'already_claimed');assert.equal(z.status,'checked');assert.equal(post,2);assert.equal(called.length,34);assert.equal(called.length,new Set(called).size);
 assert.equal((await m.shadowForSlot({...args,claim:async()=>null})).state,'lock_unavailable');
 assert.equal((await m.shadowForSlot({...args,controller:hourly})).state,'invalid_slot');
 assert.equal((await m.shadowForSlot({...args,enabled:false})).state,'disabled');
@@ -40,10 +40,10 @@ try{
  };
  const env={MODEL_HOURLY_ENABLED:'true',GITHUB_TOKEN:'stub',MODEL_RECOVERY_DB:db};
  await Promise.all([m.default.scheduled(hourly,env),m.default.scheduled(source,env),m.default.scheduled(source,env)]);
- assert.equal(heads,31);assert.equal(posts,2);assert.equal(gets,4);
+ assert.equal(heads,34);assert.equal(posts,2);assert.equal(gets,4);
  assert.equal(logs.filter(l=>l[0]==='weather-model-source-hints').length,2);
  assert.equal(logs.filter(l=>l[0]==='weather-model-hourly-summary').length,1);
- await m.default.scheduled(source,env);assert.equal(heads,31);assert.equal(posts,2);
+ await m.default.scheduled(source,env);assert.equal(heads,34);assert.equal(posts,2);
  await m.default.scheduled(hourly,env);assert.equal(posts,2);
 }finally{Date.now=originalNow;globalThis.fetch=originalFetch;console.log=originalLog;}
 console.log(JSON.stringify({hashesVerified:2,uniqueSourceHEADs:called.length,sourceReports:x.reports.length,hourlyDispatches:posts,collisionAndRepeat:'pass',scheduledHandler:'pass',health:'pass'}));
