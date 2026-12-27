@@ -19,7 +19,9 @@ export function sourcePlan(slot){
   row('ICON-D2','native/compact/hourly/points','DWD',c3,[dwd('icon-d2','T_2M',c3,0),dwd('icon-d2','TOT_PREC',c3,48)]),
   row('ICON-EU','native/compact','DWD',c6,[dwd('icon-eu','T_2M',c6,0),dwd('icon-eu','TOT_PREC',c6,120)]),
   row('ICON-EU','hourly/points','DWD',c3,[dwd('icon-eu','T_2M',c3,0),dwd('icon-eu','TOT_PREC',c3,48)]),
-  row('ICON-D2-RUC','analysis','DWD',c1,[dwd('icon-d2-ruc','T_2M',c1,0),dwd('icon-d2-ruc','CLCT',c1,0)]),
+  // The gust sentinel is the previous run's completed +1h interval valid at c1.
+  // The current run's zero-duration maximum may contain placeholders.
+  row('ICON-D2-RUC','analysis','DWD',c1,[dwd('icon-d2-ruc','T_2M',c1,0),dwd('icon-d2-ruc','CLCT',c1,0),dwd('icon-d2-ruc','U_10M',c1,0),dwd('icon-d2-ruc','V_10M',c1,0),dwd('icon-d2-ruc','VMAX_10M',c1-H,1)]),
   row('ICON-D2-RUC','hail','DWD',c1,[dwd('icon-d2-ruc','DEMAX_HAIL_S',c1,0),dwd('icon-d2-ruc','DEMAX_HAIL_S',c1,27)]),
   row('ICON-D2-EPS','member hint (not complete EPS)','DWD',c3,[dwd('icon-d2-eps','T_2M',c3,12,1),dwd('icon-d2-eps','T_2M',c3,12,20)]),
   ifs('IFS','global 240h',long,240),ifs('IFS','regional 360h',long,360),
