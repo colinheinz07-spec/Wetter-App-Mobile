@@ -14,6 +14,25 @@ const analysis={schema:1,product:'ruc-surface-map',generated:t,run:t-1200,grid:m
 const satellite={schema:1,product:'DWD-METEOSAT-CTH',generated:t,time:t-600,grid:mapGrid,cloud:Buffer.from([0,100,55,255]).toString('base64')};
 assert.equal(obs.cellAmount(radar,r1,[10,47]),2);assert.ok(Number.isNaN(obs.cellAmount(radar,r1,[10.5,47])));assert.equal(obs.cellAmount(radar,r1,[10.5,47.5]),3);
 assert.equal(obs.cellAmount(radar,r2,[10,47]),3.5);assert.equal(obs.cellAmount(radar,r2,[10.5,47]),0);
+// Exact rolling source product; no phase/quality confirmed by addition.
+const i32=values=>{const b=Buffer.alloc(values.length*4);values.forEach((v,i)=>b.writeInt32LE(v,i*4));return b.toString('base64')};
+const rh={schema:1,product:'RY-rolling-hour',start:t-3600,end:t,amountUnit:'mm',intervalMinutes:60,coverageCount:12,missingIntervalEnds:[],encoding:'row-rle-i32-v1',rows:[i32([1,299,1,-32768]),i32([1,393204,1,0])]};
+const radarR={...radar,rollingHour:rh,rollingRy:[{notForClient:true}]};const cr=obs.radarPacket(radarR,now);
+assert.equal(cr.rollingRy,undefined);
+assert.equal(obs.rollingRawHourAt(cr,[10,47],now).amountMm,2.99);
+assert.equal(obs.rollingRawHourAt(cr,[10,47.5],now).amountMm,3932.04);
+assert.equal(obs.rollingRawHourAt(cr,[10.5,47],now),null);
+assert.equal(obs.rollingRawHourAt(cr,[10.5,47.5],now).amountMm,0);
+assert.equal(obs.rollingRawHourAt(cr,[10,47],(t+1201)*1000),null);
+assert.equal(obs.radarPacket({...radarR,rollingHour:{...rh,coverageCount:11}},now).rollingHour,undefined);
+assert.equal(obs.radarPacket({...radarR,rollingHour:{...rh,missingIntervalEnds:[t]}},now).rollingHour,undefined);
+assert.equal(obs.rollingRawHourAt({...cr,rollingHour:{...rh,rows:[i32([1,299]),rh.rows[1]]}},[10,47],now),null);
+const utcHour=Math.floor(t/3600)*3600,rw={product:'RW',start:utcHour-3600,end:utcHour,amount:pack([0,5,-32768,10])};
+const matching={...radar,intervals:[rw],rollingHour:{...rh,start:utcHour-3600,end:utcHour}};
+const ev=obs.radarHourEvidence(matching,[10,47],utcHour*1000);
+assert.equal(ev.raw.amountMm,2.99);assert.equal(ev.corrected.amountMm,0);assert.equal(ev.sameWindow,true);assert.equal(ev.raw.phaseConfirmed,false);
+assert.equal(obs.radarHourEvidence({...matching,rollingHour:rh},[10,47],now).sameWindow,t===utcHour);
+assert.equal(obs.radarHourEvidence(matching,[10,47.5],utcHour*1000).corrected,null);
 assert.throws(()=>obs.radarPacket({...radar,intervals:[r1,{...r2,start:r1.start}]},now));
 assert.throws(()=>obs.surfacePacket({...surface,generated:t-14400},now));
 assert.ok(Number.isNaN(obs.interpolate([rows[2]],point,806,'temp2')));

@@ -151,6 +151,81 @@ def listing(product,now):
         if now-27*3600<=t<=now:out[t]=root+p
     return out
 
+def encode_rows(values,missing=-32768):
+ out=[]
+ for row in values:
+  edges=np.r_[0,np.flatnonzero(row[1:]!=row[:-1])+1,len(row)]
+  runs=np.empty((len(edges)-1,2),dtype='<i4');runs[:,0]=np.diff(edges);runs[:,1]=row[edges[:-1]]
+  out.append(base64.b64encode(runs.tobytes()).decode('ascii'))
+ return out
+def decode_row(row,nx,missing,dtype='<i2'):
+ pairs=np.frombuffer(base64.b64decode(row,validate=True),dtype=dtype).reshape(-1,2)
+ if not len(pairs) or np.any(pairs[:,0]<=0) or int(pairs[:,0].sum())!=nx or not np.all((pairs[:,1]>=0)|(pairs[:,1]==missing)):raise ValueError('invalid rolling rain row')
+ return np.repeat(pairs[:,1],pairs[:,0])
+def rolling_hour(intervals,end,grid):
+ if type(end)is not int or end%300:raise ValueError('rolling end not exact 5-minute boundary')
+ if grid['scale']!=.01 or grid['missing']!=-32768:raise ValueError('unexpected raw units')
+ by={}
+ for r in intervals:
+  if r.get('product')!='RY':continue
+  t=r.get('end')
+  if type(t)is not int or r.get('start')!=t-300 or t%300 or r.get('encoding')!='row-rle-v1' or len(r.get('rows',[]))!=grid['ny']:raise ValueError('wrong rolling interval')
+  if t<=end-3600 or t>end:continue
+  if t in by and by[t]!=r:raise ValueError('conflicting duplicate')
+  by[t]=r
+ need=list(range(end-3300,end+1,300));missing_times=[t for t in need if t not in by]
+ # No numeric hour amount at a point unless all twelve source intervals
+ # and all twelve corresponding raster values exist.
+ total=np.full((grid['ny'],grid['nx']),grid['missing'],dtype='<i4')
+ if not missing_times:
+  for i in range(grid['ny']):
+   a=np.array([decode_row(by[t]['rows'][i],grid['nx'],grid['missing']) for t in need],dtype=np.int32)
+   good=np.all(a>=0,axis=0);s=a.sum(axis=0)
+   # Sum all 12 int16 hundredths into int32, retaining extremes.
+   total[i,good]=s[good]
+ return {'schema':1,'product':'RY-rolling-hour','start':end-3600,'end':end,'amountUnit':'mm','intervalMinutes':60,'coverageCount':len(by),'missingIntervalEnds':missing_times,'encoding':'row-rle-i32-v1','rows':encode_rows(total,grid['missing'])}
+
+
+def validated_rolling_previous(blob, now):
+    # Optional ledger must not compromise existing 26-hour observed history.
+    cap=96*1024*1024
+    with gzip.GzipFile(fileobj=io.BytesIO(blob)) as stream: raw=stream.read(cap+1)
+    if len(raw)>cap: raise ValueError('rolling previous packet too large')
+    d=json.loads(raw)
+    if d.get('schema')!=1 or d.get('product') not in ('RADOLAN-observed-history','RADOLAN-rolling-ledger') or d.get('grid')!=GRID:raise ValueError('rolling previous metadata')
+    rows=d.get('rollingRy',[])
+    if not isinstance(rows,list) or len(rows)>12:raise ValueError('rolling previous count')
+    seen=set()
+    for r in rows:
+        t=r.get('end')
+        if type(t)is not int or t>now or t%300 or t in seen or r.get('start')!=t-300 or r.get('product')!='RY' or r.get('encoding')!='row-rle-v1' or len(r.get('rows',[]))!=GRID['ny']:raise ValueError('rolling previous interval')
+        seen.add(t)
+        for row in r['rows']:decode_row(row,GRID['nx'],GRID['missing'])
+    return rows
+
+def supplement_rolling_ry(ry,rows,previous,fetch,now):
+    # Retain exact original time stamps. Newest known source may be delayed;
+    # previously valid scans survive an omitted listing.
+    known={r['end']:r for r in previous if r.get('product')=='RY'}
+    for r in rows:
+        if r.get('product')!='RY':continue
+        t=r['end'];known[t]=preserve_known_cells(r,known[t]) if t in known else r
+    candidates=sorted(t for t in set(known)|set(ry) if now-3600<=t<=now and t%300==0)
+    if not candidates:return [],None
+    end=candidates[-1];need=list(range(end-3300,end+1,300))
+    jobs=[('ry',t,ry[t]) for t in need if t not in known and t in ry]
+    with cf.ThreadPoolExecutor(max_workers=3) as pool:
+        for record in pool.map(fetch,jobs):
+            if record:known[record['end']]=record
+    # If listed newest scan failed to decode, keep actual most recent rather
+    # than claiming its time; missing exact 5-minute slots remain missing.
+    actual=max((t for t in known if t<=end and t>=end-3600),default=None)
+    if actual is None:return [],None
+    need=list(range(actual-3300,actual+1,300))
+    ledger=[known[t] for t in need if t in known]
+    return ledger,rolling_hour(ledger,actual,GRID)
+
+
 def main():
     now=int(dt.datetime.now(UTC).timestamp());start=(now//3600-26)*3600;end=now//300*300
     rw=listing('rw',now);ry=listing('ry',now);jobs=choose_intervals(rw,ry,start,end)
@@ -160,20 +235,43 @@ def main():
         except Exception as e:print(product,t,str(e)[:100],flush=True);return None
     with cf.ThreadPoolExecutor(max_workers=5) as pool:rows=[r for r in pool.map(get,jobs) if r]
     if not rows:raise RuntimeError('No newly validated radar history; keep previous publication')
+    fresh_rows=list(rows);prior_blob=None
     through=max(r['end'] for r in rows)
     # Preserve the last valid history, without substituting timestamps or
     # accumulating duplicate product intervals. Older records age out naturally.
     # Reconcile the pinned predecessor even if listings omit previously available scans.
     if os.environ.get('RADAR_PREVIOUS_FILE') or len(rows)<len(jobs) or sum(r['end']-r['start'] for r in rows)<through-start:
         try:
-            previous=validated_previous(read_previous(),now,allow_expired=bool(os.environ.get('RADAR_PREVIOUS_FILE')))
+            prior_blob=read_previous();previous=validated_previous(prior_blob,now,allow_expired=bool(os.environ.get('RADAR_PREVIOUS_FILE')))
             rows=retain_intervals(rows,previous,start,end)
             print('Retained exact previously validated radar intervals',len(rows),flush=True)
         except Exception as e:
             raise RuntimeError('Radar history reconciliation failed; preserve previous publication') from e
     if not rows or rows[-1]['end']<now-3600:raise RuntimeError('No recent radar history')
     data=dict(schema=1,product='RADOLAN-observed-history',generated=now,grid=GRID,intervals=rows)
+    ledger=[]
+    try:
+        # The workflow has already fetched its exact prior packet. Do not
+        # download it again solely for the rolling ledger.
+        try:
+            cache_file=os.environ.get('RADAR_ROLLING_FILE')
+            if cache_file:
+                with open(cache_file,'rb') as stream: cached=stream.read(32*1024*1024+1)
+                if len(cached)>32*1024*1024:raise ValueError('rolling ledger too large')
+            else:cached=prior_blob
+            previous_rolling=validated_rolling_previous(cached,now) if cached is not None else []
+        except Exception as exc:
+            print('Rolling previous ledger rejected, recover exact current source:',str(exc)[:120],flush=True);previous_rolling=[]
+        ledger,hour=supplement_rolling_ry(ry,fresh_rows,previous_rolling,get,now)
+        if hour is not None:data.update(rollingHour=hour)
+    except Exception as exc:
+        # Existing observed-history package remains usable. No fabricated hour.
+        print('Rolling RY hour unavailable:',str(exc)[:120],flush=True)
     path=Path('data/radar-history.json.gz');path.parent.mkdir(exist_ok=True)
+    # Atomic Git publication of both files. The app only downloads the summary;
+    # rolling source intervals are reused by the next producer invocation.
+    with gzip.open(path.with_name('radar-rolling-ledger.json.gz'),'wt',encoding='utf-8',compresslevel=3) as f:
+        json.dump({'schema':1,'product':'RADOLAN-rolling-ledger','generated':now,'grid':GRID,'rollingRy':ledger},f,separators=(',',':'))
     with gzip.open(path,'wt',encoding='utf-8',compresslevel=3) as f:json.dump(data,f,separators=(',',':'))
     print(len(rows),'nonoverlapping radar intervals',path.stat().st_size,'bytes',flush=True)
 
