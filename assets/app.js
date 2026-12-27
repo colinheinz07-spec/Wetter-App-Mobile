@@ -927,7 +927,7 @@ function syncLiveTimeControls(){
  else if(nowcast){const max=liveMaxMinute();end.textContent='+'+max+' Min. · Prognose';end.setAttribute('aria-label',max+' Minuten in die Radarprognose springen');}
  const radarButton=el('map-radar-nowcast');radarButton.hidden=!radar;radarButton.classList.toggle('active',nowcast);radarButton.setAttribute('aria-pressed',String(nowcast));
  if(radar){const caption='Kurzfrist<br>'+liveMaxMinute()+' Min.';if(radarButton.innerHTML!==caption)radarButton.innerHTML=caption;}
-  el('map-time-controls').hidden=terrainMode==='topo'||enabled&&imageLayers.has(liveLayer)&&!(liveLayer==='satellite'&&realLiveEnabled);el('doppler-site-control').hidden=!(enabled&&liveLayer==='doppler'&&realLiveEnabled);
+  el('map-time-controls').hidden=terrainMode==='topo'||enabled&&imageLayers.has(liveLayer)&&!(liveLayer==='satellite'&&realLiveEnabled);el('doppler-site-control').hidden=!(enabled&&liveLayer==='doppler'&&realLiveEnabled);el('doppler-volume-control').hidden=el('doppler-site-control').hidden;
  el('satellite-now').hidden=!(enabled&&liveLayer==='satellite'&&realLiveEnabled);
  if(!enabled)return;
  const slider=el('map-time');
@@ -5169,18 +5169,85 @@ function solarDetail(id,point){const p=currentLiveImage(id),v=solarValue(p,point
 function fetchSolar(){if(solarRequest)return solarRequest;if(Date.now()-solarCheck<(currentLiveImage('sunshine')&&currentLiveImage('solar')?600000:120000))return;solarCheck=Date.now();solarRequest=(async()=>{try{const url='https://raw.githubusercontent.com/colinheinz07-spec/Wetter-App-Mobile/mobile-solar-data/solar.json.gz?t='+Math.floor(Date.now()/600000),r=await fetch(url,{cache:'default',signal:AbortSignal.timeout(10000)});if(!r.ok)return;const a=await r.arrayBuffer(),b=new Uint8Array(a),d=b[0]===31&&b[1]===139?await new Response(new Blob([a]).stream().pipeThrough(new DecompressionStream('gzip'))).json():JSON.parse(new TextDecoder().decode(a));if(d.schema!==1)return;const products={...solarData};let changed=false;for(const id of solarLayers){const p=d.products?.[id],old=products[id];if(validSolarPacket(p,id)&&(!old||Date.parse(p.time)>Date.parse(old.time)||p.time===old.time&&p.values!==old.values)){products[id]=p;changed=true;if(activePage==='map'&&solarLayers.has(liveLayer))prepareLiveImage(id,p)}}if(changed){solarData=products;radarRevision++;refreshPointUI();scheduleMap()}}catch{}})().finally(()=>{solarRequest=null;if(activePage==='map'&&solarLayers.has(liveLayer))scheduleMap()});return solarRequest}
 const dopplerRoot='https://raw.githubusercontent.com/colinheinz07-spec/Wetter-App-Mobile/doppler-data/';
 let dopplerSites=[],dopplerChoice='auto',dopplerRequest=null,dopplerCheck=0;const dopplerPackets=new Map(),dopplerAttempts=new Map();
+// Independent additive volume sweep product. The established PCP remains the
+// default; a selected elevation is never silently replaced with a PCP image.
+const dopplerVolumeRoot='https://raw.githubusercontent.com/colinheinz07-spec/Wetter-App-Mobile/';
+let dopplerElevationChoice='pcp',dopplerVolumeIndex=null,dopplerVolumeCheck=0,dopplerVolumeRequest=null;
+const dopplerVolumeCache=new Map(),dopplerVolumeAttempts=new Map();
+function validDopplerVolumeTime(time,now=Date.now()){const t=Date.parse(time);return Number.isFinite(t)&&t<=now&&now-t<=15*60000}
+function volumeSweepForSite(index,site,elevation,now=Date.now()){
+ if(!site||elevation==='pcp'||!index||!Array.isArray(index.sites))return null;
+ const s=index.sites.find(r=>r.site===site);
+ if(!s||!Array.isArray(s.sweeps)||s.sweeps.length!==10||new Set(s.sweeps.map(f=>f.index)).size!==10)return null;
+ const c=Date.parse(s.cycle),prefix=s.site+'-'+s.cycle.replace(/[-:]/g,'');
+ if(!Number.isFinite(c)||c%300000!==0)return null;
+ const f=s.sweeps.find(r=>Math.round(r.elevation*10)===Math.round(Number(elevation)*10));
+ if(!f||!Number.isInteger(f.index)||f.index<0||f.index>9||f.file!==prefix+'-'+String(f.index).padStart(2,'0')+'.json.gz'||!validDopplerVolumeTime(f.end,now)||Date.parse(f.start)<c||Date.parse(f.end)>c+300000||!(Date.parse(f.start)<Date.parse(f.end))||!Number.isInteger(f.bytes)||f.bytes<1||f.bytes>10000000||!(/^[a-f0-9]{64}$/).test(f.sha256))return null;
+ return {...f,site:s.site,cycle:s.cycle,snapshot:index.snapshot};
+}
+function syncDopplerSiteOptions(){
+ const select=el('doppler-site'),previous=dopplerChoice;
+ if(dopplerElevationChoice!=='pcp'&&!dopplerVolumeIndex)return;
+ const rows=dopplerElevationChoice==='pcp'?dopplerSites:(dopplerVolumeIndex?.sites||[]).filter(s=>volumeSweepForSite(dopplerVolumeIndex,s.site,dopplerElevationChoice));
+ const options=rows.map(s=>new Option(s.site.toUpperCase(),s.site));
+ if(previous!=='auto'&&!rows.some(s=>s.site===previous))options.push(new Option(previous.toUpperCase()+' · nicht verfügbar',previous));
+ select.replaceChildren(new Option('Automatisch · nahe Kartenmitte','auto'),...options);select.value=previous;
+ // An explicitly selected missing site stays missing. Only auto mode picks
+ // another station; otherwise changing elevation could silently change origin.
+}
+function selectedVolumeSweep(){
+ const [lon,lat]=mapCenter||homeLocationPoint(location)||[10,51];
+ const rows=(dopplerVolumeIndex?.sites||[]).filter(s=>(dopplerChoice==='auto'||dopplerChoice===s.site)&&Number.isFinite(s.lon)&&Number.isFinite(s.lat)&&volumeSweepForSite(dopplerVolumeIndex,s.site,dopplerElevationChoice)).sort((a,b)=>Math.hypot((a.lon-lon)*Math.cos(lat*Math.PI/180),a.lat-lat)-Math.hypot((b.lon-lon)*Math.cos(lat*Math.PI/180),b.lat-lat));
+ return volumeSweepForSite(dopplerVolumeIndex,rows[0]?.site,dopplerElevationChoice);
+}
+function volumeCacheKey(f){return f?.snapshot+'/'+f?.file}
+function currentDopplerVolume(){const f=selectedVolumeSweep(),p=f&&dopplerVolumeCache.get(volumeCacheKey(f));return p&&validDopplerVolumeTime(p.end)?p:null}
+function validVolumePacket(p,f,now=Date.now()){
+ return p?.schema===1&&p.product==='DWD-VRADH-volume-sweep'&&p.site===f.site&&p.cycle===f.cycle&&p.index===f.index&&p.start===f.start&&p.end===f.end&&Math.abs(p.elevation-f.elevation)<.00001&&validDopplerVolumeTime(p.end,now)&&p.quantity==='VRADH'&&p.unit==='m/s'&&p.positiveDirection==='away_from_radar'&&p.surfaceWind===false&&p.velocityUnfolding==='not_performed_by_wetternah'&&p.beamGeometry==='standard-refraction-4/3-earth'&&Array.isArray(p.bounds)&&p.bounds.length===4&&p.bounds.every(Number.isFinite)&&p.bounds[0]<p.bounds[2]&&p.bounds[1]<p.bounds[3]&&typeof p.png==='string'&&p.png.length<6_000_000;
+}
+async function fetchDopplerVolume(){
+ if(dopplerElevationChoice==='pcp'||dopplerVolumeRequest)return;
+ const existing=selectedVolumeSweep(),key=volumeCacheKey(existing);
+ if(Date.now()-dopplerVolumeCheck<60000&&(!existing||dopplerVolumeCache.has(key)||Date.now()-(dopplerVolumeAttempts.get(key)||0)<15000))return;
+ dopplerVolumeRequest=(async()=>{try{
+  if(Date.now()-dopplerVolumeCheck>=60000){
+   dopplerVolumeCheck=Date.now();
+   const q=await fetch(dopplerVolumeRoot+'doppler-volume-data/publication.json?t='+Math.floor(Date.now()/60000),{signal:AbortSignal.timeout(8000)});
+   if(q.ok){const ref=await q.json();
+    if(ref.schema===1&&ref.product==='DWD-VRADH-volume'&&/^[a-f0-9]{40}$/.test(ref.snapshot)&&ref.snapshot!==dopplerVolumeIndex?.snapshot){
+     const r=await fetch(dopplerVolumeRoot+ref.snapshot+'/index.json',{signal:AbortSignal.timeout(8000)});
+     if(r.ok){const i=await r.json();if(i.schema===1&&i.product==='DWD-VRADH-volume'&&Array.isArray(i.sites)&&i.sites.length<=17){
+      dopplerVolumeIndex={...i,snapshot:ref.snapshot};syncDopplerSiteOptions();
+     }}
+    }
+   }
+  }
+  const f=selectedVolumeSweep(),id=volumeCacheKey(f);if(!f||dopplerVolumeCache.has(id)||Date.now()-(dopplerVolumeAttempts.get(id)||0)<15000)return;
+  dopplerVolumeAttempts.set(id,Date.now());while(dopplerVolumeAttempts.size>20)dopplerVolumeAttempts.delete(dopplerVolumeAttempts.keys().next().value);
+  const r=await fetch(dopplerVolumeRoot+f.snapshot+'/'+f.file,{signal:AbortSignal.timeout(12000)});if(!r.ok)return;
+  const raw=await r.arrayBuffer();if(raw.byteLength!==f.bytes||raw.byteLength>10000000)return;
+  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',raw)),b=>b.toString(16).padStart(2,'0')).join('');if(hash!==f.sha256)return;
+  const p=await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
+  if(!validVolumePacket(p,f))return;
+  p.time=p.end;p.source='DWD VRADH · '+p.site.toUpperCase()+' · Volumen';
+  dopplerVolumeCache.set(id,p);while(dopplerVolumeCache.size>2)dopplerVolumeCache.delete(dopplerVolumeCache.keys().next().value);
+  if(volumeCacheKey(selectedVolumeSweep())===id){prepareLiveImage('doppler',p);radarRevision++;scheduleMap()}
+ }catch{}})().finally(()=>{dopplerVolumeRequest=null;if(activePage==='map'&&liveLayer==='doppler')scheduleMap()});return dopplerVolumeRequest;
+}
+
 function validDopplerTime(time){const t=Date.parse(time);return Number.isFinite(t)&&t<=Date.now()&&Date.now()-t<=30*60000}
 function selectedDopplerSite(){const [lon,lat]=mapCenter||homeLocationPoint(location)||[10,51];return dopplerSites.filter(s=>validDopplerTime(s.time)&&(dopplerChoice==='auto'||dopplerChoice===s.site)).sort((a,b)=>Math.hypot((a.lon-lon)*Math.cos(lat*Math.PI/180),a.lat-lat)-Math.hypot((b.lon-lon)*Math.cos(lat*Math.PI/180),b.lat-lat))[0]}
-function currentLiveImage(id=liveLayer){if(solarLayers.has(id)){const p=solarData?.[id];return validSolarPacket(p,id)?p:null}if(id==='doppler'){const s=selectedDopplerSite(),p=s&&dopplerPackets.get(s.site);return p&&validDopplerTime(p.time)?p:null}const p=liveImagery?.products?.[id],t=Date.parse(p?.time);return p&&Number.isFinite(t)&&t<=Date.now()&&Date.now()-t<(id==='satellite'?45:60)*60000?p:null}
+function currentLiveImage(id=liveLayer){if(solarLayers.has(id)){const p=solarData?.[id];return validSolarPacket(p,id)?p:null}if(id==='doppler'){if(dopplerElevationChoice!=='pcp')return currentDopplerVolume();const s=selectedDopplerSite(),p=s&&dopplerPackets.get(s.site);return p&&validDopplerTime(p.time)?p:null}const p=liveImagery?.products?.[id],t=Date.parse(p?.time);return p&&Number.isFinite(t)&&t<=Date.now()&&Date.now()-t<(id==='satellite'?45:60)*60000?p:null}
 async function fetchDoppler(){
+ if(dopplerElevationChoice!=='pcp')return fetchDopplerVolume();
  if(dopplerRequest)return dopplerRequest;
  const before=selectedDopplerSite();if(Date.now()-dopplerCheck<=60000&&(!before||dopplerPackets.get(before.site)?.time===before.time||Date.now()-(dopplerAttempts.get(before.file)||0)<15000))return;
  dopplerRequest=(async()=>{try{
-  if(Date.now()-dopplerCheck>60000){dopplerCheck=Date.now();const r=await fetch(dopplerRoot+'index.json?t='+Math.floor(Date.now()/60000),{signal:AbortSignal.timeout(8000)});if(r.ok){const d=await r.json();if(d.schema===1&&Array.isArray(d.sites)){dopplerSites=d.sites.filter(s=>/^[a-z]{3}$/.test(s.site)&&validDopplerTime(s.time)&&Number.isFinite(s.lon)&&Number.isFinite(s.lat)&&new RegExp('^'+s.site+'-[0-9TZ]+\\.json$').test(s.file));const select=el('doppler-site'),previous=dopplerChoice;select.replaceChildren(new Option('Automatisch · nahe Kartenmitte','auto'),...dopplerSites.map(s=>new Option(s.site.toUpperCase(),s.site)));select.value=dopplerSites.some(s=>s.site===previous)?previous:'auto';dopplerChoice=select.value}}}
+  if(Date.now()-dopplerCheck>60000){dopplerCheck=Date.now();const r=await fetch(dopplerRoot+'index.json?t='+Math.floor(Date.now()/60000),{signal:AbortSignal.timeout(8000)});if(r.ok){const d=await r.json();if(d.schema===1&&Array.isArray(d.sites)){dopplerSites=d.sites.filter(s=>/^[a-z]{3}$/.test(s.site)&&validDopplerTime(s.time)&&Number.isFinite(s.lon)&&Number.isFinite(s.lat)&&new RegExp('^'+s.site+'-[0-9TZ]+\\.json$').test(s.file));syncDopplerSiteOptions()}}}
   const s=selectedDopplerSite();if(!s||dopplerPackets.get(s.site)?.time===s.time)return;dopplerAttempts.set(s.file,Date.now());while(dopplerAttempts.size>32)dopplerAttempts.delete(dopplerAttempts.keys().next().value);
   const r=await fetch(dopplerRoot+s.file,{signal:AbortSignal.timeout(8000)});if(!r.ok)return;const p=await r.json();
   if(p.schema!==1||p.site!==s.site||p.time!==s.time||!validDopplerTime(p.time)||!Array.isArray(p.bounds)||p.bounds.length!==4||!p.bounds.every(Number.isFinite)||typeof p.png!=='string'||p.png.length>6_000_000)return;
-  dopplerPackets.set(s.site,p);while(dopplerPackets.size>4)dopplerPackets.delete(dopplerPackets.keys().next().value);prepareLiveImage('doppler',p);radarRevision++;scheduleMap();
+  dopplerPackets.set(s.site,p);while(dopplerPackets.size>4)dopplerPackets.delete(dopplerPackets.keys().next().value);if(dopplerElevationChoice==='pcp')prepareLiveImage('doppler',p);radarRevision++;scheduleMap();
  }catch{}})().finally(()=>{dopplerRequest=null;if(activePage==='map'&&liveLayer==='doppler')scheduleMap()});return dopplerRequest;
 }
 async function fetchLiveImagery(){
@@ -5195,7 +5262,7 @@ async function fetchLiveImagery(){
  }catch{}})();try{await liveImageryRequest}finally{liveImageryRequest=null;if(activePage==='map')scheduleMap()}
 }
 function prepareLiveImage(id,p){
- const key=p.time+'/'+(p.site||'');let entry=liveImageCache.get(id);if(!entry||entry.key!==key){const img=new Image();entry={key,time:p.time,img,state:'loading'};liveImageCache.set(id,entry);img.onload=()=>{entry.state='ready';radarRevision++;scheduleMap();if(id==='satellite')scheduleHomeMaps()};img.onerror=()=>{entry.state='error';scheduleMap()};img.src='data:image/png;base64,'+p.png}return entry;
+ const key=p.time+'/'+(p.site||'')+'/'+(p.product||'')+'/'+(p.index??'');let entry=liveImageCache.get(id);if(!entry||entry.key!==key){const img=new Image();entry={key,time:p.time,img,state:'loading'};liveImageCache.set(id,entry);img.onload=()=>{entry.state='ready';radarRevision++;scheduleMap();if(id==='satellite')scheduleHomeMaps()};img.onerror=()=>{entry.state='error';scheduleMap()};img.src='data:image/png;base64,'+p.png}return entry;
 }
 function drawLiveImage(ctx,b,id){
  if(id==='doppler')fetchDoppler();else if(solarLayers.has(id))fetchSolar();const p=currentLiveImage(id);if(!p)return;
@@ -6594,7 +6661,7 @@ function realRadarLegend(){
  const rows=snow?[[7,'Schnee'],[6,'Schneeregen']]:[[3,'Regen / Niesel'],[7,'Schnee'],[6,'Schneeregen'],[5,'Gefrierender Niederschlag'],[8,'Graupel'],[11,'Eiskörner'],[9,'Hagel'],[1,'Radarintensität · Phasendaten fehlen']];
  root.innerHTML='<div data-own-radar-legend style="display:grid;gap:5px">'+rows.map(([id,label])=>'<div style="display:flex;align-items:center;gap:8px"><span style="display:flex;width:90px;flex-shrink:0;height:9px;border-radius:3px;overflow:hidden">'+(typed?[ownRadarColors[id][2]]:ownRadarColors[id]).map(c=>'<i style="flex:1;background:'+c+'"></i>').join('')+'</span><span class="small">'+label+'</span></div>').join('')+'<div class="small">'+(typed?'Niederschlagsart':(snow?'Wasseräquivalent · ':'')+'Stufen: &lt;0,5 · 0,5–2 · 2–5 · 5–15 · ≥15 mm/h')+' · '+(frame?ownRadarDescription(frame):liveHourlyMode()?'Modellprognose · geschätzt':'Daten werden geladen / nicht verfügbar')+'</div></div>';
 }
-function initRealLive(){realLiveEnabled=true;el('map-live-data-mode').value='real';el('doppler-site').addEventListener('change',e=>{dopplerChoice=e.target.value;fetchDoppler();scheduleMap()});el('map-live-data-mode').addEventListener('change',e=>{realLiveEnabled=e.target.value==='real';for(const id of ['map-live-scenario','map-live-lightning','map-live-symbols'])el(id).disabled=realLiveEnabled;stopPlay();resetLiveTime();if(realLiveEnabled&&imageLayers.has(liveLayer)){if(liveLayer==='doppler')fetchDoppler();else if(solarLayers.has(liveLayer))fetchSolar();else fetchLiveImagery()}scheduleMap()});resetLiveTime();scheduleMap();setTimeout(refreshRadarClock,0);setTimeout(warmModelCatalog,7000);setInterval(warmModelCatalog,5*60000);setTimeout(()=>{if(!document.hidden&&activePage==='map'&&!navigator.connection?.saveData){fetchLiveImagery();if(liveLayer==='doppler')fetchDoppler();if(solarLayers.has(liveLayer))fetchSolar();prepareLiveArea(true);for(const id of ['temp2','wind','rainrate']){const a=nativeAreaFrame(Date.now(),id,homeLocationPoint(location),true);if(a)fetchNativeMapFields(a.d,fields[id],a.hour,false)}}},1800);setInterval(()=>{if(!document.hidden){refreshRadarClock();if(activePage==='map'&&imageLayers.has(liveLayer)){if(liveLayer==='doppler')fetchDoppler();else if(solarLayers.has(liveLayer))fetchSolar();else fetchLiveImagery()}}},60000)}
+function initRealLive(){realLiveEnabled=true;el('map-live-data-mode').value='real';el('doppler-site').addEventListener('change',e=>{dopplerChoice=e.target.value;fetchDoppler();scheduleMap()});el('doppler-elevation').addEventListener('change',e=>{dopplerElevationChoice=e.target.value;syncDopplerSiteOptions();radarRevision++;fetchDoppler();scheduleMap()});el('map-live-data-mode').addEventListener('change',e=>{realLiveEnabled=e.target.value==='real';for(const id of ['map-live-scenario','map-live-lightning','map-live-symbols'])el(id).disabled=realLiveEnabled;stopPlay();resetLiveTime();if(realLiveEnabled&&imageLayers.has(liveLayer)){if(liveLayer==='doppler')fetchDoppler();else if(solarLayers.has(liveLayer))fetchSolar();else fetchLiveImagery()}scheduleMap()});resetLiveTime();scheduleMap();setTimeout(refreshRadarClock,0);setTimeout(warmModelCatalog,7000);setInterval(warmModelCatalog,5*60000);setTimeout(()=>{if(!document.hidden&&activePage==='map'&&!navigator.connection?.saveData){fetchLiveImagery();if(liveLayer==='doppler')fetchDoppler();if(solarLayers.has(liveLayer))fetchSolar();prepareLiveArea(true);for(const id of ['temp2','wind','rainrate']){const a=nativeAreaFrame(Date.now(),id,homeLocationPoint(location),true);if(a)fetchNativeMapFields(a.d,fields[id],a.hour,false)}}},1800);setInterval(()=>{if(!document.hidden){refreshRadarClock();if(activePage==='map'&&imageLayers.has(liveLayer)){if(liveLayer==='doppler')fetchDoppler();else if(solarLayers.has(liveLayer))fetchSolar();else fetchLiveImagery()}}},60000)}
 function drawHomeMapOutline(ctx,b,point){const geo=basemapData();drawAdmin(ctx,geo.states,b,'#222a3990',.65);drawAdmin(ctx,[geo.germany],b,'#202838',1.25);const [x,y]=xy(...point,b);ctx.beginPath();ctx.arc(x,y,4,0,Math.PI*2);ctx.fillStyle='#fff';ctx.fill();ctx.strokeStyle='#142b42';ctx.stroke();}
 function renderOwnHomeRadar(point){const id='radar',canvas=el('home-map-'+id);if(!canvas)return;const b=previewBounds(point),ctx=canvas.getContext('2d');ctx.setTransform(canvas.width/b.w,0,0,canvas.height/b.h,0,0);drawLiveBase(ctx,b);
  const cloudStatus=el('home-cloud-time');
