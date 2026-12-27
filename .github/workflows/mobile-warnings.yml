@@ -23,6 +23,7 @@ jobs:
       - run: python scripts/ingest-mobile-warnings.py "$RUNNER_TEMP/warning-snapshot/national-risks.json.gz"
         env:
           WETTERNAH_WARNING_BUNDLE: '1'
+          WETTERNAH_WARNING_METADATA_API: '1'
       - name: Publish the validated rolling warning grid
         run: |
           git config user.name 'Wetter Mobile Data'
