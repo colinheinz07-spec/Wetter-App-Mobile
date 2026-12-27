@@ -298,6 +298,7 @@ jobs:
           python-version: "3.12"
       - run: pip install numpy netCDF4 pillow h5py pyproj
       - run: python scripts/test-satellite-cloud.py
+      - run: python scripts/test-doppler-volume-unit.py
       - run: python scripts/test-satellite-archive.py
       - run: python scripts/test-phase-summary.py
       - run: python scripts/test-history-liquid-evidence.py

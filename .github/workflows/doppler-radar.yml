@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['scripts/ingest-doppler.py', 'scripts/test-doppler.py', '.github/workflows/doppler-radar.yml']
+    paths: ['scripts/ingest-doppler.py', 'scripts/test-doppler.py', 'scripts/ingest-doppler-volume.py', 'scripts/publish-doppler-volume.py', 'scripts/test-doppler-volume-unit.py', '.github/workflows/doppler-radar.yml']
 permissions:
   contents: write
 concurrency:
@@ -47,3 +47,15 @@ jobs:
           git add -- *.json
           git diff --cached --quiet || git commit -m 'Refresh validated Doppler sweeps'
           git push origin HEAD:refs/heads/doppler-data
+
+      - name: Optional complete Doppler volume snapshot (after PCP publication)
+        continue-on-error: true
+        timeout-minutes: 4
+        run: |
+          set -euo pipefail
+          python scripts/test-doppler-volume-unit.py
+          out="$RUNNER_TEMP/doppler-volume"
+          # Four concurrent official-source requests; no retries of complete jobs.
+          # PCP has ALREADY been published; timeout/failure leaves that branch intact.
+          timeout 200s python scripts/ingest-doppler-volume.py "$out" --preview --budget 110
+          timeout 20s python scripts/publish-doppler-volume.py "$out"
