@@ -1,0 +1,53 @@
+--- a/assets/app.js
++++ b/assets/app.js
+@@ -1506,15 +1506,22 @@
+ const germanyMapFiles=new Set(['icon-d2','icon-eu','gfs','ifs','ifs-short','ifs-fallback','ifs-short-fallback']);
+ const mapFiles=model=>[realModelFiles[model],...(model==='IFS'?['ifs-short','ifs-fallback','ifs-short-fallback']:[])].filter(Boolean);
+ const germanyMapRegion=()=>typeof mapRegion!=='undefined'&&mapRegion==='Deutschland';
++// The nominal German model-map viewport (baseBounds); fullscreen padding
++// outside it may remain outside coverage, and missing cells stay missing.
++function ifsGermanyCoverage(d){
++ const g=d?.grid,e=1e-8;
++ return !!g&&Number.isFinite(g.step)&&g.step>0&&Number.isInteger(g.nx)&&Number.isInteger(g.ny)&&g.west<=3.8+e&&g.south<=46.3+e&&g.west+(g.nx-1)*g.step>=16.7-e&&g.south+(g.ny-1)*g.step>=55.8-e;
++}
+ function mapModelRuns(model,germany=germanyMapRegion()){
+  const files=mapFiles(model),order=(a,b)=>Date.parse(b.run)-Date.parse(a.run)||ifsResolutionOrder(a,b);
+  const detailed=germany?files.map(f=>nativeMapModels.get(f+'-de')).filter(d=>d&&mapLeadTime(d,d.hours.at(-1))>Date.now()).sort(order):[];
+  if(detailed.length){
+   if(model!=='IFS')return detailed;
+-  // At equal initialization, any available 0.1° product outranks 0.25°;
+-  // keep same-resolution regional products ahead of global alternatives.
+-  const sameCycle=files.map(f=>nativeMapModels.get(f)).filter(d=>d&&detailed.some(r=>r.run===d.run)&&mapLeadTime(d,d.hours.at(-1))>Date.now());
+-  return [...detailed,...sameCycle].sort(order);
++  // All complete global IFS snapshots that cover the German viewport
++  // participate by initialization; at equal cycle prefer finer resolution,
++  // then the regional product at equal resolution (stable sort).
++  const global=files.map(f=>nativeMapModels.get(f)).filter(d=>d&&ifsGermanyCoverage(d)&&mapLeadTime(d,d.hours.at(-1))>Date.now());
++  return [...detailed,...global].sort(order);
+  }
+  const native=files.map(f=>nativeMapModels.get(f)).filter(Boolean).sort(order);
+  return native.length?native:modelRuns(model);
+@@ -1529,9 +1536,20 @@
+ }
+ function realData(now=Date.now()){
+  if(modelDataMode!=='real')return null;const runs=futureMapRuns(mapModel,now),explicit=runs.filter(d=>Date.parse(d.run)===selectedMapRun);
+- const candidates=explicit.length?explicit:runs,p=fields[mapLayer];
+- // Prefer the regional original grid, but do not hide a parameter merely
+- // because one of the same model's available snapshots lacks that field.
++ let candidates=explicit.length?explicit:runs;const p=fields[mapLayer];
++ if(mapModel==='IFS'&&germanyMapRegion()&&!explicit.length){
++  // Explicit choices remain unchanged. Auto may admit a global IFS product
++  // only when its grid covers Germany, and preserve a chosen forecast target
++  // whenever an actually published field/time sequence can still reach it.
++  candidates=candidates.filter(d=>d.file?.endsWith('-de')||ifsGermanyCoverage(d));
++  const target=typeof mapTargetTime==='number'&&mapTargetTime>now?mapTargetTime:null;
++  if(target!==null){
++   const supported=candidates.find(d=>futureMapHours(d,p,now).some(h=>mapLeadTime(d,h)>=target));
++   if(supported)return supported;
++  }
++ }
++ // Never synthesize a field, time step or a missing value. The existing
++ // timeline reports the actual available time when no run reaches a target.
+  return candidates.find(d=>futureMapHours(d,p,now).length)||candidates[0]||null;
+ }
+ function nativeMapRoot(file){return 'https://raw.githubusercontent.com/colinheinz07-spec/Wetter-App/generated-native-'+file+'/'}
