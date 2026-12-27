@@ -23,9 +23,28 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
   await page.waitForFunction(()=>document.querySelector('.hero .condition')?.textContent.includes('Schneefall'),{},{timeout:20000});
   assert.match(await page.locator('.hero .temp').innerText(),/-2/);
   assert.match(await page.locator('#weather-right').innerText(),/Heutige Wetterbilanz/);
-  assert.match(await page.locator('.hero .live-temp-source').innerText(),/DWD SYNOP/);
+  // Berlin's default city point is [13.4055,52.5177], not the
+  // [13.405,52.52] station. Preserve the observed station value as a
+  // nearby estimate, never call frost measured at that distinct point.
+  assert.match(await page.locator('.hero .live-temp-source').innerText(),/DWD SYNOP · stationsnahe Schätzung/);
   await page.locator('#navigation button[data-page="warnings"]').click();
   const frost=page.locator('#local-warning-list .warning-window-row').filter({hasText:/Leichter Frost · L1/});
+  assert.equal(await frost.count(),1,'nearby frost estimate retains the warning threshold and separate evidence');
+  const estimatedFrost=await frost.textContent();
+  assert.match(estimatedFrost,/Aktuelle stationsnahe Schätzung/);
+  assert.doesNotMatch(estimatedFrost,/Aktuell beobachtet|Aktuelle Modellanalyse/);
+  assert.match(estimatedFrost,/[-−]2\s*°C/);
+  assert.match(await frost.locator('details').textContent(),/DWD SYNOP · Stationsnahe Schätzung/);
+  // Open the actual station coordinates in a fresh navigation. The same
+  // native observation must still qualify as an observed frost event.
+  await page.evaluate(({lon,lat})=>localStorage.setItem('wetter.preferences.v1',JSON.stringify({startup:'last',last:{name:'Berlin',region:'Berlin',country:'Deutschland',countryCode:'DE',kind:'Ort',lon,lat}})),station);
+  await page.reload({waitUntil:'load'});
+  await page.waitForFunction(()=>document.querySelector('.hero .condition')?.textContent.includes('Schneefall'),{},{timeout:20000});
+  assert.match(await page.locator('.hero .temp').innerText(),/-2/);
+  const measuredSource=await page.locator('.hero .live-temp-source').innerText();
+  assert.match(measuredSource,/DWD SYNOP/);
+  assert.doesNotMatch(measuredSource,/stationsnahe Schätzung/);
+  await page.locator('#navigation button[data-page="warnings"]').click();
   assert.equal(await frost.count(),1,'one observed Level 1 warning uses the severity-specific frost name');
   // This internal local-warning fixture is intentionally hidden in the national-warning UI.
   const frostText=await frost.textContent();

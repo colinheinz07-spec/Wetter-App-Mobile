@@ -4282,7 +4282,7 @@ function localWarnings(days,now,elevation=NaN,point=null){
  if(point&&typeof liveLocalWeather==='function'){
   const live=liveLocalWeather(null,point,now),s=live.temp2;
   if(['observation','analysis','estimate'].includes(s.kind)&&Number.isFinite(s.value)&&s.value<0)
-   add('Luftfrost',frostLevel(s.value),s.time,now+30*60000,s.value,'°C',0,[s.kind==='observation'?'DWD SYNOP':'Ortsanalyse'],s.source,s.kind==='observation'?'observed':'analysis');
+   add('Luftfrost',frostLevel(s.value),s.time,now+30*60000,s.value,'°C',0,[s.kind==='observation'||s.provenance==='station-nearby'?'DWD SYNOP':'Ortsanalyse'],s.source,s.kind==='observation'?'observed':'analysis');
   const fog=typeof WeatherObservation!=='undefined'?WeatherObservation.fogAt(point,elevation,now):null;
   if(fog){
     const observed=fog.state==='observed',v=fog.visibility;
@@ -4697,7 +4697,7 @@ function warningDisplayName(w){if(w.kind==='durationrain'&&w.regionalEpisode===t
 function warningLine(w){
  const observed=w.state==='observed',fog=['Nebel','Gefrierender Nebel','Nebelpotenzial'].includes(w.type),stationFog=fog&&w.models.includes('DWD SYNOP');
  const future=Number.isFinite(w.start)&&w.start>Date.now();
- const state=observed?'Aktuell beobachtet':w.state==='analysis'?'Aktuelle Modellanalyse':w.state==='risk'?(future?'Prognostiziertes Risiko':stationFog?'Beobachtungsbasierter Risikohinweis':'Modelliertes Risiko'):(future?'Bevorstehende Warnprognose':'Aktive Warnprognose');
+ const state=observed?'Aktuell beobachtet':w.state==='analysis'?(w.type==='Luftfrost'&&w.models.includes('DWD SYNOP')&&/^DWD SYNOP · Stationsnahe Schätzung/.test(w.note||'')?'Aktuelle stationsnahe Schätzung':'Aktuelle Modellanalyse'):w.state==='risk'?(future?'Prognostiziertes Risiko':stationFog?'Beobachtungsbasierter Risikohinweis':'Modelliertes Risiko'):(future?'Bevorstehende Warnprognose':'Aktive Warnprognose');
  const regional=Object.hasOwn(w,'kind')&&w.models.includes('Regionale Warnanalyse')&&Boolean(w.note);
  const value=regional?'':fog?(Number.isFinite(w.value)?(stationFog?'Sicht an Messstation: ':'Modell-Sichtweite: ')+displayValue(w.value,w.unit)+' '+w.unit:'Keine gesicherte Sichtweite'):
   w.type==='Schneefall'&&w.range?'Möglicher Neuschnee: '+snowfallText(w.range):
@@ -4890,7 +4890,7 @@ function liveKind(s){return s.provenance==='station-nearby'?'Stationsnahe Schät
 function liveHeroTag(s,last){return s.kind==='observation'?'BEOBACHTUNGSANALYSE':s.kind==='analysis'?'MODELLGESTÜTZTE ANALYSE':s.kind==='estimate'?'ORTSSCHÄTZUNG':last?'LETZTE ANALYSE':'ANALYSE FEHLT'}
 const liveCompatible=(a,b)=>a.kind===b.kind&&['analysis','observation'].includes(a.kind)&&a.time===b.time&&a.analysisId===b.analysisId&&a.cell?.[0]===b.cell?.[0]&&a.cell?.[1]===b.cell?.[1];
 function liveSourceShort(s){
- if(s.provenance==='station-nearby')return 'Stationsnahe Schätzung';
+ if(s.provenance==='station-nearby')return 'DWD SYNOP · stationsnahe Schätzung';
  const source=s.source||'';
  if(/Bodenbeobachtung/.test(source))return source.split(' · ')[0];
  if(/^ICON-D2-RUC/.test(source))return 'ICON-D2-RUC';
