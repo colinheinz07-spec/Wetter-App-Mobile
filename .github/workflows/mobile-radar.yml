@@ -5,7 +5,7 @@ on:
     - cron: '1,6,11,16,21,26,31,36,41,46,51,56 * * * *'
   push:
     branches: [main]
-    paths: ['scripts/ingest-radar-phase.py','scripts/ingest-radar-points.py','scripts/ingest-radar-nowcast.py','scripts/split-radar-nowcast.py','scripts/test-rv-split.py','scripts/ingest-opera-radar.py','scripts/ingest-swiss-radar.py','.github/workflows/mobile-radar.yml']
+    paths: ['scripts/ingest-radar-phase.py','scripts/ingest-radar-points.py','scripts/ingest-radar-nowcast.py','scripts/split-radar-nowcast.py','scripts/radar_rolling_forecast.py','scripts/test-rv-split.py','scripts/ingest-opera-radar.py','scripts/ingest-swiss-radar.py','.github/workflows/mobile-radar.yml']
 permissions:
   contents: write
 jobs:
@@ -104,6 +104,18 @@ jobs:
         if: matrix.kind == 'rv'
         run: |
           python scripts/test-rv-split.py
+          # Reuse the immutable existing observation ledger; no separate import lane.
+          rv_ledger="$RUNNER_TEMP/rv-ry-ledger.json.gz"
+          history=$(timeout 15s git ls-remote --heads origin refs/heads/mobile-radar-history | cut -f1) || history=""
+          if [[ "$history" =~ ^[0-9a-f]{40}$ ]] &&
+             curl --fail --silent --show-error --max-time 15 --max-filesize 33554432 \
+               "https://raw.githubusercontent.com/${{ github.repository }}/$history/radar-rolling-ledger.json.gz" -o "$rv_ledger"; then
+            export RV_RY_LEDGER_FILE="$rv_ledger"
+            echo "RY ledger from $history"
+          else
+            rm -f "$rv_ledger"
+            echo "No reusable RY ledger; complete forecast-only windows"
+          fi
           python scripts/split-radar-nowcast.py
           ref="refs/heads/mobile-radar-rv-frames"
           subject="Generated mobile RV frame snapshot"
