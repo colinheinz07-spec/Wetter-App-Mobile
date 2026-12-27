@@ -58,6 +58,21 @@ try:
         dest.unlink();stale=frame(hour-29*3600,3600,'RW',42)
         Path(os.environ['RADAR_PREVIOUS_FILE']).write_bytes(packet([stale],now=hour-28*3600))
         m.main();d=json.loads(gzip.decompress(dest.read_bytes()));assert d['intervals']==[new];print('PASS old trusted predecessor ages out, recent real observation can publish')
+        # Main history retrieval failed once for this exact RY interval,
+        # but the rolling retry recovered the original scan in the same run.
+        # It must also reach the observed-history packet, not only its sidecar.
+        dest.unlink();recovered=frame(end-600,300,'RY',27);calls={}
+        m.listing=lambda p,n:{} if p=='rw' else {end-300:'retry',end:'fresh'}
+        def retry_read(url):
+            calls[url]=calls.get(url,0)+1
+            if url=='retry' and calls[url]==1:raise IOError('injected initial RY fetch failure')
+            return url.encode()
+        m.read=retry_read;m.decode=lambda b,p,e:recovered if e==end-300 else new
+        Path(os.environ['RADAR_PREVIOUS_FILE']).write_bytes(packet([old],now=now))
+        m.main();d=json.loads(gzip.decompress(dest.read_bytes()))
+        assert calls['retry']==2 and recovered in d['intervals'] and new in d['intervals']
+        assert d['intervals']==sorted(d['intervals'],key=lambda x:x['start'])
+        print('PASS recovered exact RY scan reaches main history packet in same run')
 finally:
     os.chdir(cwd)
     if previous_env is None:os.environ.pop('RADAR_PREVIOUS_FILE',None)

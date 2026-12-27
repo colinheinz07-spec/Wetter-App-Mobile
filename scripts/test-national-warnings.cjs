@@ -213,7 +213,7 @@ assert.doesNotMatch(el('national-warning').innerHTML,/id="nw-list"/);
  handlers.get('#nw-close:click')();assert.equal(el('#nw-popup').hidden,true);assert.equal(el('#nw-detail').innerHTML,'');
  assert.match(el('#nw-type-tiles').innerHTML,/data-nw-kind="frost"/);
  handlers.get('#nw-type-tiles:click')({target:{closest:()=>({dataset:{nwKind:'frost'}})}});
- tap('[data-warning-kind]',{warningLon:'8',warningLat:'50'});assert.match(el('#nw-detail').innerHTML,/Leichter Frost · L1/);
+ tap('[data-warning-kind]',{warningLon:'8',warningLat:'50'});assert.match(el('#nw-detail').innerHTML,/Leichter Frost · L1/);assert.match(el('#nw-detail').innerHTML,/Aktive Modellwarnprognose/);
  assert.match(el('#nw-detail').innerHTML,/Am ausgewählten Ort wird Luftfrost erwartet/);assert.match(el('#nw-detail').innerHTML,/-2 °C/);assert.doesNotMatch(el('#nw-detail').innerHTML,/-4 bis/);assert.match(canvas.innerHTML,/class="nw-districts"/);
  assert.equal((el('#nw-detail').innerHTML.match(/Leichter Frost · L1/g)||[]).length,1);
  assert.doesNotMatch(canvas.innerHTML,/data-storm-id="test"/);
@@ -222,7 +222,7 @@ assert.doesNotMatch(el('national-warning').innerHTML,/id="nw-list"/);
  tap('[data-warning-kind]',{warningLon:'8',warningLat:'50'});assert.match(el('#nw-detail').innerHTML,/Leichter Frost · L1/);
  assert.match(el('#nw-detail').innerHTML,/erwartet/);
  await handlers.get('tab-risk:click')();await handlers.get('#nw-time:change')({target:{value:'24-96'}});
- tap('[data-warning-kind]',{warningLon:'8',warningLat:'50'});assert.match(el('#nw-detail').innerHTML,/Möglichkeit/);
+ tap('[data-warning-kind]',{warningLon:'8',warningLat:'50'});assert.match(el('#nw-detail').innerHTML,/Möglichkeit/);assert.match(el('#nw-detail').innerHTML,/Prognostiziertes Risiko/);
  handlers.get('tab-active:click')();assert.equal(el('#nw-popup').hidden,true);
  tap('[data-storm-id]',{stormId:'test'});cells=[];await handlers.get('#nw-refresh:click')();assert.doesNotMatch(canvas.innerHTML,/data-storm-id="test"/);assert.doesNotMatch(el('#nw-detail').innerHTML,/42 km\/h/);
  assert.equal(urls.filter(u=>!u.includes('publication.json')).length,5);assert.equal(urls.filter(u=>u.includes('publication.json')).length,2,'two bounded pointer checks, no extra data requests');assert.ok(urls.every(url=>!url.includes('official')&&!url.includes('Warnungen_Gemeinden')));
@@ -416,3 +416,17 @@ require("./test-home-warning-generation.cjs");
  const outlook=w.groupWarnings([p(0,15,[8,8,8],96)],g,'durationrain',0,'risk',start-1,true);assert.equal(outlook[0].code,5);assert.equal(outlook[0].phases[0].category,'risk');
  console.log('PASS durationrain contiguous risk episode, separate warning stages, rolling basis not double counted, minimum/unknown/254/outlook, map-window matching');
 }
+
+{const grid={west:7,south:50,step:.02,nx:1,ny:1};const period=(start,v)=>({start,end:start+10800,warningVersion:3,metricVersion:2,decoded:{wind:Uint8Array.of(12)},metricValues:{wind:(()=>{const b=Buffer.alloc(2);b.writeInt16LE(v===null?-32768:v*10);return b.toString('latin1')})()}});
+const event=w.groupWarnings([period(t,72),period(t+10800,86)],grid,'wind',0,'active')[0];
+assert.match(event.summary,/Böen von 72 bis 86 km\/h/);assert.match(event.summary,/Spanne berechneter Modellwerte/);assert.equal(event.code,12);assert.equal(event.end,t+21600);
+const missing=w.groupWarnings([period(t,null),period(t+10800,86)],grid,'wind',0,'active')[0];
+assert.match(missing.summary,/Böen bis 86 km\/h/);assert.match(missing.summary,/Maximum verfügbarer Modellwerte/);assert.doesNotMatch(missing.summary,/Böen von/);
+console.log('PASS: observed available interval extrema, not invented uncertainty bands or severity changes');}
+
+{const ice=w.eventSummary('ice',{iceCause:2,groundLo:-1.4,groundHi:-.6,icePrecip:.2,icePrecipHours:1},'risk',1,'Oberhalb von 800 m Höhe');assert.match(ice,/^Oberhalb von 800 m Höhe: Glättegefahr/);assert.match(ice,/Schneeglätte/);assert.match(ice,/-1,4 bis -0,6 °C/);const freeze=w.eventSummary('freezing',{known:0,count:1,groundLo:-1,groundHi:0},'risk',2,'Oberhalb von 800 m Höhe');assert.match(freeze,/^Oberhalb von 800 m Höhe: Glättegefahr/);console.log('PASS: existing qualified topographic range reaches ice/freezing text without altering warning');}
+
+
+{const summary=w.eventSummary('fogpotential',{known:0,count:1,lo:Infinity,hi:-Infinity},'risk',1);assert.match(summary,/Nebel bilden/);assert.match(summary,/Sichtweite.*nicht gesichert/);assert.doesNotMatch(summary,/\d+ m|beobachtet/);console.log('PASS: fog potential explains the actual evidence limitation without an invented visibility');}
+
+{const grid={west:7,south:50,step:.02,nx:10,ny:10};const field=Int16Array.from({length:100},(_,i)=>i%10>=5?1000:200),codes=Uint8Array.from(field,h=>h>=1000?11:0),p={start:t,end:t+10800,decoded:{ice:codes},warningVersion:3},d={grid,terrainRaw:field,periods:[p]},event={kind:'ice',code:11,start:t,end:t+10800};const model=w.heightQualifier(d,event,55,'active',1000);assert.equal(model,'Oberhalb von 400 m Höhe');assert.equal(w.heightQualifier(d,event,55,'active',200),'');assert.equal(w.heightQualifier({...d,terrainRaw:null},event,55,'active',1000),'');console.log('PASS: locally contradictory ground elevation vetoes optional model height qualifier');}

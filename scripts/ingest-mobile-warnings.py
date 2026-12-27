@@ -1494,7 +1494,7 @@ def unpack_packet(packet,width,grid):
 # consumers permit 24 MiB, so preserve that evidence within a 10 MiB guard.
 DETAIL_PACKET_LIMIT=10*1024*1024
 
-def write_warning_payload(p,d,limit,mode):
+def write_warning_payload(p,d,limit,mode,terrain_packet=None):
     payload=json.dumps(d,separators=(',',':')).encode()
     initial=len(payload);dropped=False
     if len(payload)>limit:
@@ -1536,6 +1536,13 @@ def write_warning_payload(p,d,limit,mode):
             print('Durationrain provenance omitted for packet size',p,len(payload),flush=True)
             payload=json.dumps(d,separators=(',',':')).encode()
     if len(payload)>limit:raise ValueError('Mobile warning packet exceeds safe size: '+str(p)+' '+str(len(payload)))
+    # Model terrain is a presentation-only qualifier. Include the same exact
+    # source cells as the overview only when spare transport budget remains;
+    # never trade pre-existing quantitative warning evidence for it.
+    if terrain_packet is not None and d.get('terrain') is None:
+        extra=b',"terrain":'+json.dumps(terrain_packet,separators=(',',':')).encode()
+        if len(payload)+len(extra)<=limit:
+            payload=payload[:-1]+extra+b'}';d['terrain']=terrain_packet
     with gzip.open(p,'wb',compresslevel=3) as f:f.write(payload)
     # This evidence describes the transmitted tile, not pre-split arrays.
     # Consumers already enforce 24 MiB. Keep a much smaller 10 MiB limit
@@ -1574,8 +1581,9 @@ def write_split_snapshot(data,path,mode,tile_size=64):
     out=dict(base,periods=overview,terrain=data.get('terrain'),overview=True,tileSize=tile_size,detailEnd=data['periods'][-1]['end'] if data['periods'] else data['generated'])
     path.parent.mkdir(parents=True,exist_ok=True);detail=path.parent/'details';detail.mkdir(exist_ok=True)
     size=write_warning_payload(path,out,20*1024*1024,mode);maximum=0
+    terrain_parts=cut(data['terrain'],2) if isinstance(data.get('terrain'),str) else {}
     for (x,y),tile in tiles.items():
-        maximum=max(maximum,write_warning_payload(detail/f'{mode}-{x//tile_size}-{y//tile_size}.json.gz',tile,DETAIL_PACKET_LIMIT,mode))
+        maximum=max(maximum,write_warning_payload(detail/f'{mode}-{x//tile_size}-{y//tile_size}.json.gz',tile,DETAIL_PACKET_LIMIT,mode,terrain_parts.get((x,y))))
     print('Mobile warning transport',mode,'overview bytes',size,'largest detail bytes',maximum,'tiles',len(tiles),flush=True)
 
 def probe_ifs_manifest(branch,now):

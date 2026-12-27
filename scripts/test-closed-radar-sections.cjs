@@ -78,3 +78,17 @@ assert.equal(check().periods[3].elapsedSection,undefined);
  available=false;for(const point of dry)assert.deepEqual(plain(sample(point).bounds),[[0,0],[0,0],[0,0]]);
  console.log('PASS actual immutable RADOLAN dry closed sections, wet and outside-grid controls; cached source coverage and 0 cm analysed contribution');
 }
+
+// An already verified local section stays in both the total and the
+// observed balance on a later partial-source or cache-restored render.
+{
+ const b=vm.createContext({localObservedPrecipitationAccumulation:(_p,a,e)=>a===12*H?{sum:.25,covered:H/2,through:e,complete:false}:{sum:NaN,covered:0,through:a,complete:false}});
+ vm.runInContext(app.slice(app.indexOf('function observedDayBalance('),app.indexOf('// Only for the daily card.',app.indexOf('function observedDayBalance('))),b);
+ const day={start:0,end:24*H,periods:[{start:0,end:6*H,rain:.2,elapsedSection:true,closedRadarWaterComplete:true},{start:6*H,end:12*H,rain:.4,elapsedSection:true,closedRadarWaterComplete:true},{start:12*H,end:18*H,rain:NaN},{start:18*H,end:24*H,rain:3}]};
+ const result=b.observedDayBalance(day,[7.83694,50.56083],13*H);
+ assert.ok(Math.abs(result.sum-.85)<1e-10);assert.equal(result.covered,12.5*H);assert.equal(result.complete,false);
+ b.localObservedPrecipitationAccumulation=(_p,a,e)=>({sum:.3,covered:e-a,through:e,complete:true});
+ const complete=b.observedDayBalance(day,[7.83694,50.56083],13*H);
+ assert.ok(Math.abs(complete.sum-.9)<1e-10);assert.equal(complete.covered,13*H);assert.equal(complete.complete,true);
+ console.log('PASS cached closed radar amounts remain in the same observed day balance, genuine current gap stays unknown');
+}

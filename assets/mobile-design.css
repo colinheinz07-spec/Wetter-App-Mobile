@@ -421,3 +421,15 @@ a{color:var(--accent2)}
 .map-sample.station-cell-selected>.station-cell-reading{flex:1 1 100%;min-width:0;white-space:normal;overflow-wrap:anywhere}
 .map-fullscreen .map-sample.station-cell-selected{height:auto;max-height:min(28vh,145px);overflow-y:auto;overflow-x:hidden}
 .map-fullscreen .map-sample.station-cell-selected>.station-cell-reading{flex:1 1 100%;overflow:visible;text-overflow:clip;white-space:normal}
+
+.hour-probability[hidden]{display:none}
+
+/* Observation maps keep the existing info panel and legend. Only technical
+   source/quality text folds; actual timestamps and gap/forecast labels stay. */
+.map-source-details[data-compact="true"]{margin:8px 0;color:var(--muted);font-size:12px}
+.map-source-details>summary{cursor:pointer;color:var(--accent2);padding:8px 0;font-weight:650}
+.map-source-details[data-compact="false"]>summary{display:none}
+.map-source-details[data-compact="true"] .map-info-summary:not([hidden]){display:block;overflow-wrap:anywhere}
+.map-source-details [hidden]{display:none!important}
+.map-fullscreen .map-source-details{order:-2}
+.map-fullscreen [data-compact="true"]>summary{display:none}

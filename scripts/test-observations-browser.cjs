@@ -112,7 +112,18 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
   assert.equal(await page.evaluate(()=>WeatherObservation.sampleField(WeatherObservation.cloudField(),[7.95,50.65])),100);
   await page.screenshot({path:'ui-ipad-live-satellite.png'});
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+3),'iPad overflow');
+  // Map sources remain accessible without overlaying long technical chains.
+  const sourceDetails=page.locator('#map-source-details');
+  assert.equal(await sourceDetails.getAttribute('open'),null);
+  assert.match(await page.locator('#map-info-summary').textContent(),/Satellit|Radar|Meteosat/);
+  assert.ok(await page.locator('#map-parameter-help').isVisible());
+  await page.locator('#map-parameter-help').click();
+  assert.notEqual(await sourceDetails.getAttribute('open'),null);
   await page.locator('#map-full-open').click();
+  await page.locator('#map-info-toggle').click();
+  assert.ok(await sourceDetails.isVisible());
+  assert.notEqual(await sourceDetails.getAttribute('open'),null);
+  await page.locator('#map-info-close').click();
   const slider=page.locator('#map-time');
   assert.ok(await slider.isVisible());
   assert.equal(await slider.getAttribute('min'),'-1440');

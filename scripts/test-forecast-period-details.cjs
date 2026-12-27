@@ -42,6 +42,11 @@ for(const [v,display] of displayCases){
  assert.equal(snowApi.forecastSnowAmountText([v,v]),display+' cm');
 }
 for(const v of [NaN,-.001,Infinity,null,'2'])assert.equal(snowApi.forecastAmountText(v),'Menge unklar');
+// Native decimal differencing and sums can land a few ULP below a class
+// boundary; only remove machine precision noise, not meteorological values.
+assert.equal(snowApi.forecastAmountText(.9999999999999994),'1–2 mm');
+assert.equal(snowApi.forecastAmountText(.99999),'0,5–1 mm');
+assert.equal(snowApi.forecastAmountText(500.0000000000001),'200–500 mm');
 assert.equal(snowApi.forecastSnowAmountText([2,20]),'Menge unsicher');
 assert.equal(snowApi.forecastSnowAmountText([5.1,9.9]),'5–10 cm · unsicher');
 assert.equal(snowApi.forecastSnowAmountText([0,.1]),'0–0,5 cm · unsicher');
@@ -190,6 +195,7 @@ console.log('PASS: hourly wet duration, coarse/missing data, blended duration, h
  assert.match(ui.hourOverviewHTML(h,now),/65 %.*15 km\/h.*aus West.*Böen 30 km\/h/);
  const current={...h,currentHour:true,currentSamples:{wind:{value:5},gust:{value:8},winddir:{value:0}}};
  assert.match(ui.hourOverviewHTML(current,now),/—.*5 km\/h.*aus Nord.*Böen 8 km\/h/);
+ assert.match(ui.hourOverviewHTML(current,now),/class="hour-probability" hidden/);
  assert.doesNotMatch(ui.hourOverviewHTML({...current,currentSamples:{}},now),/15 km\/h|30 km\/h|65 %/);
  console.log('PASS: hourly direction, probability boundaries, missing live values and no deterministic probability');
 }
@@ -198,7 +204,7 @@ console.log('PASS: hourly wet duration, coarse/missing data, blended duration, h
  const section=source.slice(source.indexOf('function sectionTimeCopy('),source.indexOf('function periodDetailHTML('));
  const rain=source.slice(source.indexOf('function dayCardRain('),source.indexOf('function forecastDay('));
  const api=vm.runInNewContext(rain+section+'\n({sectionTimeCopy,periodRainDetailAmount})',{
-  forecastAmountText:snowApi.forecastAmountText,forecastPrecipAmounts:snowApi.forecastPrecipAmounts
+  forecastAmountText:snowApi.forecastAmountText,forecastPrecipAmounts:snowApi.forecastPrecipAmounts,localFormat:context.localFormat
  });
  const p={start:0,end:6*hour,rain:NaN,localHours:[{segments:[{start:0,end:hour,amount:2,source:'DWD RADOLAN RW'},{start:hour/2,end:hour*2,amount:99,source:'DWD RADOLAN RW'},{start:hour*2,end:hour*3,amount:3,source:'ICON-D2'}]}]};
  assert.match(api.sectionTimeCopy(p,0),/^Laufender Abschnitt/);assert.equal(api.sectionTimeCopy(p,-1),'');
@@ -209,5 +215,37 @@ console.log('PASS: hourly wet duration, coarse/missing data, blended duration, h
  assert.equal(api.periodRainDetailAmount({...p,rain:0}),'0 mm');
  assert.match(api.periodRainDetailAmount({...p,localHours:[],balance:true}),/— mm/);
  assert.equal(api.periodRainDetailAmount({rain:NaN}),'Menge unklar');
+ assert.match(api.periodRainDetailAmount({rain:8.3}),/5–10 mm · Rechenwert ca. 8,3 mm/);
+ assert.match(api.periodRainDetailAmount({rain:NaN,periods:[{start:0,end:hour,rain:2},{start:hour,end:2*hour,rain:NaN,intervals:[]}]}),/Teilmenge: 2–5 mm/);
+ assert.match(api.periodRainDetailAmount({rain:NaN,start:0,end:2*hour,intervals:[{start:0,end:hour,amount:0.5},{start:hour,end:2*hour,amount:NaN}]}),/Teilmenge: 0,5–1 mm/);
+ assert.doesNotMatch(api.periodRainDetailAmount({rain:NaN,start:0,end:2*hour,elapsedSection:true,intervals:[{start:0,end:hour,amount:0.5}]}),/0,5 mm/);
  console.log('PASS: daypart elapsed boundary, known rainfall, nonoverlap and explicit gaps');
+}
+
+// Original Freilingen hourly RUC gusts through 14 UTC, immutable history
+// 692cb83d2bae3e96b2b6c68bb3dc73742a5689cf, point tile 5-5. The 15 UTC
+// archive slot was still absent at 15:09 UTC. Synthetic pending forecast
+// controls ensure a partial display never becomes a complete warning value.
+{
+ const api=vm.runInNewContext(source.slice(source.indexOf('function availableGustSummary('),source.indexOf('function periodRainDetailAmount('))+'\n({availableGustSummary,gustSummaryText})',{localFormat:context.localFormat,frameVal,hourlyField:(h,id)=>h.values?.[id]});
+ const p={gust:NaN,hasHistory:true,localHours:[22.6,21,20.6,NaN].map(v=>({historical:true,historicalGust:{value:v,complete:Number.isFinite(v)}}))};
+ assert.equal(api.availableGustSummary(p).value,22.6);assert.equal(api.availableGustSummary(p).partial,true);assert.match(api.gustSummaryText(p),/23 km\/h · verfügbare Teilwerte/);
+ assert.ok(Number.isNaN(p.gust),'partial evidence is for display, not a new complete value');
+ const d={gust:NaN,periods:[p,{gust:18},{gust:NaN},{gust:20}]};assert.equal(api.availableGustSummary(d).value,22.6);
+ assert.equal(api.gustSummaryText({gust:0}),'0 km/h');assert.equal(api.gustSummaryText({gust:NaN}),'—');
+ console.log('PASS source-backed partial Freilingen gust display, day aggregation, true zero, unchanged authoritative data');
+}
+
+// A 6h card cannot turn deterministic agreement, or the maximum of several
+// shorter probabilities, into a 6h probability; those remain in Details.
+{
+ const start=source.indexOf('function periodCardChance('),end=source.indexOf('function periodSnowfallWater(',start);
+ const cardChance=vm.runInNewContext(source.slice(start,end)+';periodCardChance');
+ const p={start:0,end:6*3600000,duration:6,intervals:[{start:0,end:6*3600000,hours:6,estimated:false}]};
+ assert.equal(cardChance(p,{value:'50 %'}),'50 %');
+ assert.equal(cardChance(p,{value:'3 von 3'}),'');
+ assert.equal(cardChance(p,{value:'—'}),'');
+ assert.equal(cardChance({...p,intervals:[{...p.intervals[0],estimated:true}]},{value:'50 %'}),'');
+ assert.equal(cardChance({...p,intervals:[{start:0,end:3*3600000,hours:3},{start:3*3600000,end:6*3600000,hours:3}]},{value:'50 %'}),'');
+ console.log('PASS: card shows only an explicit probability covering the exact period; other evidence is detail-only');
 }

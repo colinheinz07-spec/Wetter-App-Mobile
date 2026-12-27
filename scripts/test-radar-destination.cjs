@@ -788,3 +788,70 @@ if(require.main===module){
  assert.equal(ctx.rate(.24),'0,2');assert.equal(ctx.rate(.72),'0,7');assert.equal(ctx.rate(.04),'unter 0,1');assert.equal(ctx.rate(0),'0');assert.equal(ctx.rate(NaN),'—');assert.equal(ctx.rate(-.01),'—');assert.equal(ctx.display(.24,'mm/h'),'0,2');assert.equal(ctx.display(3.2,'km/h'),'3');assert.equal(ctx.sample(7.84,47.877),'Regen · geschätzt · 0,2 mm/h · RV');assert.equal(ctx.label({code:3,rate:.24,estimated:true}),'Regen (geschätzt) · 0,2 mm/h');assert.equal(ctx.label({code:0,rate:0}),'Trocken · 0 mm/h');assert.equal(ctx.label({rate:NaN}),'Keine Messung');
  console.log('PASS positive source RV 0.02 mm/5 min (=0.24 mm/h) remains positive in live point label, model rate, zero and missing distinct');
 }
+
+// Live immutable source clocks checked 27 Dec 15:10 UTC: current RY and RV
+// 15:05 UTC; CTH and GeoColour archive 14:40 UTC. Test actual source timing
+// with isolated fixture rasters (not a claim of live browser verification).
+if(require.main===module){
+ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+ const src=fs.readFileSync(process.env.RADAR_APP||'assets/app.js','utf8');
+ const cut=(a,b)=>{const x=src.indexOf(a),y=src.indexOf(b,x);assert.ok(x>=0&&y>x);return src.slice(x,y)};
+ const run=Date.parse('2026-12-27T15:05:00Z'),cth=Date.parse('2026-12-27T14:40:00Z'),step=300000;
+ let clock=run+3*step,obsTime=run,phaseTime=run,archived=null,cloudCapture={time:cth,value:{time:cth}},imageCapture={time:cth,value:{image:'actual14:40'}},prediction=null;
+ const frames=new Map(),brightness=new Map(),radarReads=[];
+ const ctx=vm.createContext({
+  Date:class extends Date{static now(){return clock}},
+  liveLayer:'radar',liveMinute:0,typedRadarAnchor:null,
+  radarBaseTime:()=>obsTime,ownRadarObservation:()=>({time:obsTime,forecast:false,key:'observed'}),
+  nowcastMapFrames:frames,brightRadarFrames:new Map(),brightForecastFrames:brightness,ownRadarCache:new Map(),
+  ownRadarWithModels:x=>x,ownRadarFresh:()=>false,radarNowcastData:null,
+  satelliteFrames:{file:(k,t)=>{radarReads.push([k,t]);return archived?.time===t?archived:null},atOrBefore:(k,t,tol)=>k==='phase'?{time:run,value:{time:new Date(run).toISOString()}}:imageCapture, bounds:[1,44,19,58]},
+  radarPhaseData:{time:new Date(run+step).toISOString()},
+  WeatherObservation:{cloudField:()=>({time:cth})},rememberCth:()=>{},priorCth:()=>cloudCapture,
+  currentLiveImage:()=>null,prepareLiveImage:()=>null,cloudNowcastBases:function*(){yield {time:cth}},cloudPrediction:()=>prediction,
+  drawObservedField:(a,b,id,selected)=>ctx.drawn=selected,drawSatelliteOverlay:()=>{},
+ });
+ vm.runInContext(cut('function ownRadarFrame(','function ownRadarPixel(')+cut('function radarTransportInput(','function radarTransportFor(')+cut('function radarCloudAt(','let temperatureMapHistoryCache=')+';this.api={ownRadarFrame,radarTransportInput,radarCloudAt,drawSatelliteClouds};',ctx);
+ // A forward slot is originally a forecast, then displayed in history
+ // only after returning to zero and selecting an actual archived scan.
+ const target=run+step,rv={key:'fc/'+run+'/5',time:target,forecast:true,amount:'actual RV'};
+ frames.set(target,rv);ctx.typedRadarAnchor=run;ctx.liveMinute=5;
+ assert.equal(ctx.api.ownRadarFrame(new Date(target)).phaseAnchor,run);
+ obsTime=run+2*step;assert.equal(ctx.api.ownRadarFrame(new Date(target)).forecast,true,'frozen forward clock retained after new RY');
+ ctx.typedRadarAnchor=obsTime;ctx.liveMinute=-5;
+ assert.equal(ctx.api.ownRadarFrame(new Date(target)),null,'cached forecast cannot become historic observation');
+ archived={time:target,forecast:false,amount:'actual RY',key:'archive'};
+ assert.equal(ctx.api.ownRadarFrame(new Date(target)).amount,'actual RY');
+ archived={time:run,forecast:false,amount:'actual RY',key:'archive'};
+ const phase=ctx.api.radarTransportInput({...rv,time:run+2*step,key:'fc/'+run+'/10'}, {rateSources:[{time:run+step,priority:0,amount:'later RY'}]},clock);
+ assert.equal(phase.phaseTime,run,'later Hymec scan cannot recolor already-issued RV');
+ assert.equal(phase.source.time,run);
+ assert.equal(ctx.api.radarCloudAt(run,false),null,'14:40 cloud capture cannot silently overlay 15:05 RY');
+ const old=ctx.api.radarCloudAt(cth+step,false);assert.equal(old.mask.time,cth);
+ ctx.api.drawSatelliteClouds({}, {},old);assert.equal(ctx.drawn.time,cth,'renderer uses selected archive mask, not current live global mask');
+ assert.equal(ctx.api.radarCloudAt(run+step,true),null,'forecast has no fake observation fallback');
+ prediction={time:run+step,imageTime:cth,canvas:{}};
+ assert.equal(ctx.api.radarCloudAt(run+step,true).prediction.time,run+step);
+ assert.equal(ctx.api.radarCloudAt(run+2*step,true),null,'nonmatching cloud prediction refused');
+ console.log('PASS: actual 27 Dec RY/RV 15:05Z versus CTH/GeoColour 14:40Z, fixed forecast/phase anchor, exact history preferred, cloud validity and selected cloud raster.');
+}
+
+// Presentation abbreviates known provider chains only. Timing, missing data,
+// retained old captures, uncertainty and the existing RV calculations stay.
+{
+ const assert=require('node:assert/strict'),{readFileSync}=require('node:fs'),vm=require('node:vm');
+ const src=readFileSync(process.env.RADAR_APP||'assets/app.js','utf8');
+ const start=src.indexOf('function compactMapSourceLabels('),end=src.indexOf('function updateFullMapLabels(',start);
+ const compact=vm.runInNewContext(src.slice(start,end)+';compactMapSourceLabels');
+ let v=compact('satellite','Meteosat CTH · beobachtungsbasierte Wolkenfortschreibung','DWD RV · Phase nicht verfügbar','Vorhersage · 12:00');
+ assert.equal(v.model,'Wolkenprognose · geschätzt');assert.equal(v.data,'Radarprognose · Art offen');
+ v=compact('satellite','Letzte Satellitenmessung · Nowcast nicht verfügbar','Letzte Messung 09:00 · Keine Radarprognose zum Zeitpunkt','Vorhersage · 12:00');
+ assert.equal(v.model,'Letzte Satellitenmessung · Nowcast nicht verfügbar');assert.equal(v.data,'Letzte Messung 09:00 · Keine Radarprognose zum Zeitpunkt');
+ v=compact('satellite','Keine Satellitenmessung zum Zeitpunkt','Radar lädt …','Rückblick');
+ assert.equal(v.model,'Keine Satellitenmessung zum Zeitpunkt');assert.equal(v.data,'Radar lädt …');
+ v=compact('radar','Eigenes Radar · DWD RY + OPERA NIMBUS · Phase: HymecNG','Eigenes Radar','Radar-Messung: 09:00');
+ assert.equal(v.model,'Radar-Messung');assert.equal(v.data,'Eigenes Radar');
+ v=compact('radar','Eigenes Radar · Radar-Nowcast · Ersatz: Messfeldfortschreibung','Eigenes Radar','Radarprognose: 09:00');
+ assert.equal(v.model,'Radarprognose · geschätzt');
+ console.log('PASS: compact source labels keep uncertainty, real timestamps and missing/fallback status');
+}
