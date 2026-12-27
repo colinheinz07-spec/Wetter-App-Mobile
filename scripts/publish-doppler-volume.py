@@ -1,0 +1,89 @@
+"""Publish only the isolated generated Doppler volume snapshot, not PCP.
+
+Called by the existing Doppler workflow AFTER ordinary PCP publication.
+The immutable snapshot pointer avoids index/tile publication races. Retain
+still-current previous complete site volumes if the source temporarily fails;
+never mix actual sweep times between volumes. Ref is lease-protected.
+"""
+import argparse,datetime as dt,json,re,subprocess,sys
+from pathlib import Path
+UTC=dt.timezone.utc
+REF='refs/heads/doppler-volume-data'
+SUBJECT='Generated Doppler VRADH volume snapshot'
+SITES='asb boo drs eis ess fbg fld hnr isn mem neu nhb oft pro ros tur umd'.split()
+
+def stamp(t):return dt.datetime.fromisoformat(t.replace('Z','+00:00'))
+def validate_site(s):
+    if s.get('site') not in SITES or not isinstance(s.get('sweeps'),list) or len(s['sweeps'])!=10:raise ValueError('invalid site manifest')
+    cycle=stamp(s['cycle']);prefix=s['site']+'-'+s['cycle'].replace(':','').replace('-','')
+    if cycle.tzinfo is None or cycle.second or cycle.minute%5:raise ValueError('invalid volume cycle')
+    for i,f in enumerate(s['sweeps']):
+        if f['index']!=i or f['file']!=f'{prefix}-{i:02}.json.gz' or not re.fullmatch('[a-f0-9]{64}',f['sha256']) or not 1<=f['bytes']<=10_000_000:raise ValueError('invalid sweep manifest')
+        a,b=stamp(f['start']),stamp(f['end'])
+        if not cycle<=a<b<=cycle+dt.timedelta(minutes=5):raise ValueError('invalid sweep time')
+        if i and stamp(s['sweeps'][i-1]['end'])>a:raise ValueError('overlapping sweep time')
+    return s
+
+def validate_index(index):
+    if index.get('schema')!=1 or index.get('product')!='DWD-VRADH-volume' or not isinstance(index.get('sites'),list):raise ValueError('wrong generated product')
+    sites=[validate_site(s) for s in index['sites']]
+    if len({s['site'] for s in sites})!=len(sites):raise ValueError('duplicate site')
+    return sites
+
+def select(new,previous,now):
+    """Pure selection; returns [(site,origin)] without replacing a newer cycle."""
+    selected={}
+    if previous:
+        for s in validate_index(previous):
+            end=stamp(s['sweeps'][-1]['end'])
+            if dt.timedelta(0)<=now-end<=dt.timedelta(minutes=15):selected[s['site']]=(s,'previous')
+    for s in validate_index(new):
+        end=stamp(s['sweeps'][-1]['end'])
+        if not dt.timedelta(0)<=now-end<=dt.timedelta(minutes=15):continue
+        old=selected.get(s['site'])
+        if old is None or stamp(s['cycle'])>stamp(old[0]['cycle']):selected[s['site']]=(s,'new')
+    return [selected[k] for k in sorted(selected)]
+
+def git(*args,data=None):
+    return subprocess.check_output(['git',*args],input=data).decode().strip()
+
+def publish(out):
+    new=json.loads((out/'index.json').read_text())
+    remote=git('ls-remote','--heads','origin',REF)
+    previous=remote.split()[0] if remote else ''
+    prior=None
+    if previous:
+        if not re.fullmatch('[a-f0-9]{40}',previous):raise ValueError('invalid branch ref')
+        git('fetch','--depth=1','origin',previous)
+        if git('log','-1','--format=%s',previous)!=SUBJECT:raise ValueError('not our exact generated branch')
+        prior=json.loads(git('show',previous+':index.json'))
+    chosen=select(new,prior,dt.datetime.now(UTC))
+    if not chosen or all(origin=='previous' for _,origin in chosen):
+        print('No newer complete usable volume; preserving publication');return
+    rows=[]
+    for site,origin in chosen:
+        for f in site['sweeps']:
+            filename=f['file']
+            if origin=='new':
+                path=out/filename
+                if path.stat().st_size!=f['bytes']:raise ValueError('wrong file size')
+                import hashlib
+                if hashlib.sha256(path.read_bytes()).hexdigest()!=f['sha256']:raise ValueError('wrong sweep file hash')
+                blob=git('hash-object','-w',str(path))
+            else:blob=git('rev-parse',previous+':'+filename)
+            rows.append(f'100644 blob {blob}\t{filename}')
+    names={s['site'] for s,_ in chosen}
+    idx=dict(schema=1,product='DWD-VRADH-volume',completeSites=len(names),expectedSites=len(SITES),unavailableSites=sorted(set(SITES)-names),retainedSites=sorted(s['site'] for s,o in chosen if o=='previous'),sites=[s for s,_ in chosen])
+    content=json.dumps(idx,separators=(',',':'),allow_nan=False).encode()
+    blob=git('hash-object','-w','--stdin',data=content);rows.append(f'100644 blob {blob}\tindex.json')
+    tree=git('mktree',data=('\n'.join(sorted(rows))+'\n').encode())
+    snap=git('commit-tree',tree,'-m',SUBJECT)
+    pointer=json.dumps(dict(schema=1,product='DWD-VRADH-volume',snapshot=snap),separators=(',',':')).encode()
+    b=git('hash-object','-w','--stdin',data=pointer);rows.append(f'100644 blob {b}\tpublication.json')
+    tree=git('mktree',data=('\n'.join(sorted(rows))+'\n').encode())
+    commit=git('commit-tree',tree,'-p',snap,'-m',SUBJECT)
+    git('push','--force-with-lease='+REF+':'+previous,'origin',commit+':'+REF)
+    print(f'Published {len(names)} complete site volumes; snapshot {snap}')
+
+if __name__=='__main__':
+    a=argparse.ArgumentParser();a.add_argument('out',type=Path);publish(a.parse_args().out)
