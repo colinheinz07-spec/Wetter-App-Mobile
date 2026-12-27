@@ -41,3 +41,28 @@ with tempfile.TemporaryDirectory() as t:
     try:m.write_site(scans[:-1],output);raise AssertionError('accepted incomplete volume')
     except ValueError:pass
 print('PASS: native uint16, exact ray/height and velocity sign, explicit missing/undetect/Nyquist, all 10 elevations, stale/incomplete rejection, immutable volume selection')
+
+# Recovery across identical source cycle without redownloading valid partials.
+original=dict(fixture(i,5.5) for i in range(10))
+urls={m.ROOT+'ess/hdf5/filter_polarimetric/'+k:v for k,v in original.items()}
+ess=m.ROOT+'ess/hdf5/filter_polarimetric/'
+seen=[]
+def transport(jobs,cap,deadline,max_time,connect):
+    seen.append(jobs)
+    if cap==3_000_000:return {ess:''.join(f'<a href="{k}">x</a>' for k in original).encode()}
+    return {u:urls[u] for u in jobs[:5]}
+with tempfile.TemporaryDirectory() as t:
+    output=Path(t)
+    first,raws=m.fetch_all(now,1000000000,transport=transport)
+    assert len(first)==5
+    ix=m.run(output,first);assert ix['completeSites']==0
+    assert m.write_partial(output,raws,ix)==5
+    cached=m.read_partial(output/'partial-volume.json.gz',now);assert len(cached)==5
+    second,raws=m.fetch_all(now,1000000000,cache=cached,transport=transport)
+    assert len(second)==10 and len(seen[-1])==5
+    ix=m.run(output,second);assert ix['completeSites']==1
+    assert m.write_partial(output,raws,ix)==0
+    assert not m.read_partial(output/'partial-volume.json.gz',now+dt.timedelta(hours=1))
+    third,raws=m.fetch_all(now,1000000000,prior=ix,transport=transport)
+    assert not third and not seen[-1]
+print('PASS: partial same-cycle recovery, no stale cache or duplicate complete import')
