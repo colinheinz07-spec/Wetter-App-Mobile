@@ -754,3 +754,29 @@ if(require.main===module){
  a.setLiveTimelineMinute(0);ctx.realLiveEnabled=false;assert.equal(a.typedRadarTimelineMax(),120);assert.equal(vm.runInContext('liveMaxMinute()',ctx),90);
  console.log('PASS: 27 Dec authentic RY/RV source clocks, actual official +120 endpoint, non-retiming scrubbing, zero/latest, history, newer/expired cycles, three typed modes and unchanged demo horizon.');
 }
+
+// A temperature-only first and second model must not consume the two phase
+// input loading slots. The fallback's physical weather codes are useful even
+// while higher-resolution observations are still coming in. Keep source
+// priority and missing-field uncertainty as before once valid data arrive.
+if(require.main===module){
+ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+ const src=fs.readFileSync(process.env.RADAR_APP||'assets/app.js','utf8');
+ const cut=(a,b)=>{const x=src.indexOf(a),y=src.indexOf(b,x);assert.ok(x>=0&&y>x);return src.slice(x,y)};
+ const defs=cut('function diagnoseLiquidPhase(','function precipitationTier(')+cut('function phaseCodeFromModel(','const radarTypeNames=')+cut('const radarModelCellCache=','const radarTransportCache=');
+ const at=Date.parse('2026-12-27T02:40:00Z'),run='2026-12-27T00:00:00Z',h=2,grid={west:5,south:46.25,step:1,nx:4,ny:1,scale:.1,missing:-32768};
+ // Actual IFS 18Z .25 fallback at lead6, four original sampled values used
+ // as a compact synthetic grid: rain, explicit freezing, snow, and dry.
+ const actual={temp2:Int16Array.from([43,-59,-72,41]),dew:Int16Array.from([41,-72,-89,26]),rh2:Int16Array.from([983,909,873,900]),ptype:Int16Array.from([1,3,5,0])};
+ const make=(model,loaded)=>({model,file:model,run,generated:run,grid,scales:{ptype:1},hours:[h],frames:{[h]:Object.fromEntries(['temp2','dew','rh2','ptype','ww','orog','t950','z950','t925','z925'].map(k=>[k,true]))},nativeMap:true,decoded:new Map(loaded.map(k=>[h+'/'+k,actual[k]]))});
+ const replay=(ready1,ready2,available)=>{
+  const d2=make('ICON-D2',ready1),eu=make('ICON-EU',ready2),ifs=make('IFS',[]),calls=[];const models={'ICON-D2':[d2],'ICON-EU':[eu],IFS:[ifs],GFS:[]};
+  const ctx=vm.createContext({Date:class extends Date{static now(){return at;}},mapModelRuns:model=>models[model],modelRuns:()=>[],modelAgeLimit:()=>24,mapLeadTime:(d,h)=>Date.parse(d.run)+h*3600000,prepareLiveArea:()=>{},fetchNativeMapFields:(d,p,h)=>{calls.push(d.model+'/'+p.id);if(d===ifs&&available&&actual[p.id])d.decoded.set(h+'/'+p.id,actual[p.id])},fetchNativeMapModel:()=>{}});
+  vm.runInContext(defs+';this.choose=radarPhaseModels;this.phase=radarModelPhase;',ctx);
+  const modelsOut=ctx.choose(at,true);return {sources:Array.from(modelsOut,m=>m.d.model),calls,codes:[0,1,2,3].map(x=>ctx.phase(modelsOut,grid.west+x,grid.south))};
+ };
+ const delayed=replay(['temp2'],['temp2'],true);assert.deepEqual(delayed.sources,['IFS']);assert.ok(delayed.calls.some(s=>s.startsWith('IFS/')));assert.deepEqual(delayed.codes,[3,5,7,3]);assert.ok(delayed.calls.includes('ICON-D2/t950'));assert.ok(!delayed.calls.some(s=>/^(ICON-EU|IFS)\/(orog|[tz]9)/.test(s)),'additional expensive profile requests remain bounded');
+ const missing=replay(['temp2'],['temp2'],false);assert.deepEqual(missing.sources,[]);assert.deepEqual(missing.codes,[1,1,1,1]);
+ const ready=replay(['temp2','rh2'],['temp2','dew'],true);assert.deepEqual(ready.sources,['ICON-D2','ICON-EU']);assert.ok(!ready.calls.some(s=>s.startsWith('IFS/')));
+ console.log('PASS: incomplete phase input cannot starve original fallback fields; explicit freezing/snow retained, genuinely missing stays unknown; complete primary sources unchanged.');
+}
