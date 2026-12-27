@@ -430,3 +430,12 @@ console.log('PASS: observed available interval extrema, not invented uncertainty
 {const summary=w.eventSummary('fogpotential',{known:0,count:1,lo:Infinity,hi:-Infinity},'risk',1);assert.match(summary,/Nebel bilden/);assert.match(summary,/Sichtweite.*nicht gesichert/);assert.doesNotMatch(summary,/\d+ m|beobachtet/);console.log('PASS: fog potential explains the actual evidence limitation without an invented visibility');}
 
 {const grid={west:7,south:50,step:.02,nx:10,ny:10};const field=Int16Array.from({length:100},(_,i)=>i%10>=5?1000:200),codes=Uint8Array.from(field,h=>h>=1000?11:0),p={start:t,end:t+10800,decoded:{ice:codes},warningVersion:3},d={grid,terrainRaw:field,periods:[p]},event={kind:'ice',code:11,start:t,end:t+10800};const model=w.heightQualifier(d,event,55,'active',1000);assert.equal(model,'Oberhalb von 400 m Höhe');assert.equal(w.heightQualifier(d,event,55,'active',200),'');assert.equal(w.heightQualifier({...d,terrainRaw:null},event,55,'active',1000),'');console.log('PASS: locally contradictory ground elevation vetoes optional model height qualifier');}
+{const sample={rate:24.48,time:1798384500000,priority:0,rateFactor:12,source:'DWD RADOLAN'},evidence={quality:'repeated-isolated-crosscheck',time:sample.time,rate:sample.rate};
+ const qualified=w.radarRateDecision(sample,3,evidence);
+ assert.deepEqual(qualified.hazards,[]);assert.equal(qualified.quality,evidence);
+ for(const phase of [4,5,6,7,9,10])assert.deepEqual(w.radarRateDecision(sample,phase,evidence).hazards,w.radarHazards(sample.rate,phase));
+ assert.deepEqual(w.radarRateDecision(sample,3,evidence,true).hazards,w.radarHazards(sample.rate,3));
+ assert.deepEqual(w.radarRateDecision({...sample,priority:1,source:'EUMETNET OPERA',rateFactor:1},3,evidence).hazards,w.radarHazards(sample.rate,3));
+ assert.deepEqual(w.radarRateDecision(sample,3,{...evidence,time:sample.time-300000}).hazards,w.radarHazards(sample.rate,3));
+ assert.deepEqual(w.radarRateDecision(sample,3,null).hazards,w.radarHazards(sample.rate,3));
+ console.log('PASS: only a time-matched quality-qualified unconfirmed RY rain hint changes; all other hazards, corroborated signal and missing evidence keep original levels');}

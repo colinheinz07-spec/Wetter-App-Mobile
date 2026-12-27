@@ -172,3 +172,13 @@ const oldFetch=global.fetch;global.fetch=async url=>new Response(JSON.stringify(
  }finally{Date.now=clock;}
  console.log('PASS: direct near-station snowfall and frost, height checks, missing cells, disjoint RADOLAN intervals, actual high replaces expired forecast');
  }finally{global.fetch=oldFetch;}})().catch(e=>{console.error(e);process.exitCode=1});
+{const obs=require('../assets/observations.js'),end=1798385400,grid={west:7,south:50,step:.01,nx:2,ny:2,scale:.01,missing:-32768},q={schema:1,product:'RY-RW-isolated-crosscheck',end,history:[[0,end-1800,1111,10,2,end-4200]],cells:[[0,end-1800,1111,10,2,end-4200,248]]};
+ const packet={schema:1,product:'RADOLAN-observed-history',generated:end+60,grid,intervals:[],radarQuality:q};
+ const d=obs.radarPacket(packet,(end+60)*1000),e=obs.radarQualityEvidence(d,[7,50],end*1000,29.76,(end+60)*1000);
+ assert.equal(e.rawMm,11.11);assert.equal(e.rwMm,.1);assert.equal(e.matchedEnd,(end-1800)*1000);
+ assert.equal(obs.radarQualityEvidence(d,[7.01,50],end*1000,29.76,(end+60)*1000),null);
+ assert.equal(obs.radarQualityEvidence(d,[7,50],end*1000-300000,29.76,(end+60)*1000),null);
+ assert.equal(obs.radarQualityEvidence(d,[7,50],end*1000,28.76,(end+60)*1000),null);
+ const invalid=obs.radarPacket({...packet,radarQuality:{...q,cells:[[0,end-1800,1111,100,2,end-4200,248]]}},(end+60)*1000);
+ assert.equal(invalid.radarQuality,undefined);assert.deepEqual(invalid.intervals,[]);
+ console.log('PASS: optional RY/RW quality, exact pixel/scan/rate, malformed crosscheck discarded without losing observations');}

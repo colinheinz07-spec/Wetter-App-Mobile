@@ -122,3 +122,40 @@ for corrupt in [rr+[rr[-1]],rr[:-1]+[{**rr[-1],'rows':['bad','bad']}],rr[:-1]+[r
     except Exception:pass
     else:raise AssertionError('Invalid rolling ledger accepted')
 print('PASS rolling hour 12 exact RY frames, int32 overflow safety, gaps, retry only missing, predecessor validity')
+
+# A radar intensity hint is qualified only by multiple isolated native pulses,
+# a dry separation, exact completed-hour RY/RW discordance, and a later
+# isolated pulse at the same point. No warning thresholds or original amount change.
+g=m.GRID;end=(end//3600)*3600
+past=[]
+for j,t in enumerate(range(end-3300,end+1,300)):
+    r=raw(t,300 if j==3 else 400 if j==4 else 0)
+    r['isolatedRateCells']=[0] if j in (3,4) else [];r['qualityGeometry']='a'*64
+    past.append(r)
+rw={**raw(end,10),'product':'RW','start':end-3600,'qualityGeometry':'a'*64}
+new={**raw(end+300,200),'isolatedRateCells':[0],'qualityGeometry':'a'*64}
+q=m.radar_quality([rw,new],past,[*past[1:],new],[],g,end+360)
+assert q['cells']==[[0,end,700,10,2,past[4]['end'],200]]
+assert m.radar_quality([rw,new],past,[*past[1:],new],[],g,end+360)==q
+# No fallback for one pulse, gaps, non-isolation, corrected wet measurement, or an older scan.
+single=[{**r,'isolatedRateCells':[]} if j==3 else r for j,r in enumerate(past)]
+assert m.radar_quality([rw,new],single,[*single[1:],new],[],g,end+360) is None
+missingpast=[r for r in past if r['end']!=past[6]['end']]
+assert m.radar_quality([rw,new],missingpast,[*missingpast[1:],new],[],g,end+360) is None
+wet={**rw,'rows':raw(end,500)['rows']}
+assert m.radar_quality([wet,new],past,[*past[1:],new],[],g,end+360) is None
+notisolated={**new,'isolatedRateCells':[]}
+assert m.radar_quality([rw,notisolated],past,[*past[1:],notisolated],[],g,end+360)['cells']==[]
+assert m.radar_quality([rw],past,past,[],g,end+360)['cells']==[]
+# Later positive RW contradicts older suspect history: no stale carry-over.
+newrw={**rw,'start':end,'end':end+3600,'rows':raw(end+3600,100)['rows']}
+later={**raw(end+3600+300,200),'isolatedRateCells':[0],'qualityGeometry':'a'*64}
+assert m.radar_quality([rw,newrw,later],past,[later],q['history'],g,end+3900) is None
+r=np.zeros((7,7),np.float32);r[3,3]=70
+assert np.argwhere(m.isolated_native_rate(r)).tolist()==[[3,3]]
+r[2,2]=2;assert not m.isolated_native_rate(r).any()
+r[2,2]=np.nan;assert not m.isolated_native_rate(r).any()
+print('PASS: repeated fully observed native isolation, matched-hour disagreement, later pulse; single real shower, missing support, wet RW, unrelated/future/revised hours not qualified')
+
+assert m.radar_quality([rw,new],past,[*past[1:],{**new,'qualityGeometry':'b'*64}],[],g,end+360)['cells']==[]
+print('PASS: changed exact native geometry never qualifies a current echo')
