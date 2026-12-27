@@ -1,0 +1,1754 @@
+[
+  {
+    "case": "conflicting cold zero SWE",
+    "location": "Freilingen",
+    "model": "AIFS",
+    "point": [
+      7.84,
+      50.56
+    ],
+    "sourceSHA": "c0e5dc127d5ac87f674830c4e37420812a72a0b7",
+    "tileSha256": "d035b9fa77d7cc450533bce6d62b2290ee636fb85a7d932f2964f9b7dea29226",
+    "fieldSHA256": {
+      "t850": "1168f819e8adb2e0c9259cec85de564f2bdf987a2702d6fb7388104a8d9fdb19",
+      "z925": "e94291134037c8f73dfe49e8d910a8b973fed80b527ea39837a2bf74f30ca26f",
+      "z850": "ceb75e2487593eb76f4161d058e78b6e1c8f2e8bf1abad7fa9900fdf7632289b",
+      "t925": "2e53e6cf6008710efd2edaf0e845d796f47fd8ed85dbf79119b6ef0fea49d656",
+      "rh925": "f5e63fcce2cdb2545ee30132ace827bfb75ffd3d0ec5fcea2df817ff49d8c709",
+      "rh850": "694837f96a758c625f0de90e6975bb289d5968409baaa3c3fafbfabe3b8f3467"
+    },
+    "run": "2026-12-27T06:00:00+00:00",
+    "generated": "2026-12-27T12:03:40.059065+00:00",
+    "hours": [
+      0,
+      252,
+      258
+    ],
+    "scales": {
+      "ps": 0.1,
+      "dew": 0.1,
+      "cloud": 0.1,
+      "orog": 1,
+      "temp2": 0.1,
+      "snowWaterTotal": 0.1,
+      "tground": 0.1,
+      "rh2": 0.1,
+      "rainTotal": 0.1
+    },
+    "vals": {
+      "0": {
+        "ps": 989.9000000000001,
+        "dew": 1.1,
+        "cloud": 54.0,
+        "orog": 247,
+        "temp2": 3.5,
+        "snowWaterTotal": 0.0,
+        "tground": 2.0,
+        "rh2": 84.2,
+        "rainTotal": 0.0
+      },
+      "252": {
+        "ps": 997.2,
+        "dew": -3.4000000000000004,
+        "cloud": 88.0,
+        "temp2": -1.6,
+        "snowWaterTotal": 6.9,
+        "tground": -1.8,
+        "rh2": 87.7,
+        "rainTotal": 44.2
+      },
+      "258": {
+        "ps": 993.5,
+        "dew": -2.4000000000000004,
+        "cloud": 100.0,
+        "temp2": -1.1,
+        "snowWaterTotal": 6.9,
+        "tground": -0.5,
+        "rh2": 90.9,
+        "rainTotal": 44.400000000000006,
+        "t850": -0.4,
+        "z925": 81.4,
+        "z850": 148.9,
+        "t925": -1.1,
+        "rh925": 91.7,
+        "rh850": 64.5,
+        "rainrate": 0.033333333333333805
+      }
+    },
+    "amount": 0.20000000000000284,
+    "origMissingProfile": {
+      "ps": 993.5,
+      "dew": -2.4000000000000004,
+      "cloud": 100.0,
+      "temp2": -1.1,
+      "snowWaterTotal": 6.9,
+      "tground": -0.5,
+      "rh2": 90.9,
+      "rainTotal": 44.400000000000006
+    },
+    "expected": "unknown",
+    "baseline": [
+      "unknown"
+    ]
+  },
+  {
+    "case": "conflicting cold zero SWE",
+    "location": "Hamburg",
+    "model": "IFS",
+    "point": [
+      10,
+      53.55
+    ],
+    "sourceSHA": "3d360065aefc41d038744c19c97b37c389c1fcc8",
+    "tileSha256": "b326e8b3bc3ef8d9cfe933d57ccfab1fe0089c6c550f27e8615f859214ff8570",
+    "fieldSHA256": {
+      "t850": "84002fbcfa6f8050873c1ea0809ee50ec30e503f2a6f3dfa182676769c1947c9",
+      "t925": "46a9c51c5c1dd17c30a676912668fee2e5a595c74f4870052f13d5a774bf1789",
+      "rh850": "1fa24573a828d32ae08000275304166b74def5fc27167079e8926ab4e73855d6",
+      "z850": "33a2f326a60bc4259c8a360bcb9342937d700ad3812c844ae80d1ea43578426e",
+      "rh925": "e3692635e43e788cc61cdf38a446e76a690b5e9ea9a15e8b9c46e3773aef4a69",
+      "z925": "5d51eb08e522626f2ff17b6a3876531f49e462439b50847403bb869a338fe6ff"
+    },
+    "run": "2026-12-27T00:00:00+00:00",
+    "generated": "2026-12-27T10:05:28.807078+00:00",
+    "hours": [
+      0,
+      228,
+      234
+    ],
+    "scales": {
+      "tground": 0.1,
+      "ptype": 1,
+      "ps": 0.1,
+      "temp2": 0.1,
+      "orog": 1,
+      "snowWaterTotal": 0.1,
+      "rh2": 0.1,
+      "cloud": 0.1,
+      "rainTotal": 0.1,
+      "dew": 0.1
+    },
+    "vals": {
+      "0": {
+        "tground": 7.800000000000001,
+        "ptype": 1,
+        "ps": 1008.3000000000001,
+        "temp2": 8.6,
+        "orog": 12,
+        "snowWaterTotal": 0.0,
+        "rh2": 80.60000000000001,
+        "cloud": 100.0,
+        "rainTotal": 0.0,
+        "dew": 5.5
+      },
+      "228": {
+        "ps": 1029.1000000000001,
+        "temp2": -0.2,
+        "tground": 1.0,
+        "cloud": 93.80000000000001,
+        "rainTotal": 27.3,
+        "snowWaterTotal": 2.2,
+        "ptype": 5,
+        "dew": -4.5,
+        "rh2": 73.0
+      },
+      "234": {
+        "ps": 1029.7,
+        "temp2": -0.8,
+        "tground": -1.7000000000000002,
+        "cloud": 95.30000000000001,
+        "rainTotal": 27.6,
+        "snowWaterTotal": 2.2,
+        "ptype": 0,
+        "dew": -3.1,
+        "rh2": 84.10000000000001,
+        "t850": -4.4,
+        "t925": -5.6000000000000005,
+        "rh850": 11.700000000000001,
+        "z850": 152.4,
+        "rh925": 87.7,
+        "z925": 86.30000000000001,
+        "rainrate": 0.05000000000000012
+      }
+    },
+    "amount": 0.3000000000000007,
+    "origMissingProfile": {
+      "ps": 1029.7,
+      "temp2": -0.8,
+      "tground": -1.7000000000000002,
+      "cloud": 95.30000000000001,
+      "rainTotal": 27.6,
+      "snowWaterTotal": 2.2,
+      "ptype": 0,
+      "dew": -3.1,
+      "rh2": 84.10000000000001
+    },
+    "expected": "unknown",
+    "baseline": [
+      "unknown"
+    ]
+  },
+  {
+    "case": "conflicting cold zero SWE",
+    "location": "London",
+    "model": "IFS",
+    "point": [
+      -0.13,
+      51.51
+    ],
+    "sourceSHA": "3d360065aefc41d038744c19c97b37c389c1fcc8",
+    "tileSha256": "658d8f5c49571efd104d685ca6c4c68293410829b135c104e218bbf0b4187137",
+    "fieldSHA256": {
+      "t925": "518da318330760d86ccc065239e09649ce659428e7d02404128d36df6fba16af",
+      "z925": "ee2ad5b96800f98379e438a053fd688dedc756d549d1c3533feed9150626612e",
+      "z850": "14a35cae7f50a909bb35807a39d65571f11c0eaa716bbd4dd296734c8d48bc46",
+      "t850": "b1a652f7373e792d7406cb7fe129269a846f3ecbf00b743c78743f3a2381c42a",
+      "rh850": "360fa0b275405eb9020d5209360c87773a0c5a0a1467a895ac9f7476e3a5f30a",
+      "rh925": "5b6c68e779a9d313b273b807c909c7ba0f307fd4454fae3199cb4c731dce7c47"
+    },
+    "run": "2026-12-27T00:00:00+00:00",
+    "generated": "2026-12-27T10:05:28.807078+00:00",
+    "hours": [
+      0,
+      138,
+      144
+    ],
+    "scales": {
+      "tground": 0.1,
+      "ptype": 1,
+      "ps": 0.1,
+      "temp2": 0.1,
+      "orog": 1,
+      "snowWaterTotal": 0.1,
+      "rh2": 0.1,
+      "cloud": 0.1,
+      "rainTotal": 0.1,
+      "dew": 0.1
+    },
+    "vals": {
+      "0": {
+        "tground": 4.800000000000001,
+        "ptype": 0,
+        "ps": 1016.1,
+        "temp2": 5.9,
+        "orog": 21,
+        "snowWaterTotal": 0.0,
+        "rh2": 83.10000000000001,
+        "cloud": 0.0,
+        "rainTotal": 0.0,
+        "dew": 3.2
+      },
+      "138": {
+        "ps": 996.4000000000001,
+        "temp2": 2.9000000000000004,
+        "tground": 1.3,
+        "cloud": 7.800000000000001,
+        "rainTotal": 5.7,
+        "snowWaterTotal": 0.0,
+        "ptype": 0,
+        "dew": 0.7000000000000001,
+        "rh2": 85.5
+      },
+      "144": {
+        "ps": 1000.3000000000001,
+        "temp2": 0.30000000000000004,
+        "tground": -0.8,
+        "cloud": 51.6,
+        "rainTotal": 5.9,
+        "snowWaterTotal": 0.0,
+        "ptype": 0,
+        "dew": -0.7000000000000001,
+        "rh2": 93.0,
+        "t925": -1.4000000000000001,
+        "z925": 64.8,
+        "z850": 131.9,
+        "t850": -3.9000000000000004,
+        "rh850": 69.9,
+        "rh925": 98.2,
+        "rainrate": 0.03333333333333336
+      }
+    },
+    "amount": 0.20000000000000018,
+    "origMissingProfile": {
+      "ps": 1000.3000000000001,
+      "temp2": 0.30000000000000004,
+      "tground": -0.8,
+      "cloud": 51.6,
+      "rainTotal": 5.9,
+      "snowWaterTotal": 0.0,
+      "ptype": 0,
+      "dew": -0.7000000000000001,
+      "rh2": 93.0
+    },
+    "expected": "unknown",
+    "baseline": [
+      "unknown"
+    ]
+  },
+  {
+    "case": "sampled lower-profile original",
+    "location": "Freilingen",
+    "model": "IFS",
+    "point": [
+      7.84,
+      50.56
+    ],
+    "sourceSHA": "3d360065aefc41d038744c19c97b37c389c1fcc8",
+    "tileSha256": "7f241b1c1611c54440026e83cabe3be223ea736c0d40f761944d2eab320800a6",
+    "fieldSHA256": {
+      "rh850": "8545ad06d0dc9114b9525077a14029aa27271fd4945c2598e390839102407070",
+      "rh925": "2f47290a76ca40da7cfdce27735643b753b81c2845814d26be1c634a7244ecd0",
+      "t850": "8789abed058b07df4887e685f84276c857279e28a4989941225107d42c451eee",
+      "z925": "b1ab2b04c865a010e9cc8558d740f36369b6ab933b894f7db34794af0b849532",
+      "z850": "815295e063990461b95846b0f2a2deebb4b74d4d99a902600be8bc4c84dbcbef",
+      "t925": "07881354a6488d3fcba074e750508f2a1d72a0992db901a5b65ff25dbeca7938"
+    },
+    "run": "2026-12-27T00:00:00+00:00",
+    "generated": "2026-12-27T10:05:28.807078+00:00",
+    "hours": [
+      0,
+      48,
+      54
+    ],
+    "scales": {
+      "tground": 0.1,
+      "ptype": 1,
+      "ps": 0.1,
+      "temp2": 0.1,
+      "orog": 1,
+      "snowWaterTotal": 0.1,
+      "rh2": 0.1,
+      "cloud": 0.1,
+      "rainTotal": 0.1,
+      "dew": 0.1
+    },
+    "vals": {
+      "0": {
+        "tground": 5.800000000000001,
+        "ptype": 1,
+        "ps": 973.5,
+        "temp2": 5.9,
+        "orog": 377,
+        "snowWaterTotal": 0.0,
+        "rh2": 87.60000000000001,
+        "cloud": 100.0,
+        "rainTotal": 0.0,
+        "dew": 4.0
+      },
+      "48": {
+        "ps": 976.2,
+        "temp2": 4.800000000000001,
+        "tground": 4.4,
+        "cloud": 100.0,
+        "rainTotal": 8.5,
+        "snowWaterTotal": 0.1,
+        "ptype": 1,
+        "dew": 4.2,
+        "rh2": 96.0
+      },
+      "54": {
+        "ps": 975.0,
+        "temp2": 4.0,
+        "tground": 3.8000000000000003,
+        "cloud": 100.0,
+        "rainTotal": 8.9,
+        "snowWaterTotal": 0.1,
+        "ptype": 1,
+        "dew": 2.5,
+        "rh2": 89.5,
+        "rh850": 98.30000000000001,
+        "rh925": 96.30000000000001,
+        "t850": -3.5,
+        "z925": 80.4,
+        "z850": 147.9,
+        "t925": 1.4000000000000001,
+        "rainrate": 0.06666666666666672
+      }
+    },
+    "amount": 0.40000000000000036,
+    "origMissingProfile": {
+      "ps": 975.0,
+      "temp2": 4.0,
+      "tground": 3.8000000000000003,
+      "cloud": 100.0,
+      "rainTotal": 8.9,
+      "snowWaterTotal": 0.1,
+      "ptype": 1,
+      "dew": 2.5,
+      "rh2": 89.5
+    },
+    "expected": "rain",
+    "baseline": [
+      "rain"
+    ]
+  },
+  {
+    "case": "sampled lower-profile original",
+    "location": "Hamburg",
+    "model": "IFS",
+    "point": [
+      10,
+      53.55
+    ],
+    "sourceSHA": "3d360065aefc41d038744c19c97b37c389c1fcc8",
+    "tileSha256": "b326e8b3bc3ef8d9cfe933d57ccfab1fe0089c6c550f27e8615f859214ff8570",
+    "fieldSHA256": {
+      "rh850": "8545ad06d0dc9114b9525077a14029aa27271fd4945c2598e390839102407070",
+      "rh925": "2f47290a76ca40da7cfdce27735643b753b81c2845814d26be1c634a7244ecd0",
+      "t850": "8789abed058b07df4887e685f84276c857279e28a4989941225107d42c451eee",
+      "z925": "b1ab2b04c865a010e9cc8558d740f36369b6ab933b894f7db34794af0b849532",
+      "z850": "815295e063990461b95846b0f2a2deebb4b74d4d99a902600be8bc4c84dbcbef",
+      "t925": "07881354a6488d3fcba074e750508f2a1d72a0992db901a5b65ff25dbeca7938"
+    },
+    "run": "2026-12-27T00:00:00+00:00",
+    "generated": "2026-12-27T10:05:28.807078+00:00",
+    "hours": [
+      0,
+      48,
+      54
+    ],
+    "scales": {
+      "tground": 0.1,
+      "ptype": 1,
+      "ps": 0.1,
+      "temp2": 0.1,
+      "orog": 1,
+      "snowWaterTotal": 0.1,
+      "rh2": 0.1,
+      "cloud": 0.1,
+      "rainTotal": 0.1,
+      "dew": 0.1
+    },
+    "vals": {
+      "0": {
+        "tground": 7.800000000000001,
+        "ptype": 1,
+        "ps": 1008.3000000000001,
+        "temp2": 8.6,
+        "orog": 12,
+        "snowWaterTotal": 0.0,
+        "rh2": 80.60000000000001,
+        "cloud": 100.0,
+        "rainTotal": 0.0,
+        "dew": 5.5
+      },
+      "48": {
+        "ps": 1011.6,
+        "temp2": 5.800000000000001,
+        "tground": 5.1000000000000005,
+        "cloud": 62.5,
+        "rainTotal": 8.1,
+        "snowWaterTotal": 0.0,
+        "ptype": 1,
+        "dew": 4.4,
+        "rh2": 91.10000000000001
+      },
+      "54": {
+        "ps": 1010.1,
+        "temp2": 6.5,
+        "tground": 6.0,
+        "cloud": 100.0,
+        "rainTotal": 9.4,
+        "snowWaterTotal": 0.0,
+        "ptype": 1,
+        "dew": 5.2,
+        "rh2": 91.2,
+        "rh850": 98.30000000000001,
+        "rh925": 100.30000000000001,
+        "t850": -2.3000000000000003,
+        "z925": 72.9,
+        "z850": 140.70000000000002,
+        "t925": 2.1,
+        "rainrate": 0.21666666666666679
+      }
+    },
+    "amount": 1.3000000000000007,
+    "origMissingProfile": {
+      "ps": 1010.1,
+      "temp2": 6.5,
+      "tground": 6.0,
+      "cloud": 100.0,
+      "rainTotal": 9.4,
+      "snowWaterTotal": 0.0,
+      "ptype": 1,
+      "dew": 5.2,
+      "rh2": 91.2
+    },
+    "expected": "rain",
+    "baseline": [
+      "rain"
+    ]
+  },
+  {
+    "case": "sampled lower-profile original",
+    "location": "Fischen",
+    "model": "IFS",
+    "point": [
+      10.27,
+      47.46
+    ],
+    "sourceSHA": "3d360065aefc41d038744c19c97b37c389c1fcc8",
+    "tileSha256": "c13f32de42f2cc8e5def8651c79645354f11c4f11c3e6da186364a04c41da08c",
+    "fieldSHA256": {
+      "rh850": "8545ad06d0dc9114b9525077a14029aa27271fd4945c2598e390839102407070",
+      "rh925": "2f47290a76ca40da7cfdce27735643b753b81c2845814d26be1c634a7244ecd0",
+      "t850": "8789abed058b07df4887e685f84276c857279e28a4989941225107d42c451eee",
+      "z925": "b1ab2b04c865a010e9cc8558d740f36369b6ab933b894f7db34794af0b849532",
+      "z850": "815295e063990461b95846b0f2a2deebb4b74d4d99a902600be8bc4c84dbcbef",
+      "t925": "07881354a6488d3fcba074e750508f2a1d72a0992db901a5b65ff25dbeca7938"
+    },
+    "run": "2026-12-27T00:00:00+00:00",
+    "generated": "2026-12-27T10:05:28.807078+00:00",
+    "hours": [
+      0,
+      48,
+      54
+    ],
+    "scales": {
+      "tground": 0.1,
+      "ptype": 1,
+      "ps": 0.1,
+      "temp2": 0.1,
+      "orog": 1,
+      "snowWaterTotal": 0.1,
+      "rh2": 0.1,
+      "cloud": 0.1,
+      "rainTotal": 0.1,
+      "dew": 0.1
+    },
+    "vals": {
+      "0": {
+        "tground": -3.4000000000000004,
+        "ptype": 0,
+        "ps": 892.4000000000001,
+        "temp2": 0.9,
+        "orog": 1139,
+        "snowWaterTotal": 0.0,
+        "rh2": 57.7,
+        "cloud": 73.4,
+        "rainTotal": 0.0,
+        "dew": -6.5
+      },
+      "48": {
+        "ps": 892.8000000000001,
+        "temp2": 1.5,
+        "tground": 0.9,
+        "cloud": 100.0,
+        "rainTotal": 13.9,
+        "snowWaterTotal": 8.5,
+        "ptype": 1,
+        "dew": 0.7000000000000001,
+        "rh2": 94.10000000000001
+      },
+      "54": {
+        "ps": 892.3000000000001,
+        "temp2": 0.8,
+        "tground": 0.0,
+        "cloud": 98.4,
+        "rainTotal": 14.9,
+        "snowWaterTotal": 8.5,
+        "ptype": 0,
+        "dew": -0.5,
+        "rh2": 90.80000000000001,
+        "rh850": 93.30000000000001,
+        "rh925": 90.30000000000001,
+        "t850": -0.30000000000000004,
+        "z925": 84.80000000000001,
+        "z850": 153.0,
+        "t925": 4.6000000000000005,
+        "rainrate": 0.16666666666666666
+      }
+    },
+    "amount": 1.0,
+    "origMissingProfile": {
+      "ps": 892.3000000000001,
+      "temp2": 0.8,
+      "tground": 0.0,
+      "cloud": 98.4,
+      "rainTotal": 14.9,
+      "snowWaterTotal": 8.5,
+      "ptype": 0,
+      "dew": -0.5,
+      "rh2": 90.80000000000001
+    },
+    "expected": "unknown",
+    "baseline": [
+      "unknown"
+    ]
+  },
+  {
+    "case": "sampled lower-profile original",
+    "location": "Tromso",
+    "model": "IFS",
+    "point": [
+      18.96,
+      69.65
+    ],
+    "sourceSHA": "3d360065aefc41d038744c19c97b37c389c1fcc8",
+    "tileSha256": "1fc4c55b3d1322214ae0688a8655106939dba43fd16a777e1d7963c2e75ff660",
+    "fieldSHA256": {
+      "rh850": "8545ad06d0dc9114b9525077a14029aa27271fd4945c2598e390839102407070",
+      "rh925": "2f47290a76ca40da7cfdce27735643b753b81c2845814d26be1c634a7244ecd0",
+      "t850": "8789abed058b07df4887e685f84276c857279e28a4989941225107d42c451eee",
+      "z925": "b1ab2b04c865a010e9cc8558d740f36369b6ab933b894f7db34794af0b849532",
+      "z850": "815295e063990461b95846b0f2a2deebb4b74d4d99a902600be8bc4c84dbcbef",
+      "t925": "07881354a6488d3fcba074e750508f2a1d72a0992db901a5b65ff25dbeca7938"
+    },
+    "run": "2026-12-27T00:00:00+00:00",
+    "generated": "2026-12-27T10:05:28.807078+00:00",
+    "hours": [
+      0,
+      48,
+      54
+    ],
+    "scales": {
+      "tground": 0.1,
+      "ptype": 1,
+      "ps": 0.1,
+      "temp2": 0.1,
+      "orog": 1,
+      "snowWaterTotal": 0.1,
+      "rh2": 0.1,
+      "cloud": 0.1,
+      "rainTotal": 0.1,
+      "dew": 0.1
+    },
+    "vals": {
+      "0": {
+        "tground": -6.9,
+        "ptype": 5,
+        "ps": 969.9000000000001,
+        "temp2": -5.9,
+        "orog": 201,
+        "snowWaterTotal": 0.0,
+        "rh2": 91.5,
+        "cloud": 48.400000000000006,
+        "rainTotal": 0.0,
+        "dew": -7.0
+      },
+      "48": {
+        "ps": 951.4000000000001,
+        "temp2": 0.5,
+        "tground": -0.1,
+        "cloud": 100.0,
+        "rainTotal": 24.200000000000003,
+        "snowWaterTotal": 22.700000000000003,
+        "ptype": 6,
+        "dew": -1.6,
+        "rh2": 85.9
+      },
+      "54": {
+        "ps": 953.6,
+        "temp2": 0.5,
+        "tground": 0.0,
+        "cloud": 100.0,
+        "rainTotal": 26.700000000000003,
+        "snowWaterTotal": 25.200000000000003,
+        "ptype": 6,
+        "dew": -0.5,
+        "rh2": 92.5,
+        "rh850": 99.30000000000001,
+        "rh925": 98.30000000000001,
+        "t850": -4.3,
+        "z925": 44.400000000000006,
+        "z850": 111.4,
+        "t925": -1.1,
+        "rainrate": 0.4166666666666667
+      }
+    },
+    "amount": 2.5,
+    "origMissingProfile": {
+      "ps": 953.6,
+      "temp2": 0.5,
+      "tground": 0.0,
+      "cloud": 100.0,
+      "rainTotal": 26.700000000000003,
+      "snowWaterTotal": 25.200000000000003,
+      "ptype": 6,
+      "dew": -0.5,
+      "rh2": 92.5
+    },
+    "expected": "snow",
+    "baseline": [
+      "snow"
+    ]
+  },
+  {
+    "case": "sampled lower-profile original",
+    "location": "Freilingen",
+    "model": "AIFS",
+    "point": [
+      7.84,
+      50.56
+    ],
+    "sourceSHA": "c0e5dc127d5ac87f674830c4e37420812a72a0b7",
+    "tileSha256": "d035b9fa77d7cc450533bce6d62b2290ee636fb85a7d932f2964f9b7dea29226",
+    "fieldSHA256": {
+      "rh925": "745b78f192058c20cebc9de94aeb3d939831aa9a2ab470fe51148c06d5940727",
+      "rh850": "1f6fcd567ecd7d390dfc8f62377603fc84135354bdddcd06aa87a74abac8069e",
+      "t850": "3656e66223c9b6d005868b64cec5e2c380c0fff0190d7ad02f46794543c07c2d",
+      "t925": "5f2623c6990e9507200b6cc2aaa339c58f460215b692864d9d7f8442e82762a5",
+      "z925": "39c87e51696ff918b3a9de324519fe9b74d7e9aaee8132e74e1a236c45b9720a",
+      "z850": "5a99886bc1c52c0867be11143b707622eb60aabf9426c56814a1bed6071ba2bf"
+    },
+    "run": "2026-12-27T06:00:00+00:00",
+    "generated": "2026-12-27T12:03:40.059065+00:00",
+    "hours": [
+      0,
+      90,
+      96
+    ],
+    "scales": {
+      "ps": 0.1,
+      "dew": 0.1,
+      "cloud": 0.1,
+      "orog": 1,
+      "temp2": 0.1,
+      "snowWaterTotal": 0.1,
+      "tground": 0.1,
+      "rh2": 0.1,
+      "rainTotal": 0.1
+    },
+    "vals": {
+      "0": {
+        "ps": 989.9000000000001,
+        "dew": 1.1,
+        "cloud": 54.0,
+        "orog": 247,
+        "temp2": 3.5,
+        "snowWaterTotal": 0.0,
+        "tground": 2.0,
+        "rh2": 84.2,
+        "rainTotal": 0.0
+      },
+      "90": {
+        "ps": 972.4000000000001,
+        "dew": 4.800000000000001,
+        "cloud": 100.0,
+        "temp2": 5.9,
+        "snowWaterTotal": 0.0,
+        "tground": 5.6000000000000005,
+        "rh2": 92.60000000000001,
+        "rainTotal": 18.400000000000002
+      },
+      "96": {
+        "ps": 970.5,
+        "dew": 3.1,
+        "cloud": 72.0,
+        "temp2": 4.5,
+        "snowWaterTotal": 0.0,
+        "tground": 3.4000000000000004,
+        "rh2": 90.4,
+        "rainTotal": 20.400000000000002,
+        "rh925": 89.7,
+        "rh850": 78.9,
+        "t850": -2.0,
+        "t925": 2.2,
+        "z925": 63.5,
+        "z850": 131.3,
+        "rainrate": 0.3333333333333333
+      }
+    },
+    "amount": 2.0,
+    "origMissingProfile": {
+      "ps": 970.5,
+      "dew": 3.1,
+      "cloud": 72.0,
+      "temp2": 4.5,
+      "snowWaterTotal": 0.0,
+      "tground": 3.4000000000000004,
+      "rh2": 90.4,
+      "rainTotal": 20.400000000000002
+    },
+    "expected": "rain",
+    "baseline": [
+      "rain"
+    ]
+  },
+  {
+    "case": "sampled lower-profile original",
+    "location": "Fischen",
+    "model": "AIFS",
+    "point": [
+      10.27,
+      47.46
+    ],
+    "sourceSHA": "c0e5dc127d5ac87f674830c4e37420812a72a0b7",
+    "tileSha256": "d035b9fa77d7cc450533bce6d62b2290ee636fb85a7d932f2964f9b7dea29226",
+    "fieldSHA256": {
+      "rh925": "745b78f192058c20cebc9de94aeb3d939831aa9a2ab470fe51148c06d5940727",
+      "rh850": "1f6fcd567ecd7d390dfc8f62377603fc84135354bdddcd06aa87a74abac8069e",
+      "t850": "3656e66223c9b6d005868b64cec5e2c380c0fff0190d7ad02f46794543c07c2d",
+      "t925": "5f2623c6990e9507200b6cc2aaa339c58f460215b692864d9d7f8442e82762a5",
+      "z925": "39c87e51696ff918b3a9de324519fe9b74d7e9aaee8132e74e1a236c45b9720a",
+      "z850": "5a99886bc1c52c0867be11143b707622eb60aabf9426c56814a1bed6071ba2bf"
+    },
+    "run": "2026-12-27T06:00:00+00:00",
+    "generated": "2026-12-27T12:03:40.059065+00:00",
+    "hours": [
+      0,
+      90,
+      96
+    ],
+    "scales": {
+      "ps": 0.1,
+      "dew": 0.1,
+      "cloud": 0.1,
+      "orog": 1,
+      "temp2": 0.1,
+      "snowWaterTotal": 0.1,
+      "tground": 0.1,
+      "rh2": 0.1,
+      "rainTotal": 0.1
+    },
+    "vals": {
+      "0": {
+        "ps": 883.3000000000001,
+        "dew": 0.6000000000000001,
+        "cloud": 85.0,
+        "orog": 1213,
+        "temp2": 2.2,
+        "snowWaterTotal": 0.0,
+        "tground": -4.2,
+        "rh2": 88.80000000000001,
+        "rainTotal": 0.0
+      },
+      "90": {
+        "ps": 870.4000000000001,
+        "dew": -2.5,
+        "cloud": 96.0,
+        "temp2": 1.9000000000000001,
+        "snowWaterTotal": 9.600000000000001,
+        "tground": -1.2000000000000002,
+        "rh2": 72.9,
+        "rainTotal": 17.900000000000002
+      },
+      "96": {
+        "ps": 868.1,
+        "dew": -1.2000000000000002,
+        "cloud": 99.0,
+        "temp2": 0.7000000000000001,
+        "snowWaterTotal": 10.0,
+        "tground": -1.4000000000000001,
+        "rh2": 86.9,
+        "rainTotal": 19.6,
+        "rh925": 63.400000000000006,
+        "rh850": 77.0,
+        "t850": 1.5,
+        "t925": 5.5,
+        "z925": 68.5,
+        "z850": 136.9,
+        "rainrate": 0.2833333333333332
+      }
+    },
+    "amount": 1.6999999999999993,
+    "origMissingProfile": {
+      "ps": 868.1,
+      "dew": -1.2000000000000002,
+      "cloud": 99.0,
+      "temp2": 0.7000000000000001,
+      "snowWaterTotal": 10.0,
+      "tground": -1.4000000000000001,
+      "rh2": 86.9,
+      "rainTotal": 19.6
+    },
+    "expected": "mixed_interval",
+    "baseline": [
+      "mixed_interval"
+    ]
+  },
+  {
+    "case": "sampled lower-profile original",
+    "location": "London",
+    "model": "AIFS",
+    "point": [
+      -0.13,
+      51.51
+    ],
+    "sourceSHA": "c0e5dc127d5ac87f674830c4e37420812a72a0b7",
+    "tileSha256": "d344fc623583f17dadf6e7c8b7f17b31978b5a16fde37e2faed72663a5b76147",
+    "fieldSHA256": {
+      "rh925": "745b78f192058c20cebc9de94aeb3d939831aa9a2ab470fe51148c06d5940727",
+      "rh850": "1f6fcd567ecd7d390dfc8f62377603fc84135354bdddcd06aa87a74abac8069e",
+      "t850": "3656e66223c9b6d005868b64cec5e2c380c0fff0190d7ad02f46794543c07c2d",
+      "t925": "5f2623c6990e9507200b6cc2aaa339c58f460215b692864d9d7f8442e82762a5",
+      "z925": "39c87e51696ff918b3a9de324519fe9b74d7e9aaee8132e74e1a236c45b9720a",
+      "z850": "5a99886bc1c52c0867be11143b707622eb60aabf9426c56814a1bed6071ba2bf"
+    },
+    "run": "2026-12-27T06:00:00+00:00",
+    "generated": "2026-12-27T12:03:40.059065+00:00",
+    "hours": [
+      0,
+      90,
+      96
+    ],
+    "scales": {
+      "ps": 0.1,
+      "dew": 0.1,
+      "cloud": 0.1,
+      "orog": 1,
+      "temp2": 0.1,
+      "snowWaterTotal": 0.1,
+      "tground": 0.1,
+      "rh2": 0.1,
+      "rainTotal": 0.1
+    },
+    "vals": {
+      "0": {
+        "ps": 1010.3000000000001,
+        "dew": 3.3000000000000003,
+        "cloud": 41.0,
+        "orog": 69,
+        "temp2": 5.0,
+        "snowWaterTotal": 0.0,
+        "tground": 3.5,
+        "rh2": 89.0,
+        "rainTotal": 0.0
+      },
+      "90": {
+        "ps": 988.0,
+        "dew": 1.8,
+        "cloud": 55.0,
+        "temp2": 4.4,
+        "snowWaterTotal": 0.0,
+        "tground": 3.6,
+        "rh2": 83.2,
+        "rainTotal": 4.6000000000000005
+      },
+      "96": {
+        "ps": 985.7,
+        "dew": 0.8,
+        "cloud": 54.0,
+        "temp2": 2.5,
+        "snowWaterTotal": 0.0,
+        "tground": 1.6,
+        "rh2": 88.60000000000001,
+        "rainTotal": 4.7,
+        "rh925": 80.2,
+        "rh850": 59.5,
+        "t850": -3.0,
+        "t925": 1.0,
+        "z925": 58.2,
+        "z850": 125.7,
+        "rainrate": 0.016666666666666607
+      }
+    },
+    "amount": 0.09999999999999964,
+    "origMissingProfile": {
+      "ps": 985.7,
+      "dew": 0.8,
+      "cloud": 54.0,
+      "temp2": 2.5,
+      "snowWaterTotal": 0.0,
+      "tground": 1.6,
+      "rh2": 88.60000000000001,
+      "rainTotal": 4.7
+    },
+    "expected": "unknown",
+    "baseline": [
+      "unknown"
+    ]
+  },
+  {
+    "case": "sampled lower-profile original",
+    "location": "Tromso",
+    "model": "AIFS",
+    "point": [
+      18.96,
+      69.65
+    ],
+    "sourceSHA": "c0e5dc127d5ac87f674830c4e37420812a72a0b7",
+    "tileSha256": "608777b6f2508293b81f0b9ecbfaf9a63a2e1a374977ad730ceac68c336ed60f",
+    "fieldSHA256": {
+      "rh925": "745b78f192058c20cebc9de94aeb3d939831aa9a2ab470fe51148c06d5940727",
+      "rh850": "1f6fcd567ecd7d390dfc8f62377603fc84135354bdddcd06aa87a74abac8069e",
+      "t850": "3656e66223c9b6d005868b64cec5e2c380c0fff0190d7ad02f46794543c07c2d",
+      "t925": "5f2623c6990e9507200b6cc2aaa339c58f460215b692864d9d7f8442e82762a5",
+      "z925": "39c87e51696ff918b3a9de324519fe9b74d7e9aaee8132e74e1a236c45b9720a",
+      "z850": "5a99886bc1c52c0867be11143b707622eb60aabf9426c56814a1bed6071ba2bf"
+    },
+    "run": "2026-12-27T06:00:00+00:00",
+    "generated": "2026-12-27T12:03:40.059065+00:00",
+    "hours": [
+      0,
+      90,
+      96
+    ],
+    "scales": {
+      "ps": 0.1,
+      "dew": 0.1,
+      "cloud": 0.1,
+      "orog": 1,
+      "temp2": 0.1,
+      "snowWaterTotal": 0.1,
+      "tground": 0.1,
+      "rh2": 0.1,
+      "rainTotal": 0.1
+    },
+    "vals": {
+      "0": {
+        "ps": 964.7,
+        "dew": -4.7,
+        "cloud": 100.0,
+        "orog": 200,
+        "temp2": -2.8000000000000003,
+        "snowWaterTotal": 0.0,
+        "tground": 1.0,
+        "rh2": 86.7,
+        "rainTotal": 0.0
+      },
+      "90": {
+        "ps": 968.3000000000001,
+        "dew": -7.0,
+        "cloud": 86.0,
+        "temp2": -5.4,
+        "snowWaterTotal": 33.2,
+        "tground": -6.2,
+        "rh2": 88.5,
+        "rainTotal": 35.5
+      },
+      "96": {
+        "ps": 968.2,
+        "dew": -8.200000000000001,
+        "cloud": 72.0,
+        "temp2": -6.5,
+        "snowWaterTotal": 33.2,
+        "tground": -7.6000000000000005,
+        "rh2": 87.80000000000001,
+        "rainTotal": 35.6,
+        "rh925": 72.60000000000001,
+        "rh850": 70.9,
+        "t850": -6.5,
+        "t925": -4.5,
+        "z925": 55.1,
+        "z850": 121.60000000000001,
+        "rainrate": 0.016666666666666902
+      }
+    },
+    "amount": 0.10000000000000142,
+    "origMissingProfile": {
+      "ps": 968.2,
+      "dew": -8.200000000000001,
+      "cloud": 72.0,
+      "temp2": -6.5,
+      "snowWaterTotal": 33.2,
+      "tground": -7.6000000000000005,
+      "rh2": 87.80000000000001,
+      "rainTotal": 35.6
+    },
+    "expected": "unknown",
+    "baseline": [
+      "unknown"
+    ]
+  },
+  {
+    "case": "sampled lower-profile original",
+    "location": "Freilingen",
+    "model": "GFS",
+    "point": [
+      7.84,
+      50.56
+    ],
+    "sourceSHA": "80c5f4b79e9df45cce971ace2a24862ed53e3fae",
+    "tileSha256": "8cce3b44cb310edf079cb6ba494c042abde66b70c37c5c0371e7159c9d69b3d7",
+    "fieldSHA256": {
+      "rh925": "96077fba869b1703b3ef91f58dd7ace10d576e088fd7177702e6ed1d3cfe9653",
+      "rh850": "73388887ff80863696d69f5d4ef5ab83ba870882cddf2a7263eb9118b16a7730",
+      "rh900": "9a3075b3043d3c0a7784fc51380588df8ce9e36c92959d21d8f7551c9e712b1e",
+      "rh975": "c19325ff543159c659f61c1c9d5d9450b184b5c4c6a62d84719845fbcb20d0de",
+      "rh950": "1a0ef5262221cdc011bb2638d1af1f07227f0b0507d8e85b5e96937280104450",
+      "t850": "8b28e18e3e8644a206f5dda7f9b817b1e07deedad591dc618b194c72daba6007",
+      "t925": "c590eddc13c88d02200767571966c2bd4499b7595750d886337a08f35e060b0f",
+      "t950": "7a23111001db5f4ddf94302b946a6dca5a5c216339baf6f951eb7c93a453e07b",
+      "t900": "a0170a282e441d38b0d7da4ee8c6d584d076161ae4a099c2c64e3b74dadfb8a4",
+      "z900": "89cf597acf166be869c35d4f9247b8b431c9b9adf1f124149eadb4b86e999149",
+      "t975": "d48475acd409fd5cfadbf9a3530e200778830da97e4e48dceecf347dfdb0adc5",
+      "z850": "462e293df5c17832098464be43baf1259a0a1b251f06bafafb7a75895ffa91af",
+      "z925": "f5228e57c819b8aa8524c0a9a4b49b2edc70383db5e52f643ca933f4dbad888b",
+      "z975": "1dc27fc232ef9900250bc662c131ed11cb994cee2c41c9c277c97974ced50e75",
+      "z950": "aec88bf8937a6d89276942a069ed310f629c6531fde74cde3bf11931f9ca1711"
+    },
+    "run": "2026-12-27T06:00:00+00:00",
+    "generated": "2026-12-27T11:03:45.472135+00:00",
+    "hours": [
+      0,
+      156,
+      162
+    ],
+    "scales": {
+      "ptype": 1,
+      "orog": 1,
+      "rh2": 0.1,
+      "rainTotal": 0.1,
+      "ps": 0.1,
+      "dew": 0.1,
+      "temp2": 0.1,
+      "tground": 0.1,
+      "cloud": 0.1,
+      "freezing": 1
+    },
+    "vals": {
+      "0": {
+        "ptype": 0,
+        "orog": 305,
+        "rh2": 86.30000000000001,
+        "rainTotal": 0.0,
+        "ps": 982.4000000000001,
+        "dew": 1.6,
+        "temp2": 3.7,
+        "tground": 2.5,
+        "cloud": 53.400000000000006,
+        "freezing": 956
+      },
+      "156": {
+        "ptype": 5,
+        "orog": 305,
+        "rh2": 96.60000000000001,
+        "rainTotal": 11.4,
+        "ps": 961.3000000000001,
+        "dew": 0.5,
+        "temp2": 1.0,
+        "tground": 0.8,
+        "cloud": 100.0,
+        "freezing": 484
+      },
+      "162": {
+        "ptype": 1,
+        "orog": 305,
+        "rh2": 97.5,
+        "rainTotal": 18.900000000000002,
+        "ps": 962.8000000000001,
+        "dew": 4.6000000000000005,
+        "temp2": 5.0,
+        "tground": 4.1000000000000005,
+        "cloud": 100.0,
+        "freezing": 1569,
+        "rh925": 100.0,
+        "rh850": 91.10000000000001,
+        "rh900": 99.7,
+        "rh975": 96.9,
+        "rh950": 98.7,
+        "t850": 1.7000000000000002,
+        "t925": 4.5,
+        "t950": 4.7,
+        "t900": 4.4,
+        "z900": 85.5,
+        "t975": 5.9,
+        "z850": 131.9,
+        "z925": 63.2,
+        "z975": 20.200000000000003,
+        "z950": 41.400000000000006,
+        "rainrate": 1.2500000000000002
+      }
+    },
+    "amount": 7.500000000000002,
+    "origMissingProfile": {
+      "ptype": 1,
+      "orog": 305,
+      "rh2": 97.5,
+      "rainTotal": 18.900000000000002,
+      "ps": 962.8000000000001,
+      "dew": 4.6000000000000005,
+      "temp2": 5.0,
+      "tground": 4.1000000000000005,
+      "cloud": 100.0,
+      "freezing": 1569
+    },
+    "expected": "rain",
+    "baseline": [
+      "rain"
+    ]
+  },
+  {
+    "case": "sampled lower-profile original",
+    "location": "Hamburg",
+    "model": "GFS",
+    "point": [
+      10,
+      53.55
+    ],
+    "sourceSHA": "80c5f4b79e9df45cce971ace2a24862ed53e3fae",
+    "tileSha256": "ef1f635bd7f95ad447f19c185b4650763e039e8eaa277436b5dd348464daf559",
+    "fieldSHA256": {
+      "rh925": "96077fba869b1703b3ef91f58dd7ace10d576e088fd7177702e6ed1d3cfe9653",
+      "rh850": "73388887ff80863696d69f5d4ef5ab83ba870882cddf2a7263eb9118b16a7730",
+      "rh900": "9a3075b3043d3c0a7784fc51380588df8ce9e36c92959d21d8f7551c9e712b1e",
+      "rh975": "c19325ff543159c659f61c1c9d5d9450b184b5c4c6a62d84719845fbcb20d0de",
+      "rh950": "1a0ef5262221cdc011bb2638d1af1f07227f0b0507d8e85b5e96937280104450",
+      "t850": "8b28e18e3e8644a206f5dda7f9b817b1e07deedad591dc618b194c72daba6007",
+      "t925": "c590eddc13c88d02200767571966c2bd4499b7595750d886337a08f35e060b0f",
+      "t950": "7a23111001db5f4ddf94302b946a6dca5a5c216339baf6f951eb7c93a453e07b",
+      "t900": "a0170a282e441d38b0d7da4ee8c6d584d076161ae4a099c2c64e3b74dadfb8a4",
+      "z900": "89cf597acf166be869c35d4f9247b8b431c9b9adf1f124149eadb4b86e999149",
+      "t975": "d48475acd409fd5cfadbf9a3530e200778830da97e4e48dceecf347dfdb0adc5",
+      "z850": "462e293df5c17832098464be43baf1259a0a1b251f06bafafb7a75895ffa91af",
+      "z925": "f5228e57c819b8aa8524c0a9a4b49b2edc70383db5e52f643ca933f4dbad888b",
+      "z975": "1dc27fc232ef9900250bc662c131ed11cb994cee2c41c9c277c97974ced50e75",
+      "z950": "aec88bf8937a6d89276942a069ed310f629c6531fde74cde3bf11931f9ca1711"
+    },
+    "run": "2026-12-27T06:00:00+00:00",
+    "generated": "2026-12-27T11:03:45.472135+00:00",
+    "hours": [
+      0,
+      156,
+      162
+    ],
+    "scales": {
+      "ptype": 1,
+      "orog": 1,
+      "rh2": 0.1,
+      "rainTotal": 0.1,
+      "ps": 0.1,
+      "dew": 0.1,
+      "temp2": 0.1,
+      "tground": 0.1,
+      "cloud": 0.1,
+      "freezing": 1
+    },
+    "vals": {
+      "0": {
+        "ptype": 0,
+        "orog": 23,
+        "rh2": 83.5,
+        "rainTotal": 0.0,
+        "ps": 1009.5,
+        "dew": 2.8000000000000003,
+        "temp2": 5.300000000000001,
+        "tground": 4.4,
+        "cloud": 64.8,
+        "freezing": 713
+      },
+      "156": {
+        "ptype": 0,
+        "orog": 23,
+        "rh2": 71.2,
+        "rainTotal": 19.3,
+        "ps": 995.9000000000001,
+        "dew": -1.8,
+        "temp2": 2.9000000000000004,
+        "tground": 2.0,
+        "cloud": 100.0,
+        "freezing": 389
+      },
+      "162": {
+        "ptype": 5,
+        "orog": 23,
+        "rh2": 96.80000000000001,
+        "rainTotal": 22.8,
+        "ps": 990.1,
+        "dew": 1.2000000000000002,
+        "temp2": 1.7000000000000002,
+        "tground": 1.7000000000000002,
+        "cloud": 100.0,
+        "freezing": 285,
+        "rh925": 100.0,
+        "rh850": 100.0,
+        "rh900": 100.0,
+        "rh975": 97.9,
+        "rh950": 100.0,
+        "t850": -0.7000000000000001,
+        "t925": -0.8,
+        "t950": -0.30000000000000004,
+        "t900": -0.30000000000000004,
+        "z900": 78.80000000000001,
+        "t975": 0.9,
+        "z850": 124.5,
+        "z925": 56.800000000000004,
+        "z975": 14.700000000000001,
+        "z950": 35.5,
+        "rainrate": 0.5833333333333334
+      }
+    },
+    "amount": 3.5,
+    "origMissingProfile": {
+      "ptype": 5,
+      "orog": 23,
+      "rh2": 96.80000000000001,
+      "rainTotal": 22.8,
+      "ps": 990.1,
+      "dew": 1.2000000000000002,
+      "temp2": 1.7000000000000002,
+      "tground": 1.7000000000000002,
+      "cloud": 100.0,
+      "freezing": 285
+    },
+    "expected": "snow",
+    "baseline": [
+      "snow"
+    ]
+  },
+  {
+    "case": "sampled lower-profile original",
+    "location": "Fischen",
+    "model": "GFS",
+    "point": [
+      10.27,
+      47.46
+    ],
+    "sourceSHA": "80c5f4b79e9df45cce971ace2a24862ed53e3fae",
+    "tileSha256": "8cce3b44cb310edf079cb6ba494c042abde66b70c37c5c0371e7159c9d69b3d7",
+    "fieldSHA256": {
+      "rh925": "96077fba869b1703b3ef91f58dd7ace10d576e088fd7177702e6ed1d3cfe9653",
+      "rh850": "73388887ff80863696d69f5d4ef5ab83ba870882cddf2a7263eb9118b16a7730",
+      "rh900": "9a3075b3043d3c0a7784fc51380588df8ce9e36c92959d21d8f7551c9e712b1e",
+      "rh975": "c19325ff543159c659f61c1c9d5d9450b184b5c4c6a62d84719845fbcb20d0de",
+      "rh950": "1a0ef5262221cdc011bb2638d1af1f07227f0b0507d8e85b5e96937280104450",
+      "t850": "8b28e18e3e8644a206f5dda7f9b817b1e07deedad591dc618b194c72daba6007",
+      "t925": "c590eddc13c88d02200767571966c2bd4499b7595750d886337a08f35e060b0f",
+      "t950": "7a23111001db5f4ddf94302b946a6dca5a5c216339baf6f951eb7c93a453e07b",
+      "t900": "a0170a282e441d38b0d7da4ee8c6d584d076161ae4a099c2c64e3b74dadfb8a4",
+      "z900": "89cf597acf166be869c35d4f9247b8b431c9b9adf1f124149eadb4b86e999149",
+      "t975": "d48475acd409fd5cfadbf9a3530e200778830da97e4e48dceecf347dfdb0adc5",
+      "z850": "462e293df5c17832098464be43baf1259a0a1b251f06bafafb7a75895ffa91af",
+      "z925": "f5228e57c819b8aa8524c0a9a4b49b2edc70383db5e52f643ca933f4dbad888b",
+      "z975": "1dc27fc232ef9900250bc662c131ed11cb994cee2c41c9c277c97974ced50e75",
+      "z950": "aec88bf8937a6d89276942a069ed310f629c6531fde74cde3bf11931f9ca1711"
+    },
+    "run": "2026-12-27T06:00:00+00:00",
+    "generated": "2026-12-27T11:03:45.472135+00:00",
+    "hours": [
+      0,
+      156,
+      162
+    ],
+    "scales": {
+      "ptype": 1,
+      "orog": 1,
+      "rh2": 0.1,
+      "rainTotal": 0.1,
+      "ps": 0.1,
+      "dew": 0.1,
+      "temp2": 0.1,
+      "tground": 0.1,
+      "cloud": 0.1,
+      "freezing": 1
+    },
+    "vals": {
+      "0": {
+        "ptype": 0,
+        "orog": 1131,
+        "rh2": 92.2,
+        "rainTotal": 0.0,
+        "ps": 891.2,
+        "dew": -1.8,
+        "temp2": -0.7000000000000001,
+        "tground": -1.6,
+        "cloud": 100.0,
+        "freezing": 1032
+      },
+      "156": {
+        "ptype": 0,
+        "orog": 1131,
+        "rh2": 77.10000000000001,
+        "rainTotal": 30.1,
+        "ps": 875.9000000000001,
+        "dew": -5.6000000000000005,
+        "temp2": -2.1,
+        "tground": -2.9000000000000004,
+        "cloud": 100.0,
+        "freezing": 804
+      },
+      "162": {
+        "ptype": 5,
+        "orog": 1131,
+        "rh2": 88.4,
+        "rainTotal": 31.6,
+        "ps": 876.3000000000001,
+        "dew": -2.8000000000000003,
+        "temp2": -1.2000000000000002,
+        "tground": -1.0,
+        "cloud": 100.0,
+        "freezing": 955,
+        "rh925": 86.4,
+        "rh850": 53.300000000000004,
+        "rh900": 86.4,
+        "rh975": 86.4,
+        "rh950": 86.4,
+        "t850": 0.4,
+        "t925": 1.8,
+        "t950": 3.2,
+        "t900": 0.4,
+        "z900": 91.7,
+        "t975": 4.6000000000000005,
+        "z850": 137.5,
+        "z925": 69.7,
+        "z975": 27.0,
+        "z950": 48.1,
+        "rainrate": 0.25
+      }
+    },
+    "amount": 1.5,
+    "origMissingProfile": {
+      "ptype": 5,
+      "orog": 1131,
+      "rh2": 88.4,
+      "rainTotal": 31.6,
+      "ps": 876.3000000000001,
+      "dew": -2.8000000000000003,
+      "temp2": -1.2000000000000002,
+      "tground": -1.0,
+      "cloud": 100.0,
+      "freezing": 955
+    },
+    "expected": "snow",
+    "baseline": [
+      "snow"
+    ]
+  },
+  {
+    "case": "sampled lower-profile original",
+    "location": "Athen",
+    "model": "GFS",
+    "point": [
+      23.73,
+      37.98
+    ],
+    "sourceSHA": "80c5f4b79e9df45cce971ace2a24862ed53e3fae",
+    "tileSha256": "9fabd5f9909d23a474b6cd3240449401445429ce2424e0d0253b74830862d69e",
+    "fieldSHA256": {
+      "rh925": "96077fba869b1703b3ef91f58dd7ace10d576e088fd7177702e6ed1d3cfe9653",
+      "rh850": "73388887ff80863696d69f5d4ef5ab83ba870882cddf2a7263eb9118b16a7730",
+      "rh900": "9a3075b3043d3c0a7784fc51380588df8ce9e36c92959d21d8f7551c9e712b1e",
+      "rh975": "c19325ff543159c659f61c1c9d5d9450b184b5c4c6a62d84719845fbcb20d0de",
+      "rh950": "1a0ef5262221cdc011bb2638d1af1f07227f0b0507d8e85b5e96937280104450",
+      "t850": "8b28e18e3e8644a206f5dda7f9b817b1e07deedad591dc618b194c72daba6007",
+      "t925": "c590eddc13c88d02200767571966c2bd4499b7595750d886337a08f35e060b0f",
+      "t950": "7a23111001db5f4ddf94302b946a6dca5a5c216339baf6f951eb7c93a453e07b",
+      "t900": "a0170a282e441d38b0d7da4ee8c6d584d076161ae4a099c2c64e3b74dadfb8a4",
+      "z900": "89cf597acf166be869c35d4f9247b8b431c9b9adf1f124149eadb4b86e999149",
+      "t975": "d48475acd409fd5cfadbf9a3530e200778830da97e4e48dceecf347dfdb0adc5",
+      "z850": "462e293df5c17832098464be43baf1259a0a1b251f06bafafb7a75895ffa91af",
+      "z925": "f5228e57c819b8aa8524c0a9a4b49b2edc70383db5e52f643ca933f4dbad888b",
+      "z975": "1dc27fc232ef9900250bc662c131ed11cb994cee2c41c9c277c97974ced50e75",
+      "z950": "aec88bf8937a6d89276942a069ed310f629c6531fde74cde3bf11931f9ca1711"
+    },
+    "run": "2026-12-27T06:00:00+00:00",
+    "generated": "2026-12-27T11:03:45.472135+00:00",
+    "hours": [
+      0,
+      156,
+      162
+    ],
+    "scales": {
+      "ptype": 1,
+      "orog": 1,
+      "rh2": 0.1,
+      "rainTotal": 0.1,
+      "ps": 0.1,
+      "dew": 0.1,
+      "temp2": 0.1,
+      "tground": 0.1,
+      "cloud": 0.1,
+      "freezing": 1
+    },
+    "vals": {
+      "0": {
+        "ptype": 1,
+        "orog": 237,
+        "rh2": 83.4,
+        "rainTotal": 0.0,
+        "ps": 983.5,
+        "dew": 5.7,
+        "temp2": 8.3,
+        "tground": 8.3,
+        "cloud": 100.0,
+        "freezing": 1330
+      },
+      "156": {
+        "ptype": 0,
+        "orog": 237,
+        "rh2": 86.7,
+        "rainTotal": 4.9,
+        "ps": 987.3000000000001,
+        "dew": 8.700000000000001,
+        "temp2": 10.9,
+        "tground": 9.5,
+        "cloud": 91.80000000000001,
+        "freezing": 2016
+      },
+      "162": {
+        "ptype": 0,
+        "orog": 237,
+        "rh2": 87.4,
+        "rainTotal": 5.4,
+        "ps": 986.1,
+        "dew": 8.3,
+        "temp2": 10.3,
+        "tground": 8.9,
+        "cloud": 100.0,
+        "freezing": 2017,
+        "rh925": 92.5,
+        "rh850": 77.60000000000001,
+        "rh900": 93.9,
+        "rh975": 81.5,
+        "rh950": 84.30000000000001,
+        "t850": 3.4000000000000004,
+        "t925": 8.0,
+        "t950": 10.0,
+        "t900": 6.300000000000001,
+        "z900": 99.4,
+        "t975": 11.200000000000001,
+        "z850": 146.1,
+        "z925": 76.9,
+        "z975": 33.1,
+        "z950": 54.800000000000004,
+        "rainrate": 0.08333333333333333
+      }
+    },
+    "amount": 0.5,
+    "origMissingProfile": {
+      "ptype": 0,
+      "orog": 237,
+      "rh2": 87.4,
+      "rainTotal": 5.4,
+      "ps": 986.1,
+      "dew": 8.3,
+      "temp2": 10.3,
+      "tground": 8.9,
+      "cloud": 100.0,
+      "freezing": 2017
+    },
+    "expected": "rain",
+    "baseline": [
+      "unknown",
+      "rain"
+    ]
+  },
+  {
+    "case": "sampled lower-profile original",
+    "location": "Freilingen",
+    "model": "GFS",
+    "point": [
+      7.84,
+      50.56
+    ],
+    "sourceSHA": "51eea3b863c5c9e686ad497bbe6714c412591d6f",
+    "tileSha256": "7358646f3b3b6c4ea9792572a74d470d47076ffa25064efd0636eab4895ff2bd",
+    "fieldSHA256": {
+      "rh850": "5024c4fac6d2cdb07028c4d709f924de4fc25e9da7fa816d73de9c4077a425ec",
+      "rh900": "b7120685ff1a6fed9abbbf302a42b68d735ecb7e7434c56e7e13da095eae835d",
+      "rh925": "ef53585c39faf381a1a5ae562a6a51361c0dbbb22a1b325e29b5711c9415081c",
+      "t850": "d0930e78e3e8e2567453c284c50a908ee19b7d8084b1bcbfedeee9d4df80284f",
+      "rh975": "ab9cc6e8082c1282f2db756e51f17346252f2696c1068585f0d4a8616b44931b",
+      "rh950": "cf190ca722fb203c4547906c7d5e5c8ec6d292537366ce563f033bb205dd856c",
+      "t950": "6737ad4474e9420a10309ec524df4c57ebdfdaa5267c931551415b4ae4824a9f",
+      "t900": "097b608729e59cb1edc7a5ee58c4189b77d15c3cbe80d66c04ff5242cf49cdd6",
+      "t925": "17a7950833f201bbdbbc5f72a08461a42c306b5cd502551d3be8d382215e66e3",
+      "z900": "e64dd2824b6445a546b35f3017992e0b2d3df5ad54ebfabe1b69e95b9b1fc22b",
+      "t975": "419be6723061d37e10553d24f46da933e8729622c2b595447bb10209e122c246",
+      "z850": "58d851e036433149c317dd72020fbb1af979f1b638ee397c52ea392fe0804707",
+      "z950": "e9dc209002f89d2f744a5f8c38d5cda0d11fdbcb9a12fa18da551eecf1ea858b",
+      "z925": "0a6b8f0dd3d1f0c445b516098c0b48a19005e9b07a27c4e487ccd976a466777a",
+      "z975": "94873a033824cf541f088c421319a151baae501e78aaf8cc1639f526cc441f37"
+    },
+    "run": "2026-12-27T06:00:00+00:00",
+    "generated": "2026-12-27T12:03:41.825566+00:00",
+    "hours": [
+      0,
+      75,
+      76
+    ],
+    "scales": {
+      "dew": 0.1,
+      "ps": 0.1,
+      "tground": 0.1,
+      "ptype": 1,
+      "rainTotal": 0.1,
+      "freezing": 1,
+      "rh2": 0.1,
+      "orog": 1,
+      "cloud": 0.1,
+      "temp2": 0.1
+    },
+    "vals": {
+      "0": {
+        "dew": 1.6,
+        "ps": 982.4000000000001,
+        "tground": 2.5,
+        "ptype": 0,
+        "rainTotal": 0.0,
+        "freezing": 956,
+        "rh2": 86.30000000000001,
+        "orog": 305,
+        "cloud": 53.400000000000006,
+        "temp2": 3.7
+      },
+      "75": {
+        "dew": 3.9000000000000004,
+        "ps": 973.2,
+        "tground": 5.800000000000001,
+        "ptype": 0,
+        "rainTotal": 3.6,
+        "freezing": 1413,
+        "rh2": 84.30000000000001,
+        "orog": 305,
+        "cloud": 100.0,
+        "temp2": 6.300000000000001
+      },
+      "76": {
+        "dew": 3.6,
+        "ps": 972.6,
+        "tground": 5.800000000000001,
+        "ptype": 0,
+        "rainTotal": 3.7,
+        "freezing": 1404,
+        "rh2": 81.80000000000001,
+        "orog": 305,
+        "cloud": 100.0,
+        "temp2": 6.5,
+        "rh850": 100.0,
+        "rh900": 99.5,
+        "rh925": 93.10000000000001,
+        "t850": 0.0,
+        "rh975": 80.10000000000001,
+        "rh950": 84.10000000000001,
+        "t950": 5.2,
+        "t900": 1.6,
+        "t925": 3.2,
+        "z900": 93.60000000000001,
+        "t975": 6.800000000000001,
+        "z850": 139.6,
+        "z950": 49.800000000000004,
+        "z925": 71.5,
+        "z975": 28.5,
+        "rainrate": 0.10000000000000009
+      }
+    },
+    "amount": 0.10000000000000009,
+    "origMissingProfile": {
+      "dew": 3.6,
+      "ps": 972.6,
+      "tground": 5.800000000000001,
+      "ptype": 0,
+      "rainTotal": 3.7,
+      "freezing": 1404,
+      "rh2": 81.80000000000001,
+      "orog": 305,
+      "cloud": 100.0,
+      "temp2": 6.5
+    },
+    "expected": "rain",
+    "baseline": [
+      "unknown",
+      "rain"
+    ]
+  },
+  {
+    "case": "sampled lower-profile original",
+    "location": "Hamburg",
+    "model": "GFS",
+    "point": [
+      10,
+      53.55
+    ],
+    "sourceSHA": "51eea3b863c5c9e686ad497bbe6714c412591d6f",
+    "tileSha256": "896f639eca11a027d17f48ddf6a9aada577328a2177b80270bcbc766f229c4dc",
+    "fieldSHA256": {
+      "rh850": "5024c4fac6d2cdb07028c4d709f924de4fc25e9da7fa816d73de9c4077a425ec",
+      "rh900": "b7120685ff1a6fed9abbbf302a42b68d735ecb7e7434c56e7e13da095eae835d",
+      "rh925": "ef53585c39faf381a1a5ae562a6a51361c0dbbb22a1b325e29b5711c9415081c",
+      "t850": "d0930e78e3e8e2567453c284c50a908ee19b7d8084b1bcbfedeee9d4df80284f",
+      "rh975": "ab9cc6e8082c1282f2db756e51f17346252f2696c1068585f0d4a8616b44931b",
+      "rh950": "cf190ca722fb203c4547906c7d5e5c8ec6d292537366ce563f033bb205dd856c",
+      "t950": "6737ad4474e9420a10309ec524df4c57ebdfdaa5267c931551415b4ae4824a9f",
+      "t900": "097b608729e59cb1edc7a5ee58c4189b77d15c3cbe80d66c04ff5242cf49cdd6",
+      "t925": "17a7950833f201bbdbbc5f72a08461a42c306b5cd502551d3be8d382215e66e3",
+      "z900": "e64dd2824b6445a546b35f3017992e0b2d3df5ad54ebfabe1b69e95b9b1fc22b",
+      "t975": "419be6723061d37e10553d24f46da933e8729622c2b595447bb10209e122c246",
+      "z850": "58d851e036433149c317dd72020fbb1af979f1b638ee397c52ea392fe0804707",
+      "z950": "e9dc209002f89d2f744a5f8c38d5cda0d11fdbcb9a12fa18da551eecf1ea858b",
+      "z925": "0a6b8f0dd3d1f0c445b516098c0b48a19005e9b07a27c4e487ccd976a466777a",
+      "z975": "94873a033824cf541f088c421319a151baae501e78aaf8cc1639f526cc441f37"
+    },
+    "run": "2026-12-27T06:00:00+00:00",
+    "generated": "2026-12-27T12:03:41.825566+00:00",
+    "hours": [
+      0,
+      75,
+      76
+    ],
+    "scales": {
+      "dew": 0.1,
+      "ps": 0.1,
+      "tground": 0.1,
+      "ptype": 1,
+      "rainTotal": 0.1,
+      "freezing": 1,
+      "rh2": 0.1,
+      "orog": 1,
+      "cloud": 0.1,
+      "temp2": 0.1
+    },
+    "vals": {
+      "0": {
+        "dew": 2.8000000000000003,
+        "ps": 1009.5,
+        "tground": 4.4,
+        "ptype": 0,
+        "rainTotal": 0.0,
+        "freezing": 713,
+        "rh2": 83.5,
+        "orog": 23,
+        "cloud": 64.8,
+        "temp2": 5.300000000000001
+      },
+      "75": {
+        "dew": 6.0,
+        "ps": 999.2,
+        "tground": 7.7,
+        "ptype": 0,
+        "rainTotal": 9.1,
+        "freezing": 1380,
+        "rh2": 84.30000000000001,
+        "orog": 23,
+        "cloud": 100.0,
+        "temp2": 8.5
+      },
+      "76": {
+        "dew": 5.800000000000001,
+        "ps": 998.7,
+        "tground": 7.6000000000000005,
+        "ptype": 1,
+        "rainTotal": 9.200000000000001,
+        "freezing": 1459,
+        "rh2": 83.10000000000001,
+        "orog": 23,
+        "cloud": 100.0,
+        "temp2": 8.5,
+        "rh850": 99.9,
+        "rh900": 100.0,
+        "rh925": 100.0,
+        "t850": 0.6000000000000001,
+        "rh975": 86.2,
+        "rh950": 94.9,
+        "t950": 5.2,
+        "t900": 2.3000000000000003,
+        "t925": 3.6,
+        "z900": 87.4,
+        "t975": 7.1000000000000005,
+        "z850": 133.5,
+        "z950": 43.400000000000006,
+        "z925": 65.2,
+        "z975": 22.1,
+        "rainrate": 0.10000000000000142
+      }
+    },
+    "amount": 0.10000000000000142,
+    "origMissingProfile": {
+      "dew": 5.800000000000001,
+      "ps": 998.7,
+      "tground": 7.6000000000000005,
+      "ptype": 1,
+      "rainTotal": 9.200000000000001,
+      "freezing": 1459,
+      "rh2": 83.10000000000001,
+      "orog": 23,
+      "cloud": 100.0,
+      "temp2": 8.5
+    },
+    "expected": "rain",
+    "baseline": [
+      "rain"
+    ]
+  }
+]

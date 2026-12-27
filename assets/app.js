@@ -2839,14 +2839,26 @@ function modelSnowFraction(f,resolveAnchors=false){
   water=newSnowInterval({frame:f,before,hours:1,amount:total},true);
  return total>0&&Number.isFinite(water)&&water<=total+precipitationWaterTolerance(f,!Number.isFinite(snow))?Math.min(1,water/total):NaN;
 }
+// The original IFS/AIFS static model orography is published at +0 only.
+// A pressure-level diagnosis must use that SAME run, model cell and original
+// surface height; never use another model, station height or the DEM.
+function forecastPhaseValue(f,id){
+ const value=frameVal(f,id);
+ if(id!=='orog'||Number.isFinite(value)||!f?.d||f.interpolated||!f.d.hours?.includes(0))return value;
+ return frameVal({...f,hour:0,time:Date.parse(f.d.run)},id);
+}
 // Thermodynamic evidence supplements missing model phase codes; never substitute for explicit codes or warning input.
 function forecastPhaseThermodynamics(f,snowFraction){
- const ground=frameVal(f,'orog');
+ const ground=forecastPhaseValue(f,'orog');
  const wetBulb=frame=>{const t=frameVal(frame,'temp2'),rh=frameHumidity(frame);return Number.isFinite(t)&&t>=-20&&t<=50&&rh>=5&&rh<=100?t*Math.atan(.151977*Math.sqrt(Math.min(rh,99)+8.313659))+Math.atan(t+rh)-Math.atan(rh-1.676331)+.00391838*rh**1.5*Math.atan(.023101*rh)-4.686035:NaN;};
  const tw=wetBulb(f);
  const levels=Number.isFinite(ground)?[975,950,925,900,850].map(p=>({z:10*frameVal(f,'z'+p)-ground,t:frameVal(f,'t'+p)})).filter(v=>v.z>2&&v.z<=2200&&Number.isFinite(v.t)).sort((a,b)=>a.z-b.z):[];
  let z=2;const contiguous=[];for(const l of levels){if(l.z-z>900)break;contiguous.push(l);z=l.z;}
- const warmProfile=contiguous.length>=2&&z>=500&&contiguous.every(l=>l.t>0);
+ // A melting layer must be connected to the surface, but the normal
+ // freezing level higher up does not invalidate a proven warm lower layer.
+ // Count only consecutive positive native levels; no extrapolated depth.
+ const warmLevels=[];for(const l of contiguous){if(l.t<=0)break;warmLevels.push(l);}
+ const warmProfile=warmLevels.length>=2&&warmLevels.at(-1).z>=500;
  const coldProfile=contiguous.length>=2&&z>=800&&contiguous.every(l=>l.t<=0);
  if(tw>=1.5&&snowFraction===0)return {kind:'rain',reason:'Flüssigwasseranteil und Feuchttemperatur'};
  if(tw>=1.5&&warmProfile)return {kind:'rain',reason:'Feuchttemperatur und durchgehend positive untere Luftschicht'};
@@ -2874,7 +2886,7 @@ function forecastPhaseThermodynamics(f,snowFraction){
   if(codes.some(c=>c.liquid)&&!codes.some(c=>c.contrary))return {kind:'rain',reason:'Explizite zeitlich benachbarte Flüssigphase im selben Modelllauf, Feuchttemperatur und positive Bodentemperatur'};
  }
  if(tw<=-.3&&coldProfile&&snowFraction!==0)return {kind:'snow',reason:'Feuchttemperatur und durchgehend kalte untere Luftschicht'};
- if(tw<=-.3&&snowFraction===0&&radarProfilePhase(id=>frameVal(f,id),1)===5)return {kind:'freezing',reason:'Flüssigwasseranteil und modellierte Warmluftschicht über Frost'};
+ if(tw<=-.3&&snowFraction===0&&radarProfilePhase(id=>forecastPhaseValue(f,id),1)===5)return {kind:'freezing',reason:'Flüssigwasseranteil und modellierte Warmluftschicht über Frost'};
  return null;
 }
 function frameWeather(f,daytime=false,estimatePhase=true){
@@ -2891,7 +2903,7 @@ function frameWeather(f,daytime=false,estimatePhase=true){
   const t=frameVal(f,'temp2'),ground=frameVal(f,'tground');
   // Explicit liquid precipitation under substantial frost requires a check of
   // the vertical melting/refreezing layers, not a temperature-only snow rule.
-  const diagnosed=diagnoseLiquidPhase(t,ground,id=>frameVal(f,id));
+  const diagnosed=diagnoseLiquidPhase(t,ground,id=>forecastPhaseValue(f,id));
   if(diagnosed==='freezing')return {...fromPhase(kind==='drizzle'?'freezing_drizzle':'freezing',fallback,false,source+' · Warmluftschicht über bodennahem Frost',6),estimatedPhase:true};
   if(diagnosed==='unknown')return {...make('69_niederschlag_unbestimmt','Phasendaten fehlen',rank,source+' · Flüssigsignal bei Frost, Schmelzschicht nicht ausreichend belegt'),phaseUnavailable:true};
   return fromPhase(kind,fallback,showers,source,rank);
@@ -2925,7 +2937,7 @@ function frameWeather(f,daytime=false,estimatePhase=true){
    if([68,69,83,84].includes(ww))return fromPhase('mixed',ww===69||ww===84?2:1,ww>=83,source,3);
    if([95,96,99].includes(ww)){
     const solid=modelSnowFraction(f),snow=[5,6].includes(type)||solid>=.95,mixed=type===7,
-     phase=diagnoseLiquidPhase(frameVal(f,'temp2'),frameVal(f,'tground'),id=>frameVal(f,id));
+     phase=diagnoseLiquidPhase(frameVal(f,'temp2'),frameVal(f,'tground'),id=>forecastPhaseValue(f,id));
     const precipKind=snow?'snow':mixed?'sleet':rain>0&&type!==3&&type!==12&&(type===1||solid===0)&&!(solid>0)&&phase==='rain'?'rain':null;
     const chosen=ww===95&&snow?make(rain>=3?'51_schneegewitter_kraeftig':night?'52_schneegewitter_nacht':'50_schneegewitter',rain>=3?'Kräftiges Schneegewitter':'Schneegewitter',6,source+' · feste Niederschlagsphase'):ww===95&&mixed?make('57_gewitter_schneeregen','Gewitter mit Schneeregen',6,source+' · gemischte Niederschlagsphase'):ww===95?make(rain>0?'35_gewitterregen':night?'56_gewitter_nacht':'34_nur_gewitter','Gewitter',6,source):make(...codes[ww],source);
     // WW96/99 confirm a convective signal, not the quantitative high level

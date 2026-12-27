@@ -274,3 +274,35 @@ console.log('PASS actual ICON-EU anchor, GFS dry endpoint plus same-run explicit
  assert.equal(nw.summaryPhase(make({},{ptype:3})),'freezing');assert.equal(nw.summaryPhase(make({},{ptype:5})),'snow');
  console.log('PASS 11 actual warm GFS phase recoveries, 5 still unsupported, and 10 guards');
 }
+
+// Native long-range low-level profiles: exact same-run static orography at
+// +0 is permitted; temperature, humidity and heights must be at the target
+// lead. No higher-level/wind packet and no synthetic frozen classification.
+{
+ const fixture=JSON.parse(fs.readFileSync(require('node:path').join(__dirname,'fixtures/forecast-lower-profile-20261227.json')));
+ for(const row of fixture){const d={...row,vals:{...row.vals}},h=d.hours.at(-1),f={d,hour:h,point:d.point,time:Date.parse(d.run)+h*3600000},before={...d,vals:{...d.vals,[h]:{...row.origMissingProfile,rainrate:row.amount/(h-d.hours.at(-2))}}};
+  const w=nw.frameWeather(f),a=nw.frameWeather({...f,d:before});assert.equal(nw.summaryPhase(w),row.expected,row.location+' '+h+' '+row.model);assert(row.baseline.includes(nw.summaryPhase(a)),row.location+' baseline');
+  if(row.case==='conflicting cold zero SWE'){assert.equal(nw.modelSnowFraction(f),0);assert(w.phaseUnavailable===true);}
+  if(row.expected!==nw.summaryPhase(a))assert.equal(w.estimatedPhase,true);
+ }
+ function control({mode='warm',staticGround=300,leadProfile=true,oldProfile=false,solid,ptype}={}){
+  const warm=mode==='warm',snow=mode==='snow',nose=mode==='nose';
+  const values={temp2:warm?6:-2,dew:warm?5:-2.1,rh2:99,tground:warm?4:-1,cloud:100,rainTotal:2,rainrate:2/6,...(ptype===undefined?{}:{ptype}),...(solid===undefined?{}:{snowWaterTotal:solid})};
+  const profile={t925:warm?4:snow?-3:3,t850:warm?1:snow?-5:2,z925:65,z850:140};
+  const d={model:'IFS',run:'2026-12-27T00:00:00Z',hours:[0,48,54],scales:{rainTotal:.1,snowWaterTotal:.1},vals:{0:{...(staticGround===undefined?{}:{orog:staticGround}),...(oldProfile?profile:{})},48:{rainTotal:0,...(solid===undefined?{}:{snowWaterTotal:0})},54:{...values,...(leadProfile?profile:{})}}};
+  return nw.frameWeather({d,hour:54,point:[7.84,50.56]});
+ }
+ assert.equal(nw.summaryPhase(control()),'rain');
+ assert.equal(control().estimatedPhase,true);
+ assert.equal(nw.summaryPhase(control({mode:'snow'})),'snow');
+ assert.equal(control({mode:'snow'}).estimatedPhase,true);
+ assert.equal(nw.summaryPhase(control({mode:'snow',solid:0})),'unknown','zero SWE conflicts with inferred snow');
+ assert.equal(nw.summaryPhase(control({mode:'nose',solid:0})),'freezing');
+ assert.equal(control({mode:'nose',solid:0}).estimatedPhase,true);
+ assert.equal(nw.summaryPhase(control({mode:'nose',solid:0,ptype:1})),'freezing');
+ assert.equal(nw.summaryPhase(control({leadProfile:false,oldProfile:true})),'unknown','never reuse old thermal profile');
+ assert.equal(nw.summaryPhase(control({staticGround:null})),'unknown','no height means no vertically resolved inference');
+ assert.equal(nw.summaryPhase(control({staticGround:1400})),'unknown','pressure levels below model terrain are not surface evidence');
+ assert.equal(nw.summaryPhase(control({mode:'warm',ptype:3})),'freezing','explicit freezing phase not overridden');
+ console.log('PASS '+fixture.length+' original pressure-profile intervals and 12 same-run, cold-conflict, warm-nose, no-source and explicit-phase controls');
+}
