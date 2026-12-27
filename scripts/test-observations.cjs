@@ -182,3 +182,49 @@ const oldFetch=global.fetch;global.fetch=async url=>new Response(JSON.stringify(
  const invalid=obs.radarPacket({...packet,radarQuality:{...q,cells:[[0,end-1800,1111,100,2,end-4200,248]]}},(end+60)*1000);
  assert.equal(invalid.radarQuality,undefined);assert.deepEqual(invalid.intervals,[]);
  console.log('PASS: optional RY/RW quality, exact pixel/scan/rate, malformed crosscheck discarded without losing observations');}
+
+{ // Additive optional endpoint annotation, valid legacy rows remain independent.
+ const obs=require('../assets/observations.js'),warning=require('../assets/national-warnings.js');
+ const end=1798394400,t=end+300,grid={west:10.13,south:54.05,step:.01,nx:2,ny:1,scale:.01,missing:-32768};
+ const p0=[10.13,54.05],p1=[10.14,54.05],legacy=[1,end,1130,0,2,end-2700,200],endpoint=[0,end,3293,0,5,end,200];
+ const row=(a,b,width=2)=>{const buf=Buffer.alloc(4*width);[1,a,1,b].forEach((v,i)=>width===2?buf.writeInt16LE(v,i*width):buf.writeInt32LE(v,i*width));return buf.toString('base64')};
+ const rw={start:end-3600,end,product:'RW',encoding:'row-rle-v1',rows:[row(0,0)]},ry=(at,a,b)=>({start:at-300,end:at,product:'RY',encoding:'row-rle-v1',rows:[row(a,b)]});
+ const rolling=(at,a,b)=>({schema:1,product:'RY-rolling-hour',amountUnit:'mm',intervalMinutes:60,start:at-3600,end:at,coverageCount:12,missingIntervalEnds:[],encoding:'row-rle-i32-v1',rows:[row(a,b,4)]});
+ const q={schema:1,product:'RY-RW-isolated-crosscheck',end:t,history:[],cells:[legacy],endpointCells:[endpoint]};
+ const packet={schema:1,product:'RADOLAN-observed-history',generated:t+55,grid,intervals:[rw,ry(t,200,200)],rollingHour:rolling(t,3346,1330),radarQuality:q};
+ const now=(t+60)*1000,check=(d,hasLegacy,hasEndpoint)=>{
+  const data=obs.radarPacket(d,now);
+  assert.deepEqual(data.intervals,d.intervals);assert.deepEqual(data.rollingHour,d.rollingHour);
+  assert.equal(obs.radarHourEvidence(data,p0,now).corrected.amountMm,0);
+  assert.equal(obs.rollingRawHourAt(data,p0,now).amountMm,33.46);
+  const a=obs.radarQualityEvidence(data,p0,t*1000,24,now),b=obs.radarQualityEvidence(data,p1,t*1000,24,now);
+  assert.equal(!!a,hasEndpoint);assert.equal(!!b,hasLegacy);
+  if(a){assert.equal(a.rawMm,32.93);assert.equal(a.lastPulse,end*1000);assert.equal(a.rwMm,0)}
+  const decision=warning.radarRateDecision({rate:24,time:t*1000,priority:0,rateFactor:12,source:'DWD RADOLAN'},2,a);
+  assert.deepEqual(decision.hazards,[]);assert.equal(decision.rateSignal.rate,24);
+  return data;
+ };
+ check(packet,true,true);
+ check({...packet,radarQuality:{...q,endpointCells:undefined}},true,false);
+ check({...packet,radarQuality:{...q,cells:[],endpointCells:[]}},false,false);
+ check({...packet,radarQuality:{...q,cells:[]}},false,true);
+ for(const bad of [[0,end,3293,1,5,end,200],[0,end,3293,0,2,end,200],[0,end,3293,0,5,end-300,200],[1,end,3293,0,5,end,200]]){
+  check({...packet,radarQuality:{...q,endpointCells:[bad]}},true,false);
+ }
+ check({...packet,radarQuality:{...q,endpointCells:Array.from({length:4097},()=>endpoint)}},true,false);
+ check({...packet,radarQuality:{...q,cells:[[1,end,1130,100,2,end-2700,200]]}},false,true);
+ check({...packet,radarQuality:{...q,schema:99}},false,false);
+ check({...packet,radarQuality:{...q,end:t+600}},false,false);
+ const valid=check(packet,true,true);
+ assert.equal(obs.radarQualityEvidence(valid,p0,t*1000,25,now),null);
+ assert.equal(obs.radarQualityEvidence(valid,p0,end*1000,24,now),null);
+ // Actual Segeberg later six original dry scans (18:05–18:30Z).
+ // Second compact fixture cell explicitly missing; never inferred dry.
+ const at=end+1800,actual={...packet,generated:at+55,intervals:[rw,...Array.from({length:6},(_,i)=>ry(end+300*(i+1),0,-32768))],rollingHour:rolling(at,1435,-32768),radarQuality:{schema:1,product:'RY-RW-isolated-crosscheck',end:at,history:[[0,end,3293,0,5,end,'a'.repeat(64)]],cells:[]}};
+ const a=obs.radarPacket(actual,(at+60)*1000);
+ assert.deepEqual(a.intervals,actual.intervals);assert.deepEqual(a.rollingHour,actual.rollingHour);
+ assert.equal(obs.rollingRawHourAt(a,p0,(at+60)*1000).amountMm,14.35);
+ assert.equal(obs.cellAmount(a,a.intervals.at(-1),p0),0);
+ assert.ok(Number.isNaN(obs.cellAmount(a,a.intervals.at(-1),p1)));
+ assert.equal(obs.radarQualityEvidence(a,p0,at*1000,24,(at+60)*1000),null);
+ console.log('PASS: additive endpoint/legacy independent, exact cap/dedup/format, raw+rolling intact, actual dry no active claim, neutral rate without warning');}

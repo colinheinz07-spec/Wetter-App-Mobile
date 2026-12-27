@@ -177,3 +177,57 @@ print('PASS: repeated fully observed native isolation, matched-hour disagreement
 
 assert m.radar_quality([rw,new],past,[*past[1:],{**new,'qualityGeometry':'b'*64}],[],g,end+360)['cells']==[]
 print('PASS: changed exact native geometry never qualifies a current echo')
+
+# Actual native Segeberg (x247,y552), complete 17:00–18:00Z matched RW.
+# RATE values decoded from original HDF5; all 24 native neighbours were
+# below 2 for the qualifying high pulses. Endpoint evidence is stronger.
+rates=[17.65,0,93.99,0,111.37,0,0,7.44,0,17.65,0,147.18]
+idx=[j for j,rate in enumerate(rates) if rate>=15]
+atend=[]
+for j,(ts,rate) in enumerate(zip(range(end-3300,end+1,300),rates)):
+    atend.append({**raw(ts,int(np.rint(rate*100/12))),
+        'isolatedRateCells':[0] if j in idx else [], 'qualityGeometry':'a'*64})
+rw0={**rw,'rows':raw(end,0)['rows']}
+qend=m.radar_quality([rw0,new],atend,[*atend[1:],new],[],g,end+360)
+assert qend['history']==[[0,end,3293,0,5,end,'a'*64]], qend
+assert qend['cells']==[]
+assert qend['endpointCells']==[[0,end,3293,0,5,end,200]]
+assert m.radar_quality([rw0],atend,atend,[],g,end+60)['cells']==[]
+# Keep the stable current quality evidence only for a later same native pixel.
+assert m.radar_quality([rw0,notisolated],atend,[*atend[1:],notisolated],[],g,end+360)['cells']==[]
+# True short localized endpoint, matched nonzero amount, no observed separation,
+# or absent endpoint geometry must not receive the new qualification.
+singleton=[{**r,'isolatedRateCells':[0] if j==11 else []} for j,r in enumerate(atend)]
+assert m.radar_quality([rw0,new],singleton,[*singleton[1:],new],[],g,end+360) is None
+rwpos={**rw,'rows':raw(end,10)['rows']}
+assert m.radar_quality([rwpos,new],atend,[*atend[1:],new],[],g,end+360) is None
+continuous=[{**raw(r['end'],max(1,int(np.rint(rate*100/12)))),'isolatedRateCells':r['isolatedRateCells'],'qualityGeometry':'a'*64} for r,rate in zip(atend,rates)]
+assert m.radar_quality([rw0,new],continuous,[*continuous[1:],new],[],g,end+360) is None
+# No historic qualification when the original endpoint value is missing.
+endmissing=[*atend[:-1],{**raw(end,-32768),'isolatedRateCells':[0],'qualityGeometry':'a'*64}]
+assert m.radar_quality([rw0,new],endmissing,[*endmissing[1:],new],[],g,end+360) is None
+print('PASS: exact matched zero-RW endpoint repeated anomaly, dry-separation controls, later same-cell only')
+
+# Additive compatibility: actual endpoint and established legacy 17–18Z
+# series remain separate public lists, even in a later synthetic recurrence.
+end=1798394400
+legacy_rates=[0,73.56,62.08,0,0,0,0,0,0,0,0,0]
+mixed=[]
+for j,(ts,rate,oldrate) in enumerate(zip(range(end-3300,end+1,300),rates,legacy_rates)):
+    ids=([0] if rate>=15 else [])+([1] if oldrate>=15 else [])
+    mixed.append({**raw(ts,int(np.rint(rate*100/12)),int(np.rint(oldrate*100/12))),
+                  'isolatedRateCells':ids,'qualityGeometry':'a'*64})
+rw0={**raw(end,0,0),'product':'RW','start':end-3600,'qualityGeometry':'a'*64}
+later={**raw(end+300,200,200),'isolatedRateCells':[0,1],'qualityGeometry':'a'*64}
+mixq=m.radar_quality([rw0,later],mixed,[*mixed[1:],later],[],g,end+360)
+assert mixq['cells']==[[1,end,1130,0,2,end-2700,200]], mixq
+assert mixq['endpointCells']==[[0,end,3293,0,5,end,200]], mixq
+blob=gzip.compress(json.dumps({'grid':g,'radarQuality':mixq}).encode())
+assert m.quality_previous(blob,end+360,g)==mixq['history']
+# Actual subsequent Segeberg native center and neighbors dry from18:05–18:30.
+# Other compact fixture cell is unknown, not invented as dry.
+dry=[{**raw(end+300*j,0,-32768),'isolatedRateCells':[],'qualityGeometry':'a'*64} for j in range(1,7)]
+actual=m.radar_quality([rw0,*dry],mixed,[*mixed[6:],*dry],[],g,end+1860)
+assert actual['cells']==[] and 'endpointCells' not in actual
+assert any(a[0]==0 and a[1]==end and a[2]==3293 and a[5]==end for a in actual['history'])
+print('PASS: additive endpoint list, original legacy list unaffected, actual later dry scan does not create active quality')

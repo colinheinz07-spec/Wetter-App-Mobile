@@ -278,7 +278,7 @@ def quality_case_valid(r,now,grid):
     return (isinstance(r,list) and len(r)==7 and all(type(x)is int for x in r[:6]) and isinstance(r[6],str) and re.fullmatch(r'[0-9a-f]{64}',r[6]) and
       0<=r[0]<grid['nx']*grid['ny'] and r[1]%3600==0 and 0<=now-r[1]<=QUALITY_MAX_AGE and
       500<=r[2]<=32767*12 and 0<=r[3]<=20 and 2<=r[4]<=11 and
-      r[5]%300==0 and r[1]-3600<r[5]<r[1])
+      r[5]%300==0 and r[1]-3600<r[5]<=r[1] and (r[5]<r[1] or r[3]==0 and r[4]>=3))
 
 
 def radar_quality(rows,prior_rows,ledger,prior_quality,grid,now):
@@ -316,7 +316,15 @@ def radar_quality(rows,prior_rows,ledger,prior_quality,grid,now):
             last=pulses[-1]
             # Require a known dry interval AFTER the final isolated pulse,
             # before any later recurrence. No missing-to-zero conversion.
-            if not any(a==0 for a in v[last+1:]):continue
+            if not any(a==0 for a in v[last+1:]):
+                # A genuine dry-after interval cannot occur inside a completed
+                # RW hour when the last isolated pulse is exactly its endpoint.
+                # Only a stronger, independently matched zero-RW discrepancy
+                # with >=3 isolated pulses and >=2 observed dry separations
+                # qualifies this endpoint case. Never infer dry from missing.
+                separated=sum(any(a==0 for a in v[left+1:right])
+                              for left,right in zip(pulses,pulses[1:]))
+                if last!=len(v)-1 or corrected!=0 or n<3 or separated<2:continue
             case=[i,end,sum(v),corrected,n,times[last],geometry]
             if quality_case_valid(case,now,grid) and not any(t>end and at(r,i)>20 for t,r in rw.items()):history[i]=case
     if len(history)>ISOLATED_CAP:return None
@@ -329,7 +337,11 @@ def radar_quality(rows,prior_rows,ledger,prior_quality,grid,now):
             # current observed interval; don't extrapolate an older classification.
             if h and h[1]<actual and latest.get('qualityGeometry')==h[6] and amount>=125:active.append([*h[:6],amount])
     if not history:return None
-    return {'schema':1,'product':'RY-RW-isolated-crosscheck','end':actual,'history':sorted(history.values()),'cells':sorted(active)}
+    # Additive public metadata: legacy clients validate every existing cell.
+    # An endpoint record must not invalidate their entire optional quality list.
+    cells=sorted(a for a in active if a[5]<a[1])
+    endpoint_cells=sorted(a for a in active if a[5]==a[1])
+    return {'schema':1,'product':'RY-RW-isolated-crosscheck','end':actual,'history':sorted(history.values()),'cells':cells,**({'endpointCells':endpoint_cells} if endpoint_cells else {})}
 
 
 def main():

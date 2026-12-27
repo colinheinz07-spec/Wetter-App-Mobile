@@ -74,16 +74,26 @@ function rollingRawHourAt(packet,point,now=Date.now()){
 }
 // Optional central quality evidence. Never invalidate the original radar
 // history or create a missing-to-zero conversion when this metadata is absent.
-function validRadarQuality(q,g,now){
- if(q?.schema!==1||q.product!=='RY-RW-isolated-crosscheck'||!Number.isInteger(q.end)||q.end%300!==0||q.end*1000>now||!Array.isArray(q.cells)||q.cells.length>4096)return false;
- return q.cells.every((a,j)=>Array.isArray(a)&&a.length===7&&a.every(Number.isInteger)&&a[0]>=0&&a[0]<g.nx*g.ny&&(!j||q.cells[j-1][0]<a[0])&&a[1]%3600===0&&a[1]<q.end&&q.end-a[1]<=90*60&&a[2]>=500&&a[2]<=32767*12&&a[3]>=0&&a[3]<=20&&a[4]>=2&&a[4]<=11&&a[5]%300===0&&a[5]>a[1]-3600&&a[5]<a[1]&&a[6]>=125&&a[6]<=32767);
+function validRadarQuality(q,g,now,endpoint=false){
+ const cells=endpoint?q?.endpointCells:q?.cells;
+ if(q?.schema!==1||q.product!=='RY-RW-isolated-crosscheck'||!Number.isInteger(q.end)||q.end%300!==0||q.end*1000>now||!Array.isArray(cells)||cells.length>4096)return false;
+ return cells.every((a,j)=>Array.isArray(a)&&a.length===7&&a.every(Number.isInteger)&&a[0]>=0&&a[0]<g.nx*g.ny&&(!j||cells[j-1][0]<a[0])&&a[1]%3600===0&&a[1]<q.end&&q.end-a[1]<=90*60&&a[2]>=500&&a[2]<=32767*12&&a[3]>=0&&a[3]<=20&&a[4]>=2&&a[4]<=11&&a[5]%300===0&&a[5]>a[1]-3600&&(endpoint?a[5]===a[1]&&a[3]===0&&a[4]>=3:a[5]<a[1])&&a[6]>=125&&a[6]<=32767);
+}
+function radarQualityRows(q,g,now){
+ // Additive extension: old apps still accept the original strict list. An
+ // invalid endpoint extension can never erase valid legacy quality or raw data.
+ const old=validRadarQuality(q,g,now)?q.cells:null,endpoint=validRadarQuality(q,g,now,true)?q.endpointCells:null;
+ if(!old&&!endpoint)return null;
+ const cells=old||[],ids=new Set(cells.map(a=>a[0]));
+ const extra=endpoint&&cells.length+endpoint.length<=4096&&!endpoint.some(a=>ids.has(a[0]))?endpoint:[];
+ return {cells,...(extra.length?{endpointCells:extra}:{})};
 }
 const radarQualityIndexes=new WeakMap();
 function radarQualityEvidence(packet,p,time,rate,now=Date.now()){
  const q=packet?.radarQuality,g=packet?.grid;if(!q||!g||!Array.isArray(p)||p.length!==2||!p.every(Number.isFinite)||time!==q.end*1000||now-time>20*MIN||now<time||!Number.isFinite(rate)||rate<15)return null;
  const x=Math.round((p[0]-g.west)/g.step),y=Math.round((p[1]-g.south)/g.step);if(x<0||x>=g.nx||y<0||y>=g.ny)return null;
  let index=radarQualityIndexes.get(q);
- if(!index){if(!validRadarQuality(q,g,now))return null;index=new Map(q.cells.map(a=>[a[0],a]));radarQualityIndexes.set(q,index)}
+ if(!index){const rows=radarQualityRows(q,g,now);if(!rows)return null;index=new Map([...rows.cells,...(rows.endpointCells||[])].map(a=>[a[0],a]));radarQualityIndexes.set(q,index)}
  const a=index.get(y*g.nx+x);if(!a||Math.abs(rate-a[6]*.12)>1e-6)return null;
  return {time,matchedStart:(a[1]-3600)*1000,matchedEnd:a[1]*1000,rawMm:a[2]/100,rwMm:a[3]/100,pulses:a[4],lastPulse:a[5]*1000,rate,quality:'repeated-isolated-crosscheck'};
 }
@@ -92,7 +102,8 @@ function radarPacket(d,now){
  if(d?.schema!==1||d.product!=='RADOLAN-observed-history'||!finite(d.generated)||d.generated*1000>now+MIN||now-d.generated*1000>3*H||!g||!Number.isInteger(n)||n<=0||n>2000000||!finite(g.west)||!finite(g.south)||!(g.step>0)||g.scale!==.01||g.missing!==-32768||!Array.isArray(d.intervals)||d.intervals.length>350)throw Error('invalid history');
  let end=-Infinity;for(const r of d.intervals){const packed=typeof r.amount==='string'&&r.amount.length===4*Math.ceil(n*2/3),rle=r.encoding==='row-rle-v1'&&Array.isArray(r.rows)&&r.rows.length===g.ny&&r.rows.every(s=>typeof s==='string'&&s.length>=8&&s.length<=4*Math.ceil(g.nx*4/3));if(!['RW','RY'].includes(r.product)||!finite(r.start)||!finite(r.end)||r.start<end||r.end-r.start!==(r.product==='RW'?3600:300)||r.end*1000>now||!packed&&!rle)throw Error('invalid radar interval');end=r.end;}
  const {rollingRy,rollingHour,radarQuality,...rest}=d;
- return {...rest,...(validRollingHour(rollingHour,g,now)?{rollingHour}:{}),...(validRadarQuality(radarQuality,g,now)&&radarQuality.end<=d.generated?{radarQuality:{schema:1,product:radarQuality.product,end:radarQuality.end,cells:radarQuality.cells}}:{})};
+ const quality=radarQualityRows(radarQuality,g,now);
+ return {...rest,...(validRollingHour(rollingHour,g,now)?{rollingHour}:{}),...(quality&&radarQuality.end<=d.generated?{radarQuality:{schema:1,product:radarQuality.product,end:radarQuality.end,...quality}}:{})};
 }
 const distance=(r,p)=>111.195*Math.hypot(r.lat-p[1],(r.lon-p[0])*Math.cos(p[1]*Math.PI/180));
 // At the measured site, a coarse terrain cell must not suppress a direct
