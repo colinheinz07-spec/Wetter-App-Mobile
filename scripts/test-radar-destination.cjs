@@ -449,13 +449,13 @@ if(require.main===module){
    cut('function radarSourceCell(','function pointRadarAt(')+
    cut('function ownRadarPixel(','function drawOwnRadarSymbols(')+
    cut('const ownRadarColors=','function ownRadarFresh(')+
-   cut('function liveMaxMinute(','function liveBaseHour(')+cut('function selectLiveNowcast(','const liveGrid=');
+   cut('function liveMaxMinute(','function liveBaseHour(')+cut('function selectLiveNowcast(','const liveGrid=')+cut('function satelliteRvEndpoint(','function satelliteRvTimelineMax(');
   const g={west:2,south:45,step:.01,nx:4,ny:2,scale:.01,missing:-32768},now=Date.parse('2026-12-25T23:55:00Z'),base=now-300000;
   const pack=a=>{const b=Buffer.alloc(a.length*2);a.forEach((v,i)=>b.writeInt16LE(v,i*2));return b.toString('base64')};
   const source={grid:g,time:base,priority:0,source:'DWD RADOLAN',rateFactor:12,amount:pack([10,20,0,-32768,5,10,10,10])};
   const phase={grid:g,time:new Date(base).toISOString(),classes:Buffer.from([3,7,3,7,5,6,255,2]).toString('base64')};
   const ctx=vm.createContext({atob,Date:class extends Date{static now(){return now;}},radarPhaseData:phase,ownRadarObservation:()=>({rateSources:[source]}),satelliteFrames:{file:()=>null},withinObservedRadarPhaseHorizon:()=>true,
-    packedCell:(s,i)=>Buffer.from(s,'base64').readInt16LE(i*2),nowcastLayers:new Set(['radar','types','snowfall']),realLiveEnabled:true,liveLayer:'radar',clamp:(v,a,b)=>Math.max(a,Math.min(v,b)),stopPlay:()=>{},scheduleMap:()=>{}});
+    packedCell:(s,i)=>Buffer.from(s,'base64').readInt16LE(i*2),nowcastLayers:new Set(['radar','types','snowfall']),realLiveEnabled:true,liveLayer:'radar',liveMinute:0,liveHourlyMode:()=>false,radarBaseTime:()=>base,satelliteRvRun:null,satelliteTimelineAnchor:null,clamp:(v,a,b)=>Math.max(a,Math.min(v,b)),stopPlay:()=>{},scheduleMap:()=>{}});
   vm.runInContext(defs+';this.api={radarTransportFor,transportedRadarPhase,ownRadarPixel,radarWorkerPaint,ownRadarColors,liveMaxMinute,selectLiveNowcast};',ctx);
   const {api}=ctx;
   ctx.radarPhaseMotion=()=>({nx:1,ny:1,w:4,h:2,flow:new Int8Array(2),valid:new Uint8Array(1)});
@@ -498,8 +498,8 @@ if(require.main===module){
    if(!nodes.has(id))nodes.set(id,{classList:{toggle(){}},attrs:{},span:{},querySelector(){return this.span},setAttribute(name,value){this.attrs[name]=value},removeAttribute(name){delete this.attrs[name]}});
    return nodes.get(id);
   };
-  const ctx=vm.createContext({el,document:{querySelectorAll:()=>[]},Date,mapSource:'live',terrainMode:'weather-relief',liveHasDayTabs:()=>true,liveHourlyMode:()=>false,nowcastLayers:new Set(['radar','types','snowfall']),imageLayers:new Set(['satellite']),liveLayer:'types',realLiveEnabled:true,liveMinute:0,liveScenario:'winter',liveTimeBases:{winter:Date.UTC(2026,11,26)},clamp:(v,a,b)=>Math.max(a,Math.min(v,b))});
-  vm.runInContext(cut('function liveMaxMinute(','function liveBaseHour(')+cut('function syncLiveTimeControls(){','function advanceLiveTime(){')+';this.sync=syncLiveTimeControls;',ctx);
+  const ctx=vm.createContext({el,document:{querySelectorAll:()=>[]},Date,mapSource:'live',terrainMode:'weather-relief',liveHasDayTabs:()=>true,liveHourlyMode:()=>false,nowcastLayers:new Set(['radar','types','snowfall']),imageLayers:new Set(['satellite']),liveLayer:'types',realLiveEnabled:true,liveMinute:0,liveScenario:'winter',liveTimeBases:{winter:Date.UTC(2026,11,26)},radarBaseTime:()=>Date.UTC(2026,11,26),satelliteRvRun:null,refreshSatelliteRvHorizon:()=>{},clamp:(v,a,b)=>Math.max(a,Math.min(v,b))});
+  vm.runInContext(cut('function liveMaxMinute(','function liveBaseHour(')+cut('function syncLiveTimeControls(){','function advanceLiveTime(){')+cut('function satelliteRvEndpoint(','function satelliteRvTimelineMax(')+';this.sync=syncLiveTimeControls;',ctx);
   for(const layer of ['radar','types','snowfall']){
    ctx.liveLayer=layer;
    for(const real of [true,false]){
@@ -722,3 +722,35 @@ if(require.main===module){
  testArchiveEdge().then(testArchiveSlots).then(testArchiveCancellation).then(testArchiveRecency).then(testArchiveCthDecode).then(()=>console.log('PASS: archive clock lag, timestamp integrity, legacy compatibility, fair slots, fast scrubbing, cancellation isolation, bounded cache recency, and CTH gzip/missing/opaque integrity')).catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>clearTimeout(timeout));
 }
 
+
+// Real 27 Dec 03:39 MEZ clock mismatch: the immutable DWD RV run 02:30Z
+// contains 24 frames through 04:30Z, but RY had advanced to 02:35Z.
+// A fixed typed-radar anchor prevents silent retiming when data refresh.
+if(require.main===module){
+ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+ const src=fs.readFileSync(process.env.RADAR_APP||'assets/app.js','utf8');
+ const cut=(a,b)=>{const x=src.indexOf(a),y=src.indexOf(b,x);assert.ok(x>=0&&y>x);return src.slice(x,y)};
+ const run=Date.parse('2026-12-27T02:30:00Z'),obs=Date.parse('2026-12-27T02:35:00Z');
+ let clock=obs+300000,observation=obs;
+ const nodes=new Map(),el=id=>{if(!nodes.has(id))nodes.set(id,{classList:{toggle(){}},attrs:{},span:{},querySelector(){return this.span},setAttribute(n,v){this.attrs[n]=v},removeAttribute(n){delete this.attrs[n]}});return nodes.get(id)};
+ const ctx=vm.createContext({el,document:{querySelectorAll:()=>[]},Date:class extends Date{static now(){return clock;}},mapSource:'live',terrainMode:'weather-relief',liveHasDayTabs:()=>true,liveHourlyMode:()=>false,nowcastLayers:new Set(['radar','types','snowfall']),imageLayers:new Set(['satellite']),liveLayer:'types',realLiveEnabled:true,liveMinute:0,liveRadarDaily:false,satelliteTimelineAnchor:null,satelliteRvRun:run,radarBaseTime:()=>observation,refreshSatelliteRvHorizon:()=>{},scheduleMap:()=>{},stopPlay:()=>{},clamp:(v,a,b)=>Math.max(a,Math.min(v,b)),localTime:v=>new Date(v).toISOString().slice(11,16)});
+ vm.runInContext(cut('function liveMaxMinute(','function liveBaseHour(')+cut('function selectLiveNowcast(','const liveGrid=')+cut('function syncLiveTimeControls(){','function advanceLiveTime(){')+cut('function realLiveTime(){','const satelliteFrames=')+cut('function satelliteRvEndpoint(','function satelliteRvTimelineMax(')+cut('function satelliteRvFrameReference(','function refreshSatelliteRvHorizon(')+';this.api={typedRadarTime,typedRadarRvEndpoint,typedRadarTimelineMax,selectTypedRadarRvEnd,selectLiveNowcast,syncLiveTimeControls,setLiveTimelineMinute,realLiveTime,typedRadarSelectedLeadLabel};',ctx);
+ const a=ctx.api;
+ for(const layer of ['radar','types','snowfall']){
+  ctx.liveLayer=layer;observation=obs;ctx.satelliteRvRun=run;a.setLiveTimelineMinute(0);assert.equal(+a.realLiveTime(),obs);
+  a.syncLiveTimeControls();assert.match(el('map-nowcast-forward').textContent,/RV \+120 Min\. · 04:30/);assert.match(el('map-nowcast-forward').attrs['aria-label'],/115 Minuten ab Zeitregler-Basis/);assert.equal(el('map-nowcast-now').hidden,false);assert.equal(el('map-time').max,120);
+  a.setLiveTimelineMinute(5);assert.equal(+a.realLiveTime(),obs+300000);
+  observation=obs+300000;assert.equal(+a.realLiveTime(),obs+300000,'incoming RY never shifts selected slot');
+  for(let offset=5;offset<=115;offset+=5){a.setLiveTimelineMinute(offset);assert.equal(+a.realLiveTime(),obs+offset*60000);assert.ok((+a.realLiveTime()-run)/60000<=120);}
+  a.selectTypedRadarRvEnd();assert.equal(ctx.liveMinute,115);assert.equal(+a.realLiveTime(),run+120*60000);
+  assert.equal(a.typedRadarSelectedLeadLabel({key:'fc/'+run+'/120',forecast:true,time:run+120*60000}),'04:30 · +115 Min. · RV +120 Min.');
+  assert.equal(a.typedRadarSelectedLeadLabel(null),'+115 Min.');
+  a.selectLiveNowcast(120);assert.equal(+a.realLiveTime(),obs+120*60000,'independent observation-relative +120 remains selectable, without false RV claim');assert.ok(+a.realLiveTime()>a.typedRadarRvEndpoint().end);
+  a.selectLiveNowcast(0);assert.equal(+a.realLiveTime(),observation,'return to zero adopts actual new observation');
+  a.setLiveTimelineMinute(-5);assert.equal(+a.realLiveTime(),observation-300000);a.setLiveTimelineMinute(0);
+ }
+ observation=obs;clock=obs+10*60000;ctx.satelliteRvRun=obs+300000;a.syncLiveTimeControls();assert.equal(el('map-time').max,125);a.selectTypedRadarRvEnd();assert.equal(+a.realLiveTime(),ctx.satelliteRvRun+120*60000);assert.equal(ctx.liveMinute,125);
+ clock=obs+60*60000;assert.equal(a.typedRadarRvEndpoint(),null,'expired RV cannot be advertised');assert.equal(a.selectTypedRadarRvEnd(),false);
+ a.setLiveTimelineMinute(0);ctx.realLiveEnabled=false;assert.equal(a.typedRadarTimelineMax(),120);assert.equal(vm.runInContext('liveMaxMinute()',ctx),90);
+ console.log('PASS: 27 Dec authentic RY/RV source clocks, actual official +120 endpoint, non-retiming scrubbing, zero/latest, history, newer/expired cycles, three typed modes and unchanged demo horizon.');
+}
