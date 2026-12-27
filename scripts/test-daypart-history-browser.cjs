@@ -20,7 +20,7 @@ function observations(){return {schema:1,product:'DWD-SYNOP-observations',genera
 function radar(){const g={west:9,south:52,step:5,nx:2,ny:2,scale:.01,missing:-32768};const a=Buffer.alloc(8);[200,100,200,100].forEach((v,i)=>a.writeInt16LE(v,i*2));return {schema:1,product:'RADOLAN-observed-history',generated:now-60,grid:g,intervals:Array.from({length:Math.floor((now-day)/3600)},(_,i)=>({product:'RW',start:day+i*3600,end:day+(i+1)*3600,amount:a.toString('base64')}))};}
 (async()=>{const browser=await playwright[engine].launch({headless:true,...(engine==='chromium'&&process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox']}: {})});try{
  const context=await browser.newContext({viewport:{width:390,height:844},timezoneId:'Europe/Berlin',serviceWorkers:'block'}),page=await context.newPage(),errors=[],requests=[];page.on('pageerror',e=>errors.push(e.message));await page.clock.setFixedTime(new Date(now*1000));
- await page.route(/^https?:\/\//,route=>{const url=new URL(route.request().url()),p=url.pathname;if(url.origin===origin){const file=path.resolve(root,'.'+(p==='/'?'/index.html':p));if(!file.startsWith(root+path.sep)||!fs.existsSync(file)||!fs.statSync(file).isFile())return route.abort();return route.fulfill({path:file});}
+ await page.route(/^https?:\/\//,route=>{const url=new URL(route.request().url()),p=url.pathname;if(url.origin===origin){if(p==='/assets/app.js'){const app=fs.readFileSync(path.join(root,'assets/app.js'),'utf8'),init='weatherRealEnabled=true;initPreferences();initModelData();initWeatherData();initRealLive();';assert(app.includes(init),'test refresh callback hook');return route.fulfill({contentType:'application/javascript',body:app.replace(init,init+'window.auditRequestRefresh=refreshPointUI;').replace('function renderWeather(){','function renderWeather(){window.auditWeatherRenderAttempts=(window.auditWeatherRenderAttempts||0)+1;')});}const file=path.resolve(root,'.'+(p==='/'?'/index.html':p));if(!file.startsWith(root+path.sep)||!fs.existsSync(file)||!fs.statSync(file).isFile())return route.abort();return route.fulfill({path:file});}
   const json=data=>route.fulfill({json:data,headers:{'access-control-allow-origin':'*'}});requests.push(p);
   if(p.endsWith('/mobile-live-history/index.json'))return json(index(phase===2?[...sourceTimes,nextDay]:sourceTimes));
   const h=p.match(/mobile-live-history\/history-(\d+)-(\d+)-(\d+)\.json\.gz$/);if(h)return json(historyTile(...h.slice(1).map(Number)));
@@ -40,6 +40,40 @@ function radar(){const g={west:9,south:52,step:5,nx:2,ny:2,scale:.01,missing:-32
  assert.match(await page.locator('#period-details').innerText(),/Vergangener Abschnitt/);
  assert.match(await page.locator('#period-details .detail-item').filter({hasText:'Niederschlagsmenge (Wasseräquivalent)'}).innerText(),/5[–-]10 mm/);
  await page.locator('#period-details [data-close-period]').click();
+ // Deliberately schedule the real 450-ms data-refresh callback during a
+ // trusted native pointer gesture. Before the guard, full rendering detached
+ // the pressed button and Firefox never dispatched the activation click.
+ async function beginRefreshGesture(){
+  // Scroll and measure the current node in one browser task. A background
+  // refresh may already have replaced a locator before the gesture starts;
+  // record the actual pressed node, not an earlier locator's element handle.
+  const center=await page.evaluate(()=>{const b=document.querySelector('.day-open [data-period="0"]');b.scrollIntoView({block:'center',behavior:'instant'});const r=b.getBoundingClientRect();window.auditOriginalPeriod=null;document.addEventListener('pointerdown',e=>{window.auditOriginalPeriod=e.target.closest?.('.day-open [data-period="0"]')||null;window.auditPointerId=e.pointerId;window.auditBeforeWeatherRender=window.auditWeatherRenderAttempts;window.auditRequestRefresh();},{once:true,capture:true});return [r.x+r.width/2,r.y+r.height/2];});
+  await page.mouse.move(...center);await page.mouse.down();
+  assert.equal(await page.evaluate(()=>!!window.auditOriginalPeriod),true,'native pointerdown must target the night tile');
+  await page.waitForFunction(()=>window.auditWeatherRenderAttempts>window.auditBeforeWeatherRender,{},{timeout:2000});
+  assert.equal(await page.evaluate(()=>window.auditOriginalPeriod.isConnected),true,'background refresh must not replace pressed forecast control');
+ }
+ async function expectDeferredRender(){await page.waitForFunction(()=>!window.auditOriginalPeriod.isConnected,{},{timeout:3500});}
+ await beginRefreshGesture();await page.mouse.up();
+ assert.match(await page.locator('#period-details').innerText(),/Vergangener Abschnitt/);
+ await expectDeferredRender();assert.match(await page.locator('#period-details').innerText(),/Vergangener Abschnitt/);
+ assert.match(await page.locator('#period-details .detail-item').filter({hasText:'Niederschlagsmenge (Wasseräquivalent)'}).innerText(),/5[–-]10 mm/);
+ await page.locator('#period-details [data-close-period]').click();
+ // Cancellation or a secondary touch must let the pending refresh resume.
+ // Dispatch lifecycle events only for these cleanup paths; the activation
+ // above and the keyboard check below remain real browser input.
+ for(const cancel of ['pointercancel','multi-touch']){
+  await beginRefreshGesture();await page.evaluate(cancel=>{document.dispatchEvent(new PointerEvent(cancel==='multi-touch'?'pointerdown':'pointercancel',{bubbles:true,pointerType:'touch',pointerId:cancel==='multi-touch'?98:window.auditPointerId,isPrimary:cancel!=='multi-touch',button:0}));},cancel);
+  // Move off the control before releasing the real test mouse.
+  await page.mouse.move(2,2);await page.mouse.up();await expectDeferredRender();
+  assert.equal(await page.locator('#period-details').count(),0,'cancelled gesture must not open details');
+ }
+ // A lost pointer lifecycle (long press) cannot postpone refresh indefinitely.
+ await beginRefreshGesture();await expectDeferredRender();await page.mouse.move(2,2);await page.mouse.up();
+ // Keyboard activation must remain native and unaffected by pointer state.
+ await page.locator('.day-open [data-period="0"]').press('Enter');
+ assert.match(await page.locator('#period-details').innerText(),/Vergangener Abschnitt/);
+ await page.locator('#period-details [data-close-period]').click();await expectTemps(['-6 °C','3 °C','12 °C','8 °C']);
 
  // New forecast cycle and missing surface history do not rewrite any past time.
  phase=1;modelRun=t('2026-12-22T21:00:00Z');modelTemp=32;now+=600;await page.clock.setFixedTime(new Date(now*1000));const before=requests.filter(u=>u.includes('generated-points-icon-d2')&&u.endsWith('point-0-0.json.gz')).length;await page.reload({waitUntil:'load'});await expectTemps(['-6 °C','3 °C','12 °C','8 °C']);

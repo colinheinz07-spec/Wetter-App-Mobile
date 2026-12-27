@@ -68,7 +68,40 @@ function updateOverviewClock(){
  }
  if(!document.hidden)overviewClockTimer=setTimeout(updateOverviewClock,60000-stamp.getTime()%60000);
 }
+// Preserve native activation when a data callback arrives between pointer-down
+// and pointer-up. The forecast DOM is replaced on a full weather render; doing
+// so mid-gesture detaches the pressed button and can suppress its click event.
+let forecastPointerGesture=null,weatherRenderDeferred=false;
+function finishForecastPointerGesture(gesture=forecastPointerGesture){
+ if(!gesture||forecastPointerGesture!==gesture)return;
+ clearTimeout(gesture.timeout);clearTimeout(gesture.release);forecastPointerGesture=null;
+ if(weatherRenderDeferred){weatherRenderDeferred=false;if(activePage==='weather')refreshPointUI();}
+}
+function bindForecastPointerRenderGuard(){
+ const control='#weather-right [data-day], #weather-right [data-period], #weather-right [data-close-period]';
+ document.addEventListener('pointerdown',e=>{
+  // Multi-pointer gestures are scrolling/zooming, not a single activation.
+  if(forecastPointerGesture&&(!e.isPrimary||e.pointerId!==forecastPointerGesture.id)){finishForecastPointerGesture();return;}
+  if(!e.isPrimary||e.button!==0||!e.target?.closest?.(control))return;
+  finishForecastPointerGesture();
+  const gesture={id:e.pointerId,timeout:null,release:null};forecastPointerGesture=gesture;
+  // A lost input event must not pause automatic refresh indefinitely.
+  gesture.timeout=setTimeout(()=>finishForecastPointerGesture(gesture),2000);
+ },true);
+ document.addEventListener('pointerup',e=>{
+  const gesture=forecastPointerGesture;
+  if(gesture?.id===e.pointerId){
+   // Keep the node alive through the following native click (including touch).
+   gesture.release=setTimeout(()=>finishForecastPointerGesture(gesture),350);
+  }
+ },true);
+ document.addEventListener('pointercancel',e=>{if(forecastPointerGesture?.id===e.pointerId)finishForecastPointerGesture();},true);
+ document.addEventListener('click',()=>finishForecastPointerGesture(),true);
+ window.addEventListener('blur',()=>finishForecastPointerGesture());
+}
 function renderWeather(){
+ if(forecastPointerGesture){weatherRenderDeferred=true;return;}
+ weatherRenderDeferred=false;
  updateOverviewClock();
  el('location-name').textContent=location.name;el('location-region').textContent=[location.region,location.country||'Deutschland'].filter((v,i,a)=>v&&a.indexOf(v)===i).join(' · ');
  document.querySelectorAll('[data-home-jump]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-home-jump]').forEach(x=>{x.classList.toggle('active',x===b);x.setAttribute('aria-pressed',String(x===b))});document.querySelector(b.dataset.homeJump)?.scrollIntoView({block:'start',behavior:'instant'})});
@@ -7724,7 +7757,7 @@ function openDialog(){el('search-input').value='';renderLocations();el('location
 function closeDialog(){cancelPlaceLookup();el('location-dialog').classList.remove('open');el('search-open').focus()}
 el('pin-icon').innerHTML=ui('pin',23);el('loc-chevron').innerHTML=ui('chevron',16);el('search-open').innerHTML=ui('search',22);el('close-dialog').innerHTML=ui('close',22);
 el('location-open').addEventListener('click',openDialog);el('search-open').addEventListener('click',openDialog);el('close-dialog').addEventListener('click',closeDialog);el('search-input').addEventListener('input',renderLocations);el('place-online-search').addEventListener('click',searchOnlinePlaces);el('search-input').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();searchOnlinePlaces()}});el('location-dialog').addEventListener('click',e=>{if(e.target===el('location-dialog'))closeDialog()});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&el('location-dialog').classList.contains('open'))closeDialog()});
-weatherRealEnabled=true;initPreferences();initModelData();initWeatherData();initRealLive();
+bindForecastPointerRenderGuard();weatherRealEnabled=true;initPreferences();initModelData();initWeatherData();initRealLive();
 })();
 
 
