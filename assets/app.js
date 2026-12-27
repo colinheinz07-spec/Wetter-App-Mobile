@@ -3493,16 +3493,21 @@ function historicalSectionLiquid(hours){
  const evidence=wet.reduce((a,h)=>{const e=h.weather.phaseEvidence;return {total:a.total+e.total,rain:a.rain+e.rain,drizzle:a.drizzle+e.drizzle,wet:a.wet+e.wet,incompatible:a.incompatible||e.incompatible};},{total:0,rain:0,drizzle:0,wet:0,incompatible:false});
  return representativeHistoricalLiquid(evidence);
 }
-function historicalHourWeather(rows,rain,point,start,end){
+function historicalHourWeather(rows,rain,point,start,end,retained=null){
  const local=rows.filter(r=>r.time>=start&&r.time<end),clouds=local.map(r=>r.values.cloud).filter(Number.isFinite),cloud=clouds.length?clouds.reduce((a,b)=>a+b)/clouds.length:NaN;
  const cached=cachedHistoricalWeatherEvidence(point,start,end);
- if(Number.isFinite(rain)&&rain>0){const archived=typeof historicalPhaseAt==='function'?historicalPhaseAt(point,start,end):null,reportedCodes=[...new Set(local.map(r=>r.values.phase).filter(v=>Number.isInteger(v)&&v>=2&&v<=11))],reported=reportedCodes.length===1?reportedCodes[0]:null,observed=archived?archived.phase:cached.phase,phase=reportedCodes.length>1||reported&&observed&&reported!==observed?null:(observed??reported);
+ if(Number.isFinite(rain)&&rain>0){const freshArchive=typeof historicalPhaseAt==='function'?historicalPhaseAt(point,start,end):null,archived=freshArchive??retained?.archive;
+  const freshReports=[...new Set(local.map(r=>r.values.phase).filter(v=>Number.isInteger(v)&&v>=2&&v<=11))],reportedCodes=freshReports.length?freshReports:(retained?.reports||[]),reported=reportedCodes.length===1?reportedCodes[0]:null;
+  const observed=archived?archived.phase:cached.phase,phase=reportedCodes.length>1||reported&&observed&&reported!==observed?null:(observed??reported);
+  // Persist the raw exact-hour archive evidence (including diagnosed uncertainty),
+  // never a rendered symbol or a phase inferred from RW accumulation.
+  const phaseRecord=archived||reportedCodes.length?{archive:archived||null,reports:reportedCodes}:null;
   const evidence=archived?.evidence?{...archived.evidence,incompatible:archived.evidence.incompatible||reportedCodes.some(c=>c!==2&&c!==3)}:null;
   const support=Number.isFinite(archived?.wetFraction)?{wetSupportFraction:archived.wetFraction}:{};
-  if(!phase)return {...(representativeHistoricalLiquid(evidence)||{icon:'69_niederschlag_unbestimmt',condition:'Phasendaten fehlen',phaseUnavailable:true,source:'Radaranalyse; keine durchgehende historische Phasenbeobachtung',phaseEvidence:evidence}),...support};
+  if(!phase)return {phaseRecord,...(representativeHistoricalLiquid(evidence)||{icon:'69_niederschlag_unbestimmt',condition:'Phasendaten fehlen',phaseUnavailable:true,source:'Radaranalyse; keine durchgehende historische Phasenbeobachtung',phaseEvidence:evidence}),...support};
   const rate=archived?.phase===phase?archived.rate:NaN;
   const intensity=measuredPrecipWeather(phase,rate,isNightAt((start+end)/2,point));
-  return {...intensity,phaseEvidence:evidence,...support,source:reported&&reported===phase?'Lokale Beobachtung + Radaranalyse':archived?'Historische HymecNG-Klassifikation · 12 zeitgleiche RY-Messungen':'Historischer HymecNG-Ausschnitt · zeitgleich mit RY'};
+  return {phaseRecord,...intensity,phaseEvidence:evidence,...support,source:reported&&reported===phase?'Lokale Beobachtung + Radaranalyse':archived?'Historische HymecNG-Klassifikation · 12 zeitgleiche RY-Messungen':'Historischer HymecNG-Ausschnitt · zeitgleich mit RY'};
  }
  if(rain===0){const fog=local.find(r=>r.values.fog===1&&(!Number.isFinite(r.values.visibility)||r.values.visibility<=1000));if(fog)return {icon:fog.values.fogRime===1?'66_gefrierender_nebel':'43_nebel',condition:fog.values.fogRime===1?'Gefrierender Nebel':'Nebel',source:'Örtliche Nebelmeldung'};if(cached.opaque&&cloud<30)return {icon:null,condition:'Bewölkung im Satellitenbild · örtlicher Bedeckungsgrad unklar',source:'Historischer Meteosat-CTH-Ausschnitt'};return {...cloudWeather(cloud,isNightAt((start+end)/2,point)),source:'Historische Bewölkungsanalyse'};}
  return {icon:null,condition:'Wetter nicht vollständig erfasst',source:'Historische Analyse unvollständig'};
@@ -3809,6 +3814,49 @@ function retainsRadarQuality(next,previous){
  }
  return i===next.length&&j===previous.length;
 }
+// Persist the exact complete observed hourly ledger, not inferred splits
+// of the section total. Preserve only validated archive/observed phase data.
+function validHistoricalPhaseRecord(record){
+ if(!record||!Array.isArray(record.reports)||record.reports.length>10||!record.reports.every(v=>Number.isInteger(v)&&v>=2&&v<=11))return null;
+ const a=record.archive;if(a===null)return record.reports.length?{archive:null,reports:record.reports}:null;
+ if(!a||!(a.phase===null||Number.isInteger(a.phase)&&a.phase>=2&&a.phase<=11))return null;
+ const e=a.evidence;if(e!=null&&(![e.total,e.rain,e.drizzle,e.wet].every(Number.isInteger)||e.total<=0||e.total>=65535||e.rain<0||e.drizzle<0||e.rain+e.drizzle>e.total||e.wet<1||e.wet>12||typeof e.incompatible!=='boolean'))return null;
+ const f=a.wetFraction;if(f!=null&&(!Number.isFinite(f)||f<=0||f>1))return null;
+ if(a.phase!==null&&(!Number.isInteger(a.wet)||a.wet<1||a.wet>12||!(a.rate>0)||!(a.peak>=a.rate)||!Number.isFinite(a.peak)))return null;
+ return {archive:a,reports:record.reports};
+}
+function closedObservedHourRecord(h){
+ if(!h?.historical||h.end-h.start!==HOUR_MS||!Number.isFinite(h.rain)||h.rain<0)return null;
+ const complete=closedRadarCoverage(h.segments,h.start,h.end);
+ if(!complete||Math.abs(complete.sum-h.rain)>1e-8)return null;
+ return {start:h.start,end:h.end,rain:h.rain,segments:h.segments.map(r=>({start:r.start,end:r.end,amount:r.amount,source:r.source})),phase:h.rain>0?validHistoricalPhaseRecord(h.weather?.phaseRecord):null};
+}
+function recoverClosedObservedHours(p,previous,point,acceptedFresh){
+ if(!Array.isArray(p.localHours)||!p.localHours.length)return [];
+ const old=new Map((Array.isArray(previous)?previous:[]).filter(r=>r&&r.end-r.start===HOUR_MS&&r.start>=p.start&&r.end<=p.end).map(r=>[r.start,r]));
+ const records=[];
+ for(const h of p.localHours){
+  if(!h.historical)continue;
+  const prior=old.get(h.start),valid=prior&&Array.isArray(prior.segments)&&closedRadarCoverage(prior.segments,h.start,h.end);
+  const fresh=closedObservedHourRecord(h);
+  const previousValid=valid&&Number.isFinite(prior.rain)&&prior.rain>=0&&Math.abs(valid.sum-prior.rain)<1e-8;
+  // Respect the same conservative RW-over-RY ordering used by closed sections.
+  if(previousValid&&!acceptedFresh){
+   h.rain=prior.rain;h.segments=prior.segments;
+  }
+  if(Number.isFinite(h.rain)&&h.rain>=0){
+   const phase=previousValid?validHistoricalPhaseRecord(prior.phase):null;
+   if(h.rain>0&&(!h.weather?.phaseRecord||phase)){
+    const rows=globalThis.WeatherObservation?.localHistoricalSurface?.(point,typeof observationHeight==='function'?observationHeight(point):NaN,h.start,h.end)||[];
+    h.weather=historicalHourWeather(rows,h.rain,point,h.start,h.end,phase);
+   }
+   if(h.rain===0&&previousValid&&!fresh&&(!h.weather?.icon||h.weather.phase))h.weather=historicalHourWeather([],0,point,h.start,h.end);
+  }
+  const record=closedObservedHourRecord(h);if(record)records.push(record);
+ }
+ p.weather=dominantSectionWeather(p.localHours);
+ return records;
+}
 function retainClosedRadarAmounts(day,point,now){
  const storage='weather-daily-radar-sections-v2',key=pointKey(point)+'/'+day.start,dayEnd=day.end??day.periods.at(-1)?.end;
  let saved={};try{saved=JSON.parse(localStorage.getItem(storage)||'{}')||{};}catch{}
@@ -3822,13 +3870,18 @@ function retainClosedRadarAmounts(day,point,now){
   const previous=records[index],valid=previous?.start===p.start&&previous.end===p.end&&Number.isFinite(previous.rain)&&previous.rain>=0&&Number.isFinite(previous.revision)&&previous.revision*1000<=now&&validClosedRadarCoverage(previous.coverage,p.start,p.end);
   const fresh=typeof localObservedPrecipitationAccumulation==='function'?localObservedPrecipitationAccumulation(point,p.start,p.end,now):globalThis.WeatherObservation?.accumulation(point,p.start,p.end);
   const candidate=fresh?.complete?closedRadarCoverage(fresh.rows,p.start,p.end):null;
-  if(Number.isFinite(revision)&&revision*1000<=now&&candidate&&(!valid||revision>=previous.revision&&retainsRadarQuality(candidate.coverage,previous.coverage))){
+  const acceptedFresh=Number.isFinite(revision)&&revision*1000<=now&&candidate&&(!valid||revision>=previous.revision&&retainsRadarQuality(candidate.coverage,previous.coverage));
+  if(acceptedFresh){
    p.rain=candidate.sum;p.closedRadarWaterComplete=true;
-   if(!valid||previous.dayEnd!==dayEnd||revision!==previous.revision||candidate.sum!==previous.rain||JSON.stringify(candidate.coverage)!==JSON.stringify(previous.coverage)){
-    records[index]={start:p.start,end:p.end,dayEnd,rain:candidate.sum,revision,coverage:candidate.coverage};changed=true;
-   }
-  }else if(valid){p.rain=previous.rain;p.closedRadarWaterComplete=true;if(previous.dayEnd!==dayEnd){records[index]={...previous,dayEnd};changed=true;}}
+   records[index]={start:p.start,end:p.end,dayEnd,rain:candidate.sum,revision,coverage:candidate.coverage};
+  }else if(valid){p.rain=previous.rain;p.closedRadarWaterComplete=true;records[index]={...previous,dayEnd};}
   else p.rain=NaN;
+  if(p.closedRadarWaterComplete){
+   const hours=recoverClosedObservedHours(p,valid?previous.hours:null,point,acceptedFresh);
+   if(hours.length&&hours[0].start===p.start&&hours.at(-1).end===p.end&&hours.every((h,i)=>!i||h.start===hours[i-1].end)&&Math.abs(hours.reduce((n,h)=>n+h.rain,0)-p.rain)<1e-8)records[index].hours=hours;
+   else delete records[index].hours;
+   if(JSON.stringify(records[index])!==JSON.stringify(previous))changed=true;
+  }
  }
  if(changed)try{localStorage.setItem(storage,JSON.stringify(records.length?{...saved,[key]:records}:saved));}catch{}
  day.rain=day.periods.every(p=>Number.isFinite(p.rain))?day.periods.reduce((sum,p)=>sum+p.rain,0):NaN;
