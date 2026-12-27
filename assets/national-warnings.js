@@ -966,9 +966,12 @@ function render(){
  }else{popup.hidden=true;detail.innerHTML=''}
  try{draw(t,stationFreezing)}catch(e){clearMapMarkup();console.warn('Warnkarte: lokale Grundkarte bleibt sichtbar',e);$('#nw-sources').textContent+=' · Kartenebene konnte nicht dargestellt werden.'}
 }
-async function fetchData(branch,file,root=ROOT){
+async function fetchData(branch,file,root=ROOT,revalidate=false){
  const c=new AbortController(),timer=setTimeout(()=>c.abort(),30000),limit=24*1024*1024;
- try{const res=await fetch(root+branch+'/'+file+'?v='+Math.floor(now()/60),{signal:c.signal,cache:'no-store',credentials:'omit'});if(!res.ok)throw Error('HTTP '+res.status);
+ // A validated immutable commit cannot change: don't redownload large warning
+ // maps and detail tiles every minute. Keep mutable refs explicitly uncached.
+ const immutable=root===MOBILE_ROOT&&/^[a-f0-9]{40}$/.test(branch);
+ try{const res=await fetch(root+branch+'/'+file+(immutable&&!revalidate?'':'?v='+Math.floor(now()/60)),{signal:c.signal,cache:immutable&&!revalidate?'force-cache':'no-store',credentials:'omit'});if(!res.ok)throw Error('HTTP '+res.status);
  if(!res.body){const bytes=await res.arrayBuffer();if(bytes.byteLength>limit)throw Error('warning packet too large');return JSON.parse(new TextDecoder().decode(bytes))}
  const reader=res.body.getReader(),first=await reader.read();if(first.done)throw Error('empty packet');
  const stream=new ReadableStream({start(ctrl){ctrl.enqueue(first.value)},async pull(ctrl){try{const r=await reader.read();if(r.done)ctrl.close();else ctrl.enqueue(r.value)}catch(e){ctrl.error(e)}},cancel(){return reader.cancel()}});
@@ -978,21 +981,55 @@ async function fetchData(branch,file,root=ROOT){
  finally{await input.cancel().catch(()=>{});}
  }finally{clearTimeout(timer)}
 }
-let warningPublication=null,warningPublicationAt=0,warningPublicationTask=null;
+let warningPublication=null,warningPublicationAt=0,warningPublicationTask=null,warningAuthorityAt=-Infinity;
+const WARNING_REF='refs/heads/mobile-warning-data',WARNING_API_ROOT='https://api.github.com/repos/colinheinz07-spec/Wetter-App-Mobile/';
+function validWarningPublication(p,t=now()){
+ return p?.schema===1&&/^[a-f0-9]{40}$/.test(p.snapshot)&&Number.isInteger(p.generated)&&fresh(p,5400,t)&&p.generated<=t+300;
+}
+function acceptWarningPublication(p){
+ if(!validWarningPublication(p))throw Error('invalid warning publication');
+ if(!warningPublication||p.generated>warningPublication.generated||p.generated===warningPublication.generated&&p.snapshot===warningPublication.snapshot)warningPublication=p;
+ return warningPublication;
+}
+async function readWarningAuthority(t=now()){
+ // A mutable raw branch may lag several publication cycles. Resolve the
+ // actual public Git ref and read its immutable pointer only as recovery,
+ // with a bounded 5-minute budget even when a user presses refresh.
+ if(t-warningAuthorityAt<300)return null;
+ warningAuthorityAt=t;
+ try{const ref=await fetchData('git/ref/heads','mobile-warning-data',WARNING_API_ROOT);
+  if(ref?.ref!==WARNING_REF||ref.object?.type!=='commit'||!(/^[a-f0-9]{40}$/.test(ref.object.sha)))return null;
+  return acceptWarningPublication(await fetchData(ref.object.sha,'publication.json',MOBILE_ROOT));
+ }catch{return null;}
+}
 async function readWarningPublication(force=false){
  if(warningPublicationTask)return warningPublicationTask;
- if(!force&&now()-warningPublicationAt<60)return warningPublication;
- warningPublicationAt=now();
- warningPublicationTask=fetchData('mobile-warning-data','publication.json',MOBILE_ROOT).then(p=>{
-  if(p?.schema!==1||!/^([a-f0-9]{40})$/.test(p.snapshot)||!Number.isInteger(p.generated)||!fresh(p,5400)||p.generated>now()+300)throw Error('invalid warning publication');
-  if(!warningPublication||p.generated>=warningPublication.generated)warningPublication=p;
-  return warningPublication;
- }).catch(()=>{warningPublication=null;return null;}).finally(()=>warningPublicationTask=null);
+ const t=now();
+ if(!force&&t-warningPublicationAt<60)return validWarningPublication(warningPublication,t)?warningPublication:null;
+ warningPublicationAt=t;
+ warningPublicationTask=(async()=>{
+  let received=null;
+  try{received=await fetchData('mobile-warning-data','publication.json',MOBILE_ROOT);acceptWarningPublication(received);}catch{received=null;}
+  // Verify a lagging (>8 min) or unavailable pointer against the public
+  // commit ref rather than accepting a stale mutable response indefinitely.
+  if(!received||!validWarningPublication(warningPublication)||now()-warningPublication.generated>480)await readWarningAuthority();
+  // A transient transport failure does not invalidate known immutable bytes.
+  // Honor the original 90-minute freshness gate; never invent a timestamp.
+  return validWarningPublication(warningPublication)?warningPublication:null;
+ })().finally(()=>warningPublicationTask=null);
  return warningPublicationTask;
+}
+async function fetchPinnedWarning(p,file){
+ let d=await fetchData(p.snapshot,file,MOBILE_ROOT);
+ // If an intermediary returned inconsistent cached bytes, verify once
+ // without the immutable cache. Never mix overlay and detail generations.
+ if(d.generated!==p.generated)d=await fetchData(p.snapshot,file,MOBILE_ROOT,true);
+ if(d.generated!==p.generated)throw Error('warning snapshot generation mismatch');
+ return {...d,snapshot:p.snapshot};
 }
 async function fetchMobileWarning(file,force=false){
  const p=await readWarningPublication(force);
- if(p){try{const d=await fetchData(p.snapshot,file,MOBILE_ROOT);if(d.generated!==p.generated)throw Error('warning snapshot generation mismatch');return {...d,snapshot:p.snapshot};}catch(e){if(!force){const newer=await readWarningPublication(true);if(newer&&newer.snapshot!==p.snapshot){const d=await fetchData(newer.snapshot,file,MOBILE_ROOT);if(d.generated!==newer.generated)throw Error('warning snapshot generation mismatch');return {...d,snapshot:newer.snapshot};}}throw e;}}
+ if(p){try{return await fetchPinnedWarning(p,file);}catch(e){if(!force){const newer=await readWarningPublication(true);if(newer&&newer.snapshot!==p.snapshot)return fetchPinnedWarning(newer,file);}throw e;}}
  return fetchData('mobile-warning-data',file,MOBILE_ROOT);
 }
 let watchRequest=null,lastWatchCheck=0;
