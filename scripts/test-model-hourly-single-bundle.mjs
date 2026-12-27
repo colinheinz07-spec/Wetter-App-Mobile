@@ -1,10 +1,18 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {build} from './build-model-hourly-single-bundle.mjs';
 import * as modular from '../cloudflare/wetter-model-hourly.mjs';
 import * as bundled from '../cloudflare/bundles/wetter-model-hourly.bundle.mjs';
 const file=readFileSync(new URL('../cloudflare/bundles/wetter-model-hourly.bundle.mjs',import.meta.url),'utf8');
 assert.equal(build(),file);assert.deepEqual(Object.keys(modular),Object.keys(bundled));
+// Exact inverse of the unused formal argument declarations and provenance banner:
+// assert parity with the active 006d9fc0 version, not only new modular code.
+const old=file.replace("peekCooldown=async(_provider)=>null,writeCooldown=async(_provider,_until)=>{}","peekCooldown=async()=>null,writeCooldown=async()=>{}").replace("// Deterministic bundle: PR209 e38a1e32c800aa44053ea0cbe315ae992ace8d3f plus callback arity correction.","// Deterministic bundle: Wetter-App-Mobile commit e38a1e32c800aa44053ea0cbe315ae992ace8d3f.");
+assert.equal(crypto.createHash('sha256').update(old).digest('hex'),'cf188e1edb21f19a20ab90ef625b724a39f8ba4554166a5c69ab077900b68e3c');
+assert(file.includes("peekCooldown=async(_provider)=>null,writeCooldown=async(_provider,_until)=>{}"));
+const previous=await import('data:text/javascript;base64,'+Buffer.from(old).toString('base64'));
+assert.deepEqual(Object.keys(previous),Object.keys(bundled));
 const slot=Date.parse('2026-12-27T17:00:00Z'),T=300000,H=3600000;
 const hourly={cron:'0 * * * *',scheduledTime:slot},source={cron:'*/5 * * * *',scheduledTime:slot};
 async function simulate(m,scenario){
@@ -40,7 +48,7 @@ async function simulate(m,scenario){
  }finally{Date.now=orig.now;globalThis.fetch=orig.fetch;console.log=orig.log;}
 }
 for(const s of ['all','fallback','blocked','timeout']){
- const before=await simulate(modular,s),after=await simulate(bundled,s);assert.deepEqual(after,before,'Bundle behavior differs: '+s);
+ const before=await simulate(modular,s),after=await simulate(bundled,s);assert.deepEqual(after,before,'Bundle behavior differs: '+s);assert.deepEqual(after,await simulate(previous,s),'Behavior differs from active production bundle: '+s);
  const hs=after.heads.map(x=>JSON.parse(x));
  if(s==='all'||s==='timeout')assert.equal(hs.length,34);
  if(s==='fallback')assert.equal(hs.length,40);
