@@ -49,7 +49,12 @@ jobs:
           previous=$(git ls-remote --heads origin refs/heads/mobile-radar-history | cut -f1)
           test -n "$previous"
           git fetch --depth=1 origin "$previous"
-          test "$(git ls-tree -r --name-only "$previous")" = radar-history.json.gz
+          files=$(git ls-tree -r --name-only "$previous")
+          if test "$files" != radar-history.json.gz; then
+            test "$files" = "$(printf 'radar-history.json.gz\nradar-rolling-ledger.json.gz')"
+            git show "$previous:radar-rolling-ledger.json.gz" > "$RUNNER_TEMP/radar-rolling-previous.json.gz"
+            echo "RADAR_ROLLING_FILE=$RUNNER_TEMP/radar-rolling-previous.json.gz" >> "$GITHUB_ENV"
+          fi
           test "$(git log -1 --format=%s "$previous")" = 'Generated mobile-radar-history snapshot'
           git show "$previous:radar-history.json.gz" > "$RUNNER_TEMP/radar-previous.json.gz"
           echo "RADAR_PREVIOUS_SHA=$previous" >> "$GITHUB_ENV"
@@ -72,11 +77,21 @@ jobs:
           fi
           if test -n "$previous"; then
             git cat-file -e "$previous^{commit}" 2>/dev/null || git fetch --depth=1 origin "$previous"
-            test "$(git ls-tree -r --name-only "$previous")" = "$PACKET"
+            files=$(git ls-tree -r --name-only "$previous")
+            if test "$BRANCH" = mobile-radar-history; then
+              test "$files" = "$PACKET" || test "$files" = "$(printf 'radar-history.json.gz\nradar-rolling-ledger.json.gz')"
+            else
+              test "$files" = "$PACKET"
+            fi
             test "$(git log -1 --format=%s "$previous")" = "$subject"
           fi
           blob=$(git hash-object -w "data/$PACKET")
-          tree=$(printf '100644 blob %s\t%s\n' "$blob" "$PACKET" | git mktree)
+          if test "$BRANCH" = mobile-radar-history; then
+            ledger=$(git hash-object -w data/radar-rolling-ledger.json.gz)
+            tree=$(printf '100644 blob %s\t%s\n100644 blob %s\tradar-rolling-ledger.json.gz\n' "$blob" "$PACKET" "$ledger" | git mktree)
+          else
+            tree=$(printf '100644 blob %s\t%s\n' "$blob" "$PACKET" | git mktree)
+          fi
           commit=$(git commit-tree "$tree" -m "$subject")
           git push --force-with-lease="$ref:$previous" origin "$commit:$ref"
 

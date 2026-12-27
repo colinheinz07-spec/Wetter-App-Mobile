@@ -68,3 +68,42 @@ newcopy={**old,'rows':list(old['rows'])};newcopy['rows'][0]=encode([[1,missing],
 r=m.preserve_known_cells(newcopy,prior);a=np.frombuffer(base64.b64decode(r['rows'][0]),dtype='<i2').reshape(-1,2)
 assert a.tolist()==[[1,42],[n-1,12]]
 print('PASS valid earlier cell only restores missing same-time/same-product value')
+
+# New rolling ledger keeps the previous 12 exact RY intervals independently of
+# the gauge-adjusted 26-hour public history. Unit test uses a compact native grid.
+m.GRID=dict(west=5.,south=47.,step=.01,nx=2,ny=2,scale=.01,missing=-32768)
+def raw(t,v,other=0):
+    return {'start':t-300,'end':t,'product':'RY','encoding':'row-rle-v1','rows':[encode([[1,v],[1,other]]),encode([[2,0]])]}
+end=start+3600
+rr=[raw(t,32767,missing if t==end-300 else 100) for t in range(end-3300,end+1,300)]
+s=m.rolling_hour(rr,end,m.GRID)
+assert s['coverageCount']==12 and s['missingIntervalEnds']==[]
+assert np.frombuffer(base64.b64decode(s['rows'][0]),dtype='<i4').reshape(-1,2).tolist()==[[1,393204],[1,missing]], 'raw extremes retained, missing never zero'
+assert m.rolling_hour(rr+[rr[-1]],end,m.GRID)==s
+assert m.rolling_hour(rr[:-1],end,m.GRID)['coverageCount']==11
+assert m.rolling_hour(rr[:-1],end,m.GRID)['missingIntervalEnds']==[end]
+for bad in [[*rr,raw(end,3)], [*rr[:-1],{**rr[-1],'product':'RW'}]]:
+    if bad[-1].get('product')=='RW':
+        assert m.rolling_hour(bad,end,m.GRID)['coverageCount']==11
+    else:
+        try:m.rolling_hour(bad,end,m.GRID)
+        except ValueError:pass
+        else:raise AssertionError('conflicting duplicate accepted')
+calls=[]
+def pull(job):calls.append(job[1]);return next(x for x in rr if x['end']==job[1])
+listing={x['end']:str(x['end']) for x in rr}
+ledger,h=m.supplement_rolling_ry(listing,[rr[-1]],[],pull,end)
+assert len(calls)==11 and h==s and ledger==rr
+calls.clear()
+next_frame=raw(end+300,20)
+ledger,h=m.supplement_rolling_ry({**listing,end+300:'next'},[next_frame],rr,pull,end+300)
+assert not calls and h['coverageCount']==12 and h['end']==end+300
+ledger,h=m.supplement_rolling_ry({**listing,end+300:'next'},[],rr,lambda job:None,end+300)
+assert h['end']==end and ledger==rr
+old_ledger=gzip.compress(json.dumps(dict(schema=1,product='RADOLAN-rolling-ledger',grid=m.GRID,generated=end,rollingRy=rr)).encode())
+assert m.validated_rolling_previous(old_ledger,end)==rr
+for corrupt in [rr+[rr[-1]],rr[:-1]+[{**rr[-1],'rows':['bad','bad']}],rr[:-1]+[raw(end+300,1)]]:
+    try:m.validated_rolling_previous(gzip.compress(json.dumps(dict(schema=1,product='RADOLAN-rolling-ledger',grid=m.GRID,rollingRy=corrupt)).encode()),end)
+    except Exception:pass
+    else:raise AssertionError('Invalid rolling ledger accepted')
+print('PASS rolling hour 12 exact RY frames, int32 overflow safety, gaps, retry only missing, predecessor validity')
