@@ -1,0 +1,12 @@
+diff --git a/assets/app.js b/assets/app.js
+--- a/assets/app.js
++++ b/assets/app.js
+@@ -3101,7 +3101,7 @@ function forecastIcon(rows,total,hours,cloud=NaN,night=false){
+   const higher=peak>=8&&peak>=typical*3&&rateRows.length>1;
+   const phaseSources=[...new Set(list.map(r=>r.w.source).filter(Boolean))];
+   const phaseDetail=kind==='unknown'?' · Keine belastbare Phasengrundlage':(familyEvidence?' · Phasenbestschätzung: '+selected.score.toFixed(2)+' von '+families.size+' gewichteten nassen Familienbeiträgen':'')+(list.some(r=>r.w.estimatedPhase)?' · Thermodynamische Abschätzung':'')+(ranked.length>1?' · Abweichende Phasensignale vorhanden':'')+(ties.length>1&&primary.length===1?' · Gleichstand: maßgebliches Ortsmodell':'');
+-  const representation=kind==='mixed_interval'?list.reduce((q,r)=>Number.isFinite(r.w.solidWaterFraction)?{rain:q.rain+r.amount*(1-r.w.solidWaterFraction),snow:q.snow+r.amount*r.w.solidWaterFraction}:{...q,unknown:q.unknown+r.amount},{rain:0,snow:0,unknown:0}):null;
++  const representation=kind==='mixed_interval'?list.reduce((q,r)=>Number.isFinite(r.w.solidWaterFraction)?{...q,rain:q.rain+r.amount*(1-r.w.solidWaterFraction),snow:q.snow+r.amount*r.w.solidWaterFraction}:{...q,unknown:q.unknown+r.amount},{rain:0,snow:0,unknown:0}):null;
+   const representativePhase=representation&&Math.max(representation.rain,representation.snow)>representation.unknown?(representation.rain>=representation.snow?'rain':'snow'):null;
+   return {...make(result.icon,result.condition),phase:result.phase,intensity:result.intensity,showers:result.showers,...(representativePhase?{representativePhase,representativeIntensity:result.intensity,phaseWater:representation}:{}),source:'Ortsprognose · '+hours+' h'+(phaseSources.length?' · '+phaseSources.join(' / '):'')+phaseDetail+(higher?' · zeitweise intensiver':'') ,...(result.phaseUnavailable?{phaseUnavailable:true}:{})};
+  }
