@@ -77,12 +77,39 @@ def event_totals(blocks,ends):
         out[i]=(np.where(wet,ahead[i]+total-a,np.nan),np.where(wet,elapsed[i]+hours-d,np.nan))
     return out
 
+class NativeWarningFields(dict):
+    """The validated native model field map retains its quantization scales."""
+    def __init__(self, fields, scales):
+        super().__init__(fields)
+        self.scales=scales
+
+
+def snow_water_increment(fields,end,seconds):
+    # Match the forecast's same-run liquid-water budget (app.js,
+    # newSnowInterval). Solid water is a subset of total precipitation.
+    # A true contradiction is not missing mass to be reconstructed from WW.
+    direct=delta(fields,end,'snowWaterTotal',seconds)
+    components=delta(fields,end,'snowGspTotal',seconds)+delta(fields,end,'snowConTotal',seconds)
+    known=np.isfinite(direct)|np.isfinite(components)
+    water=np.where(np.isfinite(direct),direct,components)
+    precip=delta(fields,end,'rainTotal',seconds)
+    scales=getattr(fields,'scales',{})
+    def scale(key):
+        value=scales.get(key,.1)
+        return value if isinstance(value,(int,float)) and np.isfinite(value) and value>0 else .1
+    tol=scale('rainTotal')+np.where(np.isfinite(direct),scale('snowWaterTotal'),scale('snowGspTotal')+scale('snowConTotal'))
+    # Native decoded cumulative fields use float32. Allow only arithmetic
+    # roundoff in addition to the declared source packing uncertainty.
+    reject=np.isfinite(precip)&(((precip==0)&(water>0))|(water>precip+tol+1e-5))
+    water=np.where(reject,np.nan,np.where(np.isfinite(precip),np.minimum(water,precip),water))
+    return water,known,precip
+
+
 def hourly_snow(fields,end):
-    water=delta(fields,end,'snowWaterTotal',3600)
-    water=np.fmax(water,delta(fields,end,'snowGspTotal',3600)+delta(fields,end,'snowConTotal',3600))
-    temp=field_value(fields,end,'temp2');precip=delta(fields,end,'rainTotal',3600)
+    water,known,precip=snow_water_increment(fields,end,3600)
+    temp=field_value(fields,end,'temp2')
     ww=field_value(fields,end,'ww');pt=field_value(fields,end,'ptype');pure=np.isin(ww,[70,71,72,73,74,75,77,85,86])|np.isin(pt,[5,6])
-    water=np.where(np.isfinite(water),water,np.where(precip==0,0,np.where(pure,precip,np.nan)))
+    water=np.where(known,water,np.where(precip==0,0,np.where(pure,precip,np.nan)))
     return np.where(water==0,0,water*np.clip(7-temp*1.2,4,16)/10)
 
 def block_snow(fields,end):
@@ -833,7 +860,7 @@ def load_model(name,branch,max_age,now,ends,require_complete=False,_coherence_re
         model_handoff_log(name,'fallback_validated',branch=branch,run=run,
                           requestedFields=len(jobs))
 
-    return dict(model=name,run=run,fields=fields,step=g['step'],sourceProduct=branch,cacheComplete=bundle is not None and len(fields)==len(jobs) and len(jobs)>0)
+    return dict(model=name,run=run,fields=NativeWarningFields(fields,m['scales']),step=g['step'],sourceProduct=branch,cacheComplete=bundle is not None and len(fields)==len(jobs) and len(jobs)>0)
 
 def levels(v,limits):
     result=np.zeros(N,dtype=np.uint8)
@@ -860,15 +887,12 @@ def delta(fields,end,k,seconds=10800):
 
 def fresh_snow_cm(fields,end):
     # Actual snow water accumulation, not change in existing snow cover.
-    water=delta(fields,end,'snowWaterTotal')
-    components=delta(fields,end,'snowGspTotal')+delta(fields,end,'snowConTotal')
-    water=np.where(np.isfinite(water),water,components)
-    precip=delta(fields,end,'rainTotal')
+    water,known,precip=snow_water_increment(fields,end,10800)
     ww=field_value(fields,end,'ww');pt=field_value(fields,end,'ptype')
     mixed=np.isin(ww,[68,69,83,84])|np.isin(pt,[7,8])
     pure=(np.isin(ww,[70,71,72,73,74,75,77,85,86])|np.isin(pt,[5,6]))&~mixed
     fallback=np.where(precip==0,0,np.where(pure,precip,np.nan))
-    water=np.where(np.isfinite(water),water,fallback)
+    water=np.where(known,water,fallback)
     t0=field_value(fields,end-10800,'temp2');t1=field_value(fields,end,'temp2')
     t=np.where(np.isfinite(t0)&np.isfinite(t1),(t0+t1)/2,np.where(np.isfinite(t1),t1,t0))
     # Temperature-dependent fresh-snow ratio; same approximation as mobile forecast.
