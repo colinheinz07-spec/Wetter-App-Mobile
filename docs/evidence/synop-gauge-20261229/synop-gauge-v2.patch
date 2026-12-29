@@ -1,0 +1,146 @@
+--- a/scripts/ingest-observed-surface.py
++++ b/scripts/ingest-observed-surface.py
+@@ -203,6 +203,109 @@
+         except (KeyError,TypeError,ValueError,OverflowError):continue
+     return list(rows.values())
+ 
++# Provisional point-gauge evidence only. Keep the existing observation rows
++# unchanged: rain-only reports must not hide an older surface observation.
++# The GeoJSON batch omits station QC flags. No value here is warning evidence.
++def precipitation_evidence(doc, now, source_file, retrieved_at):
++    out=[]
++    amount_key='totalPrecipitationOrTotalWaterEquivalent'
++    height_key='heightOfSensorAboveLocalGroundOrDeckOfMarinePlatform'
++    for f in doc.get('features',[]):
++        try:
++            lon,lat,h=f['geometry']['coordinates'][:3]
++            if not (4<=lon<=17 and 46<=lat<=56 and -100<=h<=3200):continue
++            pp=sorted(((int(k[5:]),v) for k,v in f['properties'].items()
++                       if re.fullmatch(r'data_\d+',k) and isinstance(v,dict)))
++            # The national SYNOP report encodes an aggregate 10-minute total,
++            # then a duration plus a nested 1-minute replication. Accept only
++            # this explicit ordered descriptor group. Never sum its children.
++            def ident(k):
++                vs=[v.get('value') for _,v in pp if v.get('shortname')==k]
++                return vs[0] if vs and all(x==vs[0] for x in vs) else None
++            raw=ident('wigosLocalIdentifierCharacter')
++            if not isinstance(raw,str) or not raw.strip():continue
++            station=raw.strip()
++            td=tuple(ident(k) for k in ('year','month','day','hour','minute'))
++            if not all(type(x) is int for x in td):continue
++            end=int(dt.datetime(*td,tzinfo=UTC).timestamp())
++            if not now-120*60<=end<=now or end%600:continue
++            for i,(idx,sensor) in enumerate(pp[:-5]):
++                group=pp[i:i+6]
++                if [x[0] for x in group]!=list(range(idx,idx+6)):continue
++                _,period,amount,duration,increment,subperiod=(x[1] for x in group)
++                def match(v,key,unit,value):
++                    return v.get('shortname')==key and v.get('unit')==unit and type(v.get('value')) is int and v['value']==value
++                if sensor.get('shortname')!=height_key or sensor.get('unit')!='m':continue
++                height=sensor.get('value')
++                if type(height) not in (int,float) or not math.isfinite(height) or not .1<=height<=10:continue
++                if not match(period,'timePeriod','min',-10):continue
++                if amount.get('shortname')!=amount_key or amount.get('unit')!='kg m-2':continue
++                if duration.get('shortname')!='durationOfPrecipitation' or duration.get('unit')!='min':continue
++                if not match(increment,'timeIncrement','min',-10) or not match(subperiod,'timePeriod','min',-1):continue
++                a=amount.get('value')
++                # No artificial zero/trace substitution or rounding.
++                if type(a) not in (int,float) or not math.isfinite(a) or a<0:continue
++                if len(out)>=GAUGE_MAX_ROWS: return None
++                out.append(dict(id=station,lon=round(lon,5),lat=round(lat,5),
++                    height=round(h,1),sensorHeightM=height,start=end-600,end=end,
++                    amountMm=a,sourceFile=source_file,retrievedAt=retrieved_at))
++        except (KeyError,AttributeError,TypeError,ValueError,OverflowError):continue
++    return out
++
++
++def merge_precipitation_evidence(rows):
++    # A report with conflicting values or sensor/site identity is unknown.
++    # Exact repeated deliveries never create another precipitation interval.
++    unique={};conflicts=set()
++    for r in rows:
++        key=(r['id'],r['end'])
++        sig=tuple(r[k] for k in ('lon','lat','height','sensorHeightM','start','amountMm'))
++        if key in conflicts:continue
++        old=unique.get(key)
++        if old is not None and sig!=tuple(old[k] for k in ('lon','lat','height','sensorHeightM','start','amountMm')):
++            conflicts.add(key);unique.pop(key,None)
++        elif old is None or (r['retrievedAt'],r['sourceFile'])<(old['retrievedAt'],old['sourceFile']):
++            unique[key]=r
++    return dict(quality='unverified-national-SYNOP',durationMinutes=10,
++                warningEligible=False,conflictingWindows=len(conflicts),
++                rows=[unique[k] for k in sorted(unique)])
++
++
++# Optional evidence has its own bounds and must never suppress legacy output.
++GAUGE_MAX_ROWS = 20000
++GAUGE_DECODED_LIMIT = 79 * 1024 * 1024
++GAUGE_GZIP_LIMIT = 12 * 1024 * 1024 - 65536
++SURFACE_ROW_LIMIT = 80000
++
++def optional_precipitation_packet(data, precip, overflow=False):
++    if overflow or len(precip)>GAUGE_MAX_ROWS or len(data['rows'])>SURFACE_ROW_LIMIT:
++        return data, 'omitted-count-limit'
++    try:
++        extra=merge_precipitation_evidence(precip)
++        candidate={**data,'precipitationObservations':extra}
++        # Match the producer's JSON format and gzip level; leave headroom
++        # for the actual filename/header and existing archive consumer limits.
++        import zlib
++        compressor=zlib.compressobj(9,zlib.DEFLATED,31)
++        decoded=compressed=0
++        pending=bytearray()
++        for part in json.JSONEncoder(separators=(',',':'),allow_nan=False).iterencode(candidate):
++            chunk=part.encode('utf-8')
++            decoded+=len(chunk)
++            if decoded>=GAUGE_DECODED_LIMIT:return data,'omitted-decoded-limit'
++            pending.extend(chunk)
++            if len(pending)>=65536:
++                compressed+=len(compressor.compress(pending))
++                pending.clear()
++                if compressed>=GAUGE_GZIP_LIMIT:return data,'omitted-gzip-limit'
++        compressed+=len(compressor.compress(pending))+len(compressor.flush())
++        if compressed>=GAUGE_GZIP_LIMIT:return data,'omitted-gzip-limit'
++        return candidate,'included'
++    except Exception as e:
++        print('SYNOP optional gauge packet omitted:',str(e)[:100],flush=True)
++        return data,'omitted-error'
++
++
+ def current_field_sites(rows, now, field):
+     """Treat exact coordinate/elevation aliases as one observation site."""
+     by_id = {}
+@@ -279,11 +382,20 @@
+         t=dt.datetime.strptime(m[1],'%Y%m%d%H%M%S').replace(tzinfo=UTC).timestamp()
+         if retain_report(t,now):files.append((t,p))
+     def get(item):
+-        try:return decode(json.loads(gzip.decompress(read(ROOT+item[1]))),now)
+-        except Exception as e:print('SYNOP',item[1],str(e)[:100],flush=True);return []
+-    rows={}
++        try:
++            raw=read(ROOT+item[1]); retrieved=int(dt.datetime.now(UTC).timestamp())
++            doc=json.loads(gzip.decompress(raw)); decoded=decode(doc,now)
++        except Exception as e:print('SYNOP',item[1],str(e)[:100],flush=True);return [],[]
++        try: return decoded,precipitation_evidence(doc,now,item[1],retrieved)
++        except Exception as e:
++            print('SYNOP gauge evidence',item[1],str(e)[:100],flush=True)
++            return decoded,[]
++    rows={};precip=[];gauge_overflow=False
+     with cf.ThreadPoolExecutor(max_workers=8) as pool:
+-        for batch in pool.map(get,files):
++        for batch,gauges in pool.map(get,files):
++            if gauges is None or len(precip)+len(gauges)>GAUGE_MAX_ROWS:
++                gauge_overflow=True;precip.clear()
++            elif not gauge_overflow:precip.extend(gauges)
+             for r in batch:
+                 key=(r['id'],r['time'])
+                 if key in rows:merge_observation_row(rows[key],r['values'],r.get('gustEvidence'),r.get('windSensorHeightsM'))
+@@ -293,6 +405,8 @@
+     # observation time, not BUFR delivery time. No model data in this packet.
+     decoded=list(rows.values())
+     data=observation_packet(decoded,now,spatial_grid(decoded,now))
++    data,gauge_status=optional_precipitation_packet(data,precip,gauge_overflow)
++    print('SYNOP optional precipitationObservations',gauge_status,flush=True)
+     path=Path('data/surface-observations.json.gz');path.parent.mkdir(exist_ok=True)
+     with gzip.open(path,'wt',encoding='utf-8') as f:json.dump(data,f,separators=(',',':'),allow_nan=False)
+     print(len(rows),'observations',path.stat().st_size,'bytes',flush=True)

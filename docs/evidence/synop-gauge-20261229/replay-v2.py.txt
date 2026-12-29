@@ -1,0 +1,42 @@
+"""Usage: python replay-v2.py.txt BASE.py CANDIDATE.py PATH_TO_EXACT_MW725.gz
+No network operations. Optional raw source not stored by the original evidence run.
+"""
+import sys
+from pathlib import Path
+import json,gzip,datetime as dt,hashlib,statistics,collections,copy,random,base64,io
+B={}; C={}
+exec(compile(Path(sys.argv[1]).read_text(),'base','exec'),B)
+exec(compile(Path(sys.argv[2]).read_text(),'candidate','exec'),C)
+url=B['ROOT']+'Z__C_EDZW_20261229033700_bda01%2Csynop_bufr_GER_999999_999999__MW_725.geojson.gz'
+raw=Path(sys.argv[3]).read_bytes()
+assert hashlib.sha256(raw).hexdigest()=='01715b554b8cf146121e6e1ca24b00086dec6e0b4e92c99093fb09c1dbdb832c'
+lm='Tue, 29 Dec 2026 03:42:06 GMT'
+status='original HTTP 200'
+now=int(dt.datetime.fromisoformat('2026-12-29T03:50:48+00:00').timestamp())
+decoded_raw=gzip.decompress(raw);doc=json.loads(decoded_raw)
+rows=B['decode'](doc,now); rows2=C['decode'](doc,now)
+def ser(p):return json.dumps(p,separators=(',',':'),allow_nan=False).encode()
+def sizes(p):
+ b=ser(p); f=io.BytesIO()
+ with gzip.GzipFile(filename='surface-observations.json',mode='wb',fileobj=f) as g:g.write(b)
+ return [len(b),len(f.getvalue())]
+assert ser(rows)==ser(rows2)
+gauges=C['precipitation_evidence'](doc,now,url.split('/')[-1],now)
+p=B['observation_packet'](rows,now,{})
+q,why=C['optional_precipitation_packet'](p,gauges)
+assert why=='included'; assert q['precipitationObservations']['warningEligible'] is False
+assert q['precipitationObservations']['quality']=='unverified-national-SYNOP'
+old=copy.copy(q);old.pop('precipitationObservations');assert ser(old)==ser(p)
+print('source',url,'HTTP',status,'LM',lm,'retrievedAt',dt.datetime.fromtimestamp(now,dt.timezone.utc).isoformat(),'compressed',len(raw),'raw',len(decoded_raw),'SHA256',hashlib.sha256(raw).hexdigest())
+gg=q['precipitationObservations']['rows']; delay=[now-x['end'] for x in gg]; print('features',len(doc['features']),'old rows',len(rows),'rows SHA256',hashlib.sha256(ser(rows)).hexdigest(),'gauge candidates',len(gauges),'unique',len(gg),'conflicts',q['precipitationObservations']['conflictingWindows'],'positive',sum(x['amountMm']>0 for x in gg),'zero',sum(x['amountMm']==0 for x in gg),'end UTC range',min(x['end'] for x in gg),max(x['end'] for x in gg),'retrieval delay seconds min/median/max',min(delay),statistics.median(delay),max(delay),'height',collections.Counter(x['sensorHeightM'] for x in gg))
+print('packet without spatial grid decoded/gzip before',sizes(p),'after',sizes(q),'optional bytes',len(ser(q))-len(ser(p)))
+# Exact count and stream-size branches tested with controlled limit overrides.
+for test,value,reason in [('GAUGE_MAX_ROWS',len(gauges)-1,'omitted-count-limit'),('SURFACE_ROW_LIMIT',len(rows)-1,'omitted-count-limit'),('GAUGE_DECODED_LIMIT',len(ser(q)),'omitted-decoded-limit'),('GAUGE_GZIP_LIMIT',1,'omitted-gzip-limit')]:
+ prev=C[test]; C[test]=value; got,why=C['optional_precipitation_packet'](p,gauges);C[test]=prev;assert got is p and ser(got)==ser(p) and why==reason,(test,why)
+assert C['optional_precipitation_packet'](p,gauges,True)==(p,'omitted-count-limit')
+assert C['optional_precipitation_packet'](p,[{}])==(p,'omitted-error')
+# Direct real cap cases, using controlled deterministic padding only.
+r=random.Random(9); incompressible=base64.b64encode(r.randbytes(13*1024*1024)).decode()
+big={**p,'padding':incompressible}; got,why=C['optional_precipitation_packet'](big,gauges);assert got is big and why=='omitted-gzip-limit',why
+big={**p,'padding':'x'*(80*1024*1024)};got,why=C['optional_precipitation_packet'](big,gauges);assert got is big and why=='omitted-decoded-limit',why
+print('PASS count, overflow, exact small threshold and real 12MiB/80MiB fail-open bounds; legacy packet identity preserved')
