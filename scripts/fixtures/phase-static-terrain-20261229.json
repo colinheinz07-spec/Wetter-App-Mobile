@@ -1,0 +1,379 @@
+{
+  "source": "Immutable generated-AIFS / generated-AIFS-ENS Control source tiles, exact compact cell extracts",
+  "cases": [
+    {
+      "k": "aifs",
+      "file": "aifs-point-5-2.json.gz",
+      "sha": "3d246f9879cb9ac11c8eb99c2f5fa977bd72837fa6a57668da2f39ef868fe538",
+      "point": [
+        5.25,
+        47
+      ],
+      "h": 342,
+      "terrain": 199,
+      "expected": "freezing",
+      "dataset": {
+        "model": "AIFS",
+        "run": "2026-12-29T00:00:00+00:00",
+        "generated": "2026-12-29T06:03:31.649041+00:00",
+        "pointNative": true,
+        "grid": {
+          "west": 5.25,
+          "south": 47,
+          "step": 0.25,
+          "nx": 1,
+          "ny": 1,
+          "scale": 0.1,
+          "missing": -32768
+        },
+        "pointLocation": [
+          5.25,
+          47
+        ],
+        "scales": {
+          "t925": 0.1,
+          "z850": 0.1,
+          "rh2": 0.1,
+          "dew": 0.1,
+          "cloud": 0.1,
+          "snowWaterTotal": 0.1,
+          "orog": 1,
+          "z925": 0.1,
+          "temp2": 0.1,
+          "t850": 0.1,
+          "tground": 0.1,
+          "rainTotal": 0.1
+        },
+        "hours": [
+          0,
+          336,
+          342
+        ],
+        "frames": {
+          "0": {
+            "cloud": "igI=",
+            "dew": "PgA=",
+            "orog": "xwA=",
+            "rainTotal": "AAA=",
+            "rh2": "wwM=",
+            "snowWaterTotal": "AAA=",
+            "t850": "+f8=",
+            "t925": "LAA=",
+            "temp2": "RAA=",
+            "tground": "PwA=",
+            "z850": "DgY=",
+            "z925": "YwM="
+          },
+          "336": {
+            "cloud": "HAI=",
+            "dew": "7/8=",
+            "rainTotal": "KwI=",
+            "rh2": "nwM=",
+            "snowWaterTotal": "FwA=",
+            "t850": "VAA=",
+            "t925": "WwA=",
+            "temp2": "+f8=",
+            "tground": "6P8=",
+            "z850": "/gU=",
+            "z925": "QgM="
+          },
+          "342": {
+            "cloud": "OgI=",
+            "dew": "9P8=",
+            "rainTotal": "LgI=",
+            "rh2": "rAM=",
+            "snowWaterTotal": "FwA=",
+            "t850": "TwA=",
+            "t925": "TQA=",
+            "temp2": "/P8=",
+            "tground": "+f8=",
+            "z850": "6wU=",
+            "z925": "MAM="
+          }
+        }
+      }
+    },
+    {
+      "k": "aifs",
+      "file": "aifs-point-6-2.json.gz",
+      "sha": "e5351b6cad3ceb679709d8501a03b98c16aff80fd9e6b752c1124b37b03ddd59",
+      "point": [
+        14.25,
+        48.25
+      ],
+      "h": 342,
+      "terrain": 367,
+      "expected": "freezing",
+      "dataset": {
+        "model": "AIFS",
+        "run": "2026-12-29T00:00:00+00:00",
+        "generated": "2026-12-29T06:03:31.649041+00:00",
+        "pointNative": true,
+        "grid": {
+          "west": 14.25,
+          "south": 48.25,
+          "step": 0.25,
+          "nx": 1,
+          "ny": 1,
+          "scale": 0.1,
+          "missing": -32768
+        },
+        "pointLocation": [
+          14.25,
+          48.25
+        ],
+        "scales": {
+          "t925": 0.1,
+          "z850": 0.1,
+          "rh2": 0.1,
+          "dew": 0.1,
+          "cloud": 0.1,
+          "snowWaterTotal": 0.1,
+          "orog": 1,
+          "z925": 0.1,
+          "temp2": 0.1,
+          "t850": 0.1,
+          "tground": 0.1,
+          "rainTotal": 0.1
+        },
+        "hours": [
+          0,
+          336,
+          342
+        ],
+        "frames": {
+          "0": {
+            "cloud": "PgM=",
+            "dew": "LQA=",
+            "orog": "bwE=",
+            "rainTotal": "AAA=",
+            "rh2": "RgM=",
+            "snowWaterTotal": "AAA=",
+            "t850": "+f8=",
+            "t925": "JwA=",
+            "temp2": "RgA=",
+            "tground": "NwA=",
+            "z850": "0gU=",
+            "z925": "KAM="
+          },
+          "336": {
+            "cloud": "ogM=",
+            "dew": "9v8=",
+            "rainTotal": "MAI=",
+            "rh2": "wgM=",
+            "snowWaterTotal": "5QA=",
+            "t850": "SQA=",
+            "t925": "NQA=",
+            "temp2": "+/8=",
+            "tground": "5v8=",
+            "z850": "+gU=",
+            "z925": "RAM="
+          },
+          "342": {
+            "cloud": "XAM=",
+            "dew": "6P8=",
+            "rainTotal": "MgI=",
+            "rh2": "zwM=",
+            "snowWaterTotal": "5QA=",
+            "t850": "SgA=",
+            "t925": "OQA=",
+            "temp2": "6/8=",
+            "tground": "4v8=",
+            "z850": "8AU=",
+            "z925": "OAM="
+          }
+        }
+      }
+    },
+    {
+      "k": "ens",
+      "file": "ens-point-5-1.json.gz",
+      "sha": "f78318f18e0fd8736692ccdd7571c99383f2297b341d15ab474c4201c9ff60d4",
+      "point": [
+        7.75,
+        44.5
+      ],
+      "h": 102,
+      "terrain": 541,
+      "expected": "freezing",
+      "dataset": {
+        "model": "AIFS-ENS Control",
+        "run": "2026-12-29T00:00:00+00:00",
+        "generated": "2026-12-29T06:03:54.139750+00:00",
+        "pointNative": true,
+        "grid": {
+          "west": 7.75,
+          "south": 44.5,
+          "step": 0.25,
+          "nx": 1,
+          "ny": 1,
+          "scale": 0.1,
+          "missing": -32768
+        },
+        "pointLocation": [
+          7.75,
+          44.5
+        ],
+        "scales": {
+          "tground": 0.1,
+          "orog": 1,
+          "t850": 0.1,
+          "rh2": 0.1,
+          "t925": 0.1,
+          "z850": 0.1,
+          "z925": 0.1,
+          "snowWaterTotal": 0.1,
+          "cloud": 0.1,
+          "dew": 0.1,
+          "temp2": 0.1,
+          "rainTotal": 0.1
+        },
+        "hours": [
+          0,
+          96,
+          102
+        ],
+        "frames": {
+          "0": {
+            "cloud": "AAA=",
+            "dew": "6P8=",
+            "orog": "HQI=",
+            "rainTotal": "AAA=",
+            "rh2": "/gI=",
+            "snowWaterTotal": "AAA=",
+            "t850": "WgA=",
+            "t925": "cAA=",
+            "temp2": "DQA=",
+            "tground": "7P8=",
+            "z850": "5wU=",
+            "z925": "KAM="
+          },
+          "96": {
+            "cloud": "cAM=",
+            "dew": "1P8=",
+            "rainTotal": "HQA=",
+            "rh2": "gQM=",
+            "snowWaterTotal": "AQA=",
+            "t850": "IQA=",
+            "t925": "IQA=",
+            "temp2": "4v8=",
+            "tground": "zf8=",
+            "z850": "FwU=",
+            "z925": "aQI="
+          },
+          "102": {
+            "cloud": "6AM=",
+            "dew": "wf8=",
+            "rainTotal": "HgA=",
+            "rh2": "vwI=",
+            "snowWaterTotal": "AQA=",
+            "t850": "DAA=",
+            "t925": "OgA=",
+            "temp2": "8P8=",
+            "tground": "zv8=",
+            "z850": "MQU=",
+            "z925": "ggI="
+          }
+        }
+      }
+    },
+    {
+      "k": "ens",
+      "file": "ens-point-5-1.json.gz",
+      "sha": "f78318f18e0fd8736692ccdd7571c99383f2297b341d15ab474c4201c9ff60d4",
+      "point": [
+        6,
+        45.75
+      ],
+      "h": 30,
+      "terrain": 776,
+      "expected": "freezing",
+      "dataset": {
+        "model": "AIFS-ENS Control",
+        "run": "2026-12-29T00:00:00+00:00",
+        "generated": "2026-12-29T06:03:54.139750+00:00",
+        "pointNative": true,
+        "grid": {
+          "west": 6,
+          "south": 45.75,
+          "step": 0.25,
+          "nx": 1,
+          "ny": 1,
+          "scale": 0.1,
+          "missing": -32768
+        },
+        "pointLocation": [
+          6,
+          45.75
+        ],
+        "scales": {
+          "tground": 0.1,
+          "orog": 1,
+          "t850": 0.1,
+          "rh2": 0.1,
+          "t925": 0.1,
+          "z850": 0.1,
+          "z925": 0.1,
+          "snowWaterTotal": 0.1,
+          "cloud": 0.1,
+          "dew": 0.1,
+          "temp2": 0.1,
+          "rainTotal": 0.1
+        },
+        "hours": [
+          0,
+          24,
+          30
+        ],
+        "frames": {
+          "0": {
+            "cloud": "xgI=",
+            "dew": "IgA=",
+            "orog": "CAM=",
+            "rainTotal": "AAA=",
+            "rh2": "qwM=",
+            "snowWaterTotal": "AAA=",
+            "t850": "BQA=",
+            "t925": "MQA=",
+            "temp2": "KwA=",
+            "tground": "IQA=",
+            "z850": "EwY=",
+            "z925": "ZgM="
+          },
+          "24": {
+            "cloud": "6AM=",
+            "dew": "AQA=",
+            "rainTotal": "BAA=",
+            "rh2": "6AM=",
+            "snowWaterTotal": "AQA=",
+            "t850": "GwA=",
+            "t925": "DwA=",
+            "temp2": "+v8=",
+            "tground": "3f8=",
+            "z850": "7gU=",
+            "z925": "RQM="
+          },
+          "30": {
+            "cloud": "6AM=",
+            "dew": "/f8=",
+            "rainTotal": "BgA=",
+            "rh2": "6AM=",
+            "snowWaterTotal": "AQA=",
+            "t850": "LAA=",
+            "t925": "GgA=",
+            "temp2": "9P8=",
+            "tground": "5P8=",
+            "z850": "0gU=",
+            "z925": "JgM="
+          }
+        }
+      }
+    }
+  ],
+  "sourceRefs": {
+    "aifs": "9ff59447b57dfebc44d0cf278821b5db8be24851",
+    "ens": "b8f47b9498f058d82ecbc4301bb07bcad45a11ba"
+  },
+  "sourceRepository": "colinheinz07-spec/Wetter-App",
+  "note": "Source subset: exact packed model fields at +0, previous and current native endpoint selected from actual source tile via pointDataset. Not observed precipitation truth."
+}
