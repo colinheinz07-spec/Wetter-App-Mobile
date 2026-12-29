@@ -54,10 +54,21 @@ function mergeStationRows(old,r){
  if(Object.keys(heights).length)row.windSensorHeightsM=heights;else delete row.windSensorHeightsM;
  return row;
 }
+// Optional source-only gauge evidence. The report's UTC interval and
+// measured water equivalent are distinct from an instantaneous radar rate.
+const validatedStationPrecipitation=new WeakMap();
+function validStationPrecipitation(q,generated){
+ if(q?.schema!==1||q.product!=='DWD-SYNOP-station-water-equivalent'||q.amountUnit!=='mm'||!Array.isArray(q.records)||q.records.length>18000||!Number.isInteger(generated))return false;
+ const seen=new Set();for(const r of q.records){
+  if(!r||!finite(r.lon)||r.lon<4||r.lon>17||!finite(r.lat)||r.lat<46||r.lat>56||!finite(r.height)||r.height< -100||r.height>3200||!Number.isInteger(r.start)||!Number.isInteger(r.end)||r.end>generated||r.end<generated-95*60||r.end%60!==0||![10,60].includes(r.durationMinutes)||r.end-r.start!==r.durationMinutes*60||!finite(r.amountMm)||r.amountMm<0)return false;
+  if(r.durationMinutes===60?(r.method!=='weighing'||r.sensorHeightM!==undefined):(!finite(r.sensorHeightM)||r.sensorHeightM<.1||r.sensorHeightM>100||r.method!==undefined))return false;
+  const key=JSON.stringify([r.lon,r.lat,r.height,r.end,r.durationMinutes]);if(seen.has(key))return false;seen.add(key);
+ }validatedStationPrecipitation.set(q,generated);return true;
+}
 function surfacePacket(d,now){
  if(d?.schema!==1||d.product!=='DWD-SYNOP-observations'||!finite(d.generated)||d.generated*1000>now+MIN||now-d.generated*1000>3*H||!Array.isArray(d.rows)||d.rows.length>80000)throw Error('invalid observations');
  const valid=d.rows.filter(r=>typeof r.id==='string'&&finite(r.lon)&&finite(r.lat)&&finite(r.height)&&r.lon>=4&&r.lon<=17&&r.lat>=46&&r.lat<=56&&finite(r.time)&&r.time*1000<=now&&r.time*1000>=now-30*H&&r.values&&typeof r.values==='object').map(r=>{const row={...r,name:String(r.name||r.id).replace(/[<>&"']/g,'')};if(!gustEvidenceValid(row))delete row.gustEvidence;if(!windSensorHeightsValid(row))delete row.windSensorHeightsM;return row;});
- if(!valid.length)throw Error('empty observations');const g=d.grid,n=g?.nx*g?.ny;const grid=g?.nx===481&&g?.ny===411&&g.step===.02&&g.west===5.5&&g.south===47&&g.scale===.1&&g.missing===-32768&&['temp2','wind','cloud'].every(k=>typeof g.fields?.[k]==='string'&&g.fields[k].length===4*Math.ceil(n*2/3))?g:null;return {...d,rows:valid,grid};
+ if(!valid.length)throw Error('empty observations');const g=d.grid,n=g?.nx*g?.ny;const grid=g?.nx===481&&g?.ny===411&&g.step===.02&&g.west===5.5&&g.south===47&&g.scale===.1&&g.missing===-32768&&['temp2','wind','cloud'].every(k=>typeof g.fields?.[k]==='string'&&g.fields[k].length===4*Math.ceil(n*2/3))?g:null;const {stationPrecipitation,...rest}=d;return {...rest,rows:valid,grid,...(validStationPrecipitation(stationPrecipitation,d.generated)?{stationPrecipitation}:{})};
 }
 // Raw RY water-equivalent accumulation is not a phase/quality-confirmed
 // Starkregen warning. The optional producer ledger is not retained in UI memory.
@@ -527,6 +538,26 @@ function radarHourEvidence(packet,point,now=Date.now()){
  const corrected=finite(mm)&&mm>=0?{amountMm:mm,start:r.start*1000,end:r.end*1000,source:'DWD RADOLAN RW · angeeichte Stundenanalyse',phaseConfirmed:false}:null;
  return raw||corrected?{raw,corrected,sameWindow:!!(raw&&corrected&&raw.start===corrected.start&&raw.end===corrected.end)}:null;
 }
+// Exact same 60-minute interval and same radar raster cell; no spatial
+// extrapolation or use of a partially covered station series. A 60-minute
+// original report takes precedence over six complete 10-minute reports.
+// This evidence does not confirm liquid phase or create a warning level.
+function stationGaugeEvidence(packet,radarGrid,point,reference,now=Date.now()){
+ const q=packet?.stationPrecipitation,g=radarGrid;if(!q||!g||!Array.isArray(point)||point.length!==2||!point.every(finite)||!reference||!Number.isSafeInteger(reference.start)||!Number.isSafeInteger(reference.end)||reference.end-reference.start!==H||reference.end>now||now-reference.end>95*MIN||!Number.isInteger(packet.generated)||(validatedStationPrecipitation.get(q)!==packet.generated&&!validStationPrecipitation(q,packet.generated)))return null;
+ const cell=(lon,lat)=>{const x=Math.round((lon-g.west)/g.step),y=Math.round((lat-g.south)/g.step);return x>=0&&x<g.nx&&y>=0&&y<g.ny?y*g.nx+x:-1};
+ const index=cell(...point);if(index<0)return null;
+ const sites=new Map();for(const r of q.records){if(r.start*1000<reference.start||r.end*1000>reference.end||cell(r.lon,r.lat)!==index)continue;const d=distance(r,point);if(d>1.5)continue;
+  const key=JSON.stringify([r.lon,r.lat,r.height]);if(!sites.has(key))sites.set(key,{d,records:[]});sites.get(key).records.push(r);
+ }
+ const candidates=[];for(const site of sites.values()){
+  const direct=site.records.find(r=>r.durationMinutes===60&&r.start*1000===reference.start&&r.end*1000===reference.end);
+  if(direct){candidates.push({amountMm:direct.amountMm,distanceKm:site.d,coverage:'reported-hour',start:reference.start,end:reference.end});continue;}
+  const parts=site.records.filter(r=>r.durationMinutes===10).sort((a,b)=>a.start-b.start);
+  if(parts.length!==6||parts[0].start*1000!==reference.start||parts[5].end*1000!==reference.end||parts.some((r,i)=>i>0&&(parts[i-1].end!==r.start||r.sensorHeightM!==parts[0].sensorHeightM)))continue;
+  candidates.push({amountMm:parts.reduce((s,r)=>s+r.amountMm,0),distanceKm:site.d,coverage:'six-measured-intervals',start:reference.start,end:reference.end});
+ }
+ candidates.sort((a,b)=>a.distanceKm-b.distanceKm);return candidates[0]||null;
+}
 function observedIntervals(point,start,end){
  if(!radar||!point)return [];
  return radar.intervals.filter(r=>r.start*1000>=start&&r.end*1000<=end).map(r=>({start:r.start*1000,end:r.end*1000,amount:cellAmount(radar,r,point),source:'DWD RADOLAN '+r.product}));
@@ -591,6 +622,6 @@ function diagnostics(now=Date.now()){
  sources.gustAnalysis={loaded:!!analysisGust,dataTime:analysisGust?.time??null,publishedAt:analysisGust?.generated*1000||null,ageMinutes:analysisGust?Math.max(0,Math.round((now-analysisGust.time)/MIN)):null,error:loadErrors.gustAnalysis||null};
  return {lastCheckedAt:lastCheck||null,pending:!!request,sources};
 }
-const api={refresh,analysisGustPacket,refreshHistoricalMap,historicalMap,validateHistoricalMap,refreshPointHistory,pointHistory,historyPacket,historyManifest,localHistoricalSurface,diagnostics,current,snowDepthAt,phaseAt,series,localTemperatureSeries,temperatureAt,gridField,gridValue,mapField,mapValue,stationCellMeasurements,cloudField,opaqueSatelliteCloudAt,sampleField,analysisPacket,satellitePacket,fogPotential,dewpointFromHumidity,fogAt,fogStations,reportedFreezingPrecipitation,freezingPrecipitationStations,stationFog,fogWarningLevel,observedIntervals,accumulation,combineDayTemperature,interpolate,latestRows,surfacePacket,radarPacket,cellAmount,rollingRawHourAt,radarHourEvidence,radarHourAt:(p,now)=>radarHourEvidence(radar,p,now),radarQualityEvidence,radarQualityAt:(p,time,rate,now)=>radarQualityEvidence(radar,p,time,rate,now),rollingRainAt:(p,now)=>rollingRawHourAt(radar,p,now),get revision(){return revision},get surface(){return surface},get radar(){return radar}};
+const api={refresh,analysisGustPacket,refreshHistoricalMap,historicalMap,validateHistoricalMap,refreshPointHistory,pointHistory,historyPacket,historyManifest,localHistoricalSurface,diagnostics,current,snowDepthAt,phaseAt,series,localTemperatureSeries,temperatureAt,gridField,gridValue,mapField,mapValue,stationCellMeasurements,cloudField,opaqueSatelliteCloudAt,sampleField,analysisPacket,satellitePacket,fogPotential,dewpointFromHumidity,fogAt,fogStations,reportedFreezingPrecipitation,freezingPrecipitationStations,stationFog,fogWarningLevel,observedIntervals,accumulation,combineDayTemperature,interpolate,latestRows,surfacePacket,radarPacket,cellAmount,rollingRawHourAt,radarHourEvidence,stationGaugeEvidence,stationGaugeAt:(p,ref,now)=>stationGaugeEvidence(surface,radar?.grid,p,ref,now),radarHourAt:(p,now)=>radarHourEvidence(radar,p,now),radarQualityEvidence,radarQualityAt:(p,time,rate,now)=>radarQualityEvidence(radar,p,time,rate,now),rollingRainAt:(p,now)=>rollingRawHourAt(radar,p,now),get revision(){return revision},get surface(){return surface},get radar(){return radar}};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.WeatherObservation=api;
 })(globalThis);

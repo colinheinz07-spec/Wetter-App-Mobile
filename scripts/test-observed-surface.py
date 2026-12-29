@@ -169,3 +169,46 @@ merge(r,{'wind':40},None);assert r['windSensorHeightsM']=={'winddir':27.,'gust':
 merge(r,{'gust':7},None);assert r['windSensorHeightsM']=={'winddir':27.} and 'gustEvidence' not in r
 merge(r,{'winddir':220},None);assert 'windSensorHeightsM' not in r
 print('PASS: actual BUFR wind-group sensor height, context reset, unknown periods, no numeric change on provenance corrections')
+
+# Independent original DWD reports in 29Dec 05:01Z delivery. This is measured
+# water equivalent with report end/time, never a rain rate or phase.
+import copy
+raw=json.loads(Path(__file__).with_name('fixtures').joinpath('station-precipitation-20261229.json').read_text(encoding='utf-8'))
+at=raw['capturedAt']; cases=raw['cases']; de=api['decode']; merge_gauge=api['merge_gauge_evidence']; records=api['gauge_records']
+for key in ('hourPositive','tenPositive','tenDry'):
+    c=cases[key]; e={};legacy=de({'features':[c['feature']]},at);got=de({'features':[c['feature']]},at,e)
+    assert got==legacy and c['expected'] in records(e),(key,records(e))
+    n=copy.deepcopy(c['feature']);n['properties']=dict(reversed(list(n['properties'].items())))
+    e2={};assert de({'features':[n]},at,e2)==legacy and e2==e
+# The 10-min aggregate is 0.4 mm, its one-minute groups are not extra
+# precipitation; the independent hour report is 2.0 mm.
+assert cases['tenPositive']['expected']['amountMm']==.4 and cases['tenPositive']['expected']['durationMinutes']==10
+assert cases['hourPositive']['expected']['amountMm']==2.0 and cases['hourPositive']['expected']['durationMinutes']==60
+assert cases['tenDry']['expected']['amountMm']==0
+neg={};de({'features':[cases['negative']['feature']]},at,neg)
+assert not any(x['durationMinutes']==60 for x in records(neg)),records(neg)
+actual=cases['tenPositive']['expected']; e={};de({'features':[cases['tenPositive']['feature']]},at,e)
+assert [x for x in records(e) if x['durationMinutes']==10]==[actual]
+key=next(k for k,v in e.items() if v==actual);duplicate=dict(e);merge_gauge(e,duplicate);assert e==duplicate
+merge_gauge(e,{key:{**actual,'amountMm':.5}});assert e[key] is None
+merge_gauge(e,{key:actual});assert e[key] is None,'conflict must stay excluded'
+for badunit,field in [('h','timePeriod'),('mm/h','totalPrecipitationOrTotalWaterEquivalent')]:
+    f=copy.deepcopy(cases['tenPositive']['feature']);props=list(f['properties'].values());
+    # Mutate explicit aggregate descriptor or its own preceding period, not the replicated 1-min fields.
+    i=next(i for i,v in enumerate(props) if isinstance(v,dict) and v.get('shortname')=='totalPrecipitationOrTotalWaterEquivalent' and i>=2 and props[i-1].get('shortname')=='timePeriod' and props[i-1].get('value')==-10)
+    props[i if field=='totalPrecipitationOrTotalWaterEquivalent' else i-1]['unit']=badunit
+    bad={};de({'features':[f]},at,bad);assert not any(x['durationMinutes']==10 for x in records(bad))
+# Legacy source packet rows are byte-for-byte unchanged; archive validation
+# reads rows only. Optional evidence is distinctly typed at the packet root.
+e={}; rr=de({'features':[cases['tenPositive']['feature']]},at,e)
+a=api['observation_packet'](rr,at,None,e);assert a.pop('stationPrecipitation')=={'schema':1,'product':'DWD-SYNOP-station-water-equivalent','amountUnit':'mm','records':records(e)}
+assert a==api['observation_packet'](rr,at,None)
+e={};de({'features':[cases['tenPositive']['feature']]},at+3600,e);assert e=={},'recent evidence only'
+print('PASS: real gauge 10-minute and hourly measured water equivalent, native UTC interval, zero preserved, negative trace excluded, aliases/conflicts and no double count')
+# Existing historical archive consumes only the original row schema; the
+# optional gauge evidence must never invalidate its snapshots or alter bytes.
+arch=runpy.run_path(str(Path(__file__).with_name('archive-station-history.py')))
+e={}; rr=de({'features':[cases['tenPositive']['feature']]},at,e)
+legacy=api['observation_packet'](rr,at,None);new=api['observation_packet'](rr,at,None,e)
+assert arch['build'](legacy,[],None,at)==arch['build'](new,[],None,at)
+print('PASS: existing immutable station archive output unchanged by optional gauge records')

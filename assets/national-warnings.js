@@ -1041,6 +1041,14 @@ function radarHourText(point,t,quality=null){
  const futureQuality=future&&future.observationMinutes>=5&&quality?.time===future.base&&includesQuality(future);
  if(h?.corrected)rows.push('<p><b>Stundenanalyse (DWD RW): '+esc(value(h.corrected))+'</b><br>'+esc(interval(h.corrected))+' · mit Niederschlagsmessstationen angeeichte Radaranalyse.</p>');
  if(h?.raw)rows.push('<p><b>Rollierende Radar-Rohsumme (DWD RY): '+esc(value(h.raw))+'</b><br>'+esc(interval(h.raw))+' · Wasseräquivalent; mögliche Radarartefakte, Niederschlagsphase nicht bestätigt.'+(rawQuality?' Enthält einen zeitlich zugeordneten auffälligen RY-Messschritt.':'')+'</p>');
+ // Independent station water equivalent at a gauge in the same radar
+ // cell and identical interval. RW is gauge-adjusted, not an independent
+ // radar control; no new warning is inferred from this comparison alone.
+ for(const ref of [h?.raw,h?.corrected].filter((r,i,a)=>r&&a.findIndex(v=>v?.start===r.start&&v?.end===r.end)===i)){
+  const gauge=globalThis.WeatherObservation?.stationGaugeAt?.(point,ref,t*1000);if(!gauge)continue;
+  const distance=Math.round(gauge.distanceKm*1000).toLocaleString('de-DE');
+  rows.push('<p data-nw-station-gauge><b>DWD-Stationsmessung: '+esc(value(gauge))+'</b><br>'+esc(interval(gauge))+' · Messstation im selben Radarraster ('+distance+' m entfernt) · '+(gauge.coverage==='reported-hour'?'gemeldete Stundenmenge':'6 gemessene Zehnminutenintervalle')+'. Wasseräquivalent, Niederschlagsphase separat. RW ist bereits stationsangeeicht.</p>');
+ }
  if(future)rows.push('<p data-nw-rv-rolling-hour><b>Höchste rollierende Stundenmenge bis +120 Min.: '+esc(value(future))+'</b><br>'+esc(interval(future))+' · DWD RV/RY, Lauf '+esc(fmt(future.base/1000))+' · '+(future.observationMinutes?future.observationMinutes+' Min. Radar-Messintervalle + '+(60-future.observationMinutes)+' Min. Prognose':'60 Min. Prognose')+'<br>'+future.complete+' von '+future.total+' noch nicht abgelaufenen Stundenfenstern vollständig. '+(future.complete<future.total?'Nur Maximum der vollständig verfügbaren Fenster. ':'')+'Wasseräquivalent, Niederschlagsphase und Prognosesicherheit nicht bestätigt.'+(futureQuality?' Enthält einen zeitlich zugeordneten auffälligen RY-Messschritt; keine bestätigte Niederschlagsmenge.':'')+'</p>');
  return '<details class="nw-more" data-nw-radar-hour><summary>Radar-Niederschlagsmengen</summary>'+rows.join('')+'<small>Momentane Rate in mm/h ist keine gefallene Stundenmenge. '+(h?.sameWindow?'Beide Beobachtungsquellen haben denselben Bezugszeitraum. ':'Unterschiedliche Bezugszeiträume werden nicht addiert. ')+'Kein eigenständiger Nachweis einer Warnstufe, keine Entwarnung.</small></details>';
 }
