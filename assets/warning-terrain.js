@@ -100,8 +100,10 @@ function request(bounds,rect,width,height,dark,apply){
   desired=null;
  },140);
 }
-function elevation(lon,lat){
- const plans=[...new Set([...cache.keys()].map(k=>Number(k.split('/')[0])))].sort((a,b)=>b-a);
+function elevation(lon,lat,minZoom=0){
+ // Consumers can require sufficiently detailed already-cached terrain;
+ // never request a new tile for a point lookup or borrow a coarser tile.
+ const plans=[...new Set([...cache.keys()].map(k=>Number(k.split('/')[0])))].filter(z=>z>=minZoom).sort((a,b)=>b-a);
  for(const z of plans){const h=sample(cache,z,lon,lat);if(Number.isFinite(h))return h}return NaN;
 }
 function release(){epoch++;serial++;clearTimeout(timer);desired=null;current=null;for(const q of queue){pending.delete(q.tile.key);q.resolve(null)}queue=[];cache.clear();failed.clear()}

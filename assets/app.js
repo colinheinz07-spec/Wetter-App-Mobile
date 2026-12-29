@@ -183,7 +183,7 @@ function setPage(page){if(page!=='map')stopPlay();if(activePage==='map'&&page!==
 window.WEATHER_APP_CONTEXT={getLocation:()=>{
  const point=homeLocationPoint(location);
  return point?{...location,lon:point[0],lat:point[1]}:null;
-},radarSources:()=>radarObservationSources(),radarPhase:()=>ownRadarFresh(radarPhaseData,20)?radarPhaseData:null,refreshRadar:()=>refreshRadarClock(),refreshHomeWarnings:()=>{if(activePage==='weather')refreshPointUI()},localLivePhase:(point,at=Date.now())=>{const radar=pointRadarAt(point,at);return {radar,phase:resolveLivePhase(point,radar,at)}}};
+},localTerrainHeight:point=>point?localHeights.get(pointKey(point)):NaN,radarSources:()=>radarObservationSources(),radarPhase:()=>ownRadarFresh(radarPhaseData,20)?radarPhaseData:null,refreshRadar:()=>refreshRadarClock(),refreshHomeWarnings:()=>{if(activePage==='weather')refreshPointUI()},localLivePhase:(point,at=Date.now())=>{const radar=pointRadarAt(point,at);return {radar,phase:resolveLivePhase(point,radar,at)}}};
 const nav=[['weather','Wetter','weather'],['map','Karte','map'],['warnings','Warnungen','alert'],['hazards','Gefahren','road'],['expert','Experten','chart']];
 el('navigation').innerHTML=nav.map(([id,label,icon])=>'<button data-page="'+id+'" class="'+(id==='weather'?'active':'')+'" '+(id==='weather'?'aria-current="page"':'')+'>'+ui(icon,24)+label+'</button>').join('');
 document.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>setPage(b.dataset.page)));

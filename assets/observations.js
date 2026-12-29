@@ -491,12 +491,14 @@ function freezingPrecipitationStations(now=Date.now()){
  return freezingCache.rows;
 }
 function fogStations(now=Date.now()){return surface?latestRows(surface.rows,now,60*MIN).filter(stationFog):[];}
-function fogAt(point,height,now=Date.now()){
- const candidates=surface?nearby(latestRows(surface.rows,now,60*MIN),point,height,1.5).filter(x=>heightMatches(x,height)):[];
- const direct=candidates.find(x=>stationFog(x.r));
+function stationFogAt(rows,point,height,now=Date.now()){
+ const candidates=nearby(latestRows(rows,now,60*MIN),point,height,1.5).filter(x=>heightMatches(x,height));
+ // A nearby fog report is not direct evidence when the height of the
+ // queried terrain is unknown. An actual measurement-site click is exempt.
+ const direct=candidates.find(x=>stationFog(x.r)&&(sameSite(x)||finite(height)));
  if(direct){const r=direct.r,rime=r.values.fogRime===1;
   let previous=null;
-  for(const sample of surface.rows)if(sample.id===r.id&&sample.lon===r.lon&&sample.lat===r.lat&&sample.height===r.height&&
+  for(const sample of rows)if(sample.id===r.id&&sample.lon===r.lon&&sample.lat===r.lat&&sample.height===r.height&&
    sample.time<=r.time-15*60&&sample.time>=r.time-75*60&&finite(sample.values.visibility)&&sample.values.visibility>=0&&(!previous||sample.time>previous.time))previous=sample;
   const vis=r.values.visibility,before=previous?.values.visibility;
   // Only repeated, station-confirmed fog with finite local visibility
@@ -506,13 +508,20 @@ function fogAt(point,height,now=Date.now()){
   const ttd=spread(r.values),oldTtd=previous?spread(previous.values):NaN;
   const liftTrend=previous&&stationFog(previous)&&finite(vis)&&vis>=0?
    vis>=Math.max(before+100,2*before)||finite(ttd)&&finite(oldTtd)&&ttd>=1.2&&ttd-oldTtd>=.7:null;
-  return {state:'observed',time:r.time*1000,visibility:vis,rime,liftTrend,source:'DWD SYNOP · '+r.name+' · '+(rime?'Nebel mit Reifbildung gemeldet':'lokale Nebelmeldung')};}
+  return {state:'observed',time:r.time*1000,visibility:vis,rime,liftTrend,source:'DWD SYNOP · '+r.name+' · '+(rime?'Nebel mit Reifbildung gemeldet':'lokale Nebelmeldung')+(!sameSite(direct)?' · Messstation '+Math.round(direct.d*1000)+' m entfernt auf '+Math.round(r.height)+' m Höhe':'')};}
+ const unqualified=candidates.find(x=>stationFog(x.r));
+ if(unqualified){const r=unqualified.r;return {state:'risk',time:r.time*1000,visibility:r.values.visibility,source:'DWD SYNOP · '+r.name+' · Nebel an Messstation '+Math.round(unqualified.d*1000)+' m entfernt auf '+Math.round(r.height)+' m Höhe bestätigt; Geländehöhe am gewählten Ort nicht bestätigt'};}
  const reported=candidates.find(x=>x.r.values.fog===1&&x.r.values.visibility>1000);
  if(reported){const r=reported.r;return {state:'risk',time:r.time*1000,visibility:r.values.visibility,source:'DWD SYNOP · '+r.name+' · Nebel gemeldet, Sicht über 1000 m; örtliche Nebelbänke möglich'};}
  const reduced=candidates.find(({r:{values:v}})=>finite(v.visibility)&&v.visibility<=1000&&!(v.phase>=2)&&finite(v.temp2)&&finite(v.dew)&&v.temp2-v.dew<=1&&v.temp2-v.dew>=-.5);
  if(reduced){const r=reduced.r;return {state:'risk',time:r.time*1000,visibility:r.values.visibility,source:'DWD SYNOP · '+r.name+' · geringe Messsicht, Ursache nicht bestätigt'};}
  const near=candidates.find(({r:{values:v}})=>!(v.phase>=2)&&fogPotential(v.temp2,v.dew,v.rh2,v.wind));
  if(near)return {state:'risk',time:near.r.time*1000,source:'DWD SYNOP · '+near.r.name+' · nahezu gesättigte Luft und schwacher Wind; Nebel möglich, nicht bestätigt'};
+ return null;
+}
+function fogAt(point,height,now=Date.now()){
+ const station=surface?stationFogAt(surface.rows,point,height,now):null;
+ if(station)return station;
  const a=['temp2','dew','rh2','wind'].map(k=>mapField(k,now));
  const [tf,df,rhf,wf]=a;
  if([tf,rhf,wf].every(f=>f?.kind==='analysis'&&!f.stale&&f.time===tf.time)){
@@ -622,6 +631,6 @@ function diagnostics(now=Date.now()){
  sources.gustAnalysis={loaded:!!analysisGust,dataTime:analysisGust?.time??null,publishedAt:analysisGust?.generated*1000||null,ageMinutes:analysisGust?Math.max(0,Math.round((now-analysisGust.time)/MIN)):null,error:loadErrors.gustAnalysis||null};
  return {lastCheckedAt:lastCheck||null,pending:!!request,sources};
 }
-const api={refresh,analysisGustPacket,refreshHistoricalMap,historicalMap,validateHistoricalMap,refreshPointHistory,pointHistory,historyPacket,historyManifest,localHistoricalSurface,diagnostics,current,snowDepthAt,phaseAt,series,localTemperatureSeries,temperatureAt,gridField,gridValue,mapField,mapValue,stationCellMeasurements,cloudField,opaqueSatelliteCloudAt,sampleField,analysisPacket,satellitePacket,fogPotential,dewpointFromHumidity,fogAt,fogStations,reportedFreezingPrecipitation,freezingPrecipitationStations,stationFog,fogWarningLevel,observedIntervals,accumulation,combineDayTemperature,interpolate,latestRows,surfacePacket,radarPacket,cellAmount,rollingRawHourAt,radarHourEvidence,stationGaugeEvidence,stationGaugeAt:(p,ref,now)=>stationGaugeEvidence(surface,radar?.grid,p,ref,now),radarHourAt:(p,now)=>radarHourEvidence(radar,p,now),radarQualityEvidence,radarQualityAt:(p,time,rate,now)=>radarQualityEvidence(radar,p,time,rate,now),rollingRainAt:(p,now)=>rollingRawHourAt(radar,p,now),get revision(){return revision},get surface(){return surface},get radar(){return radar}};
+const api={refresh,analysisGustPacket,refreshHistoricalMap,historicalMap,validateHistoricalMap,refreshPointHistory,pointHistory,historyPacket,historyManifest,localHistoricalSurface,diagnostics,current,snowDepthAt,phaseAt,series,localTemperatureSeries,temperatureAt,gridField,gridValue,mapField,mapValue,stationCellMeasurements,cloudField,opaqueSatelliteCloudAt,sampleField,analysisPacket,satellitePacket,fogPotential,dewpointFromHumidity,fogAt,stationFogAt,fogStations,reportedFreezingPrecipitation,freezingPrecipitationStations,stationFog,fogWarningLevel,observedIntervals,accumulation,combineDayTemperature,interpolate,latestRows,surfacePacket,radarPacket,cellAmount,rollingRawHourAt,radarHourEvidence,stationGaugeEvidence,stationGaugeAt:(p,ref,now)=>stationGaugeEvidence(surface,radar?.grid,p,ref,now),radarHourAt:(p,now)=>radarHourEvidence(radar,p,now),radarQualityEvidence,radarQualityAt:(p,time,rate,now)=>radarQualityEvidence(radar,p,time,rate,now),rollingRainAt:(p,now)=>rollingRawHourAt(radar,p,now),get revision(){return revision},get surface(){return surface},get radar(){return radar}};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.WeatherObservation=api;
 })(globalThis);
