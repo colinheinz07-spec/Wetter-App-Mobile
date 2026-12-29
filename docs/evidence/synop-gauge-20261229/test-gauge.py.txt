@@ -1,0 +1,51 @@
+"""Offline evidence runner; usage: python test-gauge.py.txt /path/base.py /path/candidate.py"""
+from pathlib import Path
+import sys
+BASE=Path(sys.argv[1]).read_text()
+CAND=Path(sys.argv[2]).read_text()
+FIX=__import__('json').loads(Path(__file__).with_name('source-slices.json').read_text())
+import json,copy,hashlib
+base={}; cand={}
+exec(compile(BASE,'baseline','exec'),base);exec(compile(CAND,'candidate','exec'),cand)
+now=1798515426
+features=[x['feature'] for x in FIX]
+doc={'features':features}
+p=lambda a:cand['precipitation_evidence']({'features':a},now,'fixture.geojson.gz',now)
+merge=cand['merge_precipitation_evidence']
+assert cand['decode'](doc,now)==base['decode'](doc,now)==[]
+actual=p(features)
+assert len(actual)==11
+assert sorted(x['amountMm'] for x in actual)==[0.0]*8+[.1,.1,.4]
+mont=sorted([x for x in actual if x['id']=='3340'],key=lambda x:x['end'])
+assert len(mont)==8 and all(x['end']-x['start']==600 for x in mont)
+complete=[x for x in mont if 1798509600<x['end']<=1798513200]
+assert len(complete)==6 and all(complete[i]['end']==complete[i+1]['start'] for i in range(5))
+assert sum(x['amountMm'] for x in complete)==0
+assert merge(actual+actual)['rows']==merge(actual)['rows']
+assert merge(actual)['warningEligible'] is False
+x=copy.deepcopy(actual[0]);x['amountMm']+=.1
+m=merge(actual+[x]);assert m['conflictingWindows']==1 and len(m['rows'])==10
+x=copy.deepcopy(actual[0]);x['sensorHeightM']=1.5
+m=merge(actual+[x]);assert m['conflictingWindows']==1 and len(m['rows'])==10
+# Revisions never silently resolve another conflicting delivery.
+assert merge(actual+[x,actual[0]])['conflictingWindows']==1
+f=features[0]; a=next(k for k,v in f['properties'].items() if v['shortname']=='totalPrecipitationOrTotalWaterEquivalent'); idx=int(a[5:])
+def change(k,v):
+ q=copy.deepcopy(f);q['properties'][k].update(v);return q
+for q in [change(a,{'value':None}),change(a,{'value':True}),change(a,{'value':-0.1}),change(a,{'unit':'mm/h'}),change('data_'+str(idx-1),{'value':-30}),change('data_'+str(idx-1),{'value':-1,'unit':'h'}),change('data_'+str(idx+2),{'value':0}),change('data_'+str(idx-2),{'value':None})]:
+ assert p([q])==[]
+# No inferred hour, no extrapolated missing minutes, and no use of children's repeated values.
+q=copy.deepcopy(f);q['properties']['data_'+str(idx+4)]={'shortname':'timeIncrement','unit':'min','value':1}
+for j in range(10):q['properties']['data_'+str(idx+5+j)]={'shortname':'totalPrecipitationOrTotalWaterEquivalent','unit':'kg m-2','value':5}
+assert len(p([q]))==1 and p([q])[0]['amountMm']==.1
+q=copy.deepcopy(f);del q['properties']['data_'+str(idx+1)];assert p([q])==[]
+# Order from descriptor numbers, not dictionary order.
+q=copy.deepcopy(f);q['properties']=dict(reversed(list(q['properties'].items())));assert p([q])==p([f])
+# Existing surface rows remain byte-equivalent when independently adding a valid screen group.
+q=copy.deepcopy(f);q['properties']['data_90']={'shortname':'heightOfSensorAboveLocalGroundOrDeckOfMarinePlatform','unit':'m','value':2};q['properties']['data_91']={'shortname':'airTemperature','unit':'K','value':280.15}
+assert base['decode']({'features':[q]},now)==cand['decode']({'features':[q]},now)
+assert cand['decode']({'features':[q]},now)[0]['values']['temp2']==7
+assert len(p([q]))==1
+assert cand['precipitation_evidence'](doc,now+10800,'old',now)==[]
+print('PASS: 11 exact extracted source fixtures, positive/zero, six distinct Montabaur intervals, existing rows unchanged, duplicate/conflict/height, ordering, invalid spans/units/trace/missing, nested child exclusion, stale, warning opt-out.')
+print('candidate SHA256',hashlib.sha256(CAND.encode()).hexdigest())
