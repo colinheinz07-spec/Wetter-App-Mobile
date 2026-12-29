@@ -109,14 +109,18 @@ const presentation=vm.createContext({
  warningTime:(a,b)=>a+'–'+b,displayValue:String,
 });
 const escapeStart=source.indexOf('function liveEscape('),escapeEnd=source.indexOf('function liveKind(',escapeStart);
-vm.runInContext(source.slice(escapeStart,escapeEnd)+source.slice(renderStart,renderEnd),presentation);
+const snowHelperStart=source.indexOf('function snowWarningWindow('),snowHelperEnd=source.indexOf('function localWarnings(',snowHelperStart);
+assert.ok(snowHelperStart>=0&&snowHelperEnd>snowHelperStart);
+vm.runInContext(source.slice(escapeStart,escapeEnd)+source.slice(snowHelperStart,snowHelperEnd)+source.slice(renderStart,renderEnd),presentation);
 const oneEvent=presentation.warningLine(first),incompatible=presentation.warningLine(second);
 assert.match(oneEvent,/Möglicher Neuschnee: 11–19 cm/);
 assert.match(oneEvent,/gesamte angegebene Zeitfenster/);
 assert.doesNotMatch(oneEvent,/Restzeitfenster|6–9 cm|5–10 cm/);
-assert.match(incompatible,/Neuschneemenge unklar/);
-assert.doesNotMatch(incompatible,/17–20 cm|4–10 cm/);
-console.log('PASS: merged warning shows unrounded accumulated bounds, never a stale phase quantity; incompatible runs remain unquantified');
+assert.match(incompatible,/Gesamtsumme unklar/);
+assert.match(incompatible.split('<details')[0],/17–20 cm/);
+assert.match(incompatible.split('<details')[1],/4–10 cm/);
+assert.doesNotMatch(incompatible,/21–30 cm/);
+console.log('PASS: merged warning shows unrounded coherent totals; incompatible runs retain dated phase quantities without adding them.');
 
 const fogObserved=presentation.warningLine({type:'Nebel',state:'observed',level:2,start:now,end:now+hour,unit:'m',models:['DWD SYNOP'],note:'Sicht gemessen <Station>',value:100});
 assert.match(fogObserved,/Aktuell beobachtet/);

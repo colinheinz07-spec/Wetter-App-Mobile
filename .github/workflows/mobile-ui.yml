@@ -22,6 +22,13 @@ on:
       - 'scripts/fixtures/freilingen-cloud-conflict-20261206.json'
       - 'scripts/fixtures/freilingen-cloud-conflict-20261227.json'
       - 'scripts/test-local-warning-signals.cjs'
+      - 'scripts/test-fog-warning-local-matrix.cjs'
+      - 'scripts/test-phase-reducer-freilingen.cjs'
+      - 'scripts/test-local-snow-windows-p0.cjs'
+      - 'scripts/test-connected-outlook-p0.cjs'
+      - 'scripts/test-weather-ui-compact.cjs'
+      - 'scripts/fixtures/phase-reducer-freilingen-20261229.json'
+      - 'scripts/fixtures/connected-outlook-watch-1-0-20261229.json.gz'
       - 'scripts/test-national-warnings.cjs'
       - 'scripts/test-warning-detail-retry.cjs'
       - 'scripts/test-warning-snapshot-pin.cjs'
@@ -198,6 +205,16 @@ jobs:
       - run: node scripts/test-freilingen-real-cloud-20261227.cjs
         if: success() || failure()
       - run: node scripts/test-local-warning-signals.cjs
+        if: success() || failure()
+      - run: node scripts/test-fog-warning-local-matrix.cjs
+        if: success() || failure()
+      - run: node scripts/test-phase-reducer-freilingen.cjs
+        if: success() || failure()
+      - run: node scripts/test-local-snow-windows-p0.cjs
+        if: success() || failure()
+      - run: node scripts/test-connected-outlook-p0.cjs
+        if: success() || failure()
+      - run: node scripts/test-weather-ui-compact.cjs
         if: success() || failure()
       - run: node scripts/test-national-warnings.cjs
         if: success() || failure()

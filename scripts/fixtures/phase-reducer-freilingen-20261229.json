@@ -1,0 +1,403 @@
+{
+  "status": "Actual immutable 3-family model input cells; Dec29 browser replay 01 Jan 2027 00:00–06:00 MEZ / Dec31 23:00–Jan1 05:00 UTC",
+  "sources": [
+    {
+      "model": "ICON-EU",
+      "commit": "16872cb8cb6315787c12f55a7408e01048ff86c7",
+      "manifestBlob": "cb466ead4e51dc8b514ef6e7ac6c260791d1298e",
+      "file": "point-20-11.json.gz",
+      "blob": "2479037d499472c606b94dccae3d9e55a3ff21b1",
+      "sha256": "1fb7ebc02d2cc4cf1a47dde93e0c5e7efd827d142527bf27d843e836560b02f6",
+      "cellIndex": 45,
+      "generated": "2026-12-28T22:03:16.735173+00:00"
+    },
+    {
+      "model": "IFS-short fallback 0.25°",
+      "commit": "2222bec029d5cbf80303ce0ef38e73dd50c3e232",
+      "manifestBlob": "a6c01e873d38746bbd008f37054adde1d3027c87",
+      "file": "point-5-2.json.gz",
+      "blob": "a5f27646956c4fc0ec2a02454f4cf216e52c5159",
+      "sha256": "33a0823147bf49e70cd8187e3c3e8d2f2571c4155f2432f2d077eaed3d1378c4",
+      "cellIndex": 443,
+      "generated": "2026-12-29T01:05:20.508620+00:00"
+    },
+    {
+      "model": "GFS-DE",
+      "commit": "ab01f48768dc656587db1769f1c5deab44f10325",
+      "manifestBlob": "0d0f96ddc4d6520eb4b7ce9976d5b413e8ce6548",
+      "file": "point-0-0.json.gz",
+      "sha256": "f13e902161da4b74ef5f05ad87861752f2abf444e88ff74e62a99e7136d91264",
+      "cellIndex": 424,
+      "generated": "2026-12-29T00:03:51.917874+00:00",
+      "independentlyCrossCheckedFields": [
+        {
+          "hour": 77,
+          "value": 4.5,
+          "sha": "943474fda1d2d0f412a60683f82dc6e1845d29f5",
+          "run": "2026-12-28T18:00:00+00:00",
+          "generated": "2026-12-29T00:03:51.917874+00:00"
+        },
+        {
+          "hour": 78,
+          "value": 4.5,
+          "sha": "a24a58a283877cf40bf46499ef6b8d8c8558ef59",
+          "run": "2026-12-28T18:00:00+00:00",
+          "generated": "2026-12-29T00:03:51.917874+00:00"
+        },
+        {
+          "hour": 79,
+          "value": 4.5,
+          "sha": "a6cf7bc2c38d0b09d4e9983571e457b434464805",
+          "run": "2026-12-28T18:00:00+00:00",
+          "generated": "2026-12-29T00:03:51.917874+00:00"
+        },
+        {
+          "hour": 80,
+          "value": 4.6000000000000005,
+          "sha": "104d97a04ea7894a1266208231474b9d8d5407ff",
+          "run": "2026-12-28T18:00:00+00:00",
+          "generated": "2026-12-29T00:03:51.917874+00:00"
+        },
+        {
+          "hour": 81,
+          "value": 4.6000000000000005,
+          "sha": "68601ba3a9daf7f3a85081348cd8057cd6b0558f",
+          "run": "2026-12-28T18:00:00+00:00",
+          "generated": "2026-12-29T00:03:51.917874+00:00"
+        },
+        {
+          "hour": 82,
+          "value": 4.800000000000001,
+          "sha": "460240515f580c79d05503cbf81f470195e2fbf2",
+          "run": "2026-12-28T18:00:00+00:00",
+          "generated": "2026-12-29T00:03:51.917874+00:00"
+        },
+        {
+          "hour": 83,
+          "value": 4.800000000000001,
+          "sha": "baa22af70e6239a608a5c57d856836cb5ab1db64",
+          "run": "2026-12-28T18:00:00+00:00",
+          "generated": "2026-12-29T00:03:51.917874+00:00"
+        },
+        {
+          "path": "80-ptype.json.gz",
+          "value": 5,
+          "sha": "b1f2031407ecf5fb69e28f0cbb3b0da71a062936",
+          "run": "2026-12-28T18:00:00+00:00",
+          "generated": "2026-12-29T00:03:51.917874+00:00"
+        },
+        {
+          "path": "80-temp2.json.gz",
+          "value": 2.6,
+          "sha": "2a2a816e7a525d37539749f9e9a8c251a24bf0fd",
+          "run": "2026-12-28T18:00:00+00:00",
+          "generated": "2026-12-29T00:03:51.917874+00:00"
+        },
+        {
+          "path": "80-tground.json.gz",
+          "value": 2.1,
+          "sha": "43533f1855dbc24a8fb0a8a8f89648070d9783bf",
+          "run": "2026-12-28T18:00:00+00:00",
+          "generated": "2026-12-29T00:03:51.917874+00:00"
+        },
+        {
+          "path": "80-rh2.json.gz",
+          "value": 85.9,
+          "sha": "4300cfb754714a71cde8c1bbff6b413dde7965f0",
+          "run": "2026-12-28T18:00:00+00:00",
+          "generated": "2026-12-29T00:03:51.917874+00:00"
+        },
+        {
+          "path": "80-freezing.json.gz",
+          "value": 626,
+          "sha": "c42b6174417ea202fd032ecfc4b671998d85474d",
+          "run": "2026-12-28T18:00:00+00:00",
+          "generated": "2026-12-29T00:03:51.917874+00:00"
+        },
+        {
+          "path": "80-orog.json.gz",
+          "value": 305,
+          "sha": "b2e922abc5604428f31604be3667a91e8af8c9e0",
+          "run": "2026-12-28T18:00:00+00:00",
+          "generated": "2026-12-29T00:03:51.917874+00:00"
+        },
+        {
+          "path": "80-cloud.json.gz",
+          "value": 69,
+          "sha": "1a950c2739a064664e4dd8ee50504f29672aa719",
+          "run": "2026-12-28T18:00:00+00:00",
+          "generated": "2026-12-29T00:03:51.917874+00:00"
+        },
+        {
+          "path": "80-dew.json.gz",
+          "value": 0.5,
+          "sha": "1b6187f41bbfe186373e20b962af8053618c5166",
+          "run": "2026-12-28T18:00:00+00:00",
+          "generated": "2026-12-29T00:03:51.917874+00:00"
+        },
+        {
+          "path": "80-snowdepth.json.gz",
+          "value": 0,
+          "sha": "3f44314ca42b0b2abda943cf899d40a05f19d873",
+          "run": "2026-12-28T18:00:00+00:00",
+          "generated": "2026-12-29T00:03:51.917874+00:00"
+        },
+        {
+          "path": "82-ptype.json.gz",
+          "value": 5,
+          "sha": "2d6650fbbd02e4eb09983936ecb8532ac29234c9",
+          "run": "2026-12-28T18:00:00+00:00",
+          "generated": "2026-12-29T00:03:51.917874+00:00"
+        },
+        {
+          "path": "82-temp2.json.gz",
+          "value": 1.8,
+          "sha": "61a2f9d660f3c6ac67ae3ae7a641e305edfc6316",
+          "run": "2026-12-28T18:00:00+00:00",
+          "generated": "2026-12-29T00:03:51.917874+00:00"
+        },
+        {
+          "path": "82-tground.json.gz",
+          "value": 1.6,
+          "sha": "ff1334c327fab39177cc20e54a28c31921199c05",
+          "run": "2026-12-28T18:00:00+00:00",
+          "generated": "2026-12-29T00:03:51.917874+00:00"
+        },
+        {
+          "path": "82-rh2.json.gz",
+          "value": 91.10000000000001,
+          "sha": "36415894350ed5b248b510fddac9746d87d3f5db",
+          "run": "2026-12-28T18:00:00+00:00",
+          "generated": "2026-12-29T00:03:51.917874+00:00"
+        },
+        {
+          "path": "82-freezing.json.gz",
+          "value": 534,
+          "sha": "8d81d199565636c1b11b64ad90c9d97c02dde204",
+          "run": "2026-12-28T18:00:00+00:00",
+          "generated": "2026-12-29T00:03:51.917874+00:00"
+        },
+        {
+          "path": "82-orog.json.gz",
+          "value": 305,
+          "sha": "8f4748e116be1c3fd86adb7f555f3b1bccbe7a7b",
+          "run": "2026-12-28T18:00:00+00:00",
+          "generated": "2026-12-29T00:03:51.917874+00:00"
+        },
+        {
+          "path": "82-cloud.json.gz",
+          "value": 100,
+          "sha": "ae781e9c1dad33ef6717fda3e6f331215470862f",
+          "run": "2026-12-28T18:00:00+00:00",
+          "generated": "2026-12-29T00:03:51.917874+00:00"
+        },
+        {
+          "path": "82-dew.json.gz",
+          "value": 0.5,
+          "sha": "43cc3f0ae1e50580f62352b77b51ad09d2cf7ac7",
+          "run": "2026-12-28T18:00:00+00:00",
+          "generated": "2026-12-29T00:03:51.917874+00:00"
+        },
+        {
+          "path": "82-snowdepth.json.gz",
+          "value": 0,
+          "sha": "0365e5017454a8625270ff86fa16b8d2a757f5c2",
+          "run": "2026-12-28T18:00:00+00:00",
+          "generated": "2026-12-29T00:03:51.917874+00:00"
+        }
+      ]
+    }
+  ],
+  "models": [
+    {
+      "model": "ICON-EU",
+      "run": "2026-12-28T18:00:00+00:00",
+      "hours": [
+        72,
+        78,
+        84,
+        90
+      ],
+      "fields": {
+        "72": {
+          "rainTotal": 19.4,
+          "cloud": 100,
+          "rh2": 95.9,
+          "tground": 2,
+          "snowConTotal": 0,
+          "ww": 3,
+          "snowDensity": 0,
+          "snowGspTotal": 0,
+          "temp2": 2.4,
+          "dew": 1.8,
+          "snowdepth": 0
+        },
+        "78": {
+          "rainTotal": 19.4,
+          "cloud": 92,
+          "rh2": 93.8,
+          "tground": 1.3,
+          "snowConTotal": 0,
+          "ww": 3,
+          "snowDensity": 0,
+          "snowGspTotal": 0,
+          "temp2": 1.9,
+          "dew": 1,
+          "snowdepth": 0
+        },
+        "84": {
+          "rainTotal": 19.9,
+          "cloud": 100,
+          "rh2": 92.7,
+          "tground": 1.3,
+          "snowConTotal": 0.1,
+          "ww": 3,
+          "snowDensity": 0,
+          "snowGspTotal": 0,
+          "temp2": 1.8,
+          "dew": 0.7,
+          "snowdepth": 0
+        },
+        "90": {
+          "rainTotal": 24.1,
+          "cloud": 100,
+          "rh2": 97.8,
+          "tground": 0.4,
+          "snowConTotal": 0.1,
+          "ww": 73,
+          "snowDensity": 150,
+          "snowGspTotal": 1.2,
+          "temp2": 0.5,
+          "dew": 0.2,
+          "snowdepth": 0.3
+        }
+      },
+      "scales": {
+        "rainTotal": 0.1,
+        "snowConTotal": 0.1,
+        "snowGspTotal": 0.1
+      }
+    },
+    {
+      "model": "IFS",
+      "run": "2026-12-28T18:00:00+00:00",
+      "hours": [
+        72,
+        78,
+        84,
+        90
+      ],
+      "fields": {
+        "72": {
+          "snowDensity": 100,
+          "cloud": 65.6,
+          "ptype": 1,
+          "dew": 0.8,
+          "snowWaterTotal": 0,
+          "tground": 1.7,
+          "temp2": 2.1,
+          "rh2": 91.2,
+          "snowdepth": 0,
+          "rainTotal": 15
+        },
+        "78": {
+          "snowDensity": 152,
+          "cloud": 100,
+          "ptype": 1,
+          "dew": 1.4,
+          "snowWaterTotal": 0.7,
+          "tground": 1.5,
+          "temp2": 1.5,
+          "rh2": 98.9,
+          "snowdepth": 0,
+          "rainTotal": 16.7
+        },
+        "84": {
+          "snowDensity": 159,
+          "cloud": 100,
+          "ptype": 1,
+          "dew": 0.6,
+          "snowWaterTotal": 0.7,
+          "tground": 1.6,
+          "temp2": 1.9,
+          "rh2": 90.9,
+          "snowdepth": 0,
+          "rainTotal": 16.8
+        },
+        "90": {
+          "snowDensity": 180,
+          "cloud": 100,
+          "ptype": 0,
+          "dew": 0,
+          "snowWaterTotal": 1.5,
+          "tground": 3.6,
+          "temp2": 3.4,
+          "rh2": 78.2,
+          "snowdepth": 0,
+          "rainTotal": 18.2
+        }
+      },
+      "scales": {
+        "snowWaterTotal": 0.1,
+        "rainTotal": 0.1
+      }
+    },
+    {
+      "model": "GFS",
+      "run": "2026-12-28T18:00:00+00:00",
+      "hours": [
+        77,
+        78,
+        79,
+        80,
+        81,
+        82,
+        83
+      ],
+      "fields": {
+        "77": {
+          "rainTotal": 4.5
+        },
+        "78": {
+          "rainTotal": 4.5
+        },
+        "79": {
+          "rainTotal": 4.5
+        },
+        "80": {
+          "rainTotal": 4.6,
+          "ptype": 5,
+          "temp2": 2.6,
+          "tground": 2.1,
+          "rh2": 85.9,
+          "freezing": 626,
+          "orog": 305,
+          "cloud": 69,
+          "dew": 0.5,
+          "snowdepth": 0
+        },
+        "81": {
+          "rainTotal": 4.6
+        },
+        "82": {
+          "rainTotal": 4.8,
+          "ptype": 5,
+          "temp2": 1.8,
+          "tground": 1.6,
+          "rh2": 91.1,
+          "freezing": 534,
+          "orog": 305,
+          "cloud": 100,
+          "dew": 0.5,
+          "snowdepth": 0
+        },
+        "83": {
+          "rainTotal": 4.8
+        }
+      },
+      "scales": {
+        "rainTotal": 0.1
+      }
+    }
+  ]
+}
