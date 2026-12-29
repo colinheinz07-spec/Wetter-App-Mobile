@@ -1,0 +1,99 @@
+--- a/assets/observations.js
++++ b/assets/observations.js
+@@ -458,6 +458,9 @@
+ // A visibility sensor measures range, not the cause. Only an explicit,
+ // sufficiently local report confirms fog or rime.
+ function stationFog(r){const v=r.values;return v.fog===1&&(!finite(v.visibility)||v.visibility<=1000);}
++// Explicit local warning matrix, separate from the broader fog diagnosis.
++// A missing measurement must not acquire an intensity level.
++function fogWarningLevel(visibility){return !finite(visibility)||visibility<0||visibility>500?0:visibility<50?3:visibility<150?2:1;}
+ // Independent present-weather reports remain at the station. A newer
+ // incomplete report supersedes an older observation without implying all-clear.
+ function reportedFreezingPrecipitation(packet,now=Date.now()){
+@@ -588,6 +591,6 @@
+  sources.gustAnalysis={loaded:!!analysisGust,dataTime:analysisGust?.time??null,publishedAt:analysisGust?.generated*1000||null,ageMinutes:analysisGust?Math.max(0,Math.round((now-analysisGust.time)/MIN)):null,error:loadErrors.gustAnalysis||null};
+  return {lastCheckedAt:lastCheck||null,pending:!!request,sources};
+ }
+-const api={refresh,analysisGustPacket,refreshHistoricalMap,historicalMap,validateHistoricalMap,refreshPointHistory,pointHistory,historyPacket,historyManifest,localHistoricalSurface,diagnostics,current,snowDepthAt,phaseAt,series,localTemperatureSeries,temperatureAt,gridField,gridValue,mapField,mapValue,stationCellMeasurements,cloudField,opaqueSatelliteCloudAt,sampleField,analysisPacket,satellitePacket,fogPotential,dewpointFromHumidity,fogAt,fogStations,reportedFreezingPrecipitation,freezingPrecipitationStations,stationFog,observedIntervals,accumulation,combineDayTemperature,interpolate,latestRows,surfacePacket,radarPacket,cellAmount,rollingRawHourAt,radarHourEvidence,radarHourAt:(p,now)=>radarHourEvidence(radar,p,now),radarQualityEvidence,radarQualityAt:(p,time,rate,now)=>radarQualityEvidence(radar,p,time,rate,now),rollingRainAt:(p,now)=>rollingRawHourAt(radar,p,now),get revision(){return revision},get surface(){return surface},get radar(){return radar}};
++const api={refresh,analysisGustPacket,refreshHistoricalMap,historicalMap,validateHistoricalMap,refreshPointHistory,pointHistory,historyPacket,historyManifest,localHistoricalSurface,diagnostics,current,snowDepthAt,phaseAt,series,localTemperatureSeries,temperatureAt,gridField,gridValue,mapField,mapValue,stationCellMeasurements,cloudField,opaqueSatelliteCloudAt,sampleField,analysisPacket,satellitePacket,fogPotential,dewpointFromHumidity,fogAt,fogStations,reportedFreezingPrecipitation,freezingPrecipitationStations,stationFog,fogWarningLevel,observedIntervals,accumulation,combineDayTemperature,interpolate,latestRows,surfacePacket,radarPacket,cellAmount,rollingRawHourAt,radarHourEvidence,radarHourAt:(p,now)=>radarHourEvidence(radar,p,now),radarQualityEvidence,radarQualityAt:(p,time,rate,now)=>radarQualityEvidence(radar,p,time,rate,now),rollingRainAt:(p,now)=>rollingRawHourAt(radar,p,now),get revision(){return revision},get surface(){return surface},get radar(){return radar}};
+ if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.WeatherObservation=api;
+ })(globalThis);
+--- a/assets/app.js
++++ b/assets/app.js
+@@ -4308,6 +4308,8 @@
+  return warningLevel(amount,matrix[i].map((x,k)=>x+(matrix[j][k]-x)*w));
+ }
+ function frostLevel(t){return !Number.isFinite(t)||t>=0?0:t< -20?3:t<=-10?2:1}
++// Prefer the shared observation helper; exact local matrix fallback also works if an older observation asset is cached.
++function localFogWarningLevel(v){return globalThis.WeatherObservation?.fogWarningLevel?.(v)??(!Number.isFinite(v)||v<0||v>500?0:v<50?3:v<150?2:1);}
+ function localWarnings(days,now,elevation=NaN,point=null){
+  const raw=days.flatMap(d=>d.periods?d.periods.flatMap(p=>p.nativeIntervals||[]):d.intervals||[]).filter(r=>r.end>now&&!r.estimated&&r.frame?.d&&now-Date.parse(r.frame.d.run)<=modelAgeLimit(r.frame.d.model)*HOUR_MS).sort((a,b)=>a.start-b.start||a.hours-b.hours||Date.parse(b.frame.d.run)-Date.parse(a.frame.d.run));
+  const intervals=[],events=[];for(const r of raw)if(!intervals.length||r.start>=intervals.at(-1).end)intervals.push(r);
+@@ -4319,7 +4321,7 @@
+   const fog=typeof WeatherObservation!=='undefined'?WeatherObservation.fogAt(point,elevation,now):null;
+   if(fog){
+     const observed=fog.state==='observed',v=fog.visibility;
+-    const level=observed&&Number.isFinite(v)?v<50?3:v<150?2:1:1;
++    const level=observed?localFogWarningLevel(v):1;
+     add(observed?(fog.rime?'Gefrierender Nebel':'Nebel'):'Nebelpotenzial',level,fog.time,now+30*60000,v,'m',0,[fog.source.startsWith('DWD SYNOP')?'DWD SYNOP':'ICON-D2-RUC'],fog.source+(Number.isFinite(v)?' · Sichtweite an der Messstation':' · lokal keine gesicherte Sichtweite; besonders Muldenlagen'),fog.state);
+    }
+   if(typeof pointRadarAt==='function'&&typeof resolveLivePhase==='function'){
+@@ -4337,8 +4339,9 @@
+   single(r,'Sturm / Orkan',warningLevel(g,elevation>=800?[60,80,105,125,155]:[50,70,100,120,150]),g,'km/h');
+   if(t<0)single(r,'Luftfrost',frostLevel(t),t,'°C');
+   single(r,'Hitze',Number.isFinite(t)?t>41?5:t>=39?4:t>=37?3:0:0,t,'°C');
+-  if(Number.isFinite(v)&&v>=0&&v<=.5)add('Nebel',v<.05?3:v<.15?2:1,r.start,r.end,v*1000,'m',r.hours,[f.d.model],'Modellierte Sichtweite, keine bestätigte Messung. Besonders in Muldenlagen lokale Abweichungen möglich.');
+-  if(!(v>=0&&v<=.25)&&typeof WeatherObservation!=='undefined'&&WeatherObservation.fogPotential(t,frameVal(f,'dew'),frameHumidity(f),frameVal(f,'wind')))add('Nebelpotenzial',1,r.start,r.end,NaN,'',r.hours,[f.d.model],'Taupunkt nahe der 2-m-Temperatur und schwacher Wind; besonders in Muldenlagen. Keine bestätigte Sichtweite.','risk');
++  const fogLevel=localFogWarningLevel(v*1000);
++  if(fogLevel)add('Nebel',fogLevel,r.start,r.end,v*1000,'m',r.hours,[f.d.model],'Modellierte Sichtweite, keine bestätigte Messung. Besonders in Muldenlagen lokale Abweichungen möglich.');
++  if(!fogLevel&&typeof WeatherObservation!=='undefined'&&WeatherObservation.fogPotential(t,frameVal(f,'dew'),frameHumidity(f),frameVal(f,'wind')))add('Nebelpotenzial',1,r.start,r.end,NaN,'',r.hours,[f.d.model],'Taupunkt nahe der 2-m-Temperatur und schwacher Wind; besonders in Muldenlagen. Keine bestätigte Sichtweite.','risk');
+   if([95,96,99].includes(ww))single(r,'Gewitterhinweis',1,NaN,'');
+   if([56,57,66,67].includes(ww)||[3,12].includes(frameVal(f,'ptype')))add('Glättegefahr',1,r.start,r.end,NaN,'',r.hours,[f.d.model],'Ursache: Eisregen / gefrierender Sprühregen möglich.','risk');
+   const ground=frameVal(f,'tground'),recent=intervals.filter(q=>q.end<=r.end&&q.end>=r.start-3*HOUR_MS&&q.amount>=.1);
+--- a/assets/national-warnings.js
++++ b/assets/national-warnings.js
+@@ -182,6 +182,8 @@
+ }
+ 
+ function frostLevel(t){return !Number.isFinite(t)||t>=0?0:t< -20?3:t<=-10?2:1}
++// Same local measured-visibility matrix as the point warning, including legacy cached observation assets.
++function fogStationWarningLevel(v){return globalThis.WeatherObservation?.fogWarningLevel?.(v)??(!Number.isFinite(v)||v<0||v>500?0:v<50?3:v<150?2:1);}
+ // Older snapshots used -5/-10/-20 boundaries. Convert their stored codes
+ // conservatively at the individual cell, never promoting by area or range.
+ function legacyFrostCode(code,temp){
+@@ -730,7 +732,7 @@
+ }
+ function validRisk(d){const g=d?.grid;return d?.schema===1&&(!d.overview||d.tileSize===64&&Number.isFinite(d.detailEnd))&&g&&(g.nx===481&&g.ny===411&&g.step===.02||g.nx===193&&g.ny===165&&g.step===.05||g.nx===241&&g.ny===206&&g.step===.04)&&g.west===5.5&&g.south===47&&Array.isArray(d.models)&&Array.isArray(d.periods)&&d.periods.length<=(g.step===.04?25:17)&&d.periods.every(p=>Number.isFinite(p.start)&&p.end-p.start===10800&&Object.keys(TYPES).every(k=>OPTIONAL.includes(k)&&p.layers?.[k]===undefined||packedShape(p.layers?.[k],1,g.nx*g.ny)))}
+ // Export side-effect-free rules for unit tests.
+-if(typeof module!=='undefined'&&module.exports){module.exports={TYPES,modelCoverage,displayWarningWindow,decodeRisk,attachAdjacentRisk,renderCausePhases,renderDurationrainPhases,durationrainLevelInWindow,timedStage,timedGrid,forecastWindowKey,radarHazards,radarRateDecision,radarSampleAt,radarKind,radarPhaseCode,radarIceForecastIndex,eventsInWindow,alertStage,modelStage,stageMatches,groupWarnings,areaStats,eventSummary,modelLevel,frostLevel,legacyFrostCode,pointInRing,pointInRingIndexed,inPolygons,pickPeriods,cellsForPoint,validRisk,fresh,project,unproject,mapGeometry,districtAt,gridContour,cellMaskPath,contourMarkup,composeWarningAreas,complexMask,heightSteps,heightQualifier,hazardTitle,localHazardTitle,iceCauseLabels,wholeTemperature,packedValue,unpackRisk,upcomingPacketBounds,pointPeriods,arraysInWindow,cityMarkup,officialKind,warningGlyph,markerCandidates,collectOfficialMarkers,selectMarkers,markerMarkup,mapView,screenMap,mapPoint,zoomMap,panMap,MAX_ZOOM,MAP_W,MAP_H,stormFresh,validMcdPacket,mcdState,linkedMcdObjects,stormKinds,stormTitle,stormLevel,stormObservationEvidence,direction,stormCorridor,stormHit,normalizeOfficial};return}
++if(typeof module!=='undefined'&&module.exports){module.exports={TYPES,modelCoverage,displayWarningWindow,decodeRisk,attachAdjacentRisk,renderCausePhases,renderDurationrainPhases,durationrainLevelInWindow,timedStage,timedGrid,forecastWindowKey,radarHazards,radarRateDecision,radarSampleAt,radarKind,radarPhaseCode,radarIceForecastIndex,eventsInWindow,alertStage,modelStage,stageMatches,groupWarnings,areaStats,eventSummary,modelLevel,frostLevel,fogStationWarningLevel,legacyFrostCode,pointInRing,pointInRingIndexed,inPolygons,pickPeriods,cellsForPoint,validRisk,fresh,project,unproject,mapGeometry,districtAt,gridContour,cellMaskPath,contourMarkup,composeWarningAreas,complexMask,heightSteps,heightQualifier,hazardTitle,localHazardTitle,iceCauseLabels,wholeTemperature,packedValue,unpackRisk,upcomingPacketBounds,pointPeriods,arraysInWindow,cityMarkup,officialKind,warningGlyph,markerCandidates,collectOfficialMarkers,selectMarkers,markerMarkup,mapView,screenMap,mapPoint,zoomMap,panMap,MAX_ZOOM,MAP_W,MAP_H,stormFresh,validMcdPacket,mcdState,linkedMcdObjects,stormKinds,stormTitle,stormLevel,stormObservationEvidence,direction,stormCorridor,stormHit,normalizeOfficial};return}
+ const host=document.getElementById('national-warning');if(!host)return;
+ let mcdData=null,mcdError=false,mcdChecked=-Infinity,mcdRequest=null;
+ let stage='active',filter='all',windowId='all',point=null,risk=null,watchRisk=null,lastRiskGenerated=0,lastWatchGenerated=0,errorWatch=false,stormData=null,selectedStorm=null,request=null,last=0,lastRiskCheck=0,errorR=false,errorStorm=false,showRadar=true;
+@@ -939,7 +941,7 @@
+ }
+ function currentFogArea(collector){
+  const o=globalThis.WeatherObservation;if(!o)return '';
+- if(stage==='active'&&(filter==='all'||filter==='fog')){for(const r of o.fogStations?.()||[]){const p=[r.lon,r.lat];if(inGermany(p))collector.add('fog',r.values.visibility<150?2:1,p)}}
++ if(stage==='active'&&(filter==='all'||filter==='fog')){for(const r of o.fogStations?.()||[]){const p=[r.lon,r.lat],level=fogStationWarningLevel(r.values.visibility);if(level&&inGermany(p))collector.add('fog',level,p)}}
+  // The standard Germany view includes a SEPARATE potential overlay. Its
+  // symbol and label must never imply that fog has already been observed.
+  if(stage==='risk'&&(filter==='all'||filter==='fogpotential')){const f=currentFogRisk();if(!f)return '';for(const p of f.markers)collector.add('fogpotential',1,p);return f.markup;}
+@@ -1050,7 +1052,7 @@
+  $('#nw-explain').textContent=stage==='active'?'Aktive Gefahren · aktueller Zeitraum':stage==='upcoming'?'Bevorstehende Warnungen':'Mögliche Gefahren · ausgewählter Zeitraum';
+  $('#nw-sources').textContent=[r?'Warnpaket '+fmt(r.generated):'Modelldaten fehlen',...coverage.runs.map(m=>m.model+(m.model==='IFS'&&['ifs-fallback-de','ifs-short-fallback-de'].includes(m.sourceProduct)&&Math.abs(m.step-.25)<1e-8?' (0,25° Ersatzlauf)':'')+' '+fmt(m.run)),Array.isArray(r?.ifsSources)&&r.ifsSources.length>1?'IFS nach Gültigkeitszeit: '+r.ifsSources.map(m=>fmt(m.run)+' / '+String(m.step).replace('.',',')+'°').join(' · '):'',stage==='active'?(sf?'Radar '+fmt(stormData.observed):'Zellanalyse fehlt'):'',stage==='active'&&sf&&stormData.missingRadarSites?.length?'Radarabdeckung eingeschränkt':'',stage==='active'?mcdSourceText(t):''].filter(Boolean).join(' · ');
+  const available=new Set(r?forecastKinds(r,t):[]);if(currentRadarWindow()){if(globalThis.WeatherObservation?.gridField('temp2')?.values.some(v=>v<0))available.add('frost');for(const c of stormFresh(stormData,t)?stormData.cells:[])if(inGermany(c.point)||c.path.some(p=>inGermany(p.point)))for(const k of stormKinds(c))available.add(k);const rows=showRadar?radarRows():[];if(rows.length){radarWarningArea(rows,markerCandidates());for(const m of activeRadarGeometry.markers)available.add(m.kind);if(activeRadarGeometry.rainSignal)available.add('rain')}}
+- if(fogWindow()){if(stage==='active'&&globalThis.WeatherObservation?.fogStations?.().some(r=>inGermany([r.lon,r.lat])))available.add('fog');if(stage==='risk'&&currentFogRisk()?.markers.length)available.add('fogpotential');}
++ if(fogWindow()){if(stage==='active'&&globalThis.WeatherObservation?.fogStations?.().some(r=>fogStationWarningLevel(r.values.visibility)>0&&inGermany([r.lon,r.lat])))available.add('fog');if(stage==='risk'&&currentFogRisk()?.markers.length)available.add('fogpotential');}
+  if(filter!=='all'&&!available.has(filter))filter='all';
+  const stationFreezing=stationFreezingRows(t);$('#nw-station-freezing-note').hidden=stationFreezing.length===0;
+  const rateVisible=currentRadarWindow()&&showRadar&&radarRows().length>0&&activeRadarGeometry.hasSignal;$('#nw-rate-legend').hidden=!rateVisible;
+@@ -1088,7 +1090,7 @@
+   const modelText=signals.map((x,i)=>`<article class="nw-warning-card" style="--warning-color:${OWN[(x.displayLevel??modelLevel(x.code))-1]}"><b class="nw-inline-kind">${warningIcon(x.kind,x.displayLevel??modelLevel(x.code))} ${x.daily?'Leichter Dauerfrost':x.durationrainOverview&&!x.minimumDurationProven?'Dauerregen-Signal':hazardTitle(x.kind,x.displayLevel??modelLevel(x.code))} · L${x.displayLevel??modelLevel(x.code)}</b><small>${stage==='risk'?'Prognostiziertes Risiko':stage==='upcoming'?'Bevorstehende Warnprognose':'Aktive Modellwarnprognose'}</small><small>${displayWarningWindow(x.start,x.end,(x.durationrainOverview&&x.horizonLimited||stage==='active'&&x.end>=(displayRisk(t)?.detailEnd??displayRisk(t)?.periods.at(-1)?.end))?'mindestens ':'')}</small>${x.overviewOnly?'<small>Zeitraum in der Kartenübersicht, vollständige Dauer noch nicht gesichert.</small>':''}<p>${esc(x.summary)}</p>${i===combinedIce?`<p><b>Aktuelle Radarbeobachtung · L2</b><br>${amount()} · ${freezingDetail}</p>`:''}<details class="nw-more"><summary>${stage==='risk'?'Potenzial':'Prognose'} · Details</summary><small>${x.durationrainOverview?'Modellpotenzial · Warnphasen separat':x.code>=31?'Regionalmodell':x.code>=11?'Mehrere Modellfamilien':'Ein Modell'}${HINT[x.kind]?'<br>'+HINT[x.kind]:''}</small>${x.variableSeverity&&!x.durationrainOverview?'<small>Höchste Stufe im angegebenen Zeitraum.</small>':''}${x.overviewOnly?'':renderDurationrainPhases(x)}${x.nextRisk?`<p class="nw-next-risk"><b>Danach möglich · keine Warnung</b><br>${displayWarningWindow(x.nextRisk.start,x.nextRisk.end)}<br>${esc(x.nextRisk.summary)}</p>`:''}</details></article>`).join('');
+   const cellText=(selected?stormDetail(selected,t,hits.find(h=>h.c.id===selected.id)?.hit):'')+hits.filter(h=>h.c!==selected).map(h=>stormDetail(h.c,t,h.hit)).join('');
+   const radarText=radar.filter(h=>h.kind!=='ice'||combinedIce<0).map(h=>`<p><b>Aktueller Radar-Gefahrenhinweis · ${esc(h.kind==='ice'?hazardTitle('ice',h.level):({...TYPES,...RADAR_ONLY})[h.kind])} · L${h.level}</b><br>${amount()} · ${h.kind==='ice'?freezingDetail:'Momentane Radarrate (auf 1 h hochgerechnet), keine gemessene Stundenmenge.'}</p>`).join('');
+-  const frostValue=currentRadarWindow()&&point&&(filter==='all'||filter==='frost')?globalThis.WeatherObservation?.gridValue('temp2',point):NaN;const frostText=frostValue<0?'<p><b>Aktueller Luftfrost · L'+frostLevel(frostValue)+' · DWD SYNOP</b><br>'+stormNumber(frostValue,'°C')+' · räumliche Beobachtungsanalyse, keine Prognose.</p>':'';const fog=fogWindow()&&point?globalThis.WeatherObservation?.fogAt?.(point,NaN):null, fogText=fog&&(stage==='active'&&fog.state==='observed'&&(filter==='all'||filter==='fog')||stage==='risk'&&fog.state==='risk'&&(filter==='all'||filter==='fogpotential'))?'<p><b>'+(fog.state==='observed'?'Nebel beobachtet':'Nebel möglich · nicht bestätigt')+'</b><br>'+(Number.isFinite(fog.visibility)?'Sicht an Messstation: '+stormNumber(fog.visibility,'m'):'Keine gesicherte Sichtweite')+'</p><details class="nw-more"><summary>Quelle</summary><small>'+esc(fog.source)+'</small></details>':'';const detailPending=point&&r?.overview&&inGermany(point)&&cellsForPoint(r.grid,point)>=0&&(!localDetail||localDetailKey!==detailKey(r,cellsForPoint(r.grid,point)));detail.innerHTML=heading+stationIceText+frostText+fogText+modelText+cellText+radarText+rateText+qualityText+(currentRadarWindow()&&point&&showRadar?radarHourText(point,t,decision.rawQuality):'')+(detailPending?'<p>'+(localDetailError?'Örtliche Warnungsdetails derzeit nicht verfügbar. Keine Entwarnung.':'Örtliche Warnungsdetails werden geladen …')+'</p>':!modelText&&!cellText&&!radarText&&!rateText&&!qualityText&&!frostText&&!fogText&&!stationIceText?'<p>Keine Gefahr angezeigt. Keine Entwarnung.</p>':'');
++  const frostValue=currentRadarWindow()&&point&&(filter==='all'||filter==='frost')?globalThis.WeatherObservation?.gridValue('temp2',point):NaN;const frostText=frostValue<0?'<p><b>Aktueller Luftfrost · L'+frostLevel(frostValue)+' · DWD SYNOP</b><br>'+stormNumber(frostValue,'°C')+' · räumliche Beobachtungsanalyse, keine Prognose.</p>':'';const fog=fogWindow()&&point?globalThis.WeatherObservation?.fogAt?.(point,NaN):null, fogText=fog&&(stage==='active'&&fog.state==='observed'&&(filter==='all'||filter==='fog')||stage==='risk'&&fog.state==='risk'&&(filter==='all'||filter==='fogpotential'))?'<p><b>'+(fog.state==='observed'?'Nebel beobachtet'+(fogStationWarningLevel(fog.visibility)?'':Number.isFinite(fog.visibility)?' · keine lokale Sichtweitenwarnung':' · Warnstufe nicht belegt'):'Nebel möglich · nicht bestätigt')+'</b><br>'+(Number.isFinite(fog.visibility)?'Sicht an Messstation: '+stormNumber(fog.visibility,'m'):'Keine gesicherte Sichtweite')+'</p><details class="nw-more"><summary>Quelle</summary><small>'+esc(fog.source)+'</small></details>':'';const detailPending=point&&r?.overview&&inGermany(point)&&cellsForPoint(r.grid,point)>=0&&(!localDetail||localDetailKey!==detailKey(r,cellsForPoint(r.grid,point)));detail.innerHTML=heading+stationIceText+frostText+fogText+modelText+cellText+radarText+rateText+qualityText+(currentRadarWindow()&&point&&showRadar?radarHourText(point,t,decision.rawQuality):'')+(detailPending?'<p>'+(localDetailError?'Örtliche Warnungsdetails derzeit nicht verfügbar. Keine Entwarnung.':'Örtliche Warnungsdetails werden geladen …')+'</p>':!modelText&&!cellText&&!radarText&&!rateText&&!qualityText&&!frostText&&!fogText&&!stationIceText?'<p>Keine Gefahr angezeigt. Keine Entwarnung.</p>':'');
+   if(wasRadarOpen){const pane=detail.querySelector('[data-nw-radar-hour]');if(pane)pane.open=true;}
+  }else{popup.hidden=true;detail.innerHTML=''}
+  try{draw(t,stationFreezing)}catch(e){clearMapMarkup();console.warn('Warnkarte: lokale Grundkarte bleibt sichtbar',e);$('#nw-sources').textContent+=' · Kartenebene konnte nicht dargestellt werden.'}

@@ -1,0 +1,53 @@
+HASH assets/observations.js b1034aafb18e1687a57ffca07c804a13e3c0372814f087c30990db41009313d0
+SYNTAX assets/observations.js 0 
+HASH assets/app.js 52ecd4596106cb21f08aa430b8f18ce88d2e61ba5f0177f776957bb8ac4b81d8
+SYNTAX assets/app.js 0 
+HASH assets/national-warnings.js e4e80c73a25096fd00e3c544c0433f3188c90a00087a21ce91a0f4e122b02be1
+SYNTAX assets/national-warnings.js 0 
+TEST scripts/test-local-warning-signals.cjs EXIT 0
+PASS: local fog potential/observed visibility, freezing wet road risk, snowfall range and zero-centimeter trace
+PASS: packet-admitted 18h warning, extended evidenced snow risk and stale/unqualified controls
+PASS: loaded-day snowfall risk, explicit evidence gate, coherent contiguous sums, uncertain phase and gaps
+PASS: merged warning shows unrounded accumulated bounds, never a stale phase quantity; incompatible runs remain unquantified
+PASS: fog observations, potential and modeled visibility correctly labeled; source details collapsed and escaped.
+PASS: predicted risk, forthcoming warning and current observation are separate statuses
+PASS: observed low visibility does not falsely confirm fog or become a model prediction
+
+
+TEST scripts/test-live-fog-weather.cjs EXIT 0
+PASS: direct fog overrides clear sky; potential remains explicitly unconfirmed; wet radar and freshness handled
+PASS: same-cell RUC contextual evidence does not create, confirm, suppress or promote existing fog
+PASS: independently supported current cloud survives a fog hint, without upgrading fog or hiding precipitation
+PASS: fog context prefetch remains current-view only, bounded per sample and race-safe
+
+
+TEST scripts/test-observations.cjs EXIT 0
+PASS: optional RY/RW quality, exact pixel/scan/rate, malformed crosscheck discarded without losing observations
+PASS: direct near-station snowfall and frost, height checks, missing cells, disjoint RADOLAN intervals, actual high replaces expired forecast
+
+
+TEST scripts/test-national-warnings.cjs EXIT 0
+PASS: shared severity names and preserved unconfirmed hazard labels
+PASS: radar freezing signal is combined with active local Glätte only
+PASS: extended outlook remains risk-only and distinct from corroborated near-packet warnings
+PASS: exactly timed ice details preserve native quantities and never inherit coarse ones
+PASS: packet freshness does not mask missing independent model coverage
+PASS: repeated German hour is unambiguous and onset follows UTC order
+PASS: point-only adjacent risk, same hazard, active time/level immutable, actual gap not filled
+PASS durationrain contiguous risk episode, separate warning stages, rolling basis not double counted, minimum/unknown/254/outlook, map-window matching
+PASS: observed available interval extrema, not invented uncertainty bands or severity changes
+PASS: existing qualified topographic range reaches ice/freezing text without altering warning
+PASS: fog potential explains the actual evidence limitation without an invented visibility
+PASS: locally contradictory ground elevation vetoes optional model height qualifier
+PASS: suspect RY evidence retained; rain rates do not set a warning level and all other hazards keep original levels
+PASS: actual 19:15 RY is neutral, very intense or corroborated raw rates remain visible without autonomous warning levels; ice unchanged
+PASS: stale packet timestamp is diagnostic metadata only
+PASS: point-warning ordering, genuine all-clear, 503, expiry, tile switch
+PASS: warning publication ordering and explicit missing-family status
+PASS: warning map, zoom, tap-only detail, close, forecast markers, automatic storm removal and no official API
+
+
+TEST scripts/test-fog-warning-local-matrix.cjs EXIT 0
+PASS: real fog diagnosis vs quantitative local/marker severity (5 valid preserved), boundaries, no invented missing visibility level, local forecast potential suppression only for same warning interval.
+
+
