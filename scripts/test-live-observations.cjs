@@ -123,3 +123,38 @@ assert.equal(ev('liveContextOrigins.get(sample)'),undefined,'old manifest keeps 
 assert.equal(ev('activeLiveContextSample(point,now)'),null,'an unadvertised or restored core sample cannot request context');
 
 console.log('PASS: native point analysis, local +0h analysis fallback, strict exclusion of forecast values, missing/future/stale rejection, no station substitution and independent gust intervals.');
+
+// Read-only production replay: Balderschwang [10.1038,47.4658], from basemap.js.
+// Data branch generated-points-icon-d2 ref 49aac8087959a953fec086450cf4d4a34a12cca6,
+// tile 13-2 cell 243 (10.10,47.46), manifest sha256 2aa0ad73c2e9e0c7cf644fdcc06a8a9676235872cab79c9324a02a40ae344c8c,
+// tile sha256 767da9c81be5222638d7be52be4e123dbadb344977c9bbf2c01975ef34575af5.
+// DWD VMAX_10M native +4 GRIB2 section 4 template 4.8: maximum (2), 60 min,
+// start 06:00 UTC, end 07:00 UTC; sha256 aa1280aaa08e4ce2d723a3e0081ebfc9fff6acad4fd8f3457b54e1147c6898b1.
+const replayPoint=[10.1038,47.4658],replayTime=Date.parse('2026-12-29T06:33:00Z'),replayRun={model:'ICON-D2',run:'2026-12-29T03:00:00+00:00',generated:'2026-12-29T04:44:39.666158+00:00',pointNative:true,pointLocation:replayPoint,hours:[0,1,2,3,4,5],sourceGrid:{type:'unstructured_grid',mapping:'nearest-cell-center'},samples:[{wind:20.2,winddir:259.8,gust:0},{wind:17.7,winddir:261.2,gust:41.5},{wind:15.5,winddir:265,gust:38.4},{wind:12.6,winddir:260.4,gust:34.9},{wind:12.7,winddir:268.1,gust:28.7},{wind:13.2,winddir:268.2,gust:32.3}]};
+const missingWind={wind:{kind:'missing',value:NaN},gust:{kind:'missing',value:NaN},winddir:{kind:'missing',value:NaN}};
+let replayRuns=[replayRun];
+ctx.locationRuns=(model,p)=>replayRuns.filter(d=>d.model===model);ctx.quickRuns=()=>[];
+ctx.iconMappedGrid=d=>d.sourceGrid?.mapping==='nearest-cell-center';ctx.iconMappedLabel='Modellgitter';ctx.localIntervalLabel=(a,b)=>new Date(a).toISOString().slice(11,16)+'–'+new Date(b).toISOString().slice(11,16);
+Object.assign(ctx,{replayPoint,replayTime,replayRun,missingWind,hourlyField:()=>99});
+ev(chunk('function currentWindForecastSamples(','function liveMetricsHTML('));ev(chunk('function readHourWeatherField(','// Only use an explicit value'));
+const replay=ev('currentWindForecastSamples(missingWind,replayPoint,replayTime)');
+assert.equal(replay.wind.value,12.6);assert.equal(replay.winddir.value,260.4);assert.equal(replay.gust.value,28.7);assert.equal(replay.gust.intervalStart,Date.parse('2026-12-29T06:00Z'));assert.equal(replay.gust.intervalEnd,Date.parse('2026-12-29T07:00Z'));assert.match(replay.wind.source,/Vorhersage.*keine Messung/);assert.match(replay.gust.source,/Böenmaximum Modellprognose.*keine gemessene Stundenböe/);
+assert.ok(Number.isNaN(missingWind.wind.value),'display fallback never modifies live analysis');
+assert.equal(ev('readHourWeatherField({currentHour:true,currentSamples:missingWind,currentWindForecast:currentWindForecastSamples(missingWind,replayPoint,replayTime)},"gust")'),28.7);
+assert.equal(ev('readHourWeatherField({currentHour:false,currentWindForecast:currentWindForecastSamples(missingWind,replayPoint,replayTime)},"gust")'),99,'historical and future paths are unchanged');
+assert.equal(ev('Object.keys(currentWindForecastSamples({wind:{kind:"observation",value:0},gust:{kind:"analysis",value:20},winddir:{kind:"observation",value:315}},replayPoint,replayTime)).length'),0,'fresh true zero wind and independent observation/analysis prevail');
+assert.equal(ev('Object.keys(currentWindForecastSamples(missingWind,[7.8,50.5],replayTime)).length'),0,'wrong point rejected');
+replayRuns=[{...replayRun,generated:'2026-12-29T07:00Z'}];assert.equal(ev('Object.keys(currentWindForecastSamples(missingWind,replayPoint,replayTime)).length'),0,'future publication rejected');
+replayRuns=[{...replayRun,hours:[0,1,2,3]}];assert.equal(ev('currentWindForecastSamples(missingWind,replayPoint,replayTime).gust'),undefined,'previous interval is not a forecast of the running interval');
+replayRuns=[{...replayRun,samples:replayRun.samples.map((s,i)=>i===4?{...s,gust:0}:s)}];assert.equal(ev('currentWindForecastSamples(missingWind,replayPoint,replayTime).gust'),undefined,'invalid zero placeholder below measured-model wind is not gust evidence');
+replayRuns=[{...replayRun,hours:[0,3,6]}];assert.equal(ev('Object.keys(currentWindForecastSamples(missingWind,replayPoint,replayTime)).length'),0,'three-hour data cannot masquerade as an hourly forecast');
+console.log('PASS: actual 29 Dec Balderschwang native ICON-D2 point fields, running-hour VMAX period, forecast labeling, fresh observed zero precedence, no historical replacement or fake gust interval.');
+// Exercise actual renderers with stale-data control (presentation-only).
+const renderCtx=vm.createContext({live:missingWind,forecast:replay,point:replayPoint,now:replayTime,ui:()=>'',liveKind:s=>s.kind,displayValue:(v)=>Number.isFinite(v)?String(Math.round(v)):'—',liveEscape:String,localTime:v=>new Date(v).toISOString().slice(11,16),lastLocalAnalysis:(p,n,id)=>({wind:{value:17,time:Date.parse('2026-12-29T05:00Z')},gust:{value:38,time:Date.parse('2026-12-29T05:00Z')}}[id]||null)});
+vm.runInContext(chunk('function liveSourceDetails(','// Display-only fallback'),renderCtx);
+assert.match(vm.runInContext('liveMetricHTML("wind","Wind",forecast.wind,"km/h",point,now,"wind","observation")',renderCtx),/13 .*km\/h.*Prognose · Stundenbeginn/);
+assert.match(vm.runInContext('liveMetricHTML("wind","Böen",forecast.gust,"km/h",point,now,"gust","observation")',renderCtx),/29 .*km\/h.*Prognose · Stunde/);
+assert.match(vm.runInContext('liveMetricHTML("wind","Wind",live.wind,"km/h",point,now,"wind","observation")',renderCtx),/17 .*km\/h.*Veraltet/);
+assert.match(vm.runInContext('liveSourceDetails(live,point,now,{source:"Test"},null,forecast)',renderCtx),/Vorhersage.*keine Messung.*Letzter Wert.*05:00.*nicht aktuell.*17 km\/h/);
+assert.equal(ev('hourWindForecastLabel({currentHour:true,currentWindForecast:currentWindForecastSamples(missingWind,replayPoint,replayTime)},"gust")'),''); // negative control: 3h source remains unsuitable
+console.log('PASS explicit forecast and stale presentation separation.');
