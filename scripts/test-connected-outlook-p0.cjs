@@ -12,11 +12,19 @@ assert.equal(nw.durationrainLevelInWindow(a[0],10800,21600,-1),2,'level second')
 assert.equal(nw.durationrainLevelInWindow(a[0],21600,32400,-1),0,'gap level');
 assert.ok(nw.renderOutlookRiskPhases(a[0]).includes('7.8 cm/3h'),'basis');
 assert.equal(a[0].outlookId,f([q[0],{...q[1],code:13,end:25000}],g,53)[0].outlookId,'stable');
-assert.equal(f([e('frost',0,10,1),e('frost',10,20,11)],g,53).length,2,'frost');
+const fr=f([{...e('frost',0,10,1,'-2 °C'),daily:true},e('frost',10,20,11,'-4 °C')],g,53);
+assert.equal(fr.length,1,'contiguous frost risk display only');
+assert.equal(fr[0].daily,false,'whole event not labelled Dauerfrost from one phase');
+assert.equal(fr[0].outlookPhases[0].daily,true);
+assert.equal(fr[0].outlookPhases[1].daily,false);
+assert.equal(f([e('frost',0,10,1),e('frost',11,20,11)],g,53).length,2,'frost gap');
+assert.ok(nw.renderOutlookRiskPhases(fr[0]).includes('-2 °C')&&nw.renderOutlookRiskPhases(fr[0]).includes('-4 °C'));
+assert.equal(nw.durationrainLevelInWindow(fr[0],0,10,-1),1);
+assert.equal(f([{...e('frost',0,10,1),daily:true}],g,53)[0].daily,true,'single Dauerfrost unchanged');
 assert.equal(f([e('durationrain',0,10,1),e('durationrain',10,20,11)],g,53).length,2,'durationrain');
 assert.equal(f([e('snow',0,10,1),e('ice',10,20,11)],g,53).length,2,'kind');
 assert.equal(f([e('snow',0,10,1),e('snow',9,20,11)],g,53).length,2,'overlap');
-console.log('PASS 11 synthetic event grouping assertions');
+console.log('PASS synthetic event grouping and separately labelled frost controls');
 
 // Compact main card: one period-labelled representative quantitative
 // summary; all original phase details are behind existing disclosure.
@@ -57,7 +65,7 @@ console.log('PASS compact, selected phase, exact original height and ice-cause c
  assert.equal(crypto.createHash('sha1').update('blob '+compressed.length+'\0').update(compressed).digest('hex'),'aac681f2800a78742180afc2af381d7f4148f238');
  const d=JSON.parse(zlib.gunzipSync(compressed));assert.equal(d.generated,1798515108);
  nw.decodeRisk(d);const t=d.generated;
- for(const [n,k,before,after] of [[53,'snow',8,2],[58,'snow',8,3],[58,'ice',3,1],[1728,'wind',11,1],[819,'snow',4,1],[819,'ice',6,2]]){
+ for(const [n,k,before,after] of [[53,'snow',8,2],[58,'snow',8,3],[58,'ice',3,1],[1728,'wind',11,1],[819,'snow',4,1],[819,'ice',6,2],[819,'frost',4,1],[1728,'frost',4,2]]){
   const legacy=old.groupWarnings(d.periods,d.grid,k,n,'risk',t,true),phases=nw.groupWarnings(d.periods,d.grid,k,n,'risk',t,true,true),cards=nw.groupOutlookRiskCards(phases,d.grid,n);
   assert.equal(legacy.length,before);assert.equal(cards.length,after);
   const view=p=>[p.start,p.end,p.code,p.summary],flatten=cards.flatMap(c=>c.outlookPhases||[c]);
