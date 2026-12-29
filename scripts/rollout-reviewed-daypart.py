@@ -7,13 +7,14 @@ from urllib.error import HTTPError
 
 WORKER='wetter-warning-preview'
 ORIGIN='https://wetter-warning-preview.colinheinz07-f9f.workers.dev'
-PRIOR_PREFIX='c7be3510-675c-495f-aee1-544d9f62f8cf'
-PRIOR_UI_SOURCE='51a58d2f2435498eea0b22760d4160a15da1143c'
+PRIOR_PREFIX='e097f528-0da0-475e-a23d-c2c2557a5d77'
+PRIOR_UI_SOURCE='624d975e0ca083a94b9a1a7b3aa326141031c376'
 PRIOR_SOURCE='c5b617bd3e56c07bcf3eb6d1f618bcb909600c40'
-UI='624d975e0ca083a94b9a1a7b3aa326141031c376'
-UI_TREE='c1932bf76026b7e185c9859b23ddbfe9cec094f4'
+UI='ea0c0d218c0624ae7b7e745cbd4071d3e41060a3'
+UI_TREE='03b28afea81579cfdcd22388b44eab2d56b4dc56'
 VERSION=re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
-CHANGED=('app.js','mobile-design.css','national-warnings.js','observations.js','satellite-timeline.js','weather-icons.js')
+PREVIOUS_CHANGED=('app.js','mobile-design.css','national-warnings.js','observations.js','satellite-timeline.js','weather-icons.js')
+CHANGED=(*PREVIOUS_CHANGED,'warning-terrain.js')
 # Browser worker is referenced by app.js, not directly by index.html.
 WORKER_ASSETS=('nowcast-worker.js',)
 LOCAL={'/'+('assets/'+name):'assets/'+name for name in (*CHANGED,*WORKER_ASSETS)}
@@ -144,8 +145,8 @@ def live_data_ready():
 def verify_reviewed_tree():
     require(re.fullmatch('[a-f0-9]{40}',UI_TREE),'Tree pin is not a full SHA-1')
     require(run_git('rev-parse',UI+'^{tree}').decode().strip()==UI_TREE,'Reviewed UI tree not present')
-    require(run_git('diff','--name-only',PRIOR_UI_SOURCE,UI,'--','assets','index.html','manifest.webmanifest','warning-sw.js').decode().splitlines()==['assets/national-warnings.js'],
-            'Public UI scope differed from reviewed contiguous frost-risk repair')
+    require(run_git('diff','--name-only',PRIOR_UI_SOURCE,UI,'--','assets','index.html','manifest.webmanifest','warning-sw.js').decode().splitlines()==['assets/app.js','assets/national-warnings.js','assets/observations.js','assets/warning-terrain.js'],
+            'Public UI scope differed from reviewed observation and fog repair')
     require(not run_git('diff','--name-only',UI,'HEAD','--','assets','index.html','manifest.webmanifest','warning-sw.js').strip(),'Main does not contain exactly the reviewed public UI (or newer change needs review)')
     html=run_git('show',UI+':index.html')
     render_html(html,{name:run_git('show',UI+':assets/'+name) for name in CHANGED})
@@ -155,9 +156,9 @@ def verify_reviewed_tree():
         require(app.count(('assets/'+name+'?v='+token).encode())==1,'Versioned browser worker not pinned to exact bytes: '+name)
 
 
-def render_html(html, changed):
-    require(set(changed)==set(CHANGED),'Unexpected asset set')
-    for name in CHANGED:
+def render_html(html, changed, names=CHANGED):
+    require(set(changed)==set(names),'Unexpected asset set')
+    for name in names:
         token=sha(changed[name])[:16].encode()
         pattern=rb'(assets/'+re.escape(name.encode())+rb'\?v=)[^"\s]+'
         html,n=re.subn(pattern,lambda m:m.group(1)+token,html)
@@ -170,7 +171,7 @@ def verify_prior_assets(current):
     # the six referenced JS/CSS files it must not be compared with raw Git bytes.
     html=run_git('show',PRIOR_UI_SOURCE+':index.html')
     assets={name:run_git('show',PRIOR_UI_SOURCE+':assets/'+name) for name in CHANGED}
-    require(sha(render_html(html,assets))==current['/'],'Public HTML is not the expected old build')
+    require(sha(render_html(html,{n:assets[n] for n in PREVIOUS_CHANGED},PREVIOUS_CHANGED))==current['/'],'Public HTML is not the expected old build')
     for name in CHANGED:
         path='/assets/'+name
         require(sha(assets[name])==current[path],'Public baseline asset differs: '+path)
@@ -235,7 +236,7 @@ def main():
              'assets':{'directory':'../../../public','run_worker_first':['/api/*']}}
         config=w/'wrangler.jsonc'
         config.write_text(json.dumps(cfg)); config.chmod(0o600)
-        result=subprocess.run([str(runtime/'.bin'/'wrangler'),'versions','upload','--config',str(config),'--message','Reviewed contiguous frost-risk display; unchanged Worker backend'],cwd=w,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=110)
+        result=subprocess.run([str(runtime/'.bin'/'wrangler'),'versions','upload','--config',str(config),'--message','Reviewed observation and fog display; unchanged Worker backend'],cwd=w,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=110)
         if result.returncode:
             # Do not publish expanded Wrangler or provider logs, which may contain configuration.
             code=re.search(r'\[code:\s*(\d+)\]',result.stdout)
@@ -282,11 +283,11 @@ def selftest():
     try: active(test)
     except RuntimeError: pass
     else: raise AssertionError('Multiple live versions were accepted')
-    assert len(LOCAL)==8 and len(SAME)==12 and all(p.startswith('/') for p in (*LOCAL,*NEW,*SAME,CONFIG))
+    assert len(LOCAL)==9 and len(SAME)==11 and all(p.startswith('/') for p in (*LOCAL,*NEW,*SAME,CONFIG))
     verify_reviewed_tree()
     assets={name:run_git('show',PRIOR_UI_SOURCE+':assets/'+name) for name in CHANGED}
     expected={'/assets/'+name:sha(content) for name,content in assets.items()}
-    expected['/']=sha(render_html(run_git('show',PRIOR_UI_SOURCE+':index.html'),assets))
+    expected['/']=sha(render_html(run_git('show',PRIOR_UI_SOURCE+':index.html'),{n:assets[n] for n in PREVIOUS_CHANGED},PREVIOUS_CHANGED))
     expected.update({'/assets/'+name:sha(run_git('show',PRIOR_UI_SOURCE+':assets/'+name)) for name in WORKER_ASSETS})
     verify_prior_assets(expected)
     for name in expected:
@@ -317,7 +318,7 @@ def selftest():
     try: matching(expected,'candidate',own=stolen,fetch=lambda p,v:p.encode(),clock=lambda:logical[0],pause=wait,timeout=20)
     except RuntimeError as err: assert 'Production changed' in str(err)
     else: raise AssertionError('Unowned deployment accepted')
-    print('Release guard self-test passed: exact reviewed tree, one exact changed public source asset, exact browser-worker hash, unchanged server runtime (no network)')
+    print('Release guard self-test passed: exact reviewed tree, four exact changed public source assets, exact browser-worker hash, unchanged server runtime (no network)')
 
 if __name__=='__main__':
     try: selftest() if sys.argv[1:]==['--self-test'] else main()
