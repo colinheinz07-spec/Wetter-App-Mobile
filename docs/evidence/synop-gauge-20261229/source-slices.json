@@ -1,0 +1,1036 @@
+[
+  {
+    "station": "5335",
+    "reportEndUTC": "2026-12-29T02:00:00.000Z",
+    "periodMinutes": 10,
+    "sourceBatchSequence": 715,
+    "feature": {
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          10.54834,
+          50.89629,
+          352
+        ]
+      },
+      "properties": {
+        "data_3": {
+          "name": "WIGOS LOCAL IDENTIFIER (CHARACTER)",
+          "value": "5335            ",
+          "shortname": "wigosLocalIdentifierCharacter"
+        },
+        "data_8": {
+          "name": "STATION OR SITE NAME",
+          "value": "Waltershausen       ",
+          "shortname": "stationOrSiteName"
+        },
+        "data_10": {
+          "name": "YEAR",
+          "value": 2026,
+          "shortname": "year",
+          "unit": "a"
+        },
+        "data_11": {
+          "name": "MONTH",
+          "value": 12,
+          "shortname": "month",
+          "unit": "mon"
+        },
+        "data_12": {
+          "name": "DAY",
+          "value": 29,
+          "shortname": "day",
+          "unit": "d"
+        },
+        "data_13": {
+          "name": "HOUR",
+          "value": 2,
+          "shortname": "hour",
+          "unit": "h"
+        },
+        "data_14": {
+          "name": "MINUTE",
+          "value": 0,
+          "shortname": "minute",
+          "unit": "min"
+        },
+        "data_27": {
+          "name": "HEIGHT OF SENSOR ABOVE LOCAL GROUND (OR DECK OF MARINE PLATFORM)",
+          "value": 1,
+          "shortname": "heightOfSensorAboveLocalGroundOrDeckOfMarinePlatform",
+          "unit": "m"
+        },
+        "data_28": {
+          "name": "TIME PERIOD OR DISPLACEMENT",
+          "value": -10,
+          "shortname": "timePeriod",
+          "unit": "min"
+        },
+        "data_29": {
+          "name": "TOTAL PRECIPITATION/TOTAL WATER EQUIVALENT",
+          "value": 0.1,
+          "shortname": "totalPrecipitationOrTotalWaterEquivalent",
+          "unit": "kg m-2"
+        },
+        "data_30": {
+          "name": "DURATION OF PRECIPITATION",
+          "value": null,
+          "shortname": "durationOfPrecipitation",
+          "unit": "min"
+        },
+        "data_31": {
+          "name": "TIME INCREMENT",
+          "value": -10,
+          "shortname": "timeIncrement",
+          "unit": "min"
+        },
+        "data_32": {
+          "name": "TIME PERIOD OR DISPLACEMENT",
+          "value": -1,
+          "shortname": "timePeriod",
+          "unit": "min"
+        }
+      }
+    }
+  },
+  {
+    "station": "7329",
+    "reportEndUTC": "2026-12-29T02:00:00.000Z",
+    "periodMinutes": 10,
+    "sourceBatchSequence": 715,
+    "feature": {
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          12.2863,
+          50.5467,
+          465
+        ]
+      },
+      "properties": {
+        "data_3": {
+          "name": "WIGOS LOCAL IDENTIFIER (CHARACTER)",
+          "value": "7329            ",
+          "shortname": "wigosLocalIdentifierCharacter"
+        },
+        "data_8": {
+          "name": "STATION OR SITE NAME",
+          "value": "Treuen              ",
+          "shortname": "stationOrSiteName"
+        },
+        "data_10": {
+          "name": "YEAR",
+          "value": 2026,
+          "shortname": "year",
+          "unit": "a"
+        },
+        "data_11": {
+          "name": "MONTH",
+          "value": 12,
+          "shortname": "month",
+          "unit": "mon"
+        },
+        "data_12": {
+          "name": "DAY",
+          "value": 29,
+          "shortname": "day",
+          "unit": "d"
+        },
+        "data_13": {
+          "name": "HOUR",
+          "value": 2,
+          "shortname": "hour",
+          "unit": "h"
+        },
+        "data_14": {
+          "name": "MINUTE",
+          "value": 0,
+          "shortname": "minute",
+          "unit": "min"
+        },
+        "data_37": {
+          "name": "HEIGHT OF SENSOR ABOVE LOCAL GROUND (OR DECK OF MARINE PLATFORM)",
+          "value": 1,
+          "shortname": "heightOfSensorAboveLocalGroundOrDeckOfMarinePlatform",
+          "unit": "m"
+        },
+        "data_38": {
+          "name": "TIME PERIOD OR DISPLACEMENT",
+          "value": -10,
+          "shortname": "timePeriod",
+          "unit": "min"
+        },
+        "data_39": {
+          "name": "TOTAL PRECIPITATION/TOTAL WATER EQUIVALENT",
+          "value": 0.4,
+          "shortname": "totalPrecipitationOrTotalWaterEquivalent",
+          "unit": "kg m-2"
+        },
+        "data_40": {
+          "name": "DURATION OF PRECIPITATION",
+          "value": null,
+          "shortname": "durationOfPrecipitation",
+          "unit": "min"
+        },
+        "data_41": {
+          "name": "TIME INCREMENT",
+          "value": -10,
+          "shortname": "timeIncrement",
+          "unit": "min"
+        },
+        "data_42": {
+          "name": "TIME PERIOD OR DISPLACEMENT",
+          "value": -1,
+          "shortname": "timePeriod",
+          "unit": "min"
+        }
+      }
+    }
+  },
+  {
+    "station": "19171",
+    "reportEndUTC": "2026-12-29T02:00:00.000Z",
+    "periodMinutes": 10,
+    "sourceBatchSequence": 715,
+    "feature": {
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          9.8555,
+          54.00385,
+          13
+        ]
+      },
+      "properties": {
+        "data_3": {
+          "name": "WIGOS LOCAL IDENTIFIER (CHARACTER)",
+          "value": "19171           ",
+          "shortname": "wigosLocalIdentifierCharacter"
+        },
+        "data_8": {
+          "name": "STATION OR SITE NAME",
+          "value": "Hasenkrug-Hardebek  ",
+          "shortname": "stationOrSiteName"
+        },
+        "data_10": {
+          "name": "YEAR",
+          "value": 2026,
+          "shortname": "year",
+          "unit": "a"
+        },
+        "data_11": {
+          "name": "MONTH",
+          "value": 12,
+          "shortname": "month",
+          "unit": "mon"
+        },
+        "data_12": {
+          "name": "DAY",
+          "value": 29,
+          "shortname": "day",
+          "unit": "d"
+        },
+        "data_13": {
+          "name": "HOUR",
+          "value": 2,
+          "shortname": "hour",
+          "unit": "h"
+        },
+        "data_14": {
+          "name": "MINUTE",
+          "value": 0,
+          "shortname": "minute",
+          "unit": "min"
+        },
+        "data_27": {
+          "name": "HEIGHT OF SENSOR ABOVE LOCAL GROUND (OR DECK OF MARINE PLATFORM)",
+          "value": 1,
+          "shortname": "heightOfSensorAboveLocalGroundOrDeckOfMarinePlatform",
+          "unit": "m"
+        },
+        "data_28": {
+          "name": "TIME PERIOD OR DISPLACEMENT",
+          "value": -10,
+          "shortname": "timePeriod",
+          "unit": "min"
+        },
+        "data_29": {
+          "name": "TOTAL PRECIPITATION/TOTAL WATER EQUIVALENT",
+          "value": 0.1,
+          "shortname": "totalPrecipitationOrTotalWaterEquivalent",
+          "unit": "kg m-2"
+        },
+        "data_30": {
+          "name": "DURATION OF PRECIPITATION",
+          "value": null,
+          "shortname": "durationOfPrecipitation",
+          "unit": "min"
+        },
+        "data_31": {
+          "name": "TIME INCREMENT",
+          "value": -10,
+          "shortname": "timeIncrement",
+          "unit": "min"
+        },
+        "data_32": {
+          "name": "TIME PERIOD OR DISPLACEMENT",
+          "value": -1,
+          "shortname": "timePeriod",
+          "unit": "min"
+        }
+      }
+    }
+  },
+  {
+    "station": "3340",
+    "reportEndUTC": "2026-12-29T02:00:00.000Z",
+    "periodMinutes": 10,
+    "sourceBatchSequence": 715,
+    "feature": {
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          7.80612,
+          50.43826,
+          265
+        ]
+      },
+      "properties": {
+        "data_3": {
+          "name": "WIGOS LOCAL IDENTIFIER (CHARACTER)",
+          "value": "3340            ",
+          "shortname": "wigosLocalIdentifierCharacter"
+        },
+        "data_8": {
+          "name": "STATION OR SITE NAME",
+          "value": "Montabaur           ",
+          "shortname": "stationOrSiteName"
+        },
+        "data_10": {
+          "name": "YEAR",
+          "value": 2026,
+          "shortname": "year",
+          "unit": "a"
+        },
+        "data_11": {
+          "name": "MONTH",
+          "value": 12,
+          "shortname": "month",
+          "unit": "mon"
+        },
+        "data_12": {
+          "name": "DAY",
+          "value": 29,
+          "shortname": "day",
+          "unit": "d"
+        },
+        "data_13": {
+          "name": "HOUR",
+          "value": 2,
+          "shortname": "hour",
+          "unit": "h"
+        },
+        "data_14": {
+          "name": "MINUTE",
+          "value": 0,
+          "shortname": "minute",
+          "unit": "min"
+        },
+        "data_37": {
+          "name": "HEIGHT OF SENSOR ABOVE LOCAL GROUND (OR DECK OF MARINE PLATFORM)",
+          "value": 1,
+          "shortname": "heightOfSensorAboveLocalGroundOrDeckOfMarinePlatform",
+          "unit": "m"
+        },
+        "data_38": {
+          "name": "TIME PERIOD OR DISPLACEMENT",
+          "value": -10,
+          "shortname": "timePeriod",
+          "unit": "min"
+        },
+        "data_39": {
+          "name": "TOTAL PRECIPITATION/TOTAL WATER EQUIVALENT",
+          "value": 0,
+          "shortname": "totalPrecipitationOrTotalWaterEquivalent",
+          "unit": "kg m-2"
+        },
+        "data_40": {
+          "name": "DURATION OF PRECIPITATION",
+          "value": null,
+          "shortname": "durationOfPrecipitation",
+          "unit": "min"
+        },
+        "data_41": {
+          "name": "TIME INCREMENT",
+          "value": -10,
+          "shortname": "timeIncrement",
+          "unit": "min"
+        },
+        "data_42": {
+          "name": "TIME PERIOD OR DISPLACEMENT",
+          "value": -1,
+          "shortname": "timePeriod",
+          "unit": "min"
+        }
+      }
+    }
+  },
+  {
+    "station": "3340",
+    "reportEndUTC": "2026-12-29T02:10:00.000Z",
+    "periodMinutes": 10,
+    "sourceBatchSequence": 715,
+    "feature": {
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          7.80612,
+          50.43826,
+          265
+        ]
+      },
+      "properties": {
+        "data_3": {
+          "name": "WIGOS LOCAL IDENTIFIER (CHARACTER)",
+          "value": "3340            ",
+          "shortname": "wigosLocalIdentifierCharacter"
+        },
+        "data_8": {
+          "name": "STATION OR SITE NAME",
+          "value": "Montabaur           ",
+          "shortname": "stationOrSiteName"
+        },
+        "data_10": {
+          "name": "YEAR",
+          "value": 2026,
+          "shortname": "year",
+          "unit": "a"
+        },
+        "data_11": {
+          "name": "MONTH",
+          "value": 12,
+          "shortname": "month",
+          "unit": "mon"
+        },
+        "data_12": {
+          "name": "DAY",
+          "value": 29,
+          "shortname": "day",
+          "unit": "d"
+        },
+        "data_13": {
+          "name": "HOUR",
+          "value": 2,
+          "shortname": "hour",
+          "unit": "h"
+        },
+        "data_14": {
+          "name": "MINUTE",
+          "value": 10,
+          "shortname": "minute",
+          "unit": "min"
+        },
+        "data_37": {
+          "name": "HEIGHT OF SENSOR ABOVE LOCAL GROUND (OR DECK OF MARINE PLATFORM)",
+          "value": 1,
+          "shortname": "heightOfSensorAboveLocalGroundOrDeckOfMarinePlatform",
+          "unit": "m"
+        },
+        "data_38": {
+          "name": "TIME PERIOD OR DISPLACEMENT",
+          "value": -10,
+          "shortname": "timePeriod",
+          "unit": "min"
+        },
+        "data_39": {
+          "name": "TOTAL PRECIPITATION/TOTAL WATER EQUIVALENT",
+          "value": 0,
+          "shortname": "totalPrecipitationOrTotalWaterEquivalent",
+          "unit": "kg m-2"
+        },
+        "data_40": {
+          "name": "DURATION OF PRECIPITATION",
+          "value": null,
+          "shortname": "durationOfPrecipitation",
+          "unit": "min"
+        },
+        "data_41": {
+          "name": "TIME INCREMENT",
+          "value": -10,
+          "shortname": "timeIncrement",
+          "unit": "min"
+        },
+        "data_42": {
+          "name": "TIME PERIOD OR DISPLACEMENT",
+          "value": -1,
+          "shortname": "timePeriod",
+          "unit": "min"
+        }
+      }
+    }
+  },
+  {
+    "station": "3340",
+    "reportEndUTC": "2026-12-29T02:20:00.000Z",
+    "periodMinutes": 10,
+    "sourceBatchSequence": 717,
+    "feature": {
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          7.80612,
+          50.43826,
+          265
+        ]
+      },
+      "properties": {
+        "data_3": {
+          "name": "WIGOS LOCAL IDENTIFIER (CHARACTER)",
+          "value": "3340            ",
+          "shortname": "wigosLocalIdentifierCharacter"
+        },
+        "data_8": {
+          "name": "STATION OR SITE NAME",
+          "value": "Montabaur           ",
+          "shortname": "stationOrSiteName"
+        },
+        "data_10": {
+          "name": "YEAR",
+          "value": 2026,
+          "shortname": "year",
+          "unit": "a"
+        },
+        "data_11": {
+          "name": "MONTH",
+          "value": 12,
+          "shortname": "month",
+          "unit": "mon"
+        },
+        "data_12": {
+          "name": "DAY",
+          "value": 29,
+          "shortname": "day",
+          "unit": "d"
+        },
+        "data_13": {
+          "name": "HOUR",
+          "value": 2,
+          "shortname": "hour",
+          "unit": "h"
+        },
+        "data_14": {
+          "name": "MINUTE",
+          "value": 20,
+          "shortname": "minute",
+          "unit": "min"
+        },
+        "data_37": {
+          "name": "HEIGHT OF SENSOR ABOVE LOCAL GROUND (OR DECK OF MARINE PLATFORM)",
+          "value": 1,
+          "shortname": "heightOfSensorAboveLocalGroundOrDeckOfMarinePlatform",
+          "unit": "m"
+        },
+        "data_38": {
+          "name": "TIME PERIOD OR DISPLACEMENT",
+          "value": -10,
+          "shortname": "timePeriod",
+          "unit": "min"
+        },
+        "data_39": {
+          "name": "TOTAL PRECIPITATION/TOTAL WATER EQUIVALENT",
+          "value": 0,
+          "shortname": "totalPrecipitationOrTotalWaterEquivalent",
+          "unit": "kg m-2"
+        },
+        "data_40": {
+          "name": "DURATION OF PRECIPITATION",
+          "value": null,
+          "shortname": "durationOfPrecipitation",
+          "unit": "min"
+        },
+        "data_41": {
+          "name": "TIME INCREMENT",
+          "value": -10,
+          "shortname": "timeIncrement",
+          "unit": "min"
+        },
+        "data_42": {
+          "name": "TIME PERIOD OR DISPLACEMENT",
+          "value": -1,
+          "shortname": "timePeriod",
+          "unit": "min"
+        }
+      }
+    }
+  },
+  {
+    "station": "3340",
+    "reportEndUTC": "2026-12-29T02:40:00.000Z",
+    "periodMinutes": 10,
+    "sourceBatchSequence": 719,
+    "feature": {
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          7.80612,
+          50.43826,
+          265
+        ]
+      },
+      "properties": {
+        "data_3": {
+          "name": "WIGOS LOCAL IDENTIFIER (CHARACTER)",
+          "value": "3340            ",
+          "shortname": "wigosLocalIdentifierCharacter"
+        },
+        "data_8": {
+          "name": "STATION OR SITE NAME",
+          "value": "Montabaur           ",
+          "shortname": "stationOrSiteName"
+        },
+        "data_10": {
+          "name": "YEAR",
+          "value": 2026,
+          "shortname": "year",
+          "unit": "a"
+        },
+        "data_11": {
+          "name": "MONTH",
+          "value": 12,
+          "shortname": "month",
+          "unit": "mon"
+        },
+        "data_12": {
+          "name": "DAY",
+          "value": 29,
+          "shortname": "day",
+          "unit": "d"
+        },
+        "data_13": {
+          "name": "HOUR",
+          "value": 2,
+          "shortname": "hour",
+          "unit": "h"
+        },
+        "data_14": {
+          "name": "MINUTE",
+          "value": 40,
+          "shortname": "minute",
+          "unit": "min"
+        },
+        "data_37": {
+          "name": "HEIGHT OF SENSOR ABOVE LOCAL GROUND (OR DECK OF MARINE PLATFORM)",
+          "value": 1,
+          "shortname": "heightOfSensorAboveLocalGroundOrDeckOfMarinePlatform",
+          "unit": "m"
+        },
+        "data_38": {
+          "name": "TIME PERIOD OR DISPLACEMENT",
+          "value": -10,
+          "shortname": "timePeriod",
+          "unit": "min"
+        },
+        "data_39": {
+          "name": "TOTAL PRECIPITATION/TOTAL WATER EQUIVALENT",
+          "value": 0,
+          "shortname": "totalPrecipitationOrTotalWaterEquivalent",
+          "unit": "kg m-2"
+        },
+        "data_40": {
+          "name": "DURATION OF PRECIPITATION",
+          "value": null,
+          "shortname": "durationOfPrecipitation",
+          "unit": "min"
+        },
+        "data_41": {
+          "name": "TIME INCREMENT",
+          "value": -10,
+          "shortname": "timeIncrement",
+          "unit": "min"
+        },
+        "data_42": {
+          "name": "TIME PERIOD OR DISPLACEMENT",
+          "value": -1,
+          "shortname": "timePeriod",
+          "unit": "min"
+        }
+      }
+    }
+  },
+  {
+    "station": "3340",
+    "reportEndUTC": "2026-12-29T02:30:00.000Z",
+    "periodMinutes": 10,
+    "sourceBatchSequence": 719,
+    "feature": {
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          7.80612,
+          50.43826,
+          265
+        ]
+      },
+      "properties": {
+        "data_3": {
+          "name": "WIGOS LOCAL IDENTIFIER (CHARACTER)",
+          "value": "3340            ",
+          "shortname": "wigosLocalIdentifierCharacter"
+        },
+        "data_8": {
+          "name": "STATION OR SITE NAME",
+          "value": "Montabaur           ",
+          "shortname": "stationOrSiteName"
+        },
+        "data_10": {
+          "name": "YEAR",
+          "value": 2026,
+          "shortname": "year",
+          "unit": "a"
+        },
+        "data_11": {
+          "name": "MONTH",
+          "value": 12,
+          "shortname": "month",
+          "unit": "mon"
+        },
+        "data_12": {
+          "name": "DAY",
+          "value": 29,
+          "shortname": "day",
+          "unit": "d"
+        },
+        "data_13": {
+          "name": "HOUR",
+          "value": 2,
+          "shortname": "hour",
+          "unit": "h"
+        },
+        "data_14": {
+          "name": "MINUTE",
+          "value": 30,
+          "shortname": "minute",
+          "unit": "min"
+        },
+        "data_37": {
+          "name": "HEIGHT OF SENSOR ABOVE LOCAL GROUND (OR DECK OF MARINE PLATFORM)",
+          "value": 1,
+          "shortname": "heightOfSensorAboveLocalGroundOrDeckOfMarinePlatform",
+          "unit": "m"
+        },
+        "data_38": {
+          "name": "TIME PERIOD OR DISPLACEMENT",
+          "value": -10,
+          "shortname": "timePeriod",
+          "unit": "min"
+        },
+        "data_39": {
+          "name": "TOTAL PRECIPITATION/TOTAL WATER EQUIVALENT",
+          "value": 0,
+          "shortname": "totalPrecipitationOrTotalWaterEquivalent",
+          "unit": "kg m-2"
+        },
+        "data_40": {
+          "name": "DURATION OF PRECIPITATION",
+          "value": null,
+          "shortname": "durationOfPrecipitation",
+          "unit": "min"
+        },
+        "data_41": {
+          "name": "TIME INCREMENT",
+          "value": -10,
+          "shortname": "timeIncrement",
+          "unit": "min"
+        },
+        "data_42": {
+          "name": "TIME PERIOD OR DISPLACEMENT",
+          "value": -1,
+          "shortname": "timePeriod",
+          "unit": "min"
+        }
+      }
+    }
+  },
+  {
+    "station": "3340",
+    "reportEndUTC": "2026-12-29T02:50:00.000Z",
+    "periodMinutes": 10,
+    "sourceBatchSequence": 721,
+    "feature": {
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          7.80612,
+          50.43826,
+          265
+        ]
+      },
+      "properties": {
+        "data_3": {
+          "name": "WIGOS LOCAL IDENTIFIER (CHARACTER)",
+          "value": "3340            ",
+          "shortname": "wigosLocalIdentifierCharacter"
+        },
+        "data_8": {
+          "name": "STATION OR SITE NAME",
+          "value": "Montabaur           ",
+          "shortname": "stationOrSiteName"
+        },
+        "data_10": {
+          "name": "YEAR",
+          "value": 2026,
+          "shortname": "year",
+          "unit": "a"
+        },
+        "data_11": {
+          "name": "MONTH",
+          "value": 12,
+          "shortname": "month",
+          "unit": "mon"
+        },
+        "data_12": {
+          "name": "DAY",
+          "value": 29,
+          "shortname": "day",
+          "unit": "d"
+        },
+        "data_13": {
+          "name": "HOUR",
+          "value": 2,
+          "shortname": "hour",
+          "unit": "h"
+        },
+        "data_14": {
+          "name": "MINUTE",
+          "value": 50,
+          "shortname": "minute",
+          "unit": "min"
+        },
+        "data_37": {
+          "name": "HEIGHT OF SENSOR ABOVE LOCAL GROUND (OR DECK OF MARINE PLATFORM)",
+          "value": 1,
+          "shortname": "heightOfSensorAboveLocalGroundOrDeckOfMarinePlatform",
+          "unit": "m"
+        },
+        "data_38": {
+          "name": "TIME PERIOD OR DISPLACEMENT",
+          "value": -10,
+          "shortname": "timePeriod",
+          "unit": "min"
+        },
+        "data_39": {
+          "name": "TOTAL PRECIPITATION/TOTAL WATER EQUIVALENT",
+          "value": 0,
+          "shortname": "totalPrecipitationOrTotalWaterEquivalent",
+          "unit": "kg m-2"
+        },
+        "data_40": {
+          "name": "DURATION OF PRECIPITATION",
+          "value": null,
+          "shortname": "durationOfPrecipitation",
+          "unit": "min"
+        },
+        "data_41": {
+          "name": "TIME INCREMENT",
+          "value": -10,
+          "shortname": "timeIncrement",
+          "unit": "min"
+        },
+        "data_42": {
+          "name": "TIME PERIOD OR DISPLACEMENT",
+          "value": -1,
+          "shortname": "timePeriod",
+          "unit": "min"
+        }
+      }
+    }
+  },
+  {
+    "station": "3340",
+    "reportEndUTC": "2026-12-29T03:00:00.000Z",
+    "periodMinutes": 10,
+    "sourceBatchSequence": 723,
+    "feature": {
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          7.80612,
+          50.43826,
+          265
+        ]
+      },
+      "properties": {
+        "data_3": {
+          "name": "WIGOS LOCAL IDENTIFIER (CHARACTER)",
+          "value": "3340            ",
+          "shortname": "wigosLocalIdentifierCharacter"
+        },
+        "data_8": {
+          "name": "STATION OR SITE NAME",
+          "value": "Montabaur           ",
+          "shortname": "stationOrSiteName"
+        },
+        "data_10": {
+          "name": "YEAR",
+          "value": 2026,
+          "shortname": "year",
+          "unit": "a"
+        },
+        "data_11": {
+          "name": "MONTH",
+          "value": 12,
+          "shortname": "month",
+          "unit": "mon"
+        },
+        "data_12": {
+          "name": "DAY",
+          "value": 29,
+          "shortname": "day",
+          "unit": "d"
+        },
+        "data_13": {
+          "name": "HOUR",
+          "value": 3,
+          "shortname": "hour",
+          "unit": "h"
+        },
+        "data_14": {
+          "name": "MINUTE",
+          "value": 0,
+          "shortname": "minute",
+          "unit": "min"
+        },
+        "data_37": {
+          "name": "HEIGHT OF SENSOR ABOVE LOCAL GROUND (OR DECK OF MARINE PLATFORM)",
+          "value": 1,
+          "shortname": "heightOfSensorAboveLocalGroundOrDeckOfMarinePlatform",
+          "unit": "m"
+        },
+        "data_38": {
+          "name": "TIME PERIOD OR DISPLACEMENT",
+          "value": -10,
+          "shortname": "timePeriod",
+          "unit": "min"
+        },
+        "data_39": {
+          "name": "TOTAL PRECIPITATION/TOTAL WATER EQUIVALENT",
+          "value": 0,
+          "shortname": "totalPrecipitationOrTotalWaterEquivalent",
+          "unit": "kg m-2"
+        },
+        "data_40": {
+          "name": "DURATION OF PRECIPITATION",
+          "value": null,
+          "shortname": "durationOfPrecipitation",
+          "unit": "min"
+        },
+        "data_41": {
+          "name": "TIME INCREMENT",
+          "value": -10,
+          "shortname": "timeIncrement",
+          "unit": "min"
+        },
+        "data_42": {
+          "name": "TIME PERIOD OR DISPLACEMENT",
+          "value": -1,
+          "shortname": "timePeriod",
+          "unit": "min"
+        }
+      }
+    }
+  },
+  {
+    "station": "3340",
+    "reportEndUTC": "2026-12-29T03:10:00.000Z",
+    "periodMinutes": 10,
+    "sourceBatchSequence": 723,
+    "feature": {
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          7.80612,
+          50.43826,
+          265
+        ]
+      },
+      "properties": {
+        "data_3": {
+          "name": "WIGOS LOCAL IDENTIFIER (CHARACTER)",
+          "value": "3340            ",
+          "shortname": "wigosLocalIdentifierCharacter"
+        },
+        "data_8": {
+          "name": "STATION OR SITE NAME",
+          "value": "Montabaur           ",
+          "shortname": "stationOrSiteName"
+        },
+        "data_10": {
+          "name": "YEAR",
+          "value": 2026,
+          "shortname": "year",
+          "unit": "a"
+        },
+        "data_11": {
+          "name": "MONTH",
+          "value": 12,
+          "shortname": "month",
+          "unit": "mon"
+        },
+        "data_12": {
+          "name": "DAY",
+          "value": 29,
+          "shortname": "day",
+          "unit": "d"
+        },
+        "data_13": {
+          "name": "HOUR",
+          "value": 3,
+          "shortname": "hour",
+          "unit": "h"
+        },
+        "data_14": {
+          "name": "MINUTE",
+          "value": 10,
+          "shortname": "minute",
+          "unit": "min"
+        },
+        "data_37": {
+          "name": "HEIGHT OF SENSOR ABOVE LOCAL GROUND (OR DECK OF MARINE PLATFORM)",
+          "value": 1,
+          "shortname": "heightOfSensorAboveLocalGroundOrDeckOfMarinePlatform",
+          "unit": "m"
+        },
+        "data_38": {
+          "name": "TIME PERIOD OR DISPLACEMENT",
+          "value": -10,
+          "shortname": "timePeriod",
+          "unit": "min"
+        },
+        "data_39": {
+          "name": "TOTAL PRECIPITATION/TOTAL WATER EQUIVALENT",
+          "value": 0,
+          "shortname": "totalPrecipitationOrTotalWaterEquivalent",
+          "unit": "kg m-2"
+        },
+        "data_40": {
+          "name": "DURATION OF PRECIPITATION",
+          "value": null,
+          "shortname": "durationOfPrecipitation",
+          "unit": "min"
+        },
+        "data_41": {
+          "name": "TIME INCREMENT",
+          "value": -10,
+          "shortname": "timeIncrement",
+          "unit": "min"
+        },
+        "data_42": {
+          "name": "TIME PERIOD OR DISPLACEMENT",
+          "value": -1,
+          "shortname": "timePeriod",
+          "unit": "min"
+        }
+      }
+    }
+  }
+]
