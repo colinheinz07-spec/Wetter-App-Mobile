@@ -58,3 +58,47 @@ const collect=vm.runInContext(national.slice(markerStart,markerEnd)+'\ncurrentFo
 assert.equal(collect({add:(kind,level,p)=>markers.push({kind,level,p:Array.from(p)})}),'');
 assert.deepEqual(markers,real.filter(r=>r.level>0).map(r=>({kind:'fog',level:r.level,p:[r.lon,r.lat]})));
 console.log('PASS: real fog diagnosis vs quantitative local/marker severity (5 valid preserved), boundaries, no invented missing visibility level, local forecast potential suppression only for same warning interval.');
+
+// Actual operational publications with independently sampled existing terrain
+// show why a fog station on a summit cannot confirm an arbitrary map point.
+// This regression changes attribution/admission only; thresholds and marker
+// footprint stay unchanged and no delayed warning clearance is introduced.
+const actual=require('./fixtures/fog-map-spatial-evidence-20261229.json');
+const terrainSamples=actual.terrain.samples;
+for(const sample of Object.values(terrainSamples)){
+ const [a,c]=sample.fraction,vals=sample.pixelRGB.map(([r,g,b])=>r*256+g+b/256-32768);
+ assert.ok(Math.abs((vals[0]*(1-a)+vals[1]*a)*(1-c)+(vals[2]*(1-a)+vals[3]*a)*c-sample.elevationM)<1e-8);
+}
+const snap=actual.snapshots.surface,replayTime=Date.parse(snap.published),site=[10.61828,51.79861],lower=terrainSamples.lowerEast.point,ridge=terrainSamples.higherWest.point;
+const measured=snap.rows.find(r=>r.id==='10453'&&r.time===1798520400);
+assert.ok(measured);assert.equal(measured.height,1134.7);assert.equal(measured.values.visibility,50);
+assert.ok(measured.values.fogRime===1&&measured.values.fog===1);
+assert.ok(measured.height-terrainSamples.lowerEast.elevationM>200,'actual lower terrain differs by > 200 m');
+const siteFog=o.stationFogAt(snap.rows,site,NaN,replayTime);
+assert.equal(siteFog.state,'observed');assert.equal(siteFog.visibility,50);assert.equal(o.fogWarningLevel(siteFog.visibility),2);
+assert.equal(o.stationFogAt(snap.rows,site,terrainSamples.lowerEast.elevationM,replayTime).state,'observed','exact site not vetoed by DEM');
+assert.equal(o.stationFogAt(snap.rows,lower,terrainSamples.lowerEast.elevationM,replayTime),null,'known lower terrain cannot inherit mountain fog');
+const unqualified=o.stationFogAt(snap.rows,lower,NaN,replayTime);assert.equal(unqualified.state,'risk');
+assert.match(unqualified.source,/Messstation 1031 m entfernt auf 1135 m Höhe bestätigt; Geländehöhe am gewählten Ort nicht bestätigt/);
+assert.equal(unqualified.visibility,50,'actual station quantity preserved as contextual evidence, not a local measurement');
+assert.equal(o.stationFogAt(snap.rows,ridge,terrainSamples.higherWest.elevationM,replayTime).state,'observed','nearby height-compatible diagnostic kept');
+const mapObservation={fogAt:(p,h)=>o.stationFogAt(snap.rows,p,h,replayTime)};
+const mapTerrain={elevation:(lon,lat,minZoom)=>{assert.equal(minZoom,11);return Object.values(terrainSamples).find(r=>r.point[0]===lon&&r.point[1]===lat)?.elevationM;}};
+assert.equal(w.fogMapAt(lower,mapObservation,mapTerrain),null,'warning map uses actual cached terrain, not NaN');
+assert.equal(w.fogMapAt(lower,mapObservation,{elevation:()=>NaN}).state,'risk','no detailed terrain means no locally confirmed fog');
+assert.equal(w.fogMapAt(lower,mapObservation,{elevation:()=>NaN},{localTerrainHeight:()=>terrainSamples.lowerEast.elevationM}),null,'existing locally cached precise terrain also qualifies the warning-map query');
+assert.equal(w.fogMapAt(site,mapObservation,{elevation:()=>NaN}).state,'observed','marker click still shows actual active station');
+ctx.days=[{periods:[]}];state=siteFog;assert.equal(fogWarnings()[0].level,2);
+state=unqualified;assert.equal(fogWarnings()[0].state,'risk');assert.equal(fogWarnings()[0].type,'Nebelpotenzial');
+// Actual transitions in prior packets were new weather reports, not a
+// missing-value flicker. Preserve immediate appearance, clearance and
+// level changes from those new, real observations.
+const observed=(key,id)=>{const s=actual.snapshots[key],r=s.rows.find(r=>r.id===id);assert.ok(r);return o.stationFogAt(s.rows,[r.lon,r.lat],r.height,Date.parse(s.published));};
+assert.equal(observed('0401','10544').state,'observed');assert.equal(observed('0401','10544').visibility,80);
+assert.notEqual(observed('0406','10544')?.state,'observed','new rain report: do not hold old fog warning');
+assert.equal(observed('0441','10544').state,'observed');assert.equal(observed('0441','10544').visibility,100);
+assert.equal(o.fogWarningLevel(observed('0441','10453').visibility),3);
+assert.equal(o.fogWarningLevel(observed('0501','10453').visibility),2,'new 50m measurement changes level immediately');
+assert.equal(observed('0456','10578').state,'observed');
+assert.notEqual(observed('0501','10578')?.state,'observed','new snow with low visibility is not confirmed fog');
+console.log('PASS actual immutable Brocken low-terrain/unknown-height map attribution; station marker, exact warning levels and new rain/snow visibility changes preserved.');
