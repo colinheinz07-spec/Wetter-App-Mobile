@@ -1,0 +1,432 @@
+{
+  "description": "Read-only causal projection of actual admitted L2 snow events. Two consecutive atomic warning publications, same ECMWF cycle upgraded from 0.25 to 0.1. Not synthetic weather, not a notification delivery. UTC asOf is rounded up to first whole second after Git ref update. The original packets remain immutable in the listed snapshots.",
+  "path": "details/risk-4-0.json.gz",
+  "snapshots": [
+    {
+      "snapshot": "0d06399be65331ea1b560218d47882aa797a2045",
+      "pointer": "3380a0da8ea75a2e91bd5957740e2e2933470289",
+      "job": 162246750251,
+      "asOf": 1798518185,
+      "generated": 1798518102,
+      "sha256": "2cee74c2c859b12b8f0620b03d5e57feab78eca9e72beeb12c431eb2cb1b9b98",
+      "bytes": 408563,
+      "ifs": {
+        "model": "IFS",
+        "run": 1798480800,
+        "step": 0.25,
+        "sourceProduct": "ifs-short-fallback-de"
+      }
+    },
+    {
+      "snapshot": "191ff0e33fe7ea02986161eb00f8e7a806e348ee",
+      "pointer": "1ecbead35a4981dc3b9bc1474d5a7ed8f9161f9f",
+      "job": 162248897765,
+      "asOf": 1798518498,
+      "generated": 1798518410,
+      "sha256": "e2cd3407b234e274c0c6fb8c92cc6882b28d03f9858357bec7475043de4c7808",
+      "bytes": 425280,
+      "ifs": {
+        "model": "IFS",
+        "run": 1798480800,
+        "step": 0.1,
+        "sourceProduct": "ifs-short-de"
+      }
+    }
+  ],
+  "grid": {
+    "west": 10.620000000000001,
+    "south": 47,
+    "step": 0.02,
+    "nx": 64,
+    "ny": 64
+  },
+  "cases": [
+    {
+      "i": 26,
+      "p": [
+        11.14,
+        47
+      ],
+      "events": [
+        [
+          {
+            "kind": "snow",
+            "level": 2,
+            "start": 1798686000,
+            "end": 1798696800,
+            "source": "Regionale Modellwarnung",
+            "evidenceAt": 1798518102,
+            "evidenceType": "model",
+            "summary": "Am ausgewählten Ort wird Schneefall erwartet. Grundlage für L2: 14,9 cm geschätzter Neuschnee in 17 h (ICON-EU, Modellgelände 2.707 m). Gesamtsumme des ausgewiesenen Ereignisses nicht vollständig berechenbar.",
+            "details": "Konkrete Menge bzw. Intensität nicht belastbar verfügbar",
+            "detailType": "Prognose",
+            "validatedFuture": true,
+            "placeId": "11.14,47",
+            "placeName": "Rasterzelle 26"
+          }
+        ],
+        [
+          {
+            "kind": "snow",
+            "level": 2,
+            "start": 1798686000,
+            "end": 1798696800,
+            "source": "Regionale Modellwarnung",
+            "evidenceAt": 1798518410,
+            "evidenceType": "model",
+            "summary": "Am ausgewählten Ort wird Schneefall erwartet. Grundlage für L2: 14,9 cm geschätzter Neuschnee in 17 h (ICON-EU, Modellgelände 2.707 m). Gesamtsumme des ausgewiesenen Ereignisses nicht vollständig berechenbar.",
+            "details": "Konkrete Menge bzw. Intensität nicht belastbar verfügbar",
+            "detailType": "Prognose",
+            "validatedFuture": true,
+            "placeId": "11.14,47",
+            "placeName": "Rasterzelle 26"
+          }
+        ]
+      ]
+    },
+    {
+      "i": 39,
+      "p": [
+        11.4,
+        47
+      ],
+      "events": [
+        [
+          {
+            "kind": "snow",
+            "level": 2,
+            "start": 1798668000,
+            "end": 1798696800,
+            "source": "Regionale Modellwarnung",
+            "evidenceAt": 1798518102,
+            "evidenceType": "model",
+            "summary": "Am ausgewählten Ort wird Schneefall erwartet. Grundlage für L2: 16,9 cm geschätzter Neuschnee in 20 h (ICON-EU, Modellgelände 1.929 m). Gesamtsumme des ausgewiesenen Ereignisses nicht vollständig berechenbar.",
+            "details": "Konkrete Menge bzw. Intensität nicht belastbar verfügbar",
+            "detailType": "Prognose",
+            "validatedFuture": true,
+            "placeId": "11.4,47",
+            "placeName": "Rasterzelle 39"
+          }
+        ],
+        [
+          {
+            "kind": "snow",
+            "level": 2,
+            "start": 1798668000,
+            "end": 1798696800,
+            "source": "Regionale Modellwarnung",
+            "evidenceAt": 1798518410,
+            "evidenceType": "model",
+            "summary": "Am ausgewählten Ort wird Schneefall erwartet. Grundlage für L2: 16,9 cm geschätzter Neuschnee in 20 h (ICON-EU, Modellgelände 1.929 m). Gesamtsumme des ausgewiesenen Ereignisses nicht vollständig berechenbar.",
+            "details": "Konkrete Menge bzw. Intensität nicht belastbar verfügbar",
+            "detailType": "Prognose",
+            "validatedFuture": true,
+            "placeId": "11.4,47",
+            "placeName": "Rasterzelle 39"
+          }
+        ]
+      ]
+    },
+    {
+      "i": 52,
+      "p": [
+        11.66,
+        47
+      ],
+      "events": [
+        [
+          {
+            "kind": "snow",
+            "level": 2,
+            "start": 1798682400,
+            "end": 1798696800,
+            "source": "Regionale Modellwarnung",
+            "evidenceAt": 1798518102,
+            "evidenceType": "model",
+            "summary": "Am ausgewählten Ort wird Schneefall erwartet. Grundlage für L2: 17,3 cm geschätzter Neuschnee in 18 h (ICON-EU, Modellgelände 2.304 m). Gesamtsumme des ausgewiesenen Ereignisses nicht vollständig berechenbar.",
+            "details": "Konkrete Menge bzw. Intensität nicht belastbar verfügbar",
+            "detailType": "Prognose",
+            "validatedFuture": true,
+            "placeId": "11.66,47",
+            "placeName": "Rasterzelle 52"
+          }
+        ],
+        [
+          {
+            "kind": "snow",
+            "level": 2,
+            "start": 1798682400,
+            "end": 1798696800,
+            "source": "Regionale Modellwarnung",
+            "evidenceAt": 1798518410,
+            "evidenceType": "model",
+            "summary": "Am ausgewählten Ort wird Schneefall erwartet. Grundlage für L2: 17,3 cm geschätzter Neuschnee in 18 h (ICON-EU, Modellgelände 2.304 m). Gesamtsumme des ausgewiesenen Ereignisses nicht vollständig berechenbar.",
+            "details": "Konkrete Menge bzw. Intensität nicht belastbar verfügbar",
+            "detailType": "Prognose",
+            "validatedFuture": true,
+            "placeId": "11.66,47",
+            "placeName": "Rasterzelle 52"
+          }
+        ]
+      ]
+    },
+    {
+      "i": 104,
+      "p": [
+        11.42,
+        47.02
+      ],
+      "events": [
+        [
+          {
+            "kind": "snow",
+            "level": 2,
+            "start": 1798668000,
+            "end": 1798696800,
+            "source": "Regionale Modellwarnung",
+            "evidenceAt": 1798518102,
+            "evidenceType": "model",
+            "summary": "Am ausgewählten Ort wird Schneefall erwartet. Grundlage für L2: 18,1 cm geschätzter Neuschnee in 21 h (ICON-EU, Modellgelände 1.855 m). Gesamtsumme des ausgewiesenen Ereignisses nicht vollständig berechenbar.",
+            "details": "Konkrete Menge bzw. Intensität nicht belastbar verfügbar",
+            "detailType": "Prognose",
+            "validatedFuture": true,
+            "placeId": "11.42,47.02",
+            "placeName": "Rasterzelle 104"
+          }
+        ],
+        [
+          {
+            "kind": "snow",
+            "level": 2,
+            "start": 1798668000,
+            "end": 1798696800,
+            "source": "Regionale Modellwarnung",
+            "evidenceAt": 1798518410,
+            "evidenceType": "model",
+            "summary": "Am ausgewählten Ort wird Schneefall erwartet. Grundlage für L2: 18,1 cm geschätzter Neuschnee in 21 h (ICON-EU, Modellgelände 1.855 m). Gesamtsumme des ausgewiesenen Ereignisses nicht vollständig berechenbar.",
+            "details": "Konkrete Menge bzw. Intensität nicht belastbar verfügbar",
+            "detailType": "Prognose",
+            "validatedFuture": true,
+            "placeId": "11.42,47.02",
+            "placeName": "Rasterzelle 104"
+          }
+        ]
+      ]
+    },
+    {
+      "i": 117,
+      "p": [
+        11.68,
+        47.02
+      ],
+      "events": [
+        [
+          {
+            "kind": "snow",
+            "level": 2,
+            "start": 1798682400,
+            "end": 1798696800,
+            "source": "Regionale Modellwarnung",
+            "evidenceAt": 1798518102,
+            "evidenceType": "model",
+            "summary": "Am ausgewählten Ort wird Schneefall erwartet. Grundlage für L2: 17,3 cm geschätzter Neuschnee in 18 h (ICON-EU, Modellgelände 2.304 m). Gesamtsumme des ausgewiesenen Ereignisses nicht vollständig berechenbar.",
+            "details": "Konkrete Menge bzw. Intensität nicht belastbar verfügbar",
+            "detailType": "Prognose",
+            "validatedFuture": true,
+            "placeId": "11.68,47.02",
+            "placeName": "Rasterzelle 117"
+          }
+        ],
+        [
+          {
+            "kind": "snow",
+            "level": 2,
+            "start": 1798682400,
+            "end": 1798696800,
+            "source": "Regionale Modellwarnung",
+            "evidenceAt": 1798518410,
+            "evidenceType": "model",
+            "summary": "Am ausgewählten Ort wird Schneefall erwartet. Grundlage für L2: 17,3 cm geschätzter Neuschnee in 18 h (ICON-EU, Modellgelände 2.304 m). Gesamtsumme des ausgewiesenen Ereignisses nicht vollständig berechenbar.",
+            "details": "Konkrete Menge bzw. Intensität nicht belastbar verfügbar",
+            "detailType": "Prognose",
+            "validatedFuture": true,
+            "placeId": "11.68,47.02",
+            "placeName": "Rasterzelle 117"
+          }
+        ]
+      ]
+    },
+    {
+      "i": 182,
+      "p": [
+        11.7,
+        47.04
+      ],
+      "events": [
+        [
+          {
+            "kind": "snow",
+            "level": 2,
+            "start": 1798668000,
+            "end": 1798696800,
+            "source": "Regionale Modellwarnung",
+            "evidenceAt": 1798518102,
+            "evidenceType": "model",
+            "summary": "Am ausgewählten Ort wird Schneefall erwartet. Grundlage für L2: 22,5 cm geschätzter Neuschnee in 20 h (ICON-EU, Modellgelände 2.459 m). Gesamtsumme des ausgewiesenen Ereignisses nicht vollständig berechenbar.",
+            "details": "Konkrete Menge bzw. Intensität nicht belastbar verfügbar",
+            "detailType": "Prognose",
+            "validatedFuture": true,
+            "placeId": "11.7,47.04",
+            "placeName": "Rasterzelle 182"
+          }
+        ],
+        [
+          {
+            "kind": "snow",
+            "level": 2,
+            "start": 1798668000,
+            "end": 1798696800,
+            "source": "Regionale Modellwarnung",
+            "evidenceAt": 1798518410,
+            "evidenceType": "model",
+            "summary": "Am ausgewählten Ort wird Schneefall erwartet. Grundlage für L2: 22,5 cm geschätzter Neuschnee in 20 h (ICON-EU, Modellgelände 2.459 m). Gesamtsumme des ausgewiesenen Ereignisses nicht vollständig berechenbar.",
+            "details": "Konkrete Menge bzw. Intensität nicht belastbar verfügbar",
+            "detailType": "Prognose",
+            "validatedFuture": true,
+            "placeId": "11.7,47.04",
+            "placeName": "Rasterzelle 182"
+          }
+        ]
+      ]
+    },
+    {
+      "i": 247,
+      "p": [
+        11.72,
+        47.06
+      ],
+      "events": [
+        [
+          {
+            "kind": "snow",
+            "level": 2,
+            "start": 1798686000,
+            "end": 1798696800,
+            "source": "Regionale Modellwarnung",
+            "evidenceAt": 1798518102,
+            "evidenceType": "model",
+            "summary": "Am ausgewählten Ort wird Schneefall erwartet. Grundlage für L2: 23 cm geschätzter Neuschnee in 15 h (ICON-EU, Modellgelände 2.231 m). Gesamtsumme des ausgewiesenen Ereignisses nicht vollständig berechenbar.",
+            "details": "Konkrete Menge bzw. Intensität nicht belastbar verfügbar",
+            "detailType": "Prognose",
+            "validatedFuture": true,
+            "placeId": "11.72,47.06",
+            "placeName": "Rasterzelle 247"
+          }
+        ],
+        [
+          {
+            "kind": "snow",
+            "level": 2,
+            "start": 1798686000,
+            "end": 1798696800,
+            "source": "Regionale Modellwarnung",
+            "evidenceAt": 1798518410,
+            "evidenceType": "model",
+            "summary": "Am ausgewählten Ort wird Schneefall erwartet. Grundlage für L2: 23 cm geschätzter Neuschnee in 15 h (ICON-EU, Modellgelände 2.231 m). Gesamtsumme des ausgewiesenen Ereignisses nicht vollständig berechenbar.",
+            "details": "Konkrete Menge bzw. Intensität nicht belastbar verfügbar",
+            "detailType": "Prognose",
+            "validatedFuture": true,
+            "placeId": "11.72,47.06",
+            "placeName": "Rasterzelle 247"
+          }
+        ]
+      ]
+    },
+    {
+      "i": 312,
+      "p": [
+        11.74,
+        47.08
+      ],
+      "events": [
+        [
+          {
+            "kind": "snow",
+            "level": 2,
+            "start": 1798686000,
+            "end": 1798696800,
+            "source": "Regionale Modellwarnung",
+            "evidenceAt": 1798518102,
+            "evidenceType": "model",
+            "summary": "Am ausgewählten Ort wird Schneefall erwartet. Grundlage für L2: 23 cm geschätzter Neuschnee in 15 h (ICON-EU, Modellgelände 2.231 m). Gesamtsumme des ausgewiesenen Ereignisses nicht vollständig berechenbar.",
+            "details": "Konkrete Menge bzw. Intensität nicht belastbar verfügbar",
+            "detailType": "Prognose",
+            "validatedFuture": true,
+            "placeId": "11.74,47.08",
+            "placeName": "Rasterzelle 312"
+          }
+        ],
+        [
+          {
+            "kind": "snow",
+            "level": 2,
+            "start": 1798686000,
+            "end": 1798696800,
+            "source": "Regionale Modellwarnung",
+            "evidenceAt": 1798518410,
+            "evidenceType": "model",
+            "summary": "Am ausgewählten Ort wird Schneefall erwartet. Grundlage für L2: 23 cm geschätzter Neuschnee in 15 h (ICON-EU, Modellgelände 2.231 m). Gesamtsumme des ausgewiesenen Ereignisses nicht vollständig berechenbar.",
+            "details": "Konkrete Menge bzw. Intensität nicht belastbar verfügbar",
+            "detailType": "Prognose",
+            "validatedFuture": true,
+            "placeId": "11.74,47.08",
+            "placeName": "Rasterzelle 312"
+          }
+        ]
+      ]
+    },
+    {
+      "i": 832,
+      "p": [
+        10.62,
+        47.26
+      ],
+      "events": [
+        [
+          {
+            "kind": "snow",
+            "level": 2,
+            "start": 1798686000,
+            "end": 1798696800,
+            "source": "Regionale Modellwarnung",
+            "evidenceAt": 1798518102,
+            "evidenceType": "model",
+            "summary": "Am ausgewählten Ort wird Schneefall erwartet. Grundlage für L2: 22,4 cm geschätzter Neuschnee in 15 h (ICON-EU, Modellgelände 1.918 m). Gesamtsumme des ausgewiesenen Ereignisses nicht vollständig berechenbar.",
+            "details": "Konkrete Menge bzw. Intensität nicht belastbar verfügbar",
+            "detailType": "Prognose",
+            "validatedFuture": true,
+            "placeId": "10.62,47.26",
+            "placeName": "Rasterzelle 832"
+          }
+        ],
+        [
+          {
+            "kind": "snow",
+            "level": 2,
+            "start": 1798686000,
+            "end": 1798696800,
+            "source": "Regionale Modellwarnung",
+            "evidenceAt": 1798518410,
+            "evidenceType": "model",
+            "summary": "Am ausgewählten Ort wird Schneefall erwartet. Grundlage für L2: 22,4 cm geschätzter Neuschnee in 15 h (ICON-EU, Modellgelände 1.918 m). Gesamtsumme des ausgewiesenen Ereignisses nicht vollständig berechenbar.",
+            "details": "Konkrete Menge bzw. Intensität nicht belastbar verfügbar",
+            "detailType": "Prognose",
+            "validatedFuture": true,
+            "placeId": "10.62,47.26",
+            "placeName": "Rasterzelle 832"
+          }
+        ]
+      ]
+    }
+  ]
+}
