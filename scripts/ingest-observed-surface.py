@@ -144,6 +144,9 @@ def merge_observation_row(row, values, evidence=None, wind_heights=None):
 # rate. Only native, explicit, non-overlapping report groups are extracted.
 # Negative trace/missing values remain unavailable for numerical comparison.
 PRECIP_AGE = 95*60
+GAUGE_MAX_ROWS = 18000
+GAUGE_DECODED_LIMIT = 79*1024*1024
+GAUGE_GZIP_LIMIT = 12*1024*1024-65536
 
 
 def precipitation_intervals(properties, time):
@@ -179,7 +182,12 @@ def merge_gauge_evidence(target, items):
     # invalidate the evidence rather than treating a correction as an increment.
     for key,item in items.items():
         if key not in target:target[key]=item
-        elif target[key]!=item:target[key]=None
+        else:
+            old=target[key]
+            if old is None or item is None:target[key]=None;continue
+            physical=lambda v:{k:x for k,x in v.items() if k not in ('sourceFile','retrievedAt')}
+            if physical(old)!=physical(item):target[key]=None
+            elif 'retrievedAt' in old and 'retrievedAt' in item and (item['retrievedAt'],item['sourceFile'])<(old['retrievedAt'],old['sourceFile']):target[key]=item
 
 
 def gauge_records(evidence):
@@ -216,10 +224,16 @@ def decode(doc, now, precipitation=None):
             if not now-30*3600<=time<=now:continue
             identity=str(field('wigosLocalIdentifierCharacter') or field('stationOrSiteName') or '').strip()
             if not identity:continue
-            if precipitation is not None and time>=now-PRECIP_AGE:
-                site=(round(lon,5),round(lat,5),round(h,1))
-                items=precipitation_intervals(properties,time)
-                merge_gauge_evidence(precipitation,{(*site,time,k):None if v is None else dict(lon=site[0],lat=site[1],height=site[2],**v) for k,v in items.items()})
+            if precipitation is not None and time>=now-PRECIP_AGE and 'overflow' not in precipitation:
+                try:
+                    site=(round(lon,5),round(lat,5),round(h,1))
+                    items=precipitation_intervals(properties,time)
+                    merge_gauge_evidence(precipitation,{(*site,time,k):None if v is None else dict(lon=site[0],lat=site[1],height=site[2],**v) for k,v in items.items()})
+                    if len(precipitation)>GAUGE_MAX_ROWS:precipitation.clear();precipitation['overflow']=None
+                except Exception:
+                    # Enrichment is optional; the existing observation is
+                    # still decoded even if the additional evidence fails.
+                    precipitation.clear();precipitation['overflow']=None
             values={
                 'temp2':number(fields,'airTemperature','K',lambda v:v-273.15,(-65,55)),
                 'dew':number(fields,'dewpointTemperature','K',lambda v:v-273.15,(-80,50)),
@@ -318,11 +332,32 @@ def observation_packet(rows, now, grid, precipitation=None):
     # descriptor. Legacy surface consumers continue to read schema 1.
     packet=dict(schema=1,product='DWD-SYNOP-observations',generated=now,
                 temperatureSensorHeightM=2,rows=rows,grid=grid)
-    if precipitation is not None:
-        records=gauge_records(precipitation)
-        if len(records)<=18000:packet['stationPrecipitation']=dict(schema=1,product='DWD-SYNOP-station-water-equivalent',amountUnit='mm',records=records)
-        else:print('station precipitation evidence exceeds bounded optional packet; omitting',flush=True)
+    if precipitation is not None and 'overflow' not in precipitation and len(precipitation)<=GAUGE_MAX_ROWS:
+        packet['stationPrecipitation']=dict(schema=1,product='DWD-SYNOP-station-water-equivalent',amountUnit='mm',quality='unverified-national-SYNOP',warningEligible=False,records=gauge_records(precipitation))
     return packet
+
+
+def bounded_optional_precipitation(packet, decoded_limit=GAUGE_DECODED_LIMIT, gzip_limit=GAUGE_GZIP_LIMIT):
+    # Fail open on optional metadata, retain original weather/archives. Probe
+    # the real JSON/gzip format without retaining giant encoded buffers. The
+    # existing station archive readers have 80MiB decoded and 12MiB gzip caps.
+    if 'stationPrecipitation' not in packet:return packet,'absent'
+    legacy={k:v for k,v in packet.items() if k!='stationPrecipitation'}
+    if len(packet['rows'])>80000:return legacy,'omitted-count-limit'
+    try:
+        import zlib
+        compressor=zlib.compressobj(9,zlib.DEFLATED,31);decoded=compressed=0;pending=bytearray()
+        for part in json.JSONEncoder(separators=(',',':'),allow_nan=False).iterencode(packet):
+            chunk=part.encode('utf-8');decoded+=len(chunk)
+            if decoded>=decoded_limit:return legacy,'omitted-decoded-limit'
+            pending.extend(chunk)
+            if len(pending)>=65536:
+                compressed+=len(compressor.compress(pending));pending.clear()
+                if compressed>=gzip_limit:return legacy,'omitted-gzip-limit'
+        compressed+=len(compressor.compress(pending))+len(compressor.flush())
+        if compressed>=gzip_limit:return legacy,'omitted-gzip-limit'
+        return packet,'included'
+    except Exception:return legacy,'omitted-error'
 
 
 def main():
@@ -335,13 +370,18 @@ def main():
         if retain_report(t,now):files.append((t,p))
     def get(item):
         try:
-            evidence={};batch=decode(json.loads(gzip.decompress(read(ROOT+item[1]))),now,precipitation=evidence)
+            raw=read(ROOT+item[1]);retrieved=int(dt.datetime.now(UTC).timestamp());evidence={}
+            batch=decode(json.loads(gzip.decompress(raw)),now,precipitation=evidence)
+            for v in evidence.values():
+                if v is not None:v.update(sourceFile=item[1],retrievedAt=retrieved)
             return batch,evidence
         except Exception as e:print('SYNOP',item[1],str(e)[:100],flush=True);return [],{}
     rows={};precipitation={}
     with cf.ThreadPoolExecutor(max_workers=8) as pool:
         for batch,evidence in pool.map(get,files):
-            merge_gauge_evidence(precipitation,evidence)
+            if 'overflow' in evidence or len(precipitation)+len(evidence)>GAUGE_MAX_ROWS:
+                precipitation.clear();precipitation['overflow']=None
+            elif 'overflow' not in precipitation:merge_gauge_evidence(precipitation,evidence)
             for r in batch:
                 key=(r['id'],r['time'])
                 if key in rows:merge_observation_row(rows[key],r['values'],r.get('gustEvidence'),r.get('windSensorHeightsM'))
@@ -351,6 +391,7 @@ def main():
     # observation time, not BUFR delivery time. No model data in this packet.
     decoded=list(rows.values())
     data=observation_packet(decoded,now,spatial_grid(decoded,now),precipitation)
+    data,gauge_status=bounded_optional_precipitation(data);print('SYNOP station precipitation evidence',gauge_status,flush=True)
     path=Path('data/surface-observations.json.gz');path.parent.mkdir(exist_ok=True)
     with gzip.open(path,'wt',encoding='utf-8') as f:json.dump(data,f,separators=(',',':'),allow_nan=False)
     print(len(rows),'observations',path.stat().st_size,'bytes',flush=True)

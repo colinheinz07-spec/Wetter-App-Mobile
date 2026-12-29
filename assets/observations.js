@@ -58,9 +58,9 @@ function mergeStationRows(old,r){
 // measured water equivalent are distinct from an instantaneous radar rate.
 const validatedStationPrecipitation=new WeakMap();
 function validStationPrecipitation(q,generated){
- if(q?.schema!==1||q.product!=='DWD-SYNOP-station-water-equivalent'||q.amountUnit!=='mm'||!Array.isArray(q.records)||q.records.length>18000||!Number.isInteger(generated))return false;
+ if(q?.schema!==1||q.product!=='DWD-SYNOP-station-water-equivalent'||q.amountUnit!=='mm'||q.quality!=='unverified-national-SYNOP'||q.warningEligible!==false||!Array.isArray(q.records)||q.records.length>18000||!Number.isInteger(generated))return false;
  const seen=new Set();for(const r of q.records){
-  if(!r||!finite(r.lon)||r.lon<4||r.lon>17||!finite(r.lat)||r.lat<46||r.lat>56||!finite(r.height)||r.height< -100||r.height>3200||!Number.isInteger(r.start)||!Number.isInteger(r.end)||r.end>generated||r.end<generated-95*60||r.end%60!==0||![10,60].includes(r.durationMinutes)||r.end-r.start!==r.durationMinutes*60||!finite(r.amountMm)||r.amountMm<0)return false;
+  if(!r||!finite(r.lon)||r.lon<4||r.lon>17||!finite(r.lat)||r.lat<46||r.lat>56||!finite(r.height)||r.height< -100||r.height>3200||!Number.isInteger(r.start)||!Number.isInteger(r.end)||r.end>generated||r.end<generated-95*60||r.end%60!==0||![10,60].includes(r.durationMinutes)||r.end-r.start!==r.durationMinutes*60||!finite(r.amountMm)||r.amountMm<0||typeof r.sourceFile!=='string'||r.sourceFile.length>180||!/^Z__C_EDZW_[0-9]{14}_[A-Za-z0-9_%,-]+\.geojson\.gz$/.test(r.sourceFile)||!Number.isInteger(r.retrievedAt)||r.retrievedAt<r.end||r.retrievedAt>generated+600)return false;
   if(r.durationMinutes===60?(r.method!=='weighing'||r.sensorHeightM!==undefined):(!finite(r.sensorHeightM)||r.sensorHeightM<.1||r.sensorHeightM>100||r.method!==undefined))return false;
   const key=JSON.stringify([r.lon,r.lat,r.height,r.end,r.durationMinutes]);if(seen.has(key))return false;seen.add(key);
  }validatedStationPrecipitation.set(q,generated);return true;
@@ -546,7 +546,7 @@ function stationGaugeEvidence(packet,radarGrid,point,reference,now=Date.now()){
  const q=packet?.stationPrecipitation,g=radarGrid;if(!q||!g||!Array.isArray(point)||point.length!==2||!point.every(finite)||!reference||!Number.isSafeInteger(reference.start)||!Number.isSafeInteger(reference.end)||reference.end-reference.start!==H||reference.end>now||now-reference.end>95*MIN||!Number.isInteger(packet.generated)||(validatedStationPrecipitation.get(q)!==packet.generated&&!validStationPrecipitation(q,packet.generated)))return null;
  const cell=(lon,lat)=>{const x=Math.round((lon-g.west)/g.step),y=Math.round((lat-g.south)/g.step);return x>=0&&x<g.nx&&y>=0&&y<g.ny?y*g.nx+x:-1};
  const index=cell(...point);if(index<0)return null;
- const sites=new Map();for(const r of q.records){if(r.start*1000<reference.start||r.end*1000>reference.end||cell(r.lon,r.lat)!==index)continue;const d=distance(r,point);if(d>1.5)continue;
+ const sites=new Map();for(const r of q.records){if(r.retrievedAt*1000>now||r.start*1000<reference.start||r.end*1000>reference.end||cell(r.lon,r.lat)!==index)continue;const d=distance(r,point);if(d>1.5)continue;
   const key=JSON.stringify([r.lon,r.lat,r.height]);if(!sites.has(key))sites.set(key,{d,records:[]});sites.get(key).records.push(r);
  }
  const candidates=[];for(const site of sites.values()){

@@ -201,7 +201,7 @@ for badunit,field in [('h','timePeriod'),('mm/h','totalPrecipitationOrTotalWater
 # Legacy source packet rows are byte-for-byte unchanged; archive validation
 # reads rows only. Optional evidence is distinctly typed at the packet root.
 e={}; rr=de({'features':[cases['tenPositive']['feature']]},at,e)
-a=api['observation_packet'](rr,at,None,e);assert a.pop('stationPrecipitation')=={'schema':1,'product':'DWD-SYNOP-station-water-equivalent','amountUnit':'mm','records':records(e)}
+a=api['observation_packet'](rr,at,None,e);assert a.pop('stationPrecipitation')=={'schema':1,'product':'DWD-SYNOP-station-water-equivalent','amountUnit':'mm','quality':'unverified-national-SYNOP','warningEligible':False,'records':records(e)}
 assert a==api['observation_packet'](rr,at,None)
 e={};de({'features':[cases['tenPositive']['feature']]},at+3600,e);assert e=={},'recent evidence only'
 print('PASS: real gauge 10-minute and hourly measured water equivalent, native UTC interval, zero preserved, negative trace excluded, aliases/conflicts and no double count')
@@ -212,3 +212,15 @@ e={}; rr=de({'features':[cases['tenPositive']['feature']]},at,e)
 legacy=api['observation_packet'](rr,at,None);new=api['observation_packet'](rr,at,None,e)
 assert arch['build'](legacy,[],None,at)==arch['build'](new,[],None,at)
 print('PASS: existing immutable station archive output unchanged by optional gauge records')
+
+# Optional metadata must fail open against compressed/decoded/archive caps.
+probe=api['bounded_optional_precipitation']; assert probe(new)[1]=='included'
+assert probe(new,decoded_limit=32)==(legacy,'omitted-decoded-limit')
+assert probe(new,gzip_limit=8)==(legacy,'omitted-gzip-limit')
+assert api['observation_packet'](rr,at,None,{'overflow':None})==legacy
+# Exact duplicate reports from different files retain earliest actual retrieval.
+actual={**cases['hourPositive']['expected'],'sourceFile':'first','retrievedAt':at-60}
+k=(*[actual[x] for x in ('lon','lat','height')],actual['end'],60);e={k:actual}
+merge_gauge(e,{k:{**actual,'sourceFile':'second','retrievedAt':at}});assert e[k]==actual
+merge_gauge(e,{k:{**actual,'sourceFile':'third','retrievedAt':at-120}});assert e[k]['sourceFile']=='third'
+print('PASS: optional decoded/gzip bounds fail open; original surface and station archive unchanged; causal source retrieval retained')

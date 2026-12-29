@@ -183,8 +183,8 @@ const oldFetch=global.fetch;global.fetch=async url=>new Response(JSON.stringify(
  assert.equal(invalid.radarQuality,undefined);assert.deepEqual(invalid.intervals,[]);
  console.log('PASS: optional RY/RW quality, exact pixel/scan/rate, malformed crosscheck discarded without losing observations');}
 {
- const o=require('../assets/observations.js'),f=require('./fixtures/station-precipitation-20261229.json'),g=f.radarComparison.grid,rr=f.cases.hourPositive.expected,ref={start:rr.start*1000,end:rr.end*1000},now=ref.end+35*60000,point=[rr.lon,rr.lat];
- const q=records=>({schema:1,product:'DWD-SYNOP-station-water-equivalent',amountUnit:'mm',records});
+ const o=require('../assets/observations.js'),f=require('./fixtures/station-precipitation-20261229.json'),g=f.radarComparison.grid,source={sourceFile:f.source.split('/').at(-1),retrievedAt:f.retrievedAt},rr={...f.cases.hourPositive.expected,...source},ref={start:rr.start*1000,end:rr.end*1000},now=ref.end+35*60000,point=[rr.lon,rr.lat];
+ const q=records=>({schema:1,product:'DWD-SYNOP-station-water-equivalent',amountUnit:'mm',quality:'unverified-national-SYNOP',warningEligible:false,records});
  const data=records=>({generated:now/1000,stationPrecipitation:q(records)});
  const v=o.stationGaugeEvidence(data([rr]),g,point,ref,now);assert.deepEqual(v,{amountMm:2,distanceKm:0,coverage:'reported-hour',...ref});
  // The exact independent RY row and gauge-adjusted RW row both measure
@@ -195,12 +195,13 @@ const oldFetch=global.fetch;global.fetch=async url=>new Response(JSON.stringify(
  assert.equal(rowAt(f.radarComparison.raw.row,4),.23);assert.equal(rowAt(f.radarComparison.rw.row,2),.2);
  assert.equal(o.stationGaugeEvidence(data([rr]),g,[rr.lon+.02,rr.lat],ref,now),null,'different cell');
  assert.equal(o.stationGaugeEvidence(data([rr]),g,point,{start:ref.start+300000,end:ref.end+300000},now),null,'different interval');
- const parts=Array.from({length:6},(_,i)=>({lon:rr.lon,lat:rr.lat,height:rr.height,amountMm:.2,durationMinutes:10,sensorHeightM:1,start:rr.start+i*600,end:rr.start+(i+1)*600}));
+ const parts=Array.from({length:6},(_,i)=>({lon:rr.lon,lat:rr.lat,height:rr.height,amountMm:.2,durationMinutes:10,sensorHeightM:1,start:rr.start+i*600,end:rr.start+(i+1)*600,...source}));
  assert.equal(o.stationGaugeEvidence(data(parts),g,point,ref,now).coverage,'six-measured-intervals');
  assert.ok(Math.abs(o.stationGaugeEvidence(data(parts),g,point,ref,now).amountMm-1.2)<1e-9);
  assert.equal(o.stationGaugeEvidence(data([...parts,rr]),g,point,ref,now).amountMm,2,'no addition of overlapping direct hour and six 10-minute intervals');
  assert.equal(o.stationGaugeEvidence(data(parts.slice(0,5)),g,point,ref,now),null,'no missing-to-zero');
  assert.equal(o.stationGaugeEvidence(data([...parts.slice(0,5),{...parts[5],sensorHeightM:1.5}]),g,point,ref,now),null,'same sensor context');
+ assert.equal(o.stationGaugeEvidence(data([{...rr,retrievedAt:now/1000+60}]),g,point,ref,now),null,'not yet retrieved');
  assert.equal(o.stationGaugeEvidence(data([rr,rr]),g,point,ref,now),null,'duplicate malformed record');
  assert.equal(o.stationGaugeEvidence(data([{...rr,amountMm:-.1}]),g,point,ref,now),null,'trace not numeric zero');
  assert.equal(o.stationGaugeEvidence(data([rr]),g,point,ref,ref.end+96*60000),null,'old reference cannot look current');
