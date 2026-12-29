@@ -7,14 +7,14 @@ from urllib.error import HTTPError
 
 WORKER='wetter-warning-preview'
 ORIGIN='https://wetter-warning-preview.colinheinz07-f9f.workers.dev'
-PRIOR_PREFIX='e097f528-0da0-475e-a23d-c2c2557a5d77'
-PRIOR_UI_SOURCE='624d975e0ca083a94b9a1a7b3aa326141031c376'
+PRIOR_PREFIX='24b0de86-1744-4698-9338-ba1d6e36c0d8'
+PRIOR_UI_SOURCE='ea0c0d218c0624ae7b7e745cbd4071d3e41060a3'
 PRIOR_SOURCE='c5b617bd3e56c07bcf3eb6d1f618bcb909600c40'
-UI='ea0c0d218c0624ae7b7e745cbd4071d3e41060a3'
-UI_TREE='03b28afea81579cfdcd22388b44eab2d56b4dc56'
+UI='6e1b9be1b47e6830ca49278efd59ad14c87ba9e8'
+UI_TREE='8b73d95b70ca33f0fd0f4f563014aacb5863caf3'
 VERSION=re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
-PREVIOUS_CHANGED=('app.js','mobile-design.css','national-warnings.js','observations.js','satellite-timeline.js','weather-icons.js')
-CHANGED=(*PREVIOUS_CHANGED,'warning-terrain.js')
+PREVIOUS_CHANGED=('app.js','mobile-design.css','national-warnings.js','observations.js','satellite-timeline.js','weather-icons.js','warning-terrain.js')
+CHANGED=PREVIOUS_CHANGED
 # Browser worker is referenced by app.js, not directly by index.html.
 WORKER_ASSETS=('nowcast-worker.js',)
 LOCAL={'/'+('assets/'+name):'assets/'+name for name in (*CHANGED,*WORKER_ASSETS)}
@@ -145,8 +145,8 @@ def live_data_ready():
 def verify_reviewed_tree():
     require(re.fullmatch('[a-f0-9]{40}',UI_TREE),'Tree pin is not a full SHA-1')
     require(run_git('rev-parse',UI+'^{tree}').decode().strip()==UI_TREE,'Reviewed UI tree not present')
-    require(run_git('diff','--name-only',PRIOR_UI_SOURCE,UI,'--','assets','index.html','manifest.webmanifest','warning-sw.js').decode().splitlines()==['assets/app.js','assets/national-warnings.js','assets/observations.js','assets/warning-terrain.js'],
-            'Public UI scope differed from reviewed observation and fog repair')
+    require(run_git('diff','--name-only',PRIOR_UI_SOURCE,UI,'--','assets','index.html','manifest.webmanifest','warning-sw.js').decode().splitlines()==['assets/app.js'],
+            'Public UI scope differed from reviewed wind and phase repair')
     require(not run_git('diff','--name-only',UI,'HEAD','--','assets','index.html','manifest.webmanifest','warning-sw.js').strip(),'Main does not contain exactly the reviewed public UI (or newer change needs review)')
     html=run_git('show',UI+':index.html')
     render_html(html,{name:run_git('show',UI+':assets/'+name) for name in CHANGED})
@@ -168,7 +168,7 @@ def render_html(html, changed, names=CHANGED):
 
 def verify_prior_assets(current):
     # The published HTML contains rendered content-hash query parameters; unlike
-    # the six referenced JS/CSS files it must not be compared with raw Git bytes.
+    # the seven referenced JS/CSS files it must not be compared with raw Git bytes.
     html=run_git('show',PRIOR_UI_SOURCE+':index.html')
     assets={name:run_git('show',PRIOR_UI_SOURCE+':assets/'+name) for name in CHANGED}
     require(sha(render_html(html,{n:assets[n] for n in PREVIOUS_CHANGED},PREVIOUS_CHANGED))==current['/'],'Public HTML is not the expected old build')
@@ -236,7 +236,7 @@ def main():
              'assets':{'directory':'../../../public','run_worker_first':['/api/*']}}
         config=w/'wrangler.jsonc'
         config.write_text(json.dumps(cfg)); config.chmod(0o600)
-        result=subprocess.run([str(runtime/'.bin'/'wrangler'),'versions','upload','--config',str(config),'--message','Reviewed observation and fog display; unchanged Worker backend'],cwd=w,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=110)
+        result=subprocess.run([str(runtime/'.bin'/'wrangler'),'versions','upload','--config',str(config),'--message','Reviewed wind forecast and phase display; unchanged Worker backend'],cwd=w,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=110)
         if result.returncode:
             # Do not publish expanded Wrangler or provider logs, which may contain configuration.
             code=re.search(r'\[code:\s*(\d+)\]',result.stdout)
@@ -318,7 +318,7 @@ def selftest():
     try: matching(expected,'candidate',own=stolen,fetch=lambda p,v:p.encode(),clock=lambda:logical[0],pause=wait,timeout=20)
     except RuntimeError as err: assert 'Production changed' in str(err)
     else: raise AssertionError('Unowned deployment accepted')
-    print('Release guard self-test passed: exact reviewed tree, four exact changed public source assets, exact browser-worker hash, unchanged server runtime (no network)')
+    print('Release guard self-test passed: exact reviewed tree, one exact changed public source asset, exact browser-worker hash, unchanged server runtime (no network)')
 
 if __name__=='__main__':
     try: selftest() if sys.argv[1:]==['--self-test'] else main()
