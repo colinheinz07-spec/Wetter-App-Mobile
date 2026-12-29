@@ -458,6 +458,9 @@ function fogPotential(t,dew,rh,wind){return [t,dew,wind].every(finite)&&t-dew>=-
 // A visibility sensor measures range, not the cause. Only an explicit,
 // sufficiently local report confirms fog or rime.
 function stationFog(r){const v=r.values;return v.fog===1&&(!finite(v.visibility)||v.visibility<=1000);}
+// Explicit local warning matrix, separate from the broader fog diagnosis.
+// A missing measurement must not acquire an intensity level.
+function fogWarningLevel(visibility){return !finite(visibility)||visibility<0||visibility>500?0:visibility<50?3:visibility<150?2:1;}
 // Independent present-weather reports remain at the station. A newer
 // incomplete report supersedes an older observation without implying all-clear.
 function reportedFreezingPrecipitation(packet,now=Date.now()){
@@ -588,6 +591,6 @@ function diagnostics(now=Date.now()){
  sources.gustAnalysis={loaded:!!analysisGust,dataTime:analysisGust?.time??null,publishedAt:analysisGust?.generated*1000||null,ageMinutes:analysisGust?Math.max(0,Math.round((now-analysisGust.time)/MIN)):null,error:loadErrors.gustAnalysis||null};
  return {lastCheckedAt:lastCheck||null,pending:!!request,sources};
 }
-const api={refresh,analysisGustPacket,refreshHistoricalMap,historicalMap,validateHistoricalMap,refreshPointHistory,pointHistory,historyPacket,historyManifest,localHistoricalSurface,diagnostics,current,snowDepthAt,phaseAt,series,localTemperatureSeries,temperatureAt,gridField,gridValue,mapField,mapValue,stationCellMeasurements,cloudField,opaqueSatelliteCloudAt,sampleField,analysisPacket,satellitePacket,fogPotential,dewpointFromHumidity,fogAt,fogStations,reportedFreezingPrecipitation,freezingPrecipitationStations,stationFog,observedIntervals,accumulation,combineDayTemperature,interpolate,latestRows,surfacePacket,radarPacket,cellAmount,rollingRawHourAt,radarHourEvidence,radarHourAt:(p,now)=>radarHourEvidence(radar,p,now),radarQualityEvidence,radarQualityAt:(p,time,rate,now)=>radarQualityEvidence(radar,p,time,rate,now),rollingRainAt:(p,now)=>rollingRawHourAt(radar,p,now),get revision(){return revision},get surface(){return surface},get radar(){return radar}};
+const api={refresh,analysisGustPacket,refreshHistoricalMap,historicalMap,validateHistoricalMap,refreshPointHistory,pointHistory,historyPacket,historyManifest,localHistoricalSurface,diagnostics,current,snowDepthAt,phaseAt,series,localTemperatureSeries,temperatureAt,gridField,gridValue,mapField,mapValue,stationCellMeasurements,cloudField,opaqueSatelliteCloudAt,sampleField,analysisPacket,satellitePacket,fogPotential,dewpointFromHumidity,fogAt,fogStations,reportedFreezingPrecipitation,freezingPrecipitationStations,stationFog,fogWarningLevel,observedIntervals,accumulation,combineDayTemperature,interpolate,latestRows,surfacePacket,radarPacket,cellAmount,rollingRawHourAt,radarHourEvidence,radarHourAt:(p,now)=>radarHourEvidence(radar,p,now),radarQualityEvidence,radarQualityAt:(p,time,rate,now)=>radarQualityEvidence(radar,p,time,rate,now),rollingRainAt:(p,now)=>rollingRawHourAt(radar,p,now),get revision(){return revision},get surface(){return surface},get radar(){return radar}};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.WeatherObservation=api;
 })(globalThis);

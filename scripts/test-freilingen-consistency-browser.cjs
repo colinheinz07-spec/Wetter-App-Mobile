@@ -58,7 +58,15 @@ const real=require('./fixtures/freilingen-cloud-conflict-20261227.json');
      await page.waitForFunction(()=>document.querySelector('.hero .condition')?.textContent==='Wolkig'&&document.querySelector('.hero .live-source-list')?.textContent?.includes('Abweichend: DWD SYNOP')&&document.querySelector('.hero .live-source-list')?.textContent?.includes('Meteosat CTH'));
      const source=await page.locator('.hero .live-source-list').textContent();
      assert.match(source,/ICON-D2-RUC.*Abweichend: DWD SYNOP.*Meteosat CTH/);
-     assert.match(await page.locator('.hero .weather-evidence').textContent(),/Ortsbewölkung modellgestützt geschätzt/);
+     // The user-facing card now carries concise uncertainty; full evidence
+     // must still be readable after opening the existing source disclosure.
+     assert.equal(await page.locator('.hero .weather-evidence').textContent(),'Bewölkung geschätzt');
+     assert.doesNotMatch(await page.locator('.hero .weather-evidence').textContent(),/Ortsbewölkung modellgestützt geschätzt/);
+     assert.match(source,/Ortsbewölkung modellgestützt geschätzt/);
+     const sourceDetails=page.locator('.hero details.hero-sources');
+     await sourceDetails.locator('summary').click();
+     assert.equal(await sourceDetails.evaluate(e=>e.open),true);
+     assert.match(await sourceDetails.innerText(),/Ortsbewölkung modellgestützt geschätzt/);
      assert.equal(await page.locator('.hero .hero-weather svg.weather-symbol').count()>0,true,'dynamic weather graphic visible');
      const current=page.locator('.hour[data-hour="0"]');
      await current.click();

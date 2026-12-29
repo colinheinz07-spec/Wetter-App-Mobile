@@ -10,7 +10,9 @@ console.log('PASS snow warning summary: stable event + selected basis; no repeat
 
 const fs=require('node:fs'),path=require('node:path');
 const app=fs.readFileSync(path.join(__dirname,'../assets/app.js'),'utf8');
-const warningLineSrc=app.slice(app.indexOf('function warningLine(w){'),app.indexOf('\nfunction homeWarnings('));
+const helperStart=app.indexOf('function snowWarningWindow('),helperEnd=app.indexOf('function localWarnings(',helperStart);
+assert.ok(helperStart>=0&&helperEnd>helperStart);
+const warningLineSrc=app.slice(helperStart,helperEnd)+app.slice(app.indexOf('function warningLine(w){'),app.indexOf('\nfunction homeWarnings('));
 const render=new Function('warningColor','ui','warningDisplayName','warningNames','warningTime','liveEscape','displayValue','snowfallText',warningLineSrc+'\nreturn warningLine')(()=>'',()=>'',w=>w.type,[],()=>'',s=>String(s),v=>String(v),v=>v.join('–'));
 const common={kind:'snow',type:'Schneefall',level:1,state:'forecast',start:0,end:1,models:['Regionale Warnanalyse'],value:NaN,unit:''};
 // Recorded actual live warning tile 987e7fcd..., generated 2026-12-25 23:51:58Z.
