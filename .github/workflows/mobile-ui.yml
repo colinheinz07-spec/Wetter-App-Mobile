@@ -31,6 +31,8 @@ on:
       - 'scripts/fixtures/connected-outlook-watch-1-0-20261229.json.gz'
       - 'scripts/test-national-warnings.cjs'
       - 'scripts/test-snow-event-point-parity.cjs'
+      - 'scripts/test-regional-event-point-parity.cjs'
+      - 'scripts/fixtures/warning-event-20261230-risk-1-0.json.gz'
       - 'scripts/test-event-presentation.cjs'
       - 'scripts/fixtures/snow-event-20261230-risk-1-2.json.gz'
       - 'scripts/test-warning-detail-retry.cjs'
@@ -224,6 +226,8 @@ jobs:
       - run: node scripts/test-national-warnings.cjs
         if: success() || failure()
       - run: node scripts/test-snow-event-point-parity.cjs
+        if: success() || failure()
+      - run: node scripts/test-regional-event-point-parity.cjs
         if: success() || failure()
       - run: node scripts/test-event-presentation.cjs
         if: success() || failure()

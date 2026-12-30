@@ -10,7 +10,7 @@ const app=fs.readFileSync(__dirname+'/../assets/app.js','utf8'),section=(a,b)=>a
 const plain=x=>JSON.parse(JSON.stringify(x));
 (async()=>{
  const w=mobile.WeatherWarningSystem;await w.refreshPoint(point);
- const raw=w.pointWarnings(point,t*1000);assert(raw&&Array.isArray(raw.eventSnowRiskPhases));assert.equal(Object.keys(raw).includes('eventSnowRiskPhases'),false);assert(raw.every(x=>x.kind!=='snow'||x.state!=='risk'));const direct=raw.filter(x=>x.kind==='snow'),risk=raw.eventSnowRiskPhases;assert(risk.length>0);assert(risk.every(x=>x.state==='risk'&&x.sourceSnapshot===snapshot));assert(raw.some(x=>x.sourceSnapshot===snapshot));
+ const raw=w.pointWarnings(point,t*1000);assert(raw&&Array.isArray(raw.eventRiskPhases));assert.equal(Object.keys(raw).includes('eventRiskPhases'),false);assert(raw.every(x=>x.kind!=='snow'||x.state!=='risk'));const direct=raw.filter(x=>x.kind==='snow'),risk=raw.eventRiskPhases.filter(x=>x.kind==='snow');assert(risk.length>0);assert(risk.every(x=>x.state==='risk'&&x.sourceSnapshot===snapshot));assert(raw.some(x=>x.sourceSnapshot===snapshot));
  W.decodeRisk(packet);const n=W.cellsForPoint(packet.grid,point),map=W.regionalMapEvents(packet.periods,packet.grid,'snow',n,'upcoming',t,t,packet.periods.at(-1).end);
  const result=C.buildLocalWarningEventLedger([...direct,...risk],t*1000,point).events;
  assert.equal(result.length,map.length);

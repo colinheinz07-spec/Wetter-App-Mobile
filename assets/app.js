@@ -4412,7 +4412,7 @@ function buildLocalWarningEventLedger(windows,now,point){
    components.push(hits.flat().concat(phase));
   }
   for(const original of components){
-   const regional=original.filter(p=>p.source==='regional-model'&&(p.state!=='risk'||kind==='snow'&&p.window.eventSource==='regional-model'&&/^[a-f0-9]{40}$/.test(p.window.sourceSnapshot||''))).sort((a,b)=>a.start-b.start||a.end-b.end),regions=[];
+   const regional=original.filter(p=>p.source==='regional-model'&&(p.state!=='risk'||p.window.regionalEventContext===true&&p.window.eventSource==='regional-model'&&/^[a-f0-9]{40}$/.test(p.window.sourceSnapshot||''))).sort((a,b)=>a.start-b.start||a.end-b.end),regions=[];
    for(const p of regional){const last=regions.at(-1);if(last&&p.start<=last.end)last.end=Math.max(last.end,p.end);else regions.push({start:p.start,end:p.end});}
    // A local risk is not proof two disconnected concrete regional events are
    // one weather episode; retain original records separately in this case.
@@ -4425,7 +4425,7 @@ function buildLocalWarningEventLedger(windows,now,point){
      if(p.state==='risk'){
       // Exact pinned regional risk context stays with its own regional snow
       // event. A broader local risk may not bridge independent regional events.
-      if(kind==='snow'&&p.source==='regional-model'&&p.window.eventSource==='regional-model'&&/^[a-f0-9]{40}$/.test(p.window.sourceSnapshot||'')&&hits.length===1)groups[hits[0]].push(p);
+      if(p.window.regionalEventContext===true&&p.source==='regional-model'&&p.window.eventSource==='regional-model'&&/^[a-f0-9]{40}$/.test(p.window.sourceSnapshot||'')&&hits.length===1)groups[hits[0]].push(p);
       else unassignedRisk.push(p);
      }else if(hits.length===1)groups[hits[0]].push(p);else groups.push([p]);
     }
@@ -4652,8 +4652,8 @@ function mapSnowEventQuantity(event,point,now){
  if(!q.snowTotalRange&&!q.snowTemporalBoundRange)return null;
  return {line:eventQuantityLine(q),start:q.start,end:q.end,exact:!!q.snowTotalRange};
 }
-function attachLocalWarningEventLedger(ws,now,point,snowRiskContext=[]){
- const extra=Array.isArray(snowRiskContext)?snowRiskContext.filter(w=>w.kind==='snow'&&w.state==='risk'&&w.eventSource==='regional-model'&&/^[a-f0-9]{40}$/.test(w.sourceSnapshot||'')):[];
+function attachLocalWarningEventLedger(ws,now,point,riskContext=[]){
+ const extra=Array.isArray(riskContext)?riskContext.filter(w=>w.regionalEventContext===true&&w.state==='risk'&&w.eventSource==='regional-model'&&/^[a-f0-9]{40}$/.test(w.sourceSnapshot||'')&&ws.some(q=>q.kind===w.kind&&q.state==='forecast'&&q.sourceSnapshot===w.sourceSnapshot&&q.sourceCell===w.sourceCell)) : [];
  const ledger=buildLocalWarningEventLedger(extra.length?[...ws,...extra]:ws,now,point);if(ledger){ledger.events=ledger.events.map(e=>{if(e.eventLedgerVersion===1&&e.kind==='snow'){return qualifySnowEventQuantity(e,point,now);}return e;});Object.defineProperty(ws,'events',{value:ledger.events,enumerable:false});Object.defineProperty(ws,'eventLedger',{value:ledger,enumerable:false});}return ws;
 }
 
@@ -4774,7 +4774,7 @@ function localWarnings(days,now,elevation=NaN,point=null){
  // evidence and coverage rules. Only cap the generic local potential.
  const eligible=merged.filter(e=>e.end>now&&(e.state!=='risk'||e.start<=now+48*HOUR_MS||
   e.type==='Schneefall'&&e.snowEvidence===true)).sort((a,b)=>b.level-a.level||Number(b.state!=='forecast')-Number(a.state!=='forecast')||a.start-b.start);
- return attachLocalWarningEventLedger(eligible,now,point,national?.eventSnowRiskPhases);
+ return attachLocalWarningEventLedger(eligible,now,point,national?.eventRiskPhases);
 }
 async function fetchHourlyModel(model){
  if(hourlyModelRequests.has(model))return hourlyModelRequests.get(model);
