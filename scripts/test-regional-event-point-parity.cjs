@@ -38,5 +38,20 @@ const plain=x=>JSON.parse(JSON.stringify(x));
  }
  assert.equal(W.regionalWindEventSummary([{start:0,end:1,state:'forecast',maximum:66.7},{start:1,end:2,state:'risk',maximum:67.1}],0,2),'Im Ereigniszeitraum modellierte Böen bis 67 km/h. In den Warnphasen bis 67 km/h erwartet; in den Risikophasen bis 67 km/h möglich.');
  assert.equal(W.regionalWindEventSummary([{start:0,end:1,state:'forecast',maximum:67},{start:2,end:3,state:'risk',maximum:90}],0,3),null);
+ // Actual 12 h ICON-EU source episode includes one complete 0 mm hour
+ // bounded by 0.3 and 0.5 mm. This is a risk, not a confirmed warning:
+ // the liquid component is only an upper bound. Never split the risk
+ // because of the brief dry slot or claim its shorter card is the 12 h basis.
+ const dry=plain(packets['1-0']);W.decodeRisk(dry);const dn=2172,gapStart=1798700400,gapEnd=1798704000;
+ const hours=W.pointPeriods(dry.periods,'durationrain',dn),gi=hours.findIndex(h=>h.start===gapStart&&h.end===gapEnd);
+ assert(gi>0&&gi<hours.length-1);const adjacent=hours.slice(gi-1,gi+2).map(h=>({code:h.decoded.durationrain[dn],stats:W.areaStats(h,dry.grid,'durationrain',dn,'risk')}));
+ assert(adjacent.every(q=>q.code===1&&q.stats.known===1));assert.deepEqual(adjacent.map(q=>q.stats.lo),[0.3,0,0.5]);
+ const basis=adjacent[1].stats.rainBasis;assert.equal(basis.eventEnd-basis.eventStart,43200);assert.equal(basis.eventAmount,21.2);assert.equal(basis.ambiguous,true);
+ assert(adjacent.every(q=>JSON.stringify(q.stats.rainBasis)===JSON.stringify(basis)));
+ const riskCards=W.regionalDurationMapEvents(dry.periods,dry.grid,dn,'risk',t,t,t+86400,dry.models);
+ const joined=riskCards.filter(e=>e.start<gapStart&&e.end>gapEnd&&e.riskIntervals?.some(q=>q.start===gapStart&&q.end===gapEnd));
+ assert.equal(joined.length,1);assert.equal(joined[0].minimumDurationProven,true);
+ assert(!W.regionalDurationMapEvents(dry.periods,dry.grid,dn,'upcoming',t,t,t+86400,dry.models).some(e=>e.start<gapEnd&&e.end>gapStart));
+ console.log('PASS actual one-hour 0 mm source gap remains one Dauerregen risk, 12 h upper-bound 21.2 mm, no concrete warning');
  console.log('TOTAL',comparisons,'exact map/home groups',mixed,'mixed','risk context',context,'no bridging controls',neg);
 })().catch(e=>{console.error(e);process.exitCode=1;});
