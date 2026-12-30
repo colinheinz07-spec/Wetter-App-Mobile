@@ -178,7 +178,7 @@ function hazardTitle(kind,level){return HAZARD_NAMES[kind]?.[level-1]||TYPES[kin
 function localHazardTitle(type,level,kind){
  const aliases={'Luftfrost':'frost','Sturm / Orkan':'wind','Glättegefahr':'ice','Gefrierender Niederschlag':'ice','Schneefall':'snow','Nebel':'fog','Hitze':'heat','Starkregen':'rain','Dauerregen':'durationrain'};
  if(/potenzial|hinweis/i.test(type||'')&&!kind)return type;
- const key=kind||aliases[type];return key?hazardTitle(key,level):type||'Wettergefahr';
+ const key=kind||aliases[type],known=typeof key==='string'&&(Object.hasOwn(HAZARD_NAMES,key)||Object.hasOwn(TYPES,key)||Object.hasOwn(RADAR_ONLY,key));return known?hazardTitle(key,level):type||'Wettergefahr';
 }
 
 function frostLevel(t){return !Number.isFinite(t)||t>=0?0:t< -20?3:t<=-10?2:1}

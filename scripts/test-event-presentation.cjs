@@ -6,3 +6,9 @@ assert.equal(C.eventQuantityLine(w),'Böenmaximum: 67 km/h im gesamten Ereignisz
 assert.equal(w.quantities[0].range[0],66.7);assert.equal(w.quantities[0].range[1],67.1);
 const home=C.homeWarnings([w]);assert.match(home,/Aktuelle Warnprognose L1 · Ereignis bis L3/);assert.match(home,/\[3600000,28800000\]/);assert.doesNotMatch(home,/Aktuell beobachtet/);assert(!home.includes('67–67'));
 console.log('PASS current phase level, complete event interval, expired observation not current, integer display without raw change');
+
+const actualWarnings=require('../assets/national-warnings.js');
+assert.equal(actualWarnings.localHazardTitle('Gefrierender Nebel',2,'freezingfog'),'Gefrierender Nebel');
+assert.equal(actualWarnings.localHazardTitle('Glättepotenzial',1,'icepotential'),'Glättepotenzial');
+assert.equal(actualWarnings.localHazardTitle('Luftfrost',1,'frost'),'Leichter Frost');
+console.log('PASS existing local-only hazard names retained with canonical event keys');
