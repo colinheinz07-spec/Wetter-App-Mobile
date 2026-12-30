@@ -7,14 +7,11 @@ from urllib.error import HTTPError
 
 WORKER='wetter-warning-preview'
 ORIGIN='https://wetter-warning-preview.colinheinz07-f9f.workers.dev'
-PRIOR_PREFIX='24b0de86-1744-4698-9338-ba1d6e36c0d8'
-# Already uploaded by authorized release #48, run 52847607405. The provider
-# returned 404/100146 for this exact version immediately after creation.
-RECOVERY_CANDIDATE='831969ad-15f0-4359-b83a-34388acd8024'
-PRIOR_UI_SOURCE='ea0c0d218c0624ae7b7e745cbd4071d3e41060a3'
+PRIOR_PREFIX='831969ad-15f0-4359-b83a-34388acd8024'
+PRIOR_UI_SOURCE='6e1b9be1b47e6830ca49278efd59ad14c87ba9e8'
 PRIOR_SOURCE='c5b617bd3e56c07bcf3eb6d1f618bcb909600c40'
-UI='6e1b9be1b47e6830ca49278efd59ad14c87ba9e8'
-UI_TREE='8b73d95b70ca33f0fd0f4f563014aacb5863caf3'
+UI='f31a5e60c7a79ebf0abc62eb4c48ccc6ad94c3a1'
+UI_TREE='567f4776f444092b65bb2196337d005f9a94e098'
 VERSION=re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
 PREVIOUS_CHANGED=('app.js','mobile-design.css','national-warnings.js','observations.js','satellite-timeline.js','weather-icons.js','warning-terrain.js')
 CHANGED=PREVIOUS_CHANGED
@@ -148,8 +145,8 @@ def live_data_ready():
 def verify_reviewed_tree():
     require(re.fullmatch('[a-f0-9]{40}',UI_TREE),'Tree pin is not a full SHA-1')
     require(run_git('rev-parse',UI+'^{tree}').decode().strip()==UI_TREE,'Reviewed UI tree not present')
-    require(run_git('diff','--name-only',PRIOR_UI_SOURCE,UI,'--','assets','index.html','manifest.webmanifest','warning-sw.js').decode().splitlines()==['assets/app.js'],
-            'Public UI scope differed from reviewed wind and phase repair')
+    require(run_git('diff','--name-only',PRIOR_UI_SOURCE,UI,'--','assets','index.html','manifest.webmanifest','warning-sw.js').decode().splitlines()==['assets/national-warnings.js'],
+            'Public UI scope differed from reviewed national warning view repair')
     require(not run_git('diff','--name-only',UI,'HEAD','--','assets','index.html','manifest.webmanifest','warning-sw.js').strip(),'Main does not contain exactly the reviewed public UI (or newer change needs review)')
     html=run_git('show',UI+':index.html')
     render_html(html,{name:run_git('show',UI+':assets/'+name) for name in CHANGED})
@@ -182,9 +179,9 @@ def verify_prior_assets(current):
         path='/assets/'+name
         require(sha(run_git('show',PRIOR_UI_SOURCE+':assets/'+name))==current[path],'Public baseline browser worker differs: '+path)
 
-def recovery_metadata(api, candidate, prior, *, pause=time.sleep):
-    require(candidate==RECOVERY_CANDIDATE and VERSION.fullmatch(candidate) and candidate!=prior,
-            'Recovery candidate is not the exact authorized prior upload')
+def uploaded_version_metadata(api, candidate, prior, *, pause=time.sleep):
+    require(isinstance(candidate,str) and VERSION.fullmatch(candidate) and candidate!=prior,
+            'New upload candidate identity is invalid')
     path='/versions/'+candidate
     for attempt in range(4):
         try:
@@ -197,7 +194,7 @@ def recovery_metadata(api, candidate, prior, *, pause=time.sleep):
             pause((3,10,20)[attempt])
             continue
         require(isinstance(record,dict) and record.get('id')==candidate,
-                'Recovery version metadata identity mismatch')
+                'New upload version metadata identity mismatch')
         return record
 
 def main():
@@ -257,9 +254,16 @@ def main():
              'assets':{'directory':'../../../public','run_worker_first':['/api/*']}}
         config=w/'wrangler.jsonc'
         config.write_text(json.dumps(cfg)); config.chmod(0o600)
-        # Resume the exact verified upload; never upload a duplicate or select latest.
-        candidate=RECOVERY_CANDIDATE
-        assert_same_bindings(old,recovery_metadata(api,candidate,PRIOR))
+        result=subprocess.run([str(runtime/'.bin'/'wrangler'),'versions','upload','--config',str(config),'--message','Reviewed warning presentation, current phase, 24-hour onset and integer wind; unchanged Worker backend'],cwd=w,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=110)
+        if result.returncode:
+            # Do not publish expanded Wrangler or provider logs, which may contain configuration.
+            code=re.search(r'\[code:\s*(\d+)\]',result.stdout)
+            raise RuntimeError('Wrangler upload failed'+(' (Cloudflare code '+code[1]+')' if code else ''))
+        m=re.search(r'Worker Version ID:\s*('+VERSION.pattern+')',result.stdout)
+        require(m,'Unable to verify uploaded version ID')
+        candidate=m[1]
+        print('New uploaded candidate ID '+candidate,flush=True)
+        assert_same_bindings(old,uploaded_version_metadata(api,candidate,PRIOR))
         expected={p:sha((pub/f).read_bytes()) for p,f in (LOCAL|NEW).items()}
         expected.update({p:current[p] for p in (*SAME,CONFIG)})
         versioned={ '/assets/'+n+'?v='+expected['/assets/'+n][:16]:expected['/assets/'+n] for n in (*CHANGED,*WORKER_ASSETS) }
@@ -334,28 +338,29 @@ def selftest():
     except RuntimeError as err: assert 'Production changed' in str(err)
     else: raise AssertionError('Unowned deployment accepted')
     # Read-only recovery tests: exact ID, bounded 404s; no duplicate upload.
+    new_candidate='11111111-2222-4333-8444-555555555555'
     requested=[]; sleeps=[]
     def transient(path):
         requested.append(path)
         if len(requested)<3: raise RuntimeError(f'Cloudflare GET {path} HTTP 404 100146')
-        return {'id':RECOVERY_CANDIDATE}
-    assert recovery_metadata(transient,RECOVERY_CANDIDATE,PRIOR,pause=sleeps.append)=={'id':RECOVERY_CANDIDATE}
-    assert requested==['/versions/'+RECOVERY_CANDIDATE]*3 and sleeps==[3,10]
+        return {'id':new_candidate}
+    assert uploaded_version_metadata(transient,new_candidate,PRIOR,pause=sleeps.append)=={'id':new_candidate}
+    assert requested==['/versions/'+new_candidate]*3 and sleeps==[3,10]
     for err in (404,403):
         requested=[]; sleeps=[]
         def failing(path):
             requested.append(path)
             raise RuntimeError(f'Cloudflare GET {path} HTTP {err} '+('100146' if err==404 else '10000'))
-        try: recovery_metadata(failing,RECOVERY_CANDIDATE,PRIOR,pause=sleeps.append)
+        try: uploaded_version_metadata(failing,new_candidate,PRIOR,pause=sleeps.append)
         except RuntimeError: pass
         else: raise AssertionError('Unavailable version accepted')
         assert len(requested)==(4 if err==404 else 1)
         assert sleeps==([3,10,20] if err==404 else [])
     for wrong in (PRIOR,'other'):
-        try: recovery_metadata(lambda _: {'id':wrong},RECOVERY_CANDIDATE,PRIOR,pause=lambda _:None)
+        try: uploaded_version_metadata(lambda _: {'id':wrong},new_candidate,PRIOR,pause=lambda _:None)
         except RuntimeError: pass
         else: raise AssertionError('Wrong version metadata accepted')
-    try: recovery_metadata(lambda _:None,PRIOR,PRIOR,pause=lambda _:None)
+    try: uploaded_version_metadata(lambda _:None,PRIOR,PRIOR,pause=lambda _:None)
     except RuntimeError: pass
     else: raise AssertionError('Wrong recovery candidate accepted')
     print('Release guard self-test passed: exact reviewed tree, one exact changed public source asset, exact browser-worker hash, unchanged server runtime (no network)')
