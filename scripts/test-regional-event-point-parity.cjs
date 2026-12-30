@@ -10,7 +10,7 @@ const elements=new Map(),el=id=>{if(!elements.has(id))elements.set(id,{innerHTML
 const date=class extends Date{static now(){return t*1000;}};
 const make=()=>{const mobile=vm.createContext({document:{getElementById:el,documentElement:{dataset:{theme:'light'}}},setInterval(){},setTimeout,clearTimeout,console,Date:date,AbortController,atob,TextDecoder,WEATHER_APP_CONTEXT:{refreshHomeWarnings(){}},fetch:async(url)=>{if(url.includes('publication.json'))return {ok:true,arrayBuffer:async()=>new TextEncoder().encode(JSON.stringify(ptr)).buffer};const x=/\/details\/risk-(\d+-\d+)\.json\.gz/.exec(url)?.[1];if(x&&packets[x])return {ok:true,arrayBuffer:async()=>new TextEncoder().encode(JSON.stringify(packets[x])).buffer};return {ok:false,status:404};}});
 vm.runInContext(fs.readFileSync(__dirname+'/../assets/national-warnings.js','utf8'),mobile);return mobile.WeatherWarningSystem;};
-const app=fs.readFileSync(__dirname+'/../assets/app.js','utf8'),section=(a,b)=>app.slice(app.indexOf(a),app.indexOf(b,app.indexOf(a))),C={};vm.createContext(C);vm.runInContext(section('const localWarningKinds=','function localWarningEvents('),C);
+const app=fs.readFileSync(__dirname+'/../assets/app.js','utf8'),section=(a,b)=>app.slice(app.indexOf(a),app.indexOf(b,app.indexOf(a))),C={WEATHER_APP_CONTEXT:{},WeatherWarningSystem:W,durationRainWitnessLine:()=>null};vm.createContext(C);vm.runInContext(section('const localWarningKinds=','function localWarningEvents(')+section('function eventQuantityLine(','function warningLine('),C);
 const plain=x=>JSON.parse(JSON.stringify(x));
 (async()=>{
  let comparisons=0,neg=0,context=0,mixed=0;const picks=[{f:'risk-1-0.json.gz',k:'wind',point:[7.94,47.56]},{f:'risk-1-0.json.gz',k:'frost',point:[8.02,47.64]},{f:'risk-1-0.json.gz',k:'ice',point:[8.02,47.64]}];
@@ -24,10 +24,19 @@ const plain=x=>JSON.parse(JSON.stringify(x));
   const result=C.buildLocalWarningEventLedger([...direct,...risk],t*1000,point).events;
   assert.equal(result.length,unique.length,'point vs map count '+x.f+' '+x.k);
   for(const e of unique){const q=result.find(v=>v.start===e.start*1000&&v.end===e.end*1000);assert(q,'point vs map boundaries '+x.f+' '+x.k);const phases=e.regionalEventPhases||e.severityPhases.map(p=>({...p,state:e.phaseStage}));const compact=[];for(const p of phases){const state=p.state==='risk'?'risk':'forecast',prev=compact.at(-1);if(prev&&prev[1]===p.start&&prev[2]===state&&prev[3]===p.level)prev[1]=p.end;else compact.push([p.start,p.end,state,p.level]);}
-  assert.deepEqual(plain(q.phases.map(p=>[p.start/1000,p.end/1000,p.state,p.level])),compact);comparisons++;if(q.state==='mixed')mixed++;}
+  assert.deepEqual(plain(q.phases.map(p=>[p.start/1000,p.end/1000,p.state,p.level])),compact);comparisons++;if(q.state==='mixed')mixed++;
+  if(x.k==='wind'&&q.state==='mixed'&&e.regionalEventPhases){
+   const line=C.eventQuantityLine(q);assert.equal(line,e.summary);
+   const maxWarn=Math.round(Math.max(...e.sourcePhases.filter(r=>r.phaseStage!=='risk').map(r=>r.stats.hi))),maxRisk=Math.round(Math.max(...e.sourcePhases.filter(r=>r.phaseStage==='risk').map(r=>r.stats.hi)));
+   assert(line.includes('In den Warnphasen bis '+maxWarn+' km/h erwartet; in den Risikophasen bis '+maxRisk+' km/h möglich'));
+   if(e.start===1798704000){assert.equal(maxWarn,55);assert.equal(maxRisk,56);}
+   console.log('PASS actual wind maximum across all five source phases',line);
+  }}
   // Local broader risk cannot unite genuinely separate regional groups.
   if(result.length>1){const first=Math.min(...result.map(e=>e.start)),last=Math.max(...result.map(e=>e.end)),local={kind:x.k,type:result[0].type,start:first,end:last,level:1,state:'risk',models:['IFS']};const out=C.buildLocalWarningEventLedger([...direct,...risk,local],t*1000,point).events;assert(!out.some(e=>e.state!=='risk'&&e.start===first&&e.end===last));neg++;}
   console.log('PASS',x.k,point,'legacy concrete',direct.length,'risk context',risk.length,'whole events',result.length);
  }
+ assert.equal(W.regionalWindEventSummary([{start:0,end:1,state:'forecast',maximum:66.7},{start:1,end:2,state:'risk',maximum:67.1}],0,2),'Im Ereigniszeitraum modellierte Böen bis 67 km/h. In den Warnphasen bis 67 km/h erwartet; in den Risikophasen bis 67 km/h möglich.');
+ assert.equal(W.regionalWindEventSummary([{start:0,end:1,state:'forecast',maximum:67},{start:2,end:3,state:'risk',maximum:90}],0,3),null);
  console.log('TOTAL',comparisons,'exact map/home groups',mixed,'mixed','risk context',context,'no bridging controls',neg);
 })().catch(e=>{console.error(e);process.exitCode=1;});

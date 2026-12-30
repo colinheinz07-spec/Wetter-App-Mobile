@@ -686,6 +686,17 @@ function groupWarnings(periods,g,kind,n,stage,t=null,outlook=false,trackSeverity
 // Build a single local regional event from the already admitted source phases.
 // This neither changes the warning raster nor its eligibility. It does not
 // join different hazards, bridge a genuine time gap or manufacture amounts.
+// A maximum is not an accumulation. Compute it from all disjoint, completely
+// quantified source windows, keeping actual warning and risk peaks distinct.
+function regionalWindEventSummary(windows,start,end){
+ if(!Array.isArray(windows)||!windows.length||!Number.isFinite(start)||!Number.isFinite(end)||end<=start)return null;
+ const rows=[...windows].sort((a,b)=>a.start-b.start||a.end-b.end);let cursor=start;
+ for(const r of rows){if(r.start!==cursor||r.end<=r.start||r.end>end||!Number.isFinite(r.maximum)||r.maximum<0||!['active','upcoming','forecast','risk'].includes(r.state))return null;cursor=r.end;}
+ if(cursor!==end)return null;
+ const max=xs=>Math.max(...xs.map(r=>r.maximum)),f=n=>Math.round(n).toLocaleString('de-DE'),concrete=rows.filter(r=>r.state!=='risk'),risk=rows.filter(r=>r.state==='risk');
+ if(concrete.length&&risk.length)return 'Im Ereigniszeitraum modellierte Böen bis '+f(max(rows))+' km/h. In den Warnphasen bis '+f(max(concrete))+' km/h erwartet; in den Risikophasen bis '+f(max(risk))+' km/h möglich.';
+ return 'Im gesamten Ereigniszeitraum Böen bis '+f(max(rows))+' km/h '+(concrete.length?'erwartet.':'möglich.')+' Modellwerte.';
+}
 function regionalMapEvents(periods,g,kind,n,requestedStage,t,start,end,qualify=e=>e){
  const inputs=['active','upcoming','risk'].flatMap(state=>groupWarnings(periods,g,kind,n,state,t,false,true).map(e=>({...qualify(e,state),phaseStage:state})));
  inputs.sort((a,b)=>a.start-b.start||a.end-b.end);const groups=[];
@@ -699,7 +710,8 @@ function regionalMapEvents(periods,g,kind,n,requestedStage,t,start,end,qualify=e
   // overlapping rolling bases; display dated evidence, never add them.
   const phases=group.sourcePhases.flatMap(x=>(x.severityPhases||[{start:x.start,end:x.end,level:modelLevel(x.code)}]).map(q=>({...q,state:x.phaseStage})));
   let concise=kind==='snow'?'Neuschnee für den gesamten Zeitraum noch nicht belastbar. ':kind==='rain'||kind==='stormrain'?'Niederschlagsmengen für die jeweiligen Bezugszeiten, keine addierte Gesamtsumme. ':'';
-  concise+=label[peak.phaseStage]+' · '+displayWarningWindow(peak.start,peak.end)+': '+peak.summary;
+  const wind=kind==='wind'?regionalWindEventSummary(group.sourcePhases.filter(x=>x.stats?.known===x.stats?.count&&x.stats.count>0).map(x=>({start:x.start,end:x.end,state:x.phaseStage,maximum:x.stats.hi})),group.start,group.end):null;
+  concise=wind||concise+label[peak.phaseStage]+' · '+displayWarningWindow(peak.start,peak.end)+': '+peak.summary;
   return [{...peak,...group,displayLevel:level,regionalEventPhases:phases,summary:concise,variableSeverity:true}];
  });
 }
@@ -966,7 +978,7 @@ function heightQualifier(d,event,n,stage,actualHeight=NaN){
 }
 function validRisk(d){const g=d?.grid;return d?.schema===1&&(!d.overview||d.tileSize===64&&Number.isFinite(d.detailEnd))&&g&&(g.nx===481&&g.ny===411&&g.step===.02||g.nx===193&&g.ny===165&&g.step===.05||g.nx===241&&g.ny===206&&g.step===.04)&&g.west===5.5&&g.south===47&&Array.isArray(d.models)&&Array.isArray(d.periods)&&d.periods.length<=(g.step===.04?25:17)&&d.periods.every(p=>Number.isFinite(p.start)&&p.end-p.start===10800&&Object.keys(TYPES).every(k=>OPTIONAL.includes(k)&&p.layers?.[k]===undefined||packedShape(p.layers?.[k],1,g.nx*g.ny)))}
 // Export side-effect-free rules for unit tests.
-if(typeof module!=='undefined'&&module.exports){module.exports={TYPES,modelCoverage,displayWarningWindow,decodeRisk,attachAdjacentRisk,renderCausePhases,withActiveWarningPhase,renderActiveWarningPhases,withUpcomingWarningWindow,renderDurationrainPhases,groupOutlookRiskCards,outlookRiskSummary,renderOutlookRiskPhases,durationrainLevelInWindow,timedStage,timedGrid,forecastWindowKey,radarHazards,radarRateDecision,radarSampleAt,radarKind,radarPhaseCode,radarIceForecastIndex,eventsInWindow,alertStage,modelStage,stageMatches,groupWarnings,areaStats,eventSummary,modelLevel,frostLevel,fogStationWarningLevel,fogMapAt,legacyFrostCode,pointInRing,pointInRingIndexed,inPolygons,pickPeriods,cellsForPoint,validRisk,fresh,project,unproject,mapGeometry,districtAt,regionalWarningCoverage,regionalWarningContext,gridContour,cellMaskPath,contourMarkup,composeWarningAreas,complexMask,heightSteps,heightQualifier,hazardTitle,localHazardTitle,iceCauseLabels,wholeTemperature,packedValue,unpackRisk,upcomingPacketBounds,pointPeriods,arraysInWindow,cityMarkup,officialKind,warningGlyph,markerCandidates,collectOfficialMarkers,selectMarkers,markerMarkup,mapView,screenMap,mapPoint,zoomMap,panMap,MAX_ZOOM,MAP_W,MAP_H,stormFresh,validMcdPacket,mcdState,linkedMcdObjects,stormKinds,stormTitle,stormLevel,stormObservationEvidence,direction,stormCorridor,stormHit,normalizeOfficial,regionalDurationMapEvents,durationRainEventWitness,qualifyRegionalMapSnow,regionalMapEvents,regionalEventRiskEvidence,renderRegionalMapPhases,stormComponentLedger,coalesceLinkedStormRecords};return}
+if(typeof module!=='undefined'&&module.exports){module.exports={TYPES,modelCoverage,displayWarningWindow,decodeRisk,attachAdjacentRisk,renderCausePhases,withActiveWarningPhase,renderActiveWarningPhases,withUpcomingWarningWindow,renderDurationrainPhases,groupOutlookRiskCards,outlookRiskSummary,renderOutlookRiskPhases,durationrainLevelInWindow,timedStage,timedGrid,forecastWindowKey,radarHazards,radarRateDecision,radarSampleAt,radarKind,radarPhaseCode,radarIceForecastIndex,eventsInWindow,alertStage,modelStage,stageMatches,groupWarnings,areaStats,eventSummary,modelLevel,frostLevel,fogStationWarningLevel,fogMapAt,legacyFrostCode,pointInRing,pointInRingIndexed,inPolygons,pickPeriods,cellsForPoint,validRisk,fresh,project,unproject,mapGeometry,districtAt,regionalWarningCoverage,regionalWarningContext,gridContour,cellMaskPath,contourMarkup,composeWarningAreas,complexMask,heightSteps,heightQualifier,hazardTitle,localHazardTitle,iceCauseLabels,wholeTemperature,packedValue,unpackRisk,upcomingPacketBounds,pointPeriods,arraysInWindow,cityMarkup,officialKind,warningGlyph,markerCandidates,collectOfficialMarkers,selectMarkers,markerMarkup,mapView,screenMap,mapPoint,zoomMap,panMap,MAX_ZOOM,MAP_W,MAP_H,stormFresh,validMcdPacket,mcdState,linkedMcdObjects,stormKinds,stormTitle,stormLevel,stormObservationEvidence,direction,stormCorridor,stormHit,normalizeOfficial,regionalDurationMapEvents,durationRainEventWitness,qualifyRegionalMapSnow,regionalMapEvents,regionalWindEventSummary,regionalEventRiskEvidence,renderRegionalMapPhases,stormComponentLedger,coalesceLinkedStormRecords};return}
 const host=document.getElementById('national-warning');if(!host)return;
 let mcdData=null,mcdError=false,mcdChecked=-Infinity,mcdRequest=null;
 let stage='active',filter='all',windowId='all',point=null,risk=null,watchRisk=null,lastRiskGenerated=0,lastWatchGenerated=0,errorWatch=false,stormData=null,selectedStorm=null,request=null,last=0,lastRiskCheck=0,errorR=false,errorStorm=false,showRadar=true;
@@ -1539,7 +1551,7 @@ async function refreshPoint(p){
   if(fresh(homeTile,5400)&&homeTile.generated>=d.generated&&homeTile.grid?.west===g.west&&homeTile.grid?.south===g.south)return;decodeRisk(d);homeTile=d;globalThis.WEATHER_APP_CONTEXT?.refreshHomeWarnings?.();
  }).catch(()=>{if(homeTileKey===key&&!fresh(homeTile,5400))homeTile=null;}).finally(()=>{if(homeTileRequest===task)homeTileRequest=null;});homeTileRequest=task;return task;
 }
-globalThis.WeatherWarningSystem=Object.freeze({pointWarnings,refreshPoint,hazardTitle,localHazardTitle,liveChanged(){if(liveRenderTimer!==null||!page.classList.contains('active')||document.hidden)return;liveRenderTimer=setTimeout(()=>{liveRenderTimer=null;render()},100);}});
+globalThis.WeatherWarningSystem=Object.freeze({pointWarnings,refreshPoint,hazardTitle,localHazardTitle,regionalWindEventSummary,liveChanged(){if(liveRenderTimer!==null||!page.classList.contains('active')||document.hidden)return;liveRenderTimer=setTimeout(()=>{liveRenderTimer=null;render()},100);}});
 render();if(typeof MutationObserver==='function')new MutationObserver(()=>{if(page.classList.contains('active'))refresh();else{clearSelection();areaCache.clear();clearPackets();localDetail=null;localDetailKey='';localDetailTask=null;localDetailError=false;clearMapMarkup();risk=null;watchRisk=null;radarCache={key:'',rows:[]};phaseCache=null;activeRadarGeometry={key:'',path:'',markers:[]};frostCache=null;fogCache=null;globalThis.WeatherWarningTerrain?.release?.();lastRiskCheck=0;lastWatchCheck=0;last=0;}}).observe(page,{attributes:true,attributeFilter:['class']});setInterval(()=>{if(!document.hidden&&page.classList.contains('active')){refresh();if(longRiskWindow())refreshWatch()}},60000);if(page.classList.contains('active'))refresh();
 })();
 

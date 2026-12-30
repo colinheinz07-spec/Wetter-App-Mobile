@@ -5099,6 +5099,13 @@ function durationRainWitnessLine(w){
 
 function eventQuantityLine(w){
  const duration=durationRainWitnessLine(w);if(duration)return duration;
+ if(w.kind==='wind'&&Array.isArray(w.sourceWindows)){
+  const regional=w.sourceWindows.filter(x=>x.eventSource==='regional-model'),first=regional[0];
+  if(first&&/^[a-f0-9]{40}$/.test(first.sourceSnapshot||'')&&regional.every(x=>x.sourceSnapshot===first.sourceSnapshot&&x.sourceCell===first.sourceCell)){
+   const rows=regional.map(x=>{const q=(x.quantities||[]).find(q=>q.complete===true&&q.unit==='km/h'&&q.start===x.start&&q.end===x.end&&Array.isArray(q.range)&&q.range.every(Number.isFinite));return {start:x.start,end:x.end,state:x.state,maximum:q?Math.max(...q.range):NaN};});
+   const line=globalThis.WeatherWarningSystem?.regionalWindEventSummary?.(rows,w.start,w.end);if(line)return line;
+  }
+ }
  const validRange=r=>Array.isArray(r)&&r.length===2&&r.every(Number.isFinite)&&r[1]>=r[0],snowRange=r=>validRange(r)&&r[0]>=0;
  const format=(n,unit)=>n.toLocaleString('de-DE',{maximumFractionDigits:unit==='km/h'||unit==='m'||unit==='°C'?0:2});
  const range=(r,unit)=>format(r[0],unit)===format(r[1],unit)?format(r[0],unit):format(r[0],unit)+' bis '+format(r[1],unit);
