@@ -5129,7 +5129,10 @@ function warningLine(w){
  const warned=phases.filter(p=>p.state!=='risk'),risk=phases.filter(p=>p.state==='risk'),maxWarn=Math.max(0,...warned.map(p=>p.level)),maxRisk=Math.max(0,...risk.map(p=>p.level)),level=maxWarn||maxRisk,variable=phases.length>1&&(new Set(phases.map(p=>p.state+'/'+p.level))).size>1;
  const incompleteRain=w.kind==='durationrain'&&w.sourceWindows.every(p=>p.regionalEpisode===true&&p.minimumDurationProven===false);
  const baseName=incompleteRain?'Dauerregen-Signal':warningDisplayName({...w,level});const title=incompleteRain?baseName:variable?w.type:baseName;
- const hasForecast=warned.some(p=>p.state==='forecast'),hasObserved=warned.some(p=>p.state==='observed'),baseState=hasForecast?'Warnung':hasObserved?'Beobachtung':warned.length?'Analyse':'Prognostiziertes Risiko';
+ const hasForecast=warned.some(p=>p.state==='forecast'),hasObserved=warned.some(p=>p.state==='observed'&&p.start<=now&&now<p.end);
+ const stationFrost=w.kind==='frost'&&w.sourceWindows.every(p=>p.state==='analysis'&&p.models?.includes('DWD SYNOP')&&/^DWD SYNOP · Stationsnahe Schätzung/.test(p.note||''));
+ const stationFog=['fog','fogpotential','freezingfog'].includes(w.kind)&&w.sourceWindows.every(p=>p.state==='risk'&&p.models?.includes('DWD SYNOP')&&p.start<=now);
+ const baseState=hasForecast?'Warnprognose':hasObserved?'Aktuell beobachtet':warned.length?(stationFrost?'Aktuelle stationsnahe Schätzung':'Aktuelle Modellanalyse'):stationFog?'Beobachtungsbasierter Risikohinweis':'Prognostiziertes Risiko';
  const state=warned.length&&risk.length?baseState+' und Risikophase':baseState;
  const header=title+' · '+(variable?'bis L'+level:'L'+level+' '+warningNames[level]);
  const quantity=eventQuantityLine(w);
@@ -5150,7 +5153,7 @@ function warningLine(w){
  // Label the individual time windows explicitly rather than calling it a total.
  const fallbackMain=!quantity?w.sourceWindows.filter(p=>p.note&&p.models?.includes('Regionale Warnanalyse')||Number.isFinite(p.value)).map(p=>{
   const value=Number.isFinite(p.value)?displayValue(p.value,p.unit)+' '+p.unit:'';
-  const source=p.models?.includes('Regionale Warnanalyse')?p.note:'';
+  const source=p.models?.includes('Regionale Warnanalyse')||['fog','fogpotential','freezingfog'].includes(w.kind)&&p.models?.includes('DWD SYNOP')?p.note:'';
   return '<p class="warning-quantitative">'+liveEscape(warningTime(p.start,p.end)+' · '+(p.state==='risk'?'Risiko':'Warn-/Analysephase')+': '+[value,source].filter(Boolean).join(' · '))+'</p>';
  }).join(''):'';
  return '<div class="warning-window-row"><b style="color:'+warningColor(level)+'">'+(level>=2?ui('alert',16):'')+' '+liveEscape(header)+'</b><p>'+liveEscape(warningTime(w.start,w.end)+' · '+state)+'</p>'+phaseSummary+main+fallbackMain+'<p class="small muted">Nicht amtliche Wetterwarnung von WetterNah</p>'+(details?'<details class="hourly-info"><summary>Quellen und Details</summary>'+details+'</details>':'')+'</div>';

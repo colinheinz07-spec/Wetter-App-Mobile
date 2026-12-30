@@ -755,7 +755,7 @@ function qualifyRegionalMapSnow(e,tile,snapshot,point,t,quantity){
 }
 
 function renderRegionalMapPhases(e){if(!e.regionalEventPhases)return '';
- const names={active:'Aktive Modellwarnprognose',upcoming:'Bevorstehende Warnprognose',risk:'Risiko'};
+ const names={active:'Aktive Modellwarnprognose',upcoming:'Bevorstehende Warnprognose',risk:'Risiko · keine Warnung'};
  return '<div class="nw-cause-phases"><b>Ereignisphasen</b><ol>'+e.regionalEventPhases.map(p=>'<li>'+esc(displayWarningWindow(p.start,p.end))+' · '+names[p.state]+' L'+p.level+'</li>').join('')+'</ol><small>Die Warnstufe gilt nur für die entsprechende Teilphase.</small><ol>'+e.sourcePhases.map(p=>'<li>'+esc(displayWarningWindow(p.start,p.end))+': '+esc(p.summary)+renderCausePhases(p,p.phaseStage)+'</li>').join('')+'</ol></div>';
 }
 // Under Aktiv, a currently qualifying warning keeps its full event and
