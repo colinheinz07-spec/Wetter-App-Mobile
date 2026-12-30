@@ -304,7 +304,7 @@ function radarRateDecision(sample,phase,evidence,corroborated=false){
 // Give a time-matched freezing radar signal one place in the active point
 // detail: enrich an overlapping ice forecast, otherwise show it on its own.
 function radarIceForecastIndex(events,t){
- return events.findIndex(e=>e.kind==='ice'&&e.start<=t&&t<e.end&&modelStage(e.code)==='active');
+ return events.findIndex(e=>e.kind==='ice'&&(e.regionalEventPhases?e.regionalEventPhases.some(p=>p.state==='active'&&p.start<=t&&t<p.end):e.start<=t&&t<e.end&&modelStage(e.code)==='active'));
 }
 
 function radarPhaseCode(phase,p,time){if(!phase||!p||!Number.isFinite(time)||Math.abs(phase.time-time)>300000)return null;const n=cellsForPoint(phase.grid,p);return n<0?null:phase.raw.charCodeAt(n)}
@@ -502,6 +502,70 @@ function eventSummary(kind,stats,stage,level=1,qualifier='',modern=true,daily=fa
  if(kind==='wind'||kind==='stormwind')return lead+' Böen bis '+num(stats.hi)+' '+unit+'.';
  return lead+' '+label+': '+(num(stats.lo)===num(stats.hi)?num(stats.lo):num(stats.lo)+' bis '+num(stats.hi))+' '+unit+'.';
 }
+// Meteorological component ledger: the parent event and component window are
+// distinct. The producer's convective-context fields are not physical proof
+// of a particular radar cell or of a measured ground gust. Keep plain wind /
+// rain warnings independent until an explicit, validated source event link.
+function stormComponentLedger(periods,n,event){
+ if(!Number.isInteger(n)||n<0||event?.kind!=='storm'||!Number.isFinite(event.start)||!Number.isFinite(event.end)||event.end<=event.start)return {components:[],quantities:[]};
+ const components=[],seen=new Set();
+ const append=x=>{const key=[x.kind,x.start,x.end,x.level,x.state,x.source?.model,x.source?.run,x.value,x.basis?.start,x.basis?.end].join('|');if(!seen.has(key)){seen.add(key);components.push(x)}};
+ for(const p of periods){
+  if(!Number.isFinite(p.start)||!Number.isFinite(p.end)||p.end<=p.start||p.start<event.start||p.end>event.end||!modelStage(p.decoded?.storm?.[n]))continue;
+  for(const [kind,label,unit] of [['stormrain','Niederschlag im Gewitterzeitfenster','l/m²'],['stormwind','Böen im Gewitterzeitfenster','km/h'],['hail','Hagelpotenzial','cm']]){
+   const code=p.decoded?.[kind]?.[n],state=modelStage(code);if(!state)continue;
+   const entry={kind,label,unit,start:p.start,end:p.end,state:state==='active'?'forecast':'risk',level:modelLevel(code),relation:'model-context-only',complete:false,source:{product:'Regionale Warnanalyse'},value:null,basis:null};
+   if(kind==='stormrain'){
+    const b=shortRainEvidence(p,n,kind);
+    // Rolling maxima may overlap several slots. Keep one actual basis window;
+    // never turn a rate or a sum of overlapping bases into an event amount.
+    if(b?.source?.model&&Number.isFinite(b.source.run)&&Number.isFinite(b.source.step)&&b.source.step>0&&b.source.run<=b.start&&b.start>=event.start&&b.end<=event.end){
+     Object.assign(entry,{value:b.amount,basis:b,source:b.source,relation:'producer-convective-rain-context'});
+     // Exact forecast accumulation, not a pure convective fraction, only when
+     // the producer has not marked the phase/amount as an upper bound.
+     entry.complete=!b.uncertain;
+    }else if(b){entry.basis=b;entry.note='Bezugsfenster überschreitet das Gewitterereignis oder Herkunft nicht vollständig belegt.';}
+   }else if(kind==='stormwind'){
+    const v=metricAt(p,kind,n);if(Number.isFinite(v)&&v>0){entry.value=v;entry.note='Verfügbares Modellmaximum im Kontext; weder durchgehend noch Gewitterursache oder Bodenmessung belegt.';}
+   }else if(p.warningVersion===3){
+    const v=metricAt(p,'hail',n),ship=metricAt(p,'hailShip',n);
+    if(Number.isFinite(v)&&v>0){entry.value=v;entry.source={product:'ICON-D2-RUC',parameter:'modellierte maximale Hagelgröße'};entry.note='Modellpotenzial, nicht beobachtete Korngröße und nicht eindeutig derselben Zelle zugeordnet.';}
+    else if(Number.isFinite(ship)&&ship>=1)entry.note='SHIP '+ship.toLocaleString('de-DE',{maximumFractionDigits:1})+' (dimensionslos); keine Korngröße ableitbar.';
+   }
+   append(entry);
+  }
+ }
+ const quantities=[],basisSeen=new Set();
+ // In the main view use only complete model accumulation windows. Keep all
+ // other component signals (incl. risk-phase, model peaks, upper bounds) as
+ // structured context for details. Never infer a continuous warning level.
+ for(const x of components){if(x.kind!=='stormrain'||!x.complete||!x.basis)continue;const b=x.basis,k=[b.source.model,b.source.run,b.source.step,b.start,b.end,b.amount].join('|');if(basisSeen.has(k))continue;basisSeen.add(k);quantities.push({label:x.label,unit:x.unit,range:[b.amount,b.amount],start:b.start*1000,end:b.end*1000,complete:true,state:x.state,level:x.level,source:b.source,relation:x.relation,note:'Modellsumme im konkreten Bezugsfenster; nicht durchgehend konvektiv bestätigt.'})}
+ return {components,quantities};
+}
+// Explicit source-object attribution is required to suppress a separate
+// generic hazard. This function accepts only independently validated links
+// from the event producer. A source component can be folded into one storm
+// card only for the SAME source object and complete interval, never by
+// geographic/time proximity or matching peak numbers. Existing packets do
+// not yet carry these links; in that case preserve all independent records.
+function coalesceLinkedStormRecords(events){
+ if(!Array.isArray(events))return [];
+ const link=e=>{const l=e?.stormSourceLink;return l?.schema===1&&l.verified===true&&typeof l.source==='string'&&l.source.length>0&&typeof l.eventId==='string'&&l.eventId.length>0&&typeof l.pointKey==='string'&&l.pointKey.length>0&&Number.isFinite(l.start)&&Number.isFinite(l.end)&&l.end>l.start&&l.start===e.start&&l.end===e.end?l:null};
+ const same=(a,b)=>a&&b&&a.source===b.source&&a.eventId===b.eventId&&a.pointKey===b.pointKey;
+ const out=events.map(e=>({...e})),removed=new Set();
+ for(let i=0;i<out.length;i++){
+  const child=out[i],cl=link(child);if(!cl||!['rain','wind','stormrain','stormwind','hail'].includes(child.kind))continue;
+  const parents=out.map((e,j)=>({e,j})).filter(({e})=>e.kind==='storm'&&same(link(e),cl)&&e.start<=child.start&&e.end>=child.end);
+  if(parents.length!==1)continue;
+  const {e:parent,j}=parents[0];
+  // Preserve the component's own level, state, exact quantitative basis and
+  // full original record. No promotion or change to warning/push eligibility.
+  const c={...child,relation:'verified-source-event-link'};
+  out[j]={...parent,linkedStormComponents:[...(parent.linkedStormComponents||[]),c]};removed.add(i);
+ }
+ return out.filter((_,i)=>!removed.has(i));
+}
+
 function hourlyRows(p,kind){return p.hourlyDecoded?.[kind]||null}
 function pointPeriods(periods,kind,n){
  return periods.flatMap(p=>{
@@ -616,7 +680,83 @@ function groupWarnings(periods,g,kind,n,stage,t=null,outlook=false,trackSeverity
   (kind!=='frost'||p.warningVersion!==3||modelLevel(last.code)===modelLevel(c)&&last.daily===daily);
  if(joins){if(trackSeverity){const phase=last.severityPhases.at(-1),level=modelLevel(c);if(phase.level===level&&phase.end===from)phase.end=to;else last.severityPhases.push({start:from,end:to,level});}if(kind!=='frost'&&modelLevel(last.code)!==modelLevel(c))last.variableSeverity=true;last.end=to;extendCausePhases(last,from,to,cause);last.code=modelLevel(c)>modelLevel(last.code)?c:last.code;const s=last.stats;last.stats={lo:Math.min(s.lo,stats.lo),hi:Math.max(s.hi,stats.hi),sum:s.sum+stats.sum,known:s.known+stats.known,count:s.count+stats.count,snowLo:s.snowLo+stats.snowLo,snowHi:s.snowHi+stats.snowHi,snowKnown:s.snowKnown+stats.snowKnown,...(kind==='snow'?{snowBasis:strongerSnowBasis(s.snowBasis,stats.snowBasis)}:{}),freezingBound:strongerFreezingBound(s.freezingBound,stats.freezingBound),groundLo:Math.min(s.groundLo,stats.groundLo),groundHi:Math.max(s.groundHi,stats.groundHi),icePrecip:(Number.isFinite(stats.icePrecip)&&(!Number.isFinite(s.icePrecip)||stats.icePrecip>s.icePrecip))?stats.icePrecip:s.icePrecip,icePrecipHours:(Number.isFinite(stats.icePrecip)&&(!Number.isFinite(s.icePrecip)||stats.icePrecip>s.icePrecip))?stats.icePrecipHours:s.icePrecipHours,iceCause:s.iceCause|stats.iceCause,iceAmount:(stats.iceAmount>(s.iceAmount||0)||!Number.isFinite(s.iceAmount))?stats.iceAmount:s.iceAmount,iceHours:(stats.iceAmount>(s.iceAmount||0)||!Number.isFinite(s.iceAmount))?stats.iceHours:s.iceHours,gust:Math.max(s.gust,stats.gust),hour:Math.max(s.hour,stats.hour),rain3:Math.max(s.rain3,stats.rain3),rainHour:Math.max(s.rainHour??-Infinity,stats.rainHour??-Infinity),shortRainBasis:strongerShortBasis(s.shortRainBasis,stats.shortRainBasis),stormRainBasis:strongerShortBasis(s.stormRainBasis,stats.stormRainBasis),hailShip:Math.max(s.hailShip||0,stats.hailShip||0),stau:s.stau||stats.stau,...(kind==='durationrain'?{rainBasis:strongerRainBasis(s.rainBasis,stats.rainBasis)}:{}),hail:s.hail||stats.hail,hailCm:Math.max(s.hailCm??-Infinity,stats.hailCm??-Infinity),windRisk:s.windRisk||stats.windRisk,rainRisk:s.rainRisk||stats.rainRisk}}
  else events.push({kind,code:c,start:from,end:to,stats,modern:p.warningVersion===3,daily,...(trackSeverity?{severityPhases:[{start:from,end:to,level:modelLevel(c)}]}:{}),...(cause!==null?{causePhases:[{start:from,end:to,cause}]}:{})})}
- return events.filter(e=>t===null||timedStage(e.code,e.start,e.end,t,outlook)===stage).map(e=>({...e,summary:eventSummary(kind,e.stats,stage,modelLevel(e.code),'',e.modern,e.daily)}));
+ return events.filter(e=>t===null||timedStage(e.code,e.start,e.end,t,outlook)===stage).map(e=>({...e,...(kind==='storm'?stormComponentLedger(periods,n,e):{}),summary:eventSummary(kind,e.stats,stage,modelLevel(e.code),'',e.modern,e.daily)}));
+}
+
+// Build a single local regional event from the already admitted source phases.
+// This neither changes the warning raster nor its eligibility. It does not
+// join different hazards, bridge a genuine time gap or manufacture amounts.
+function regionalMapEvents(periods,g,kind,n,requestedStage,t,start,end,qualify=e=>e){
+ const inputs=['active','upcoming','risk'].flatMap(state=>groupWarnings(periods,g,kind,n,state,t,false,true).map(e=>({...qualify(e,state),phaseStage:state})));
+ inputs.sort((a,b)=>a.start-b.start||a.end-b.end);const groups=[];
+ for(const row of inputs){const last=groups.at(-1);if(last&&last.end===row.start){last.end=row.end;last.sourcePhases.push(row)}else groups.push({start:row.start,end:row.end,sourcePhases:[row]})}
+ const label={active:'Aktive Modellwarnprognose',upcoming:'Bevorstehende Warnprognose',risk:'Prognostiziertes Risiko'};
+ return groups.flatMap(group=>{
+  const matches=group.sourcePhases.filter(e=>e.phaseStage===requestedStage&&e.start<end&&e.end>start);if(!matches.length)return [];
+  const inWindow=e=>{const phases=e.severityPhases?.filter(q=>q.end>start&&q.start<end)||[];return phases.length?Math.max(...phases.map(q=>q.level)):modelLevel(e.code)};const peak=matches.reduce((a,b)=>inWindow(b)>inWindow(a)?b:a),level=inWindow(peak);
+  if(group.sourcePhases.length===1)return [{...peak,displayLevel:level}];
+  // Cross-stage quantities are independent source windows, possibly with
+  // overlapping rolling bases; display dated evidence, never add them.
+  const phases=group.sourcePhases.flatMap(x=>(x.severityPhases||[{start:x.start,end:x.end,level:modelLevel(x.code)}]).map(q=>({...q,state:x.phaseStage})));
+  let concise=kind==='snow'?'Neuschnee für den gesamten Zeitraum noch nicht belastbar. ':kind==='rain'||kind==='stormrain'?'Niederschlagsmengen für die jeweiligen Bezugszeiten, keine addierte Gesamtsumme. ':'';
+  concise+=label[peak.phaseStage]+' · '+displayWarningWindow(peak.start,peak.end)+': '+peak.summary;
+  return [{...peak,...group,displayLevel:level,regionalEventPhases:phases,summary:concise,variableSeverity:true}];
+ });
+}
+// Source event linkage for Dauerregen: the same underlying source event must
+// be verified at every original admitted slot, without changing its code or
+// level. A stronger rolling basis alone does not establish event identity.
+function regionalDurationMapEvents(periods,g,n,requestedStage,t,start,end,models){
+ const stages=['active','upcoming','risk'],by=Object.fromEntries(stages.map(stage=>[stage,groupWarnings(periods,g,'durationrain',n,stage,t,false,true)]));
+ const old=stage=>eventsInWindow(by[stage],[{start,end}]);
+ const fallback=()=>requestedStage==='risk'?old('risk'):attachAdjacentRisk(old(requestedStage),by.risk);
+ if(!Array.isArray(models)||!models.length||!by.risk.length||(!by.active.length&&!by.upcoming.length))return fallback();
+ const recordIntervals=(e,state)=>state==='risk'?e.riskIntervals||[]:e.severityPhases||[];
+ const all=stages.flatMap(stage=>by[stage].map(e=>({e,stage,intervals:recordIntervals(e,stage)})));
+ const key=b=>JSON.stringify([b.source.model,b.source.run,b.source.step,b.source.sourceProduct,b.eventStart,b.eventEnd,b.eventAmount,b.ambiguous===true]);
+ const groups=[];
+ for(const slot of pointPeriods(periods,'durationrain',n)){
+  const code=slot.decoded.durationrain?.[n],level=modelLevel(code);if(!modelStage(code)||slot.end<=t)continue;
+  const matches=all.filter(r=>r.intervals.some(p=>p.start<=slot.start&&p.end>=slot.end&&p.level===level));if(matches.length!==1)return fallback();
+  const state=matches[0].stage,b=areaStats(slot,g,'durationrain',n,state).rainBasis;
+  const valid=b?.source&&b.eventStart<=slot.start&&b.eventEnd>=slot.end&&b.level===level&&Number.isFinite(b.eventAmount)&&b.eventEnd-b.eventStart>=43200&&models.some(q=>q.model===b.source.model&&q.sourceProduct===b.source.sourceProduct&&q.run===b.source.run&&Math.abs(q.step-b.source.step)<1e-8);
+  const id=valid?key(b):null,phase={start:slot.start,end:slot.end,state,level,basis:valid?b:null},last=groups.at(-1);
+  if(id&&last&&last.key===id&&last.end===slot.start){last.end=slot.end;last.slots.push(phase)}else groups.push({start:slot.start,end:slot.end,key:id,slots:[phase]});
+ }
+ const consumed=new Set(),merged=[];
+ for(const group of groups){
+  const b=group.slots[0].basis;if(!group.key||!group.slots.some(p=>p.state==='risk')||!group.slots.some(p=>p.state!=='risk')||group.start!==b.eventStart||group.end!==b.eventEnd)continue;
+  const records=all.filter(r=>r.intervals.some(p=>p.start<group.end&&p.end>group.start));
+  if(!records.length||!records.some(r=>r.stage==='risk')||!records.some(r=>r.stage!=='risk')||records.some(r=>consumed.has(r)||r.intervals.some(p=>p.start<group.start||p.end>group.end)))continue;
+  // Only fully attributable, whole original records are absorbed. Other
+  // overlapping/adjacent model signals are left unchanged, not suppressed.
+  for(const r of records)consumed.add(r);
+  const hits=group.slots.filter(p=>p.state===requestedStage&&p.end>start&&p.start<end);if(!hits.length)continue;
+  const level=Math.max(...hits.map(p=>p.level)),peak=hits.find(p=>p.level===level),rep=records.find(r=>r.stage===requestedStage&&r.intervals.some(p=>p.start<=peak.start&&p.end>=peak.end&&p.level===level));if(!rep)continue;
+  const phases=[];for(const p of group.slots){const last=phases.at(-1);if(last&&last.end===p.start&&last.state===p.state&&last.level===p.level)last.end=p.end;else phases.push({start:p.start,end:p.end,state:p.state,level:p.level});}
+  const amount=b.eventAmount.toLocaleString('de-DE',{maximumFractionDigits:1}),summary='Modelliertes Dauerregenereignis: '+(b.ambiguous?'mögliche Obergrenze des Flüssiganteils ':'etwa ')+amount+' l/m² im gesamten Ereigniszeitraum. Warn- und Risikophasen siehe Details.';
+  merged.push({...rep.e,kind:'durationrain',start:group.start,end:group.end,summary,displayLevel:level,variableSeverity:true,durationrainOverview:false,regionalEventPhases:phases,sourcePhases:records.map(r=>({...r.e,phaseStage:r.stage})),durationSourceEvent:{source:b.source,start:b.eventStart,end:b.eventEnd,amount:b.eventAmount,upperBound:b.ambiguous===true}});
+ }
+ const remaining=all.filter(r=>!consumed.has(r));const chosen=eventsInWindow(remaining.filter(r=>r.stage===requestedStage).map(r=>r.e),[{start,end}]);const forStage=requestedStage==='risk'?chosen:attachAdjacentRisk(chosen,remaining.filter(r=>r.stage==='risk').map(r=>r.e));
+ return [...forStage,...merged].sort((a,b)=>a.start-b.start||a.end-b.end);
+}
+
+function qualifyRegionalMapSnow(e,tile,snapshot,point,t,quantity){
+ // Only a detailed, pinned regional source; never an overview or mutable
+ // fallback, and never a whole-event amount calculated from phase summaries.
+ if(e.kind!=='snow'||(!e.regionalEventPhases&&!e.phaseStage)||tile?.overview||tile?.mode!=='risk'||typeof quantity!=='function'||!Number.isFinite(tile.generated)||!(/^[a-f0-9]{40}$/.test(snapshot||''))||!Array.isArray(tile.models)||!tile.models.length)return e;
+ const p=e.sourcePhases||(e.phaseStage?[e]:[]);if(!p?.length||p[0].start!==e.start||p.at(-1).end!==e.end||p.some((v,i)=>i>0&&v.start!==p[i-1].end))return e;
+ const sourceWindows=p.map(v=>({kind:'snow',eventSource:'regional-model',sourceGeneration:tile.generated,sourceSnapshot:snapshot,sourceModels:tile.models,start:v.start*1000,end:v.end*1000,state:v.phaseStage==='risk'?'risk':'forecast',level:modelLevel(v.code)}));
+ const q=quantity({kind:'snow',type:'Schneefall',state:sourceWindows.every(v=>v.state==='risk')?'risk':'mixed',start:e.start*1000,end:e.end*1000,sourceWindows},point,t*1000);
+ if(!q||q.start!==e.start*1000||q.end!==e.end*1000||typeof q.line!=='string')return e;
+ // Main text is the exact event quantity or explicitly bounded estimate. The
+ // originally admitted phase quantities and threshold basis stay in details.
+ return {...e,summary:q.line+(e.regionalEventPhases?' Warn- und Risikophasen siehe Details.':' Warnbasis siehe Details.'),...(e.regionalEventPhases?{}:{snowOriginalSummary:e.summary}),snowQuantityScope:q.exact?'complete-model-interval':'bounded-model-interval'};
+}
+
+function renderRegionalMapPhases(e){if(!e.regionalEventPhases)return '';
+ const names={active:'Aktive Modellwarnprognose',upcoming:'Bevorstehende Warnprognose',risk:'Risiko'};
+ return '<div class="nw-cause-phases"><b>Ereignisphasen</b><ol>'+e.regionalEventPhases.map(p=>'<li>'+esc(displayWarningWindow(p.start,p.end))+' · '+names[p.state]+' L'+p.level+'</li>').join('')+'</ol><small>Die Warnstufe gilt nur für die entsprechende Teilphase.</small><ol>'+e.sourcePhases.map(p=>'<li>'+esc(displayWarningWindow(p.start,p.end))+': '+esc(p.summary)+renderCausePhases(p,p.phaseStage)+'</li>').join('')+'</ol></div>';
 }
 // Under Aktiv, a currently qualifying warning keeps its full event and
 // peak basis. The level on the card must match the admitted current phase,
@@ -826,7 +966,7 @@ function heightQualifier(d,event,n,stage,actualHeight=NaN){
 }
 function validRisk(d){const g=d?.grid;return d?.schema===1&&(!d.overview||d.tileSize===64&&Number.isFinite(d.detailEnd))&&g&&(g.nx===481&&g.ny===411&&g.step===.02||g.nx===193&&g.ny===165&&g.step===.05||g.nx===241&&g.ny===206&&g.step===.04)&&g.west===5.5&&g.south===47&&Array.isArray(d.models)&&Array.isArray(d.periods)&&d.periods.length<=(g.step===.04?25:17)&&d.periods.every(p=>Number.isFinite(p.start)&&p.end-p.start===10800&&Object.keys(TYPES).every(k=>OPTIONAL.includes(k)&&p.layers?.[k]===undefined||packedShape(p.layers?.[k],1,g.nx*g.ny)))}
 // Export side-effect-free rules for unit tests.
-if(typeof module!=='undefined'&&module.exports){module.exports={TYPES,modelCoverage,displayWarningWindow,decodeRisk,attachAdjacentRisk,renderCausePhases,withActiveWarningPhase,renderActiveWarningPhases,withUpcomingWarningWindow,renderDurationrainPhases,groupOutlookRiskCards,outlookRiskSummary,renderOutlookRiskPhases,durationrainLevelInWindow,timedStage,timedGrid,forecastWindowKey,radarHazards,radarRateDecision,radarSampleAt,radarKind,radarPhaseCode,radarIceForecastIndex,eventsInWindow,alertStage,modelStage,stageMatches,groupWarnings,areaStats,eventSummary,modelLevel,frostLevel,fogStationWarningLevel,fogMapAt,legacyFrostCode,pointInRing,pointInRingIndexed,inPolygons,pickPeriods,cellsForPoint,validRisk,fresh,project,unproject,mapGeometry,districtAt,regionalWarningCoverage,regionalWarningContext,gridContour,cellMaskPath,contourMarkup,composeWarningAreas,complexMask,heightSteps,heightQualifier,hazardTitle,localHazardTitle,iceCauseLabels,wholeTemperature,packedValue,unpackRisk,upcomingPacketBounds,pointPeriods,arraysInWindow,cityMarkup,officialKind,warningGlyph,markerCandidates,collectOfficialMarkers,selectMarkers,markerMarkup,mapView,screenMap,mapPoint,zoomMap,panMap,MAX_ZOOM,MAP_W,MAP_H,stormFresh,validMcdPacket,mcdState,linkedMcdObjects,stormKinds,stormTitle,stormLevel,stormObservationEvidence,direction,stormCorridor,stormHit,normalizeOfficial};return}
+if(typeof module!=='undefined'&&module.exports){module.exports={TYPES,modelCoverage,displayWarningWindow,decodeRisk,attachAdjacentRisk,renderCausePhases,withActiveWarningPhase,renderActiveWarningPhases,withUpcomingWarningWindow,renderDurationrainPhases,groupOutlookRiskCards,outlookRiskSummary,renderOutlookRiskPhases,durationrainLevelInWindow,timedStage,timedGrid,forecastWindowKey,radarHazards,radarRateDecision,radarSampleAt,radarKind,radarPhaseCode,radarIceForecastIndex,eventsInWindow,alertStage,modelStage,stageMatches,groupWarnings,areaStats,eventSummary,modelLevel,frostLevel,fogStationWarningLevel,fogMapAt,legacyFrostCode,pointInRing,pointInRingIndexed,inPolygons,pickPeriods,cellsForPoint,validRisk,fresh,project,unproject,mapGeometry,districtAt,regionalWarningCoverage,regionalWarningContext,gridContour,cellMaskPath,contourMarkup,composeWarningAreas,complexMask,heightSteps,heightQualifier,hazardTitle,localHazardTitle,iceCauseLabels,wholeTemperature,packedValue,unpackRisk,upcomingPacketBounds,pointPeriods,arraysInWindow,cityMarkup,officialKind,warningGlyph,markerCandidates,collectOfficialMarkers,selectMarkers,markerMarkup,mapView,screenMap,mapPoint,zoomMap,panMap,MAX_ZOOM,MAP_W,MAP_H,stormFresh,validMcdPacket,mcdState,linkedMcdObjects,stormKinds,stormTitle,stormLevel,stormObservationEvidence,direction,stormCorridor,stormHit,normalizeOfficial,regionalDurationMapEvents,durationRainEventWitness,qualifyRegionalMapSnow,regionalMapEvents,regionalSnowEventRiskEvidence,renderRegionalMapPhases,stormComponentLedger,coalesceLinkedStormRecords};return}
 const host=document.getElementById('national-warning');if(!host)return;
 let mcdData=null,mcdError=false,mcdChecked=-Infinity,mcdRequest=null;
 let stage='active',filter='all',windowId='all',point=null,risk=null,watchRisk=null,lastRiskGenerated=0,lastWatchGenerated=0,errorWatch=false,stormData=null,selectedStorm=null,request=null,last=0,lastRiskCheck=0,errorR=false,errorStorm=false,showRadar=true;
@@ -1080,18 +1220,19 @@ function requestLocalDetail(d,n){
  const key=detailKey(d,n);if(localDetailKey===key&&(localDetail||localDetailTask||localDetailError&&now()<localDetailRetryAt))return;
  localDetail=null;localDetailKey=key;localDetailError=false;localDetailRetryAt=0;
  const [generation,mode,x,y,snapshot]=key.split('/'),size=d.tileSize,g=d.grid;
- const task=fetchData(snapshot==='legacy'?'mobile-warning-data':snapshot,'details/'+mode+'-'+x+'-'+y+'.json.gz',MOBILE_ROOT).then(tile=>{
+ const file='details/'+mode+'-'+x+'-'+y+'.json.gz',publication=warningPublication?.snapshot===snapshot&&warningPublication?.generated===+generation?warningPublication:null;
+ const task=fetchData(snapshot==='legacy'?'mobile-warning-data':snapshot,file,MOBILE_ROOT,false,publication).then(tile=>{
   const tg=tile?.grid,expectedX=+x*size,expectedY=+y*size;
   if(tile.schema!==1||tile.generated!==+generation||tile.mode!==mode||!tg||tg.step!==g.step||Math.abs(tg.west-(g.west+expectedX*g.step))>1e-7||Math.abs(tg.south-(g.south+expectedY*g.step))>1e-7||tg.nx!==Math.min(size,g.nx-expectedX)||tg.ny!==Math.min(size,g.ny-expectedY)||!Array.isArray(tile.periods)||tile.periods.length>25||!tile.periods.every(p=>Number.isFinite(p.start)&&p.end-p.start===10800))throw Error('warning detail mismatch');
-  if(localDetailKey!==key||localDetailTask!==task)return;decodeRisk(tile);localDetail=tile;
+  if(localDetailKey!==key||localDetailTask!==task)return;decodeRisk(tile);localDetail=publication?bindTileLineage(tile,tile,publication,file):tile;
  }).catch(()=>{if(localDetailKey===key&&localDetailTask===task){localDetailError=true;localDetailRetryAt=now()+15}}).finally(()=>{if(localDetailKey===key&&localDetailTask===task){localDetailTask=null;if(page.classList.contains('active')&&point)render();}});
  localDetailTask=task;
 }
 function selectedModels(t){
  const d=displayRisk(t);if(!point||!d||!inGermany(point))return [];const n=cellsForPoint(d.grid,point);if(n<0)return [];
  let source=d,cell=n;if(d.overview){const key=detailKey(d,n);if(localDetailKey!==key||!localDetail){requestLocalDetail(d,n)}else{source=localDetail;cell=cellsForPoint(source.grid,point);if(cell<0)return []}}
- const [start,end]=stageBounds(t);
- return (filter==='all'?Object.keys(TYPES):TYPES[filter]?[filter]:[]).flatMap(k=>{const full=k==='frost'?source.periods.filter(p=>p.end>t):source.periods;const outlook=stage==='risk'&&longRiskWindow()&&!source.overview;const grouped=groupWarnings(full,source.grid,k,cell,stage,t,longRiskWindow(),outlook||stage==='active'||stage==='upcoming');const events=eventsInWindow(outlook?groupOutlookRiskCards(grouped,source.grid,cell,e=>{const h=heightQualifier(d,e,n,stage);return h&&e.modern?{...e,summary:eventSummary(e.kind,e.stats,stage,modelLevel(e.code),h,true,e.daily)}:e}):grouped,[{start,end}]);return stage!=='risk'&&events.length?attachAdjacentRisk(events,groupWarnings(full,source.grid,k,cell,'risk',t)):events}).map(e=>{if(e.outlookPhases)e=outlookRiskSummary(e,start,end,t);if(e.durationrainOverview||e.outlookPhases){const displayLevel=durationrainLevelInWindow(e,start,end,t)||modelLevel(e.code);e={...e,displayLevel,summary:e.summary+(displayLevel!==modelLevel(e.code)?' Gewählter Zeitraum: L'+displayLevel+'; Risikomaximum des Ereignisses: L'+modelLevel(e.code)+'.':'')}}if(e.outlookQualified)return e;if(source.overview)return {...e,overviewOnly:true,summary:'Modellhinweis aus der Warnkarte. Örtliche Mengen, Intensität und vollständige Ereignisdauer noch nicht gesichert.'};const h=heightQualifier(d,e,n,stage);return h&&e.modern?{...e,summary:eventSummary(e.kind,e.stats,stage,modelLevel(e.code),h,true,e.daily)}:e}).map(e=>stage==='upcoming'?withUpcomingWarningWindow(e,start,end):withActiveWarningPhase(e,t,stage))
+ const [start,end]=stageBounds(t),lineage=source===localDetail?readTileLineage(source,cell,()=>{if(localDetail===source&&point&&page.classList.contains('active'))render()}):null;
+ return (filter==='all'?Object.keys(TYPES):TYPES[filter]?[filter]:[]).flatMap(k=>{const full=k==='frost'?source.periods.filter(p=>p.end>t):source.periods;const outlook=stage==='risk'&&longRiskWindow()&&!source.overview;if(!source.overview&&!outlook&&k==='durationrain'&&source.mode==='risk'&&/^[a-f0-9]{40}$/.test(d.snapshot||''))return regionalDurationMapEvents(full,source.grid,cell,stage,t,start,end,source.models);if(!source.overview&&!outlook&&k!=='durationrain'){return regionalMapEvents(full,source.grid,k,cell,stage,t,start,end,(e,state)=>{const h=heightQualifier(d,e,n,state);return h&&e.modern?{...e,summary:eventSummary(e.kind,e.stats,state,modelLevel(e.code),h,true,e.daily)}:e});}const grouped=groupWarnings(full,source.grid,k,cell,stage,t,longRiskWindow(),outlook||stage==='active'||stage==='upcoming');const events=eventsInWindow(outlook?groupOutlookRiskCards(grouped,source.grid,cell,e=>{const h=heightQualifier(d,e,n,stage);return h&&e.modern?{...e,summary:eventSummary(e.kind,e.stats,stage,modelLevel(e.code),h,true,e.daily)}:e}):grouped,[{start,end}]);return stage!=='risk'&&events.length?attachAdjacentRisk(events,groupWarnings(full,source.grid,k,cell,'risk',t)):events}).map(e=>{const regionalLineage=exactRegionalLineage(lineage,e.kind,e.start,e.end,d.snapshot,cell,source.mode);if(regionalLineage)e={...e,regionalLineage};if(e.outlookPhases)e=outlookRiskSummary(e,start,end,t);if(e.durationrainOverview||e.outlookPhases){const displayLevel=durationrainLevelInWindow(e,start,end,t)||modelLevel(e.code);e={...e,displayLevel,summary:e.summary+(displayLevel!==modelLevel(e.code)?' Gewählter Zeitraum: L'+displayLevel+'; Risikomaximum des Ereignisses: L'+modelLevel(e.code)+'.':'')}}if(e.regionalEventPhases||e.kind==='snow'&&e.phaseStage)return qualifyRegionalMapSnow(e,source,d.snapshot,point,t,globalThis.WEATHER_APP_CONTEXT?.mapSnowEventQuantity);if(e.outlookQualified)return e;if(source.overview)return {...e,overviewOnly:true,summary:'Modellhinweis aus der Warnkarte. Örtliche Mengen, Intensität und vollständige Ereignisdauer noch nicht gesichert.'};const h=heightQualifier(d,e,n,stage);return h&&e.modern?{...e,summary:eventSummary(e.kind,e.stats,stage,modelLevel(e.code),h,true,e.daily)}:e}).map(e=>e.regionalEventPhases?e:stage==='upcoming'?withUpcomingWarningWindow(e,start,end):withActiveWarningPhase(e,t,stage))
 }
 const stormNumber=(v,unit='')=>Number.isFinite(v)?Math.round(v).toLocaleString('de-DE')+(unit?' '+unit:''):'Nicht verfügbar';
 function stormDirection(c){const d=direction(c);return d===null?'Keine sichere Zugrichtung':`${['N','NO','O','SO','S','SW','W','NW'][Math.round(d/45)%8]} · ${Math.round(d)}°`}
@@ -1196,7 +1337,7 @@ function render(){
   const freezingDetail='Ursache: Eisregen / gefrierender Sprühregen (DWD HymecNG); örtliche Straßenvereisung nicht direkt gemessen.';
   const amount=()=>rate.toLocaleString('de-DE',{maximumFractionDigits:2})+' mm/h Wasseräquivalent';
   const combinedIce=radar.some(h=>h.kind==='ice')?radarIceForecastIndex(signals,t):-1;
-  const modelText=signals.map((x,i)=>`<article class="nw-warning-card" ${x.outlookId?`data-outlook-id="${esc(x.outlookId)}"`:'' } style="--warning-color:${OWN[(x.displayLevel??modelLevel(x.code))-1]}"><b class="nw-inline-kind">${warningIcon(x.kind,x.displayLevel??modelLevel(x.code))} ${x.daily?'Leichter Dauerfrost':x.durationrainOverview&&!x.minimumDurationProven?'Dauerregen-Signal':hazardTitle(x.kind,x.displayLevel??modelLevel(x.code))} · L${x.displayLevel??modelLevel(x.code)}</b><small>${stage==='risk'?'Prognostiziertes Risiko':stage==='upcoming'?'Bevorstehende Warnprognose':'Aktive Modellwarnprognose'}</small><small>${displayWarningWindow(x.start,x.end,(x.durationrainOverview&&x.horizonLimited||(stage==='active'||stage==='upcoming')&&x.end>=(displayRisk(t)?.detailEnd??displayRisk(t)?.periods.at(-1)?.end))?'mindestens ':'')}</small>${x.overviewOnly?'<small>Zeitraum in der Kartenübersicht, vollständige Dauer noch nicht gesichert.</small>':''}<p>${esc(x.summary)}</p>${i===combinedIce?`<p><b>Aktuelle Radarbeobachtung · L2</b><br>${amount()} · ${freezingDetail}</p>`:''}<details class="nw-more"><summary>${stage==='risk'?'Potenzial':'Prognose'} · Details</summary><small>${x.outlookPhases?'Modellpotenzial · Teilphasen separat':x.durationrainOverview?'Modellpotenzial · Warnphasen separat':x.code>=31?'Regionalmodell':x.code>=11?'Mehrere Modellfamilien':'Ein Modell'}${HINT[x.kind]?'<br>'+HINT[x.kind]:''}</small>${x.variableSeverity&&!x.activeSeverityDisplay&&!x.upcomingSeverityDisplay&&!x.durationrainOverview&&!x.outlookPhases?'<small>Höchste Stufe im angegebenen Zeitraum.</small>':''}${renderActiveWarningPhases(x)}${x.overviewOnly?'':renderDurationrainPhases(x)}${renderOutlookRiskPhases(x)}${x.nextRisk?`<p class="nw-next-risk"><b>Danach möglich · keine Warnung</b><br>${displayWarningWindow(x.nextRisk.start,x.nextRisk.end)}<br>${esc(x.nextRisk.summary)}</p>`:''}</details></article>`).join('');
+  const modelText=signals.map((x,i)=>`<article class="nw-warning-card" ${x.outlookId?`data-outlook-id="${esc(x.outlookId)}"`:'' } style="--warning-color:${OWN[(x.displayLevel??modelLevel(x.code))-1]}"><b class="nw-inline-kind">${warningIcon(x.kind,x.displayLevel??modelLevel(x.code))} ${x.daily?'Leichter Dauerfrost':x.durationrainOverview&&!x.minimumDurationProven?'Dauerregen-Signal':hazardTitle(x.kind,x.displayLevel??modelLevel(x.code))} · L${x.displayLevel??modelLevel(x.code)}</b><small>${x.regionalEventPhases?'Zusammenhängendes Ereignis · Warn- und Risikophasen siehe Details':stage==='risk'?'Prognostiziertes Risiko':stage==='upcoming'?'Bevorstehende Warnprognose':'Aktive Modellwarnprognose'}</small><small>${displayWarningWindow(x.start,x.end,(x.durationrainOverview&&x.horizonLimited||(stage==='active'||stage==='upcoming')&&x.end>=(displayRisk(t)?.detailEnd??displayRisk(t)?.periods.at(-1)?.end))?'mindestens ':'')}</small>${x.overviewOnly?'<small>Zeitraum in der Kartenübersicht, vollständige Dauer noch nicht gesichert.</small>':''}<p>${esc(x.summary)}</p>${i===combinedIce?`<p><b>Aktuelle Radarbeobachtung · L2</b><br>${amount()} · ${freezingDetail}</p>`:''}<details class="nw-more"><summary>${stage==='risk'?'Potenzial':'Prognose'} · Details</summary><small>${x.outlookPhases?'Modellpotenzial · Teilphasen separat':x.durationrainOverview?'Modellpotenzial · Warnphasen separat':x.code>=31?'Regionalmodell':x.code>=11?'Mehrere Modellfamilien':'Ein Modell'}${HINT[x.kind]?'<br>'+HINT[x.kind]:''}</small>${x.variableSeverity&&!x.activeSeverityDisplay&&!x.upcomingSeverityDisplay&&!x.durationrainOverview&&!x.outlookPhases&&!x.regionalEventPhases?'<small>Höchste Stufe im angegebenen Zeitraum.</small>':''}${x.snowOriginalSummary?`<p>${esc(x.snowOriginalSummary)}</p>`:''}${renderRegionalMapPhases(x)}${renderActiveWarningPhases(x)}${x.overviewOnly?'':renderDurationrainPhases(x)}${renderOutlookRiskPhases(x)}${x.nextRisk?`<p class="nw-next-risk"><b>Danach möglich · keine Warnung</b><br>${displayWarningWindow(x.nextRisk.start,x.nextRisk.end)}<br>${esc(x.nextRisk.summary)}</p>`:''}</details></article>`).join('');
   const cellText=(selected?stormDetail(selected,t,hits.find(h=>h.c.id===selected.id)?.hit):'')+hits.filter(h=>h.c!==selected).map(h=>stormDetail(h.c,t,h.hit)).join('');
   const radarText=radar.filter(h=>h.kind!=='ice'||combinedIce<0).map(h=>`<p><b>Aktueller Radar-Gefahrenhinweis · ${esc(h.kind==='ice'?hazardTitle('ice',h.level):({...TYPES,...RADAR_ONLY})[h.kind])} · L${h.level}</b><br>${amount()} · ${h.kind==='ice'?freezingDetail:'Momentane Radarrate (auf 1 h hochgerechnet), keine gemessene Stundenmenge.'}</p>`).join('');
   const frostValue=currentRadarWindow()&&point&&(filter==='all'||filter==='frost')?globalThis.WeatherObservation?.gridValue('temp2',point):NaN;const frostText=frostValue<0?'<p><b>Aktueller Luftfrost · L'+frostLevel(frostValue)+' · DWD SYNOP</b><br>'+stormNumber(frostValue,'°C')+' · räumliche Beobachtungsanalyse, keine Prognose.</p>':'';const fog=fogWindow()&&point?fogMapAt(point):null, fogText=fog&&(stage==='active'&&fog.state==='observed'&&(filter==='all'||filter==='fog')||stage==='risk'&&fog.state==='risk'&&(filter==='all'||filter==='fogpotential'))?'<p><b>'+(fog.state==='observed'?'Nebel beobachtet'+(fogStationWarningLevel(fog.visibility)?'':Number.isFinite(fog.visibility)?' · keine lokale Sichtweitenwarnung':' · Warnstufe nicht belegt'):'Nebel möglich · nicht bestätigt')+'</b><br>'+(Number.isFinite(fog.visibility)?'Sicht an Messstation: '+stormNumber(fog.visibility,'m'):'Keine gesicherte Sichtweite')+'</p><details class="nw-more"><summary>Quelle</summary><small>'+esc(fog.source)+'</small></details>':'';const detailPending=point&&r?.overview&&inGermany(point)&&cellsForPoint(r.grid,point)>=0&&(!localDetail||localDetailKey!==detailKey(r,cellsForPoint(r.grid,point)));detail.innerHTML=heading+stationIceText+frostText+fogText+modelText+regionText+cellText+radarText+rateText+qualityText+(currentRadarWindow()&&point&&showRadar?radarHourText(point,t,decision.rawQuality):'')+(detailPending?'<p>'+(localDetailError?'Örtliche Warnungsdetails derzeit nicht verfügbar. Keine Entwarnung.':'Örtliche Warnungsdetails werden geladen …')+'</p>':!modelText&&!cellText&&!radarText&&!rateText&&!qualityText&&!frostText&&!fogText&&!stationIceText?'<p>Keine Gefahr angezeigt. Keine Entwarnung.</p>':'');
@@ -1205,7 +1346,126 @@ function render(){
  }else{popup.hidden=true;detail.innerHTML=''}
  try{draw(t,stationFreezing)}catch(e){clearMapMarkup();console.warn('Warnkarte: lokale Grundkarte bleibt sichtbar',e);$('#nw-sources').textContent+=' · Kartenebene konnte nicht dargestellt werden.'}
 }
-async function fetchData(branch,file,root=ROOT,revalidate=false){
+const readVerifiedWarningLineagePoint=(()=>{
+// Supplementary point-local identity reader. No warning generation or threshold
+// changes. All input bytes come from the already pinned immutable publication.
+const HEX40=/^[a-f0-9]{40}$/,HEX64=/^[a-f0-9]{64}$/;
+const KINDS=['frost','wind','heat','fog','fogpotential','snow','ice','rain','storm','stormwind','stormrain','hail','rotation'];
+const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b); // source grid keys may differ in order
+const num=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max;
+function require(v,x){if(!v)throw Error(x)}
+async function sha(b){return [...new Uint8Array(await crypto.subtle.digest('SHA-256',b))].map(x=>x.toString(16).padStart(2,'0')).join('')}
+async function gunzip(b,compressedCap,rawCap){
+ require(b instanceof Uint8Array&&b.byteLength<=compressedCap,'compressed cap');
+ const reader=new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip')).getReader();
+ const chunks=[];let n=0;
+ try{while(true){const {done,value}=await reader.read();if(done)break;n+=value.length;require(n<=rawCap,'uncompressed cap');chunks.push(value)}}
+ finally{await reader.cancel().catch(()=>{});reader.releaseLock()}
+ const out=new Uint8Array(n);let off=0;for(const x of chunks){out.set(x,off);off+=x.length}return out
+}
+const decoder=new TextDecoder('utf-8',{fatal:true});
+const sameGrid=(a,b)=>a&&b&&['west','south','step','nx','ny'].every(k=>a[k]===b[k]);
+async function readLineagePoint({publication,manifestBytes,payloadBytes,sourceBytes,sourcePath,cell,now=Math.floor(Date.now()/1000)}){
+ const line=publication?.lineage;
+ require(publication?.schema===1&&HEX40.test(publication.snapshot)&&num(publication.generated,1,now+300)&&now-publication.generated<=5400,'publication');
+ require(line?.schema===1&&line.status==='available'&&line.sourceSnapshot===publication.snapshot&&HEX40.test(line.snapshot)&&HEX64.test(line.manifestSha256),'lineage pointer');
+ require(await sha(manifestBytes)===line.manifestSha256,'manifest digest');
+ const man=JSON.parse(decoder.decode(await gunzip(manifestBytes,262144,1048576)));
+ require(man.schema===1&&man.namespace==='local-grid-v1-index'&&man.sourceSnapshot===publication.snapshot&&man.generated===publication.generated&&man.identityMode===line.identityMode&&num(man.indexCutoff,man.generated,now+300)&&Array.isArray(man.tiles)&&man.tiles.length===72,'manifest binding');
+ const paths=new Set();let sum=0;
+ for(const e of man.tiles){
+  require(/^details\/(risk|watch)-\d+-\d+\.json\.gz$/.test(e.sourcePath)&&!paths.has(e.sourcePath)&&e.payloadPath===e.sourcePath.replace('details/','tiles/').replace('.json.gz','.bin.gz')&&HEX40.test(e.sourceBlob)&&HEX64.test(e.sourceSha256)&&HEX64.test(e.payloadSha256)&&HEX64.test(e.indexSha256)&&num(e.payloadBytes,1,524288),'manifest entry');
+  paths.add(e.sourcePath);sum+=e.payloadBytes;
+ }
+ require(sum<=2097152,'aggregate cap');
+ const entry=man.tiles.find(x=>x.sourcePath===sourcePath);require(entry&&payloadBytes.byteLength===entry.payloadBytes,'tile entry');
+ require(await sha(sourceBytes)===entry.sourceSha256,'original tile digest');
+ require(await sha(payloadBytes)===entry.payloadSha256,'payload digest');
+ const source=JSON.parse(decoder.decode(await gunzip(sourceBytes,10485760,10485760)));
+ const match=/^details\/(risk|watch)-(\d+)-(\d+)\.json\.gz$/.exec(sourcePath);
+ require(match&&source.schema===1&&source.warningPolicyVersion===2&&source.mode===match[1]&&equal(source.tile,[+match[2],+match[3]])&&num(source.grid?.nx,1,64)&&num(source.grid?.ny,1,64)&&Number.isFinite(source.grid?.west)&&Number.isFinite(source.grid?.south)&&[.02,.04].includes(source.grid?.step)&&Array.isArray(source.periods)&&source.periods.length>0&&source.periods.length<=25,'source shape');
+ const payload=await gunzip(payloadBytes,524288,2097152);
+ require(decoder.decode(payload.subarray(0,6))==='WNLP1\n','payload magic');
+ const stop=payload.indexOf(10,6);require(stop>=6&&stop<=262150,'payload context');
+ const ctx=JSON.parse(decoder.decode(payload.subarray(6,stop)));
+ const binding=entry.binding;require(binding&&Object.keys(ctx).every(k=>['grid','tile','mode','first','origins','coveredKinds','encoding','currentCount','retiredCount','currentRunBytes'].includes(k)&&!(k in binding)),'context conflict');
+ const h={...binding,...ctx};
+ require(h.schema===1&&h.namespace==='local-grid-v1-index'&&h.sourceSnapshot===publication.snapshot&&h.sourceSha256===entry.sourceSha256&&h.generated===source.generated&&h.generated===publication.generated&&h.asOf===man.indexCutoff&&sameGrid(h.grid,source.grid)&&equal(h.tile,source.tile)&&h.mode===source.mode&&h.first===source.periods[0].start&&equal(h.coveredKinds,KINDS)&&h.currentRecordBytes===12&&h.retiredRecordBytes===10,'tile binding');
+ // A future encoding must have its own audited decoder; fail open to normal warnings.
+ require(h.encoding==='cell-runs-v1','unsupported encoding');
+ const cells=source.grid.nx*source.grid.ny;require(num(cell,0,cells-1)&&num(h.currentCount,0,100000)&&num(h.retiredCount,0,100000)&&h.currentCount+h.retiredCount<=100000&&12*h.currentCount+10*h.retiredCount<=1100000&&h.currentCount===entry.events,'row cap');
+ require(Array.isArray(h.origins)&&h.origins.length<=2048,'origins');
+ for(let i=0;i<h.origins.length;i++){const o=h.origins[i];require(Array.isArray(o)&&o.length===2&&HEX40.test(o[0])&&num(o[1],1,h.generated),'origin');if(i){const p=h.origins[i-1];require(p[0]<o[0]||p[0]===o[0]&&p[1]<o[1],'origin order')}}
+ const data=payload.subarray(stop+1),dv=new DataView(data.buffer,data.byteOffset,data.byteLength),last=(source.periods.at(-1).end-h.first)/3600;
+ require(num(h.currentRunBytes,0,data.byteLength)&&num(last,0,255),'run boundary');
+ const result=[];
+ function anchor(o,a,b){
+  if(o===65535){require(a===-32768&&b===-32768,'null anchor');return null}
+  require(o<h.origins.length&&a!==-32768&&b>a,'anchor bounds');
+  return [h.origins[o][0],h.origins[o][1],a,b]
+ }
+ function readRuns(start,end,declared,retired){
+  let i=start,total=0,lastKind=-1,lastCell=-1;const stride=retired?7:9;
+  while(i<end){
+   require(i+6<=end,'truncated run');const k=dv.getUint8(i),c=dv.getUint16(i+1,true),n=dv.getUint16(i+3,true),count=dv.getUint8(i+5);i+=6;
+   require(k<KINDS.length&&n>=1&&count>=1&&c+n<=cells&&(k>lastKind||k===lastKind&&c>lastCell)&&i+count*stride<=end,'invalid run');
+   total+=n*count;require(total<=declared,'row overflow');lastKind=k;lastCell=c+n-1;
+   let lastStart=-1,lastEnd=-1;const anchors=new Set();
+   for(let j=0;j<count;j++){
+    const q=i+j*stride,s=retired?null:dv.getUint8(q),e=retired?null:dv.getUint8(q+1),at=q+(retired?0:2),state=dv.getUint8(at),o=dv.getUint16(at+1,true),a=dv.getInt16(at+3,true),b=dv.getInt16(at+5,true),anc=anchor(o,a,b);
+    require(state<(retired?3:6),'state');
+    if(!retired){require(s<e&&e<=last&&(s>lastStart||s===lastStart&&e>lastEnd)&&(anc===null)===[3,4,5].includes(state),'current row');lastStart=s;lastEnd=e;
+      if(anc){const key=JSON.stringify(anc);require(!anchors.has(key),'duplicate local identity');anchors.add(key)}
+      if(c<=cell&&cell<c+n)result.push({kind:KINDS[k],start:h.first+s*3600,end:h.first+e*3600,state,anchor:anc});
+    }
+   }i+=count*stride;
+  }
+  require(i===end&&total===declared,'run count');
+ }
+ readRuns(0,h.currentRunBytes,h.currentCount,false);readRuns(h.currentRunBytes,data.byteLength,h.retiredCount,true);
+ for(const a of result){if(a.anchor){const [snapshot,gen,s,e]=a.anchor,base=Math.floor(gen/3600)*3600;const digest=await sha(new TextEncoder().encode(JSON.stringify([snapshot,h.mode,h.tile,cell,a.kind,base+s*3600,base+e*3600])));a.identity='local-grid-v1:'+digest.slice(0,32)}else a.identity=null}
+ return result
+}
+
+return readLineagePoint;})();
+
+// Optional, verified local-grid lineage; a failure never affects warning data.
+const rawLineageTiles=new WeakMap(),lineageTileContext=new WeakMap(),lineageReaders=new WeakMap();
+const lineageManifestCache=new Map();
+function usableLineage(p,branch,file){return p?.snapshot===branch&&p.lineage?.status==='available'&&p.lineage.sourceSnapshot===branch&&/^[a-f0-9]{40}$/.test(p.lineage.snapshot)&&/^[a-f0-9]{64}$/.test(p.lineage.manifestSha256)&&/^details\/(risk|watch)-\d+-\d+\.json\.gz$/.test(file);}
+async function lineageBytes(ref,file,cap){
+ const c=new AbortController(),timer=setTimeout(()=>c.abort(),15000);
+ try{const res=await fetch(MOBILE_ROOT+ref+'/'+file,{signal:c.signal,cache:'force-cache',credentials:'omit'});if(!res.ok||!res.body)throw Error('lineage unavailable');
+ const reader=res.body.getReader(),chunks=[];let total=0;
+ try{while(true){const q=await reader.read();if(q.done)break;total+=q.value.byteLength;if(total>cap)throw Error('lineage byte cap');chunks.push(q.value)}}finally{await reader.cancel().catch(()=>{})}
+ const bytes=new Uint8Array(total);let at=0;for(const x of chunks){bytes.set(x,at);at+=x.byteLength}return bytes;
+ }finally{clearTimeout(timer)}
+}
+function lineageManifest(p){const key=p.lineage.snapshot+'/'+p.lineage.manifestSha256;
+ if(lineageManifestCache.has(key))return lineageManifestCache.get(key);
+ const task=lineageBytes(p.lineage.snapshot,'lineage-manifest.json.gz',262144).catch(e=>{lineageManifestCache.delete(key);throw e});lineageManifestCache.set(key,task);while(lineageManifestCache.size>2)lineageManifestCache.delete(lineageManifestCache.keys().next().value);return task;
+}
+function readTileLineage(d,n,onReady){
+ const c=lineageTileContext.get(d);if(!c||!validWarningPublication(c.publication)||!Number.isInteger(n)||n<0||n>=d.grid.nx*d.grid.ny)return null;
+ let v=lineageReaders.get(d);if(!v){v={results:new Map(),task:null,payload:null,retryAt:0};lineageReaders.set(d,v)}
+ if(v.results.has(n))return v.results.get(n);
+ if(v.task||now()<v.retryAt)return null;
+ const p=c.publication,sourcePath=c.file,payloadPath=sourcePath.replace('details/','tiles/').replace('.json.gz','.bin.gz');
+ const task=(async()=>{if(!v.payload)v.payload=await lineageBytes(p.lineage.snapshot,payloadPath,524288);
+ const manifestBytes=await lineageManifest(p);
+ const rows=await readVerifiedWarningLineagePoint({publication:p,manifestBytes,payloadBytes:v.payload,sourceBytes:c.bytes,sourcePath,cell:n,now:now()});
+ v.results.set(n,rows);while(v.results.size>4)v.results.delete(v.results.keys().next().value);
+ })().catch(()=>{v.retryAt=now()+300;v.payload=null}).finally(()=>{if(v.task===task){v.task=null;if(v.results.has(n))onReady?.()}});v.task=task;return null;
+}
+function bindTileLineage(tile,raw,publication,file){const bytes=rawLineageTiles.get(raw);if(bytes&&usableLineage(publication,publication.snapshot,file)&&tile.generated===publication.generated)lineageTileContext.set(tile,{publication,file,bytes});return tile;}
+function exactRegionalLineage(rows,kind,start,end,publication,cell,mode){
+ if(!Array.isArray(rows)||!Number.isFinite(start)||!Number.isFinite(end)||start>=end)return null;
+ const matches=rows.filter(q=>q.kind===kind&&q.start<end&&q.end>start);
+ if(matches.length!==1||!matches[0].identity||matches[0].start>start||matches[0].end<end)return null;
+ const q=matches[0];return {identity:q.identity,scope:'regional-local-grid-event-only',start:q.start*1000,end:q.end*1000,publication,cell,mode};
+}
+
+async function fetchData(branch,file,root=ROOT,revalidate=false,lineagePublication=null){
  const c=new AbortController(),timer=setTimeout(()=>c.abort(),30000),limit=24*1024*1024;
  // A validated immutable commit cannot change: don't redownload large warning
  // maps and detail tiles every minute. Keep mutable refs explicitly uncached.
@@ -1213,10 +1473,15 @@ async function fetchData(branch,file,root=ROOT,revalidate=false){
  try{const res=await fetch(root+branch+'/'+file+(immutable&&!revalidate?'':'?v='+Math.floor(now()/60)),{signal:c.signal,cache:immutable&&!revalidate?'force-cache':'no-store',credentials:'omit'});if(!res.ok)throw Error('HTTP '+res.status);
  if(!res.body){const bytes=await res.arrayBuffer();if(bytes.byteLength>limit)throw Error('warning packet too large');return JSON.parse(new TextDecoder().decode(bytes))}
  const reader=res.body.getReader(),first=await reader.read();if(first.done)throw Error('empty packet');
- const stream=new ReadableStream({start(ctrl){ctrl.enqueue(first.value)},async pull(ctrl){try{const r=await reader.read();if(r.done)ctrl.close();else ctrl.enqueue(r.value)}catch(e){ctrl.error(e)}},cancel(){return reader.cancel()}});
+ // Reuse the exact original compressed response bytes; never refetch source
+ // data merely to establish optional identity. Oversize/decoded transport
+ // preserves ordinary warning parsing but does not publish an identity.
+ let captured=immutable&&usableLineage(lineagePublication,branch,file)&&first.value[0]===31&&first.value[1]===139?[]:null,capturedSize=0;
+ function capture(chunk){if(!captured)return;capturedSize+=chunk.byteLength;if(capturedSize>10485760){captured=null;return}captured.push(chunk)}
+ const stream=new ReadableStream({start(ctrl){capture(first.value);ctrl.enqueue(first.value)},async pull(ctrl){try{const r=await reader.read();if(r.done)ctrl.close();else{capture(r.value);ctrl.enqueue(r.value)}}catch(e){ctrl.error(e)}},cancel(){return reader.cancel()}});
  const decoded=first.value[0]===31&&first.value[1]===139?stream.pipeThrough(new DecompressionStream('gzip')):stream;
  const input=decoded.getReader(),decoder=new TextDecoder(),chunks=[];let total=0;
- try{while(true){const r=await input.read();if(r.done)break;total+=r.value.byteLength;if(total>limit)throw Error('warning packet too large');chunks.push(decoder.decode(r.value,{stream:true}));}chunks.push(decoder.decode());return JSON.parse(chunks.join(''));}
+ try{while(true){const r=await input.read();if(r.done)break;total+=r.value.byteLength;if(total>limit)throw Error('warning packet too large');chunks.push(decoder.decode(r.value,{stream:true}));}chunks.push(decoder.decode());const d=JSON.parse(chunks.join(''));if(captured){const bytes=new Uint8Array(capturedSize);let off=0;for(const x of captured){bytes.set(x,off);off+=x.byteLength}rawLineageTiles.set(d,bytes)}return d;}
  finally{await input.cancel().catch(()=>{});}
  }finally{clearTimeout(timer)}
 }
@@ -1259,12 +1524,12 @@ async function readWarningPublication(force=false){
  return warningPublicationTask;
 }
 async function fetchPinnedWarning(p,file){
- let d=await fetchData(p.snapshot,file,MOBILE_ROOT);
+ let d=await fetchData(p.snapshot,file,MOBILE_ROOT,false,p);
  // If an intermediary returned inconsistent cached bytes, verify once
  // without the immutable cache. Never mix overlay and detail generations.
- if(d.generated!==p.generated)d=await fetchData(p.snapshot,file,MOBILE_ROOT,true);
+ if(d.generated!==p.generated)d=await fetchData(p.snapshot,file,MOBILE_ROOT,true,p);
  if(d.generated!==p.generated)throw Error('warning snapshot generation mismatch');
- return {...d,snapshot:p.snapshot};
+ return bindTileLineage({...d,snapshot:p.snapshot},d,p,file);
 }
 async function fetchMobileWarning(file,force=false){
  const p=await readWarningPublication(force);
@@ -1336,11 +1601,41 @@ function cachedPointHeightQualifier(d,e,n,state,actualHeight){
  const key=[n,e.kind,e.start,e.end,e.code,state,Number.isFinite(actualHeight)?actualHeight:''].join('/');
  if(!cache.has(key)){cache.set(key,heightQualifier(d,e,n,state,actualHeight));while(cache.size>64)cache.delete(cache.keys().next().value)}return cache.get(key);
 }
+function durationRainEventWitness(e,provenance){
+ // This is the model's entire meteorological event, which can extend beyond
+ // the admitted warning or risk phase. Never sum rolling thresholds or
+ // silently use the source event duration as the concrete warning duration.
+ const b=e?.stats?.rainBasis,s=b?.source;
+ if(e?.kind!=='durationrain'||!s||typeof s.model!=='string'||typeof s.sourceProduct!=='string'||!Number.isFinite(s.run)||!Number.isFinite(s.step)||s.step<=0||!Number.isFinite(b.eventAmount)||!Number.isFinite(b.amount)||b.eventAmount<b.amount-.1||b.amount<=0||!Number.isFinite(b.eventStart)||!Number.isFinite(b.eventEnd)||b.eventEnd-b.eventStart<43200||!Number.isFinite(b.start)||!Number.isFinite(b.end)||b.start<b.eventStart||b.end>b.eventEnd||b.end-b.start!==b.hours*3600||![12,24,48,72].includes(b.hours)||b.level!==modelLevel(e.code)||b.eventStart>e.start||b.eventEnd<e.end||!provenance?.sourceSnapshot||!Number.isFinite(provenance.sourceGeneration))return null;
+ if(!provenance.sourceModels?.some(q=>q.model===s.model&&q.run===s.run&&q.sourceProduct===s.sourceProduct&&Math.abs(q.step-s.step)<1e-8))return null;
+ return {start:b.eventStart*1000,end:b.eventEnd*1000,amount:b.eventAmount,upperBound:b.ambiguous===true,source:s,sourceGeneration:provenance.sourceGeneration,sourceSnapshot:provenance.sourceSnapshot,basis:{start:b.start*1000,end:b.end*1000,amount:b.amount,level:b.level}};
+}
+
+function regionalPointQuantities(e,state){
+ const q=e.stats,kind=e.kind;
+ if(!q||!Number.isFinite(q.count)||q.count<=0||q.known!==q.count)return [];
+ const base={start:e.start*1000,end:e.end*1000,complete:true,state:state==='risk'?'risk':'forecast',source:{product:'Regionale Warnanalyse'},level:modelLevel(e.code)};
+ if(kind==='wind'&&Number.isFinite(q.hi)&&q.hi>=0)return [{...base,label:'Erwartetes Böenmaximum',unit:'km/h',range:[q.hi,q.hi]}];
+ if((kind==='frost'||kind==='heat')&&Number.isFinite(q.lo)&&Number.isFinite(q.hi)&&q.hi>=q.lo)return [{...base,label:'Erwartete Temperaturspanne',unit:'°C',range:[q.lo,q.hi]}];
+ if(kind==='fog'&&Number.isFinite(q.lo)&&Number.isFinite(q.hi)&&q.lo>0&&q.hi>=q.lo)return [{...base,label:'Modellierte Sichtweite (auf 100 m gerundet)',unit:'m',range:[q.lo*1000,q.hi*1000]}];
+ return [];
+}
+// Only already admitted regional snow risks within a connected model event
+// that also has a concrete warning. These are card context, not new warnings;
+// the legacy point-warning array and badge/push inputs remain unchanged.
+function regionalSnowEventRiskEvidence(periods,grid,n,t,provenance){
+ if(!/^[a-f0-9]{40}$/.test(provenance?.sourceSnapshot||''))return [];
+ const all=['active','upcoming','risk'].flatMap(state=>groupWarnings(periods,grid,'snow',n,state,t,false,true).map(e=>({...e,phaseStage:state}))).sort((a,b)=>a.start-b.start||a.end-b.end);
+ const groups=[];for(const e of all){const last=groups.at(-1);if(last&&last.end===e.start){last.end=e.end;last.phases.push(e);}else groups.push({start:e.start,end:e.end,phases:[e]});}
+ return groups.filter(g=>g.phases.some(e=>e.phaseStage!=='risk')).flatMap(g=>g.phases.filter(e=>e.phaseStage==='risk').map(e=>({kind:'snow',type:TYPES.snow,level:modelLevel(e.code),start:e.start*1000,end:e.end*1000,peakStart:e.start*1000,peakEnd:e.end*1000,value:NaN,unit:'',period:(e.end-e.start)/3600,models:['Regionale Warnanalyse'],note:e.summary,state:'risk',range:null,exceptionalCandidate:false,...provenance,snowSourceBasis:e.stats.snowBasis??null,snowSourceModels:provenance.sourceModels,severityPhases:e.severityPhases.map(p=>({start:p.start*1000,end:p.end*1000,level:p.level}))})));
+}
 function pointWarnings(p,at=Date.now(),actualHeight=NaN){
  const t=Math.floor(at/1000),d=homeTile;if(!d||homeTileKey!==pointTileKey(p)||!fresh(d,5400,t))return null;const n=cellsForPoint(d.grid,p);if(n<0)return null;
- const out=[];for(const [kind,type] of Object.entries(TYPES))for(const state of ['active','upcoming'])for(const e of groupWarnings(d.periods,d.grid,kind,n,state,t,false,kind==='wind'||kind==='storm')){
+ const provenance={eventSource:'regional-model',sourceGeneration:d.generated,sourceSnapshot:typeof d.snapshot==='string'&&/^[a-f0-9]{40}$/.test(d.snapshot)?d.snapshot:null,sourceGrid:{...d.grid},sourceCell:n,sourcePoint:[...p],sourceModels:Array.isArray(d.models)?d.models.map(m=>({...m})):[]};
+ const lineage=readTileLineage(d,n,()=>{if(homeTile===d&&homeTileKey===pointTileKey(p))globalThis.WEATHER_APP_CONTEXT?.refreshHomeWarnings?.()});
+ const out=[];for(const [kind,type] of Object.entries(TYPES))for(const state of ['active','upcoming'])for(const e of groupWarnings(d.periods,d.grid,kind,n,state,t,false,true)){
   const h=cachedPointHeightQualifier(d,e,n,state,actualHeight),summary=h?eventSummary(kind,e.stats,state,modelLevel(e.code),h,e.modern,e.daily)+' (Höhenbezug aus Modellterrain.)':e.summary;
-  out.push({kind,type,level:modelLevel(e.code),start:e.start*1000,end:e.end*1000,peakStart:e.start*1000,peakEnd:e.end*1000,value:NaN,unit:'',period:(e.end-e.start)/3600,models:['Regionale Warnanalyse'],note:summary,state:'forecast',range:null,exceptionalCandidate:false,...(e.severityPhases?{severityPhases:e.severityPhases.map(p=>({start:p.start*1000,end:p.end*1000,level:p.level}))}:{})});
+  out.push({kind,type,level:modelLevel(e.code),start:e.start*1000,end:e.end*1000,peakStart:e.start*1000,peakEnd:e.end*1000,value:NaN,unit:'',period:(e.end-e.start)/3600,models:['Regionale Warnanalyse'],note:summary,state:'forecast',range:null,exceptionalCandidate:false,...provenance,...(kind==='durationrain'?{rainSourceEvent:durationRainEventWitness(e,provenance)}:{}),regionalLineage:exactRegionalLineage(lineage,kind,e.start,e.end,d.snapshot,n,d.mode),...(kind==='snow'?{snowSourceBasis:e.stats.snowBasis??null,snowSourceModels:provenance.sourceModels}:{}),...(e.severityPhases?{severityPhases:e.severityPhases.map(p=>({start:p.start*1000,end:p.end*1000,level:p.level}))}:{}),...(e.kind==='storm'?{stormComponents:e.components,quantities:e.quantities}:{quantities:regionalPointQuantities(e,state)})});
  }
  // The local overview must consume the same authoritative Dauerregen risks
  // as the map. Retain the meteorological episode and its individual risk
@@ -1348,8 +1643,11 @@ function pointWarnings(p,at=Date.now(),actualHeight=NaN){
  for(const e of groupWarnings(d.periods,d.grid,'durationrain',n,'risk',t,false)){
   const riskIntervals=(e.riskIntervals||[]).filter(p=>p.end>t).map(p=>({start:p.start*1000,end:p.end*1000,level:p.level}));
   if(!riskIntervals.length)continue;
-  out.push({kind:'durationrain',type:TYPES.durationrain,level:modelLevel(e.code),start:e.start*1000,end:e.end*1000,peakStart:e.start*1000,peakEnd:e.end*1000,value:NaN,unit:'',period:(e.end-e.start)/3600,models:['Regionale Warnanalyse'],note:e.summary,state:'risk',range:null,exceptionalCandidate:false,regionalEpisode:true,minimumDurationProven:e.minimumDurationProven,riskIntervals});
- }return out;
+  out.push({kind:'durationrain',type:TYPES.durationrain,level:modelLevel(e.code),start:e.start*1000,end:e.end*1000,peakStart:e.start*1000,peakEnd:e.end*1000,value:NaN,unit:'',period:(e.end-e.start)/3600,models:['Regionale Warnanalyse'],note:e.summary,state:'risk',range:null,exceptionalCandidate:false,regionalEpisode:true,minimumDurationProven:e.minimumDurationProven,riskIntervals,...provenance,rainSourceEvent:durationRainEventWitness(e,provenance)});
+ }
+ const snowEvidence=regionalSnowEventRiskEvidence(d.periods,d.grid,n,t,provenance);
+ Object.defineProperty(out,'eventSnowRiskPhases',{value:snowEvidence,enumerable:false});
+ return out;
 }
 async function refreshPoint(p){
  if(!p||!p.every(Number.isFinite))return;const key=pointTileKey(p);if(!key)return;

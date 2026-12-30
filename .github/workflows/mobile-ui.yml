@@ -30,6 +30,9 @@ on:
       - 'scripts/fixtures/phase-reducer-freilingen-20261229.json'
       - 'scripts/fixtures/connected-outlook-watch-1-0-20261229.json.gz'
       - 'scripts/test-national-warnings.cjs'
+      - 'scripts/test-snow-event-point-parity.cjs'
+      - 'scripts/test-event-presentation.cjs'
+      - 'scripts/fixtures/snow-event-20261230-risk-1-2.json.gz'
       - 'scripts/test-warning-detail-retry.cjs'
       - 'scripts/test-warning-snapshot-pin.cjs'
       - 'scripts/test-warning-publication.py'
@@ -219,6 +222,10 @@ jobs:
       - run: node scripts/test-weather-ui-compact.cjs
         if: success() || failure()
       - run: node scripts/test-national-warnings.cjs
+        if: success() || failure()
+      - run: node scripts/test-snow-event-point-parity.cjs
+        if: success() || failure()
+      - run: node scripts/test-event-presentation.cjs
         if: success() || failure()
       - run: node scripts/test-warning-detail-retry.cjs assets/national-warnings.js
       - run: node scripts/test-warning-snapshot-pin.cjs
