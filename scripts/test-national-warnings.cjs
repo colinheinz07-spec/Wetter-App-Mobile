@@ -422,7 +422,12 @@ const event=w.groupWarnings([period(t,72),period(t+10800,86)],grid,'wind',0,'act
 assert.match(event.summary,/Böen von 72 bis 86 km\/h/);assert.match(event.summary,/Spanne berechneter Modellwerte/);assert.equal(event.code,12);assert.equal(event.end,t+21600);
 const missing=w.groupWarnings([period(t,null),period(t+10800,86)],grid,'wind',0,'active')[0];
 assert.match(missing.summary,/Böen bis 86 km\/h/);assert.match(missing.summary,/Maximum verfügbarer Modellwerte/);assert.doesNotMatch(missing.summary,/Böen von/);
-console.log('PASS: observed available interval extrema, not invented uncertainty bands or severity changes');}
+const decimal=w.groupWarnings([period(t,66.7),period(t+10800,67.1)],grid,'wind',0,'active')[0];
+assert.equal(decimal.code,12);assert.equal(decimal.stats.lo,66.7);assert.equal(decimal.stats.hi,67.1);assert.match(decimal.summary,/Böen bis 67 km\/h/);assert.doesNotMatch(decimal.summary,/66,7|67,1|67 bis 67/);
+const decimalRange=w.groupWarnings([period(t,66.7),period(t+10800,76.8)],grid,'wind',0,'active')[0];
+assert.equal(decimalRange.stats.lo,66.7);assert.equal(decimalRange.stats.hi,76.8);assert.match(decimalRange.summary,/Böen von 67 bis 77 km\/h/);
+assert.match(w.eventSummary('stormwind',{known:1,count:1,lo:66.7,hi:66.7},'risk',1),/Böen bis 67 km\/h/);
+console.log('PASS: observed available interval extrema; whole km/h presentation, original unrounded statistics/stages, no invented uncertainty bands');}
 
 {const ice=w.eventSummary('ice',{iceCause:2,groundLo:-1.4,groundHi:-.6,icePrecip:.2,icePrecipHours:1},'risk',1,'Oberhalb von 800 m Höhe');assert.match(ice,/^Oberhalb von 800 m Höhe: Glättegefahr/);assert.match(ice,/Schneeglätte/);assert.match(ice,/-1,4 bis -0,6 °C/);const freeze=w.eventSummary('freezing',{known:0,count:1,groundLo:-1,groundHi:0},'risk',2,'Oberhalb von 800 m Höhe');assert.match(freeze,/^Oberhalb von 800 m Höhe: Glättegefahr/);console.log('PASS: existing qualified topographic range reaches ice/freezing text without altering warning');}
 
@@ -459,3 +464,116 @@ console.log('PASS: observed available interval extrema, not invented uncertainty
  assert.equal(w.radarRateDecision({...sample,rate:0},2,null).rateSignal,null);
  assert.equal(w.radarRateDecision({...sample,rate:NaN},2,null).rateSignal,null);
  console.log('PASS: actual 19:15 RY is neutral, very intense or corroborated raw rates remain visible without autonomous warning levels; ice unchanged');}
+
+
+// Synthetic reconstruction of the actual 31 Dec Allgäu source window.
+{const start=Date.parse('2026-12-31T03:00:00Z')/1000,mid=start+3*3600,end=start+12*3600;
+const e={kind:'snow',code:12,start,end,variableSeverity:true,stats:{sum:2.5,count:4},summary:'Original quantity stays intact',severityPhases:[{start,end:mid,level:1},{start:mid,end,level:2}]};
+const a=w.withActiveWarningPhase(e,mid-1,'active');
+assert.equal(a.displayLevel,1);assert.equal(a.code,e.code);assert.equal(a.start,e.start);assert.equal(a.end,e.end);assert.deepEqual(a.stats,e.stats);
+assert.match(a.summary,/Aktuelle Modellphase: L1.*Ereignisspitze: L2/);assert.match(w.renderActiveWarningPhases(a),/L1 · aktuell.*L2/);
+assert.equal(w.withActiveWarningPhase(e,mid,'active').displayLevel,2);
+assert.strictEqual(w.withActiveWarningPhase(e,start-1,'active'),e);assert.strictEqual(w.withActiveWarningPhase(e,end,'active'),e);
+assert.strictEqual(w.withActiveWarningPhase(e,mid,'upcoming'),e);assert.strictEqual(w.withActiveWarningPhase(e,mid,'risk'),e);
+console.log('PASS current warning phase not event peak; boundaries, original magnitude, unchanged risk/upcoming');}
+
+{
+'use strict';
+const assert=require('node:assert/strict'),w=require('../assets/national-warnings.js');
+// Five-by-three raster and 2 geographic districts. Deliberately keep a
+// valid non-warning, an unknown and an L3 isolated cell; never fill a district.
+const rect=(left,right)=>[[left,-.49],[right,-.49],[right,2.49],[left,2.49],[left,-.49]],r=rect(-.49,4.49),A=rect(-.49,2.49),B=rect(2.51,4.49);
+const geo={rings:[r],boxes:[[-.49,-.49,4.49,2.49]],districts:[{id:'a',name:'A',type:'Landkreis',rings:[A],boxes:[[-.49,-.49,2.49,2.49]]},{id:'b',name:'B',type:'Landkreis',rings:[B],boxes:[[2.51,-.49,4.49,2.49]]}]},grid={west:0,south:0,step:1,nx:5,ny:3},t=1798664800,start=t+3600,end=start+10800;
+const n=15,code=Uint8Array.from([11,0,255,13,0,11,1,11,13,0,0,0,12,0,0]);const base={grid,periods:[{start,end,decoded:{snow:code,wind:code,rain:code,storm:code},warningVersion:3}]};const before=code.slice();const cov=w.regionalWarningCoverage(base,geo,[0,0],'snow','upcoming',t,t,end);assert.deepEqual(cov,{kind:'snow',stage:'upcoming',district:'Landkreis A',total:9,positive:4,noStatus:1,levels:[0,3,1,0,0,0],start:t,end});
+assert.equal(w.regionalWarningCoverage(base,geo,[1,0],'snow','upcoming',t,t,end),null,'known no-warning cell not promoted by county');assert.equal(w.regionalWarningCoverage(base,geo,[2,0],'snow','upcoming',t,t,end),null,'unknown county cell not promoted');assert.equal(w.regionalWarningCoverage(base,geo,[1,1],'snow','upcoming',t,t,end),null,'risk cell remains risk');
+const risk=w.regionalWarningCoverage(base,geo,[1,1],'snow','risk',t,t,end);assert.equal(risk.positive,1);assert.equal(risk.noStatus,1);assert.equal(w.regionalWarningCoverage(base,geo,[3,0],'storm','upcoming',t,t,end),null,'local convective hazards excluded');assert.equal(w.regionalWarningCoverage(base,geo,[3,0],'rain','upcoming',t,t,end),null,'local heavy rain excluded');
+const s=w.regionalWarningContext(base,geo,[0,0],[{kind:'snow'},{kind:'snow'}],'upcoming',t,t,end);assert.match(s,/Teilgebiete betroffen/);assert.match(s,/4 von 9 Rasterpunkten mit Warnprognose/);assert.match(s,/1 ohne auswertbaren Warnstatus/);assert.match(s,/keine pauschale Kreiswarnung/);assert.match(s,/Keine Entwarnung/);assert.equal((s.match(/4 von 9/g)||[]).length,1);assert.doesNotMatch(s,/Dauerregen/);assert.deepEqual(code,before,'source unchanged');
+const rtext=w.regionalWarningContext(base,geo,[1,1],[{kind:'snow'}],'risk',t,t,end);assert.match(rtext,/1 von 9 Rasterpunkten mit Risikosignal/);assert.doesNotMatch(rtext,/mit Warnprognose/);
+const all={grid,periods:[{start,end,decoded:{snow:new Uint8Array(n).fill(11)},warningVersion:3}]};assert.match(w.regionalWarningContext(all,geo,[0,0],[{kind:'snow'}],'upcoming',t,t,end),/Alle ausgewerteten Rasterpunkte betroffen/);
+assert.equal(w.regionalWarningCoverage(base,geo,[0,0],'snow','active',t,t,t+1),null);assert.equal(w.regionalWarningCoverage(base,geo,[3,0],'snow','upcoming',t,t,end).levels[3],2);
+assert.equal(w.regionalWarningContext(base,geo,[0,0],[],'upcoming',t,t,end),'');assert.equal(w.regionalWarningContext(null,geo,[0,0],[{kind:'snow'}],'upcoming',t,t,end),'');
+console.log('PASS regional context: no county fill, unknown and risk stay separate, local hazards excluded, labels exact, no source changes');
+
+}
+{
+'use strict';
+// Regression for the Active/Starkregen false category: a high rate is not
+// a diagnosed warning. The synthetic radar fixture uses 4.19 mm in a
+// five-minute interval (50.28 mm/h) and the phase code of the 30 Dec 21:05
+// UTC real regression. It is not a one-hour total or a real warning.
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const rules=require('../assets/national-warnings.js');
+const src=fs.readFileSync('assets/national-warnings.js','utf8');
+const t=Date.parse('2026-12-30T21:07:45Z')/1000,ratePoint=[6.7,51.67],warnPoint=[8,50];
+const grid={west:5.5,south:47,step:.02,nx:481,ny:411},N=grid.nx*grid.ny;
+const idx=Math.round((warnPoint[1]-grid.south)/grid.step)*grid.nx+Math.round((warnPoint[0]-grid.west)/grid.step);
+const radarGrid={west:ratePoint[0],south:ratePoint[1],step:.01,nx:1,ny:1,scale:.01,missing:-32768};
+const measured=Buffer.alloc(2);measured.writeInt16LE(419);
+const rate={source:'DWD RADOLAN',grid:radarGrid,time:Date.parse('2026-12-30T21:05:00Z'),priority:0,rateFactor:12,amount:measured.toString('base64')};
+const phase={time:'2026-12-30T21:00:00Z',grid:radarGrid,classes:Buffer.from([3]).toString('base64')};
+const period=(start,code)=>{
+ const rain=Buffer.alloc(N),metric=Buffer.alloc(N*2);rain[idx]=code;metric.writeInt16LE(260,idx*2);
+ return {start,end:start+10800,layers:Object.fromEntries(Object.keys(rules.TYPES).map(k=>[k,(k==='rain'?rain:Buffer.alloc(N)).toString('base64')])),metricVersion:2,metrics:{rain:metric.toString('base64'),rainHour:metric.toString('base64')}};
+};
+const packet=(generated,codes)=>({schema:1,generated,grid,models:[{model:'ICON-D2',run:t-7200},{model:'IFS',run:t-3600},{model:'GFS',run:t-3600}],periods:codes.map((c,i)=>period(t-300+i*10800,c))});
+const elements=new Map(),handlers=new Map();
+const el=id=>{if(!elements.has(id))elements.set(id,{innerHTML:'',textContent:'',classList:{contains:()=>false,toggle(){}},querySelector:el,querySelectorAll:s=>id==='national-warning'&&s==='[data-nw-stage]'?['active','upcoming','risk'].map(k=>Object.assign(el('tab-'+k),{dataset:{nwStage:k}})):[],addEventListener(e,fn){handlers.set(id+':'+e,fn)},setAttribute(k,v){this[k]=v},getBoundingClientRect:()=>({width:390,height:420,left:0,top:0}),style:{setProperty(){}}});return elements.get(id)};
+class Clock extends Date{static now(){return t*1000}}
+let model=packet(t-120,[0,12,2]),location=ratePoint;
+const respond=d=>({ok:true,arrayBuffer:async()=>new TextEncoder().encode(JSON.stringify(d)).buffer});
+const ctx=vm.createContext({document:{getElementById:el,documentElement:{dataset:{theme:'light'}},createElement:()=>({getContext:()=>null})},setInterval(){},setTimeout,clearTimeout,console,Date:Clock,AbortController,atob,TextEncoder,TextDecoder,WEATHER_APP_CONTEXT:{radarSources:()=>[rate],radarPhase:()=>phase,getLocation:()=>({lon:location[0],lat:location[1]})},
+ async fetch(url){
+  if(url.includes('national-risks.json.gz'))return respond(model);
+  if(url.includes('publication.json'))return respond({schema:1,snapshot:'abcde'.repeat(8),generated:model.generated});
+  if(url.includes('storm-tracks.json'))return respond({schema:1,generated:t-15,observed:t-300,cells:[],missingRadarSites:[]});
+  return {ok:false,status:404};
+ }});
+for(const f of ['basemap.js','geography.js'])vm.runInContext(fs.readFileSync('assets/'+f,'utf8'),ctx);
+vm.runInContext(src,ctx);
+const rainPill=()=>/data-nw-kind="rain"/.test(el('#nw-type-tiles').innerHTML);
+const neutral=()=>/data-nw-radar-rate-signal/.test(el('#nw-canvas').innerHTML);
+const marker=()=>/data-warning-kind="rain"/.test(el('#nw-canvas').innerHTML);
+const legend=()=>!el('#nw-rate-legend').hidden;
+const select=k=>handlers.get('#nw-type-tiles:click')({target:{closest:()=>({dataset:{nwKind:k}})}});
+const pick=p=>{location=p;handlers.get('#nw-my-location:click')();};
+const stage=k=>handlers.get('tab-'+k+':click')();
+(async()=>{
+ await handlers.get('#nw-refresh:click')();
+ assert.equal(rainPill(),false,'raw 5-min rate may never open the active Starkregen warning category');
+ assert.ok(neutral()&&legend());assert.equal(marker(),false);
+ pick(ratePoint);
+ assert.match(el('#nw-detail').innerHTML,/Hohe Radar-Niederschlagsrate · keine bestätigte Warnstufe/);
+ assert.match(el('#nw-detail').innerHTML,/50,28 mm\/h/);
+ assert.match(el('#nw-detail').innerHTML,/Keine gesicherte Stundenmenge.*keine Entwarnung/);
+ assert.doesNotMatch(el('#nw-detail').innerHTML,/Starkregen · L/);
+ await stage('upcoming');assert.equal(rainPill(),true);assert.equal(neutral(),false);assert.equal(legend(),false);
+ await stage('risk');assert.equal(rainPill(),true);assert.equal(neutral(),false);assert.equal(legend(),false);
+ await stage('active');assert.equal(rainPill(),false);assert.ok(neutral()&&legend());
+ model=packet(t-60,[12,12,2]);await handlers.get('#nw-refresh:click')();
+ assert.ok(rainPill()&&marker()&&neutral()&&legend());
+ select('rain');assert.ok(marker());assert.equal(neutral(),false);assert.equal(legend(),false);
+ pick(warnPoint);assert.match(el('#nw-detail').innerHTML,/Kräftiger Starkregen · L2/);assert.match(el('#nw-detail').innerHTML,/26 l\/m² innerhalb einer Stunde/);
+ select('all');pick(ratePoint);assert.ok(neutral()&&legend());assert.match(el('#nw-detail').innerHTML,/data-nw-neutral-rate/);
+ select('rain');model=packet(t-30,[0,12,2]);await handlers.get('#nw-refresh:click')();
+ assert.equal(rainPill(),false);assert.equal(marker(),false);assert.ok(neutral()&&legend(),'old selected rain filter resets to All');
+ handlers.get('#nw-radar:change')({target:{checked:false}});assert.equal(neutral(),false);assert.equal(legend(),false);
+ console.log('PASS: isolated rate remains neutral in All; real admitted-model warning category/map/detail positive control; active/upcoming/risk and disappearing filter; no warning generation changes.');
+})().catch(err=>{console.error(err);process.exitCode=1;});
+
+}
+
+{ // The upcoming view is an onset filter, not an issuance/lead-time rule.
+ const now=Date.parse('2026-12-30T21:00:00Z')/1000, H=3600, grid={west:7,south:50,step:.02,nx:2,ny:1};
+ const intervals=Array.from({length:10},(_,i)=>({start:now+i*3*H,end:now+(i+1)*3*H,warningVersion:3,decoded:{wind:Uint8Array.of(i===7?11:i===8?12:0,i===8?11:0)}}));
+ const [a,b]=w.upcomingPacketBounds({periods:intervals},now);assert.equal(b,now+24*H);
+ assert.equal(w.timedStage(11,now+24*H,now+27*H,now),'upcoming','issuance time not changed');
+ const before=w.timedGrid(intervals,'wind',2,now,'upcoming',a,b);
+ const full=w.groupWarnings(intervals,grid,'wind',0,'upcoming',now,false,true);
+ assert.equal(full.length,1);assert.equal(full[0].start,now+21*H);assert.equal(full[0].end,now+27*H);assert.equal(full[0].code,12);
+ const inView=w.eventsInWindow(full,[{start:a,end:b}]);assert.equal(inView.length,1);
+ const card=w.withUpcomingWarningWindow(inView[0],a,b);assert.equal(card.displayLevel,before.hazard[0]);assert.equal(card.displayLevel,1);assert.equal(card.code,12);assert.equal(card.end,now+27*H);assert.deepEqual(card.stats,full[0].stats);assert.match(card.summary,/bis L1.*Ereignisspitze: L2/);assert.match(w.renderActiveWarningPhases(card),/L1 · im 24-Stunden-Fenster.*L2/);
+ assert.equal(before.hazard[1],0);const later=w.groupWarnings(intervals,grid,'wind',1,'upcoming',now,false,true);assert.equal(later.length,1);assert.equal(later[0].start,now+24*H);assert.equal(w.eventsInWindow(later,[{start:a,end:b}]).length,0);
+ const shifted=w.upcomingPacketBounds({periods:intervals},now+1);assert.equal(shifted[1],now+24*H+1);assert.equal(w.timedGrid(intervals,'wind',2,now+1,'upcoming',...shifted).hazard[1],1);
+ assert.ok(w.timedGrid(intervals,'wind',2,now,'upcoming',a,now+30*H).hazard[1], 'full forecast remains valid outside this view');
+ assert.deepEqual(w.upcomingPacketBounds({periods:[]},now),[now,now]);
+ console.log('PASS 24h upcoming onset view, full event across boundary, later peak clearly separated, exact transition and no criterion changes');}
