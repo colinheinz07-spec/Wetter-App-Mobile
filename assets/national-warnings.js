@@ -667,8 +667,11 @@ function groupWarnings(periods,g,kind,n,stage,t=null,outlook=false,trackSeverity
  const events=[];for(const p of periods){const c=p.decoded[kind]?.[n];if(t===null?!stageMatches(c,stage):!modelStage(c))continue;const stats=areaStats(p,g,kind,n,stage),last=events.at(-1);
  const timing=p.timingDecoded;const starts=kind==='snow'?timing?.snowStart:kind==='frost'?timing?.frostStart:null,ends=kind==='snow'?timing?.snowEnd:kind==='frost'?timing?.frostEnd:null;
  const from=starts?p.start+3600*starts[n]:p.start,to=ends?p.start+3600*ends[n]:p.end;
- const hour=Number(new Intl.DateTimeFormat('de-DE',{hour:'2-digit',hourCycle:'h23',timeZone:'Europe/Berlin'}).formatToParts(new Date(from*1000)).find(x=>x.type==='hour')?.value);
- const daily=kind==='frost'&&modelLevel(c)===1&&timing?.frostDaily?.[n]===1&&hour>=12&&hour<16;
+ const dailyCandidate=kind==='frost'&&modelLevel(c)===1&&timing?.frostDaily?.[n]===1;
+ // Only a frost-day flag can affect this classification. Avoid constructing
+ // a timezone formatter on every other hazard slot and ordinary frost slot.
+ const hour=dailyCandidate?Number(new Intl.DateTimeFormat('de-DE',{hour:'2-digit',hourCycle:'h23',timeZone:'Europe/Berlin'}).formatToParts(new Date(from*1000)).find(x=>x.type==='hour')?.value):NaN;
+ const daily=dailyCandidate&&hour>=12&&hour<16;
  if(to<=from)continue;
  // Only producer-supplied hourly cause evidence can time a phase; a
  // fallback 3-hour envelope has no recoverable order of its causes.
