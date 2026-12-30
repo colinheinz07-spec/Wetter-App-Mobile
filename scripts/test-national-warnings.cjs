@@ -561,3 +561,19 @@ const stage=k=>handlers.get('tab-'+k+':click')();
 })().catch(err=>{console.error(err);process.exitCode=1;});
 
 }
+
+{ // The upcoming view is an onset filter, not an issuance/lead-time rule.
+ const now=Date.parse('2026-12-30T21:00:00Z')/1000, H=3600, grid={west:7,south:50,step:.02,nx:2,ny:1};
+ const intervals=Array.from({length:10},(_,i)=>({start:now+i*3*H,end:now+(i+1)*3*H,warningVersion:3,decoded:{wind:Uint8Array.of(i===7?11:i===8?12:0,i===8?11:0)}}));
+ const [a,b]=w.upcomingPacketBounds({periods:intervals},now);assert.equal(b,now+24*H);
+ assert.equal(w.timedStage(11,now+24*H,now+27*H,now),'upcoming','issuance time not changed');
+ const before=w.timedGrid(intervals,'wind',2,now,'upcoming',a,b);
+ const full=w.groupWarnings(intervals,grid,'wind',0,'upcoming',now,false,true);
+ assert.equal(full.length,1);assert.equal(full[0].start,now+21*H);assert.equal(full[0].end,now+27*H);assert.equal(full[0].code,12);
+ const inView=w.eventsInWindow(full,[{start:a,end:b}]);assert.equal(inView.length,1);
+ const card=w.withUpcomingWarningWindow(inView[0],a,b);assert.equal(card.displayLevel,before.hazard[0]);assert.equal(card.displayLevel,1);assert.equal(card.code,12);assert.equal(card.end,now+27*H);assert.deepEqual(card.stats,full[0].stats);assert.match(card.summary,/bis L1.*Ereignisspitze: L2/);assert.match(w.renderActiveWarningPhases(card),/L1 · im 24-Stunden-Fenster.*L2/);
+ assert.equal(before.hazard[1],0);const later=w.groupWarnings(intervals,grid,'wind',1,'upcoming',now,false,true);assert.equal(later.length,1);assert.equal(later[0].start,now+24*H);assert.equal(w.eventsInWindow(later,[{start:a,end:b}]).length,0);
+ const shifted=w.upcomingPacketBounds({periods:intervals},now+1);assert.equal(shifted[1],now+24*H+1);assert.equal(w.timedGrid(intervals,'wind',2,now+1,'upcoming',...shifted).hazard[1],1);
+ assert.ok(w.timedGrid(intervals,'wind',2,now,'upcoming',a,now+30*H).hazard[1], 'full forecast remains valid outside this view');
+ assert.deepEqual(w.upcomingPacketBounds({periods:[]},now),[now,now]);
+ console.log('PASS 24h upcoming onset view, full event across boundary, later peak clearly separated, exact transition and no criterion changes');}
