@@ -8,6 +8,9 @@ from urllib.error import HTTPError
 WORKER='wetter-warning-preview'
 ORIGIN='https://wetter-warning-preview.colinheinz07-f9f.workers.dev'
 PRIOR_PREFIX='24b0de86-1744-4698-9338-ba1d6e36c0d8'
+# Already uploaded by authorized release #48, run 52847607405. The provider
+# returned 404/100146 for this exact version immediately after creation.
+RECOVERY_CANDIDATE='831969ad-15f0-4359-b83a-34388acd8024'
 PRIOR_UI_SOURCE='ea0c0d218c0624ae7b7e745cbd4071d3e41060a3'
 PRIOR_SOURCE='c5b617bd3e56c07bcf3eb6d1f618bcb909600c40'
 UI='6e1b9be1b47e6830ca49278efd59ad14c87ba9e8'
@@ -179,6 +182,24 @@ def verify_prior_assets(current):
         path='/assets/'+name
         require(sha(run_git('show',PRIOR_UI_SOURCE+':assets/'+name))==current[path],'Public baseline browser worker differs: '+path)
 
+def recovery_metadata(api, candidate, prior, *, pause=time.sleep):
+    require(candidate==RECOVERY_CANDIDATE and VERSION.fullmatch(candidate) and candidate!=prior,
+            'Recovery candidate is not the exact authorized prior upload')
+    path='/versions/'+candidate
+    for attempt in range(4):
+        try:
+            record=api(path)
+        except RuntimeError as err:
+            # Retry only the exact newly uploaded version metadata 404. Any
+            # permission, wrong ID, or other error remains a hard stop.
+            if str(err)!=f'Cloudflare GET {path} HTTP 404 100146' or attempt==3: raise
+            print(f'Waiting for the exact uploaded version metadata ({attempt+1}/3)',flush=True)
+            pause((3,10,20)[attempt])
+            continue
+        require(isinstance(record,dict) and record.get('id')==candidate,
+                'Recovery version metadata identity mismatch')
+        return record
+
 def main():
     key=os.environ.get('CLOUDFLARE_API_TOKEN','')
     account=os.environ.get('CLOUDFLARE_ACCOUNT_ID','')
@@ -236,15 +257,9 @@ def main():
              'assets':{'directory':'../../../public','run_worker_first':['/api/*']}}
         config=w/'wrangler.jsonc'
         config.write_text(json.dumps(cfg)); config.chmod(0o600)
-        result=subprocess.run([str(runtime/'.bin'/'wrangler'),'versions','upload','--config',str(config),'--message','Reviewed wind forecast and phase display; unchanged Worker backend'],cwd=w,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=110)
-        if result.returncode:
-            # Do not publish expanded Wrangler or provider logs, which may contain configuration.
-            code=re.search(r'\[code:\s*(\d+)\]',result.stdout)
-            raise RuntimeError('Wrangler upload failed'+(' (Cloudflare code '+code[1]+')' if code else ''))
-        m=re.search(r'Worker Version ID:\s*('+VERSION.pattern+')',result.stdout)
-        require(m,'Unable to verify uploaded version ID')
-        candidate=m[1]
-        assert_same_bindings(old,api('/versions/'+candidate))
+        # Resume the exact verified upload; never upload a duplicate or select latest.
+        candidate=RECOVERY_CANDIDATE
+        assert_same_bindings(old,recovery_metadata(api,candidate,PRIOR))
         expected={p:sha((pub/f).read_bytes()) for p,f in (LOCAL|NEW).items()}
         expected.update({p:current[p] for p in (*SAME,CONFIG)})
         versioned={ '/assets/'+n+'?v='+expected['/assets/'+n][:16]:expected['/assets/'+n] for n in (*CHANGED,*WORKER_ASSETS) }
@@ -318,6 +333,31 @@ def selftest():
     try: matching(expected,'candidate',own=stolen,fetch=lambda p,v:p.encode(),clock=lambda:logical[0],pause=wait,timeout=20)
     except RuntimeError as err: assert 'Production changed' in str(err)
     else: raise AssertionError('Unowned deployment accepted')
+    # Read-only recovery tests: exact ID, bounded 404s; no duplicate upload.
+    requested=[]; sleeps=[]
+    def transient(path):
+        requested.append(path)
+        if len(requested)<3: raise RuntimeError(f'Cloudflare GET {path} HTTP 404 100146')
+        return {'id':RECOVERY_CANDIDATE}
+    assert recovery_metadata(transient,RECOVERY_CANDIDATE,PRIOR,pause=sleeps.append)=={'id':RECOVERY_CANDIDATE}
+    assert requested==['/versions/'+RECOVERY_CANDIDATE]*3 and sleeps==[3,10]
+    for err in (404,403):
+        requested=[]; sleeps=[]
+        def failing(path):
+            requested.append(path)
+            raise RuntimeError(f'Cloudflare GET {path} HTTP {err} '+('100146' if err==404 else '10000'))
+        try: recovery_metadata(failing,RECOVERY_CANDIDATE,PRIOR,pause=sleeps.append)
+        except RuntimeError: pass
+        else: raise AssertionError('Unavailable version accepted')
+        assert len(requested)==(4 if err==404 else 1)
+        assert sleeps==([3,10,20] if err==404 else [])
+    for wrong in (PRIOR,'other'):
+        try: recovery_metadata(lambda _: {'id':wrong},RECOVERY_CANDIDATE,PRIOR,pause=lambda _:None)
+        except RuntimeError: pass
+        else: raise AssertionError('Wrong version metadata accepted')
+    try: recovery_metadata(lambda _:None,PRIOR,PRIOR,pause=lambda _:None)
+    except RuntimeError: pass
+    else: raise AssertionError('Wrong recovery candidate accepted')
     print('Release guard self-test passed: exact reviewed tree, one exact changed public source asset, exact browser-worker hash, unchanged server runtime (no network)')
 
 if __name__=='__main__':
