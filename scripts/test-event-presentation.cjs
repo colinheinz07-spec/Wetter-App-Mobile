@@ -4,5 +4,5 @@ const C={Date:class extends Date{static now(){return now}},HOUR_MS:H,warningName
 const w={type:'Wind / Sturm',kind:'wind',start:H,end:8*H,state:'mixed',level:3,sourceWindows:[],quantities:[{complete:true,start:H,end:8*H,label:'Böenmaximum',unit:'km/h',range:[66.7,67.1]}],warningPhases:[{start:H,end:2*H,state:'observed',level:1},{start:2*H,end:5*H,state:'forecast',level:1},{start:5*H,end:8*H,state:'forecast',level:3}],riskPhases:[]};
 assert.equal(C.eventQuantityLine(w),'Böenmaximum: 67 km/h im gesamten Ereigniszeitraum.');
 assert.equal(w.quantities[0].range[0],66.7);assert.equal(w.quantities[0].range[1],67.1);
-const home=C.homeWarnings([w]);assert.match(home,/Aktuell L1 · Ereignis bis L3/);assert.match(home,/\[3600000,28800000\]/);assert.doesNotMatch(home,/Aktuell beobachtet/);assert(!home.includes('67–67'));
+const home=C.homeWarnings([w]);assert.match(home,/Aktuelle Warnprognose L1 · Ereignis bis L3/);assert.match(home,/\[3600000,28800000\]/);assert.doesNotMatch(home,/Aktuell beobachtet/);assert(!home.includes('67–67'));
 console.log('PASS current phase level, complete event interval, expired observation not current, integer display without raw change');

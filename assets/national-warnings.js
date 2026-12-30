@@ -1220,19 +1220,18 @@ function requestLocalDetail(d,n){
  const key=detailKey(d,n);if(localDetailKey===key&&(localDetail||localDetailTask||localDetailError&&now()<localDetailRetryAt))return;
  localDetail=null;localDetailKey=key;localDetailError=false;localDetailRetryAt=0;
  const [generation,mode,x,y,snapshot]=key.split('/'),size=d.tileSize,g=d.grid;
- const file='details/'+mode+'-'+x+'-'+y+'.json.gz',publication=warningPublication?.snapshot===snapshot&&warningPublication?.generated===+generation?warningPublication:null;
- const task=fetchData(snapshot==='legacy'?'mobile-warning-data':snapshot,file,MOBILE_ROOT,false,publication).then(tile=>{
+ const task=fetchData(snapshot==='legacy'?'mobile-warning-data':snapshot,'details/'+mode+'-'+x+'-'+y+'.json.gz',MOBILE_ROOT).then(tile=>{
   const tg=tile?.grid,expectedX=+x*size,expectedY=+y*size;
   if(tile.schema!==1||tile.generated!==+generation||tile.mode!==mode||!tg||tg.step!==g.step||Math.abs(tg.west-(g.west+expectedX*g.step))>1e-7||Math.abs(tg.south-(g.south+expectedY*g.step))>1e-7||tg.nx!==Math.min(size,g.nx-expectedX)||tg.ny!==Math.min(size,g.ny-expectedY)||!Array.isArray(tile.periods)||tile.periods.length>25||!tile.periods.every(p=>Number.isFinite(p.start)&&p.end-p.start===10800))throw Error('warning detail mismatch');
-  if(localDetailKey!==key||localDetailTask!==task)return;decodeRisk(tile);localDetail=publication?bindTileLineage(tile,tile,publication,file):tile;
+  if(localDetailKey!==key||localDetailTask!==task)return;decodeRisk(tile);localDetail=tile;
  }).catch(()=>{if(localDetailKey===key&&localDetailTask===task){localDetailError=true;localDetailRetryAt=now()+15}}).finally(()=>{if(localDetailKey===key&&localDetailTask===task){localDetailTask=null;if(page.classList.contains('active')&&point)render();}});
  localDetailTask=task;
 }
 function selectedModels(t){
  const d=displayRisk(t);if(!point||!d||!inGermany(point))return [];const n=cellsForPoint(d.grid,point);if(n<0)return [];
  let source=d,cell=n;if(d.overview){const key=detailKey(d,n);if(localDetailKey!==key||!localDetail){requestLocalDetail(d,n)}else{source=localDetail;cell=cellsForPoint(source.grid,point);if(cell<0)return []}}
- const [start,end]=stageBounds(t),lineage=source===localDetail?readTileLineage(source,cell,()=>{if(localDetail===source&&point&&page.classList.contains('active'))render()}):null;
- return (filter==='all'?Object.keys(TYPES):TYPES[filter]?[filter]:[]).flatMap(k=>{const full=k==='frost'?source.periods.filter(p=>p.end>t):source.periods;const outlook=stage==='risk'&&longRiskWindow()&&!source.overview;if(!source.overview&&!outlook&&k==='durationrain'&&source.mode==='risk'&&/^[a-f0-9]{40}$/.test(d.snapshot||''))return regionalDurationMapEvents(full,source.grid,cell,stage,t,start,end,source.models);if(!source.overview&&!outlook&&k!=='durationrain'){return regionalMapEvents(full,source.grid,k,cell,stage,t,start,end,(e,state)=>{const h=heightQualifier(d,e,n,state);return h&&e.modern?{...e,summary:eventSummary(e.kind,e.stats,state,modelLevel(e.code),h,true,e.daily)}:e});}const grouped=groupWarnings(full,source.grid,k,cell,stage,t,longRiskWindow(),outlook||stage==='active'||stage==='upcoming');const events=eventsInWindow(outlook?groupOutlookRiskCards(grouped,source.grid,cell,e=>{const h=heightQualifier(d,e,n,stage);return h&&e.modern?{...e,summary:eventSummary(e.kind,e.stats,stage,modelLevel(e.code),h,true,e.daily)}:e}):grouped,[{start,end}]);return stage!=='risk'&&events.length?attachAdjacentRisk(events,groupWarnings(full,source.grid,k,cell,'risk',t)):events}).map(e=>{const regionalLineage=exactRegionalLineage(lineage,e.kind,e.start,e.end,d.snapshot,cell,source.mode);if(regionalLineage)e={...e,regionalLineage};if(e.outlookPhases)e=outlookRiskSummary(e,start,end,t);if(e.durationrainOverview||e.outlookPhases){const displayLevel=durationrainLevelInWindow(e,start,end,t)||modelLevel(e.code);e={...e,displayLevel,summary:e.summary+(displayLevel!==modelLevel(e.code)?' Gewählter Zeitraum: L'+displayLevel+'; Risikomaximum des Ereignisses: L'+modelLevel(e.code)+'.':'')}}if(e.regionalEventPhases||e.kind==='snow'&&e.phaseStage)return qualifyRegionalMapSnow(e,source,d.snapshot,point,t,globalThis.WEATHER_APP_CONTEXT?.mapSnowEventQuantity);if(e.outlookQualified)return e;if(source.overview)return {...e,overviewOnly:true,summary:'Modellhinweis aus der Warnkarte. Örtliche Mengen, Intensität und vollständige Ereignisdauer noch nicht gesichert.'};const h=heightQualifier(d,e,n,stage);return h&&e.modern?{...e,summary:eventSummary(e.kind,e.stats,stage,modelLevel(e.code),h,true,e.daily)}:e}).map(e=>e.regionalEventPhases?e:stage==='upcoming'?withUpcomingWarningWindow(e,start,end):withActiveWarningPhase(e,t,stage))
+ const [start,end]=stageBounds(t);
+ return (filter==='all'?Object.keys(TYPES):TYPES[filter]?[filter]:[]).flatMap(k=>{const full=k==='frost'?source.periods.filter(p=>p.end>t):source.periods;const outlook=stage==='risk'&&longRiskWindow()&&!source.overview;if(!source.overview&&!outlook&&k==='durationrain'&&source.mode==='risk'&&/^[a-f0-9]{40}$/.test(d.snapshot||''))return regionalDurationMapEvents(full,source.grid,cell,stage,t,start,end,source.models);if(!source.overview&&!outlook&&k!=='durationrain'){return regionalMapEvents(full,source.grid,k,cell,stage,t,start,end,(e,state)=>{const h=heightQualifier(d,e,n,state);return h&&e.modern?{...e,summary:eventSummary(e.kind,e.stats,state,modelLevel(e.code),h,true,e.daily)}:e});}const grouped=groupWarnings(full,source.grid,k,cell,stage,t,longRiskWindow(),outlook||stage==='active'||stage==='upcoming');const events=eventsInWindow(outlook?groupOutlookRiskCards(grouped,source.grid,cell,e=>{const h=heightQualifier(d,e,n,stage);return h&&e.modern?{...e,summary:eventSummary(e.kind,e.stats,stage,modelLevel(e.code),h,true,e.daily)}:e}):grouped,[{start,end}]);return stage!=='risk'&&events.length?attachAdjacentRisk(events,groupWarnings(full,source.grid,k,cell,'risk',t)):events}).map(e=>{if(e.outlookPhases)e=outlookRiskSummary(e,start,end,t);if(e.durationrainOverview||e.outlookPhases){const displayLevel=durationrainLevelInWindow(e,start,end,t)||modelLevel(e.code);e={...e,displayLevel,summary:e.summary+(displayLevel!==modelLevel(e.code)?' Gewählter Zeitraum: L'+displayLevel+'; Risikomaximum des Ereignisses: L'+modelLevel(e.code)+'.':'')}}if(e.regionalEventPhases||e.kind==='snow'&&e.phaseStage)return qualifyRegionalMapSnow(e,source,d.snapshot,point,t,globalThis.WEATHER_APP_CONTEXT?.mapSnowEventQuantity);if(e.outlookQualified)return e;if(source.overview)return {...e,overviewOnly:true,summary:'Modellhinweis aus der Warnkarte. Örtliche Mengen, Intensität und vollständige Ereignisdauer noch nicht gesichert.'};const h=heightQualifier(d,e,n,stage);return h&&e.modern?{...e,summary:eventSummary(e.kind,e.stats,stage,modelLevel(e.code),h,true,e.daily)}:e}).map(e=>e.regionalEventPhases?e:stage==='upcoming'?withUpcomingWarningWindow(e,start,end):withActiveWarningPhase(e,t,stage))
 }
 const stormNumber=(v,unit='')=>Number.isFinite(v)?Math.round(v).toLocaleString('de-DE')+(unit?' '+unit:''):'Nicht verfügbar';
 function stormDirection(c){const d=direction(c);return d===null?'Keine sichere Zugrichtung':`${['N','NO','O','SO','S','SW','W','NW'][Math.round(d/45)%8]} · ${Math.round(d)}°`}
@@ -1346,126 +1345,7 @@ function render(){
  }else{popup.hidden=true;detail.innerHTML=''}
  try{draw(t,stationFreezing)}catch(e){clearMapMarkup();console.warn('Warnkarte: lokale Grundkarte bleibt sichtbar',e);$('#nw-sources').textContent+=' · Kartenebene konnte nicht dargestellt werden.'}
 }
-const readVerifiedWarningLineagePoint=(()=>{
-// Supplementary point-local identity reader. No warning generation or threshold
-// changes. All input bytes come from the already pinned immutable publication.
-const HEX40=/^[a-f0-9]{40}$/,HEX64=/^[a-f0-9]{64}$/;
-const KINDS=['frost','wind','heat','fog','fogpotential','snow','ice','rain','storm','stormwind','stormrain','hail','rotation'];
-const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b); // source grid keys may differ in order
-const num=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max;
-function require(v,x){if(!v)throw Error(x)}
-async function sha(b){return [...new Uint8Array(await crypto.subtle.digest('SHA-256',b))].map(x=>x.toString(16).padStart(2,'0')).join('')}
-async function gunzip(b,compressedCap,rawCap){
- require(b instanceof Uint8Array&&b.byteLength<=compressedCap,'compressed cap');
- const reader=new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip')).getReader();
- const chunks=[];let n=0;
- try{while(true){const {done,value}=await reader.read();if(done)break;n+=value.length;require(n<=rawCap,'uncompressed cap');chunks.push(value)}}
- finally{await reader.cancel().catch(()=>{});reader.releaseLock()}
- const out=new Uint8Array(n);let off=0;for(const x of chunks){out.set(x,off);off+=x.length}return out
-}
-const decoder=new TextDecoder('utf-8',{fatal:true});
-const sameGrid=(a,b)=>a&&b&&['west','south','step','nx','ny'].every(k=>a[k]===b[k]);
-async function readLineagePoint({publication,manifestBytes,payloadBytes,sourceBytes,sourcePath,cell,now=Math.floor(Date.now()/1000)}){
- const line=publication?.lineage;
- require(publication?.schema===1&&HEX40.test(publication.snapshot)&&num(publication.generated,1,now+300)&&now-publication.generated<=5400,'publication');
- require(line?.schema===1&&line.status==='available'&&line.sourceSnapshot===publication.snapshot&&HEX40.test(line.snapshot)&&HEX64.test(line.manifestSha256),'lineage pointer');
- require(await sha(manifestBytes)===line.manifestSha256,'manifest digest');
- const man=JSON.parse(decoder.decode(await gunzip(manifestBytes,262144,1048576)));
- require(man.schema===1&&man.namespace==='local-grid-v1-index'&&man.sourceSnapshot===publication.snapshot&&man.generated===publication.generated&&man.identityMode===line.identityMode&&num(man.indexCutoff,man.generated,now+300)&&Array.isArray(man.tiles)&&man.tiles.length===72,'manifest binding');
- const paths=new Set();let sum=0;
- for(const e of man.tiles){
-  require(/^details\/(risk|watch)-\d+-\d+\.json\.gz$/.test(e.sourcePath)&&!paths.has(e.sourcePath)&&e.payloadPath===e.sourcePath.replace('details/','tiles/').replace('.json.gz','.bin.gz')&&HEX40.test(e.sourceBlob)&&HEX64.test(e.sourceSha256)&&HEX64.test(e.payloadSha256)&&HEX64.test(e.indexSha256)&&num(e.payloadBytes,1,524288),'manifest entry');
-  paths.add(e.sourcePath);sum+=e.payloadBytes;
- }
- require(sum<=2097152,'aggregate cap');
- const entry=man.tiles.find(x=>x.sourcePath===sourcePath);require(entry&&payloadBytes.byteLength===entry.payloadBytes,'tile entry');
- require(await sha(sourceBytes)===entry.sourceSha256,'original tile digest');
- require(await sha(payloadBytes)===entry.payloadSha256,'payload digest');
- const source=JSON.parse(decoder.decode(await gunzip(sourceBytes,10485760,10485760)));
- const match=/^details\/(risk|watch)-(\d+)-(\d+)\.json\.gz$/.exec(sourcePath);
- require(match&&source.schema===1&&source.warningPolicyVersion===2&&source.mode===match[1]&&equal(source.tile,[+match[2],+match[3]])&&num(source.grid?.nx,1,64)&&num(source.grid?.ny,1,64)&&Number.isFinite(source.grid?.west)&&Number.isFinite(source.grid?.south)&&[.02,.04].includes(source.grid?.step)&&Array.isArray(source.periods)&&source.periods.length>0&&source.periods.length<=25,'source shape');
- const payload=await gunzip(payloadBytes,524288,2097152);
- require(decoder.decode(payload.subarray(0,6))==='WNLP1\n','payload magic');
- const stop=payload.indexOf(10,6);require(stop>=6&&stop<=262150,'payload context');
- const ctx=JSON.parse(decoder.decode(payload.subarray(6,stop)));
- const binding=entry.binding;require(binding&&Object.keys(ctx).every(k=>['grid','tile','mode','first','origins','coveredKinds','encoding','currentCount','retiredCount','currentRunBytes'].includes(k)&&!(k in binding)),'context conflict');
- const h={...binding,...ctx};
- require(h.schema===1&&h.namespace==='local-grid-v1-index'&&h.sourceSnapshot===publication.snapshot&&h.sourceSha256===entry.sourceSha256&&h.generated===source.generated&&h.generated===publication.generated&&h.asOf===man.indexCutoff&&sameGrid(h.grid,source.grid)&&equal(h.tile,source.tile)&&h.mode===source.mode&&h.first===source.periods[0].start&&equal(h.coveredKinds,KINDS)&&h.currentRecordBytes===12&&h.retiredRecordBytes===10,'tile binding');
- // A future encoding must have its own audited decoder; fail open to normal warnings.
- require(h.encoding==='cell-runs-v1','unsupported encoding');
- const cells=source.grid.nx*source.grid.ny;require(num(cell,0,cells-1)&&num(h.currentCount,0,100000)&&num(h.retiredCount,0,100000)&&h.currentCount+h.retiredCount<=100000&&12*h.currentCount+10*h.retiredCount<=1100000&&h.currentCount===entry.events,'row cap');
- require(Array.isArray(h.origins)&&h.origins.length<=2048,'origins');
- for(let i=0;i<h.origins.length;i++){const o=h.origins[i];require(Array.isArray(o)&&o.length===2&&HEX40.test(o[0])&&num(o[1],1,h.generated),'origin');if(i){const p=h.origins[i-1];require(p[0]<o[0]||p[0]===o[0]&&p[1]<o[1],'origin order')}}
- const data=payload.subarray(stop+1),dv=new DataView(data.buffer,data.byteOffset,data.byteLength),last=(source.periods.at(-1).end-h.first)/3600;
- require(num(h.currentRunBytes,0,data.byteLength)&&num(last,0,255),'run boundary');
- const result=[];
- function anchor(o,a,b){
-  if(o===65535){require(a===-32768&&b===-32768,'null anchor');return null}
-  require(o<h.origins.length&&a!==-32768&&b>a,'anchor bounds');
-  return [h.origins[o][0],h.origins[o][1],a,b]
- }
- function readRuns(start,end,declared,retired){
-  let i=start,total=0,lastKind=-1,lastCell=-1;const stride=retired?7:9;
-  while(i<end){
-   require(i+6<=end,'truncated run');const k=dv.getUint8(i),c=dv.getUint16(i+1,true),n=dv.getUint16(i+3,true),count=dv.getUint8(i+5);i+=6;
-   require(k<KINDS.length&&n>=1&&count>=1&&c+n<=cells&&(k>lastKind||k===lastKind&&c>lastCell)&&i+count*stride<=end,'invalid run');
-   total+=n*count;require(total<=declared,'row overflow');lastKind=k;lastCell=c+n-1;
-   let lastStart=-1,lastEnd=-1;const anchors=new Set();
-   for(let j=0;j<count;j++){
-    const q=i+j*stride,s=retired?null:dv.getUint8(q),e=retired?null:dv.getUint8(q+1),at=q+(retired?0:2),state=dv.getUint8(at),o=dv.getUint16(at+1,true),a=dv.getInt16(at+3,true),b=dv.getInt16(at+5,true),anc=anchor(o,a,b);
-    require(state<(retired?3:6),'state');
-    if(!retired){require(s<e&&e<=last&&(s>lastStart||s===lastStart&&e>lastEnd)&&(anc===null)===[3,4,5].includes(state),'current row');lastStart=s;lastEnd=e;
-      if(anc){const key=JSON.stringify(anc);require(!anchors.has(key),'duplicate local identity');anchors.add(key)}
-      if(c<=cell&&cell<c+n)result.push({kind:KINDS[k],start:h.first+s*3600,end:h.first+e*3600,state,anchor:anc});
-    }
-   }i+=count*stride;
-  }
-  require(i===end&&total===declared,'run count');
- }
- readRuns(0,h.currentRunBytes,h.currentCount,false);readRuns(h.currentRunBytes,data.byteLength,h.retiredCount,true);
- for(const a of result){if(a.anchor){const [snapshot,gen,s,e]=a.anchor,base=Math.floor(gen/3600)*3600;const digest=await sha(new TextEncoder().encode(JSON.stringify([snapshot,h.mode,h.tile,cell,a.kind,base+s*3600,base+e*3600])));a.identity='local-grid-v1:'+digest.slice(0,32)}else a.identity=null}
- return result
-}
-
-return readLineagePoint;})();
-
-// Optional, verified local-grid lineage; a failure never affects warning data.
-const rawLineageTiles=new WeakMap(),lineageTileContext=new WeakMap(),lineageReaders=new WeakMap();
-const lineageManifestCache=new Map();
-function usableLineage(p,branch,file){return p?.snapshot===branch&&p.lineage?.status==='available'&&p.lineage.sourceSnapshot===branch&&/^[a-f0-9]{40}$/.test(p.lineage.snapshot)&&/^[a-f0-9]{64}$/.test(p.lineage.manifestSha256)&&/^details\/(risk|watch)-\d+-\d+\.json\.gz$/.test(file);}
-async function lineageBytes(ref,file,cap){
- const c=new AbortController(),timer=setTimeout(()=>c.abort(),15000);
- try{const res=await fetch(MOBILE_ROOT+ref+'/'+file,{signal:c.signal,cache:'force-cache',credentials:'omit'});if(!res.ok||!res.body)throw Error('lineage unavailable');
- const reader=res.body.getReader(),chunks=[];let total=0;
- try{while(true){const q=await reader.read();if(q.done)break;total+=q.value.byteLength;if(total>cap)throw Error('lineage byte cap');chunks.push(q.value)}}finally{await reader.cancel().catch(()=>{})}
- const bytes=new Uint8Array(total);let at=0;for(const x of chunks){bytes.set(x,at);at+=x.byteLength}return bytes;
- }finally{clearTimeout(timer)}
-}
-function lineageManifest(p){const key=p.lineage.snapshot+'/'+p.lineage.manifestSha256;
- if(lineageManifestCache.has(key))return lineageManifestCache.get(key);
- const task=lineageBytes(p.lineage.snapshot,'lineage-manifest.json.gz',262144).catch(e=>{lineageManifestCache.delete(key);throw e});lineageManifestCache.set(key,task);while(lineageManifestCache.size>2)lineageManifestCache.delete(lineageManifestCache.keys().next().value);return task;
-}
-function readTileLineage(d,n,onReady){
- const c=lineageTileContext.get(d);if(!c||!validWarningPublication(c.publication)||!Number.isInteger(n)||n<0||n>=d.grid.nx*d.grid.ny)return null;
- let v=lineageReaders.get(d);if(!v){v={results:new Map(),task:null,payload:null,retryAt:0};lineageReaders.set(d,v)}
- if(v.results.has(n))return v.results.get(n);
- if(v.task||now()<v.retryAt)return null;
- const p=c.publication,sourcePath=c.file,payloadPath=sourcePath.replace('details/','tiles/').replace('.json.gz','.bin.gz');
- const task=(async()=>{if(!v.payload)v.payload=await lineageBytes(p.lineage.snapshot,payloadPath,524288);
- const manifestBytes=await lineageManifest(p);
- const rows=await readVerifiedWarningLineagePoint({publication:p,manifestBytes,payloadBytes:v.payload,sourceBytes:c.bytes,sourcePath,cell:n,now:now()});
- v.results.set(n,rows);while(v.results.size>4)v.results.delete(v.results.keys().next().value);
- })().catch(()=>{v.retryAt=now()+300;v.payload=null}).finally(()=>{if(v.task===task){v.task=null;if(v.results.has(n))onReady?.()}});v.task=task;return null;
-}
-function bindTileLineage(tile,raw,publication,file){const bytes=rawLineageTiles.get(raw);if(bytes&&usableLineage(publication,publication.snapshot,file)&&tile.generated===publication.generated)lineageTileContext.set(tile,{publication,file,bytes});return tile;}
-function exactRegionalLineage(rows,kind,start,end,publication,cell,mode){
- if(!Array.isArray(rows)||!Number.isFinite(start)||!Number.isFinite(end)||start>=end)return null;
- const matches=rows.filter(q=>q.kind===kind&&q.start<end&&q.end>start);
- if(matches.length!==1||!matches[0].identity||matches[0].start>start||matches[0].end<end)return null;
- const q=matches[0];return {identity:q.identity,scope:'regional-local-grid-event-only',start:q.start*1000,end:q.end*1000,publication,cell,mode};
-}
-
-async function fetchData(branch,file,root=ROOT,revalidate=false,lineagePublication=null){
+async function fetchData(branch,file,root=ROOT,revalidate=false){
  const c=new AbortController(),timer=setTimeout(()=>c.abort(),30000),limit=24*1024*1024;
  // A validated immutable commit cannot change: don't redownload large warning
  // maps and detail tiles every minute. Keep mutable refs explicitly uncached.
@@ -1473,15 +1353,10 @@ async function fetchData(branch,file,root=ROOT,revalidate=false,lineagePublicati
  try{const res=await fetch(root+branch+'/'+file+(immutable&&!revalidate?'':'?v='+Math.floor(now()/60)),{signal:c.signal,cache:immutable&&!revalidate?'force-cache':'no-store',credentials:'omit'});if(!res.ok)throw Error('HTTP '+res.status);
  if(!res.body){const bytes=await res.arrayBuffer();if(bytes.byteLength>limit)throw Error('warning packet too large');return JSON.parse(new TextDecoder().decode(bytes))}
  const reader=res.body.getReader(),first=await reader.read();if(first.done)throw Error('empty packet');
- // Reuse the exact original compressed response bytes; never refetch source
- // data merely to establish optional identity. Oversize/decoded transport
- // preserves ordinary warning parsing but does not publish an identity.
- let captured=immutable&&usableLineage(lineagePublication,branch,file)&&first.value[0]===31&&first.value[1]===139?[]:null,capturedSize=0;
- function capture(chunk){if(!captured)return;capturedSize+=chunk.byteLength;if(capturedSize>10485760){captured=null;return}captured.push(chunk)}
- const stream=new ReadableStream({start(ctrl){capture(first.value);ctrl.enqueue(first.value)},async pull(ctrl){try{const r=await reader.read();if(r.done)ctrl.close();else{capture(r.value);ctrl.enqueue(r.value)}}catch(e){ctrl.error(e)}},cancel(){return reader.cancel()}});
+ const stream=new ReadableStream({start(ctrl){ctrl.enqueue(first.value)},async pull(ctrl){try{const r=await reader.read();if(r.done)ctrl.close();else ctrl.enqueue(r.value)}catch(e){ctrl.error(e)}},cancel(){return reader.cancel()}});
  const decoded=first.value[0]===31&&first.value[1]===139?stream.pipeThrough(new DecompressionStream('gzip')):stream;
  const input=decoded.getReader(),decoder=new TextDecoder(),chunks=[];let total=0;
- try{while(true){const r=await input.read();if(r.done)break;total+=r.value.byteLength;if(total>limit)throw Error('warning packet too large');chunks.push(decoder.decode(r.value,{stream:true}));}chunks.push(decoder.decode());const d=JSON.parse(chunks.join(''));if(captured){const bytes=new Uint8Array(capturedSize);let off=0;for(const x of captured){bytes.set(x,off);off+=x.byteLength}rawLineageTiles.set(d,bytes)}return d;}
+ try{while(true){const r=await input.read();if(r.done)break;total+=r.value.byteLength;if(total>limit)throw Error('warning packet too large');chunks.push(decoder.decode(r.value,{stream:true}));}chunks.push(decoder.decode());return JSON.parse(chunks.join(''));}
  finally{await input.cancel().catch(()=>{});}
  }finally{clearTimeout(timer)}
 }
@@ -1524,12 +1399,12 @@ async function readWarningPublication(force=false){
  return warningPublicationTask;
 }
 async function fetchPinnedWarning(p,file){
- let d=await fetchData(p.snapshot,file,MOBILE_ROOT,false,p);
+ let d=await fetchData(p.snapshot,file,MOBILE_ROOT);
  // If an intermediary returned inconsistent cached bytes, verify once
  // without the immutable cache. Never mix overlay and detail generations.
- if(d.generated!==p.generated)d=await fetchData(p.snapshot,file,MOBILE_ROOT,true,p);
+ if(d.generated!==p.generated)d=await fetchData(p.snapshot,file,MOBILE_ROOT,true);
  if(d.generated!==p.generated)throw Error('warning snapshot generation mismatch');
- return bindTileLineage({...d,snapshot:p.snapshot},d,p,file);
+ return {...d,snapshot:p.snapshot};
 }
 async function fetchMobileWarning(file,force=false){
  const p=await readWarningPublication(force);
@@ -1632,10 +1507,9 @@ function regionalSnowEventRiskEvidence(periods,grid,n,t,provenance){
 function pointWarnings(p,at=Date.now(),actualHeight=NaN){
  const t=Math.floor(at/1000),d=homeTile;if(!d||homeTileKey!==pointTileKey(p)||!fresh(d,5400,t))return null;const n=cellsForPoint(d.grid,p);if(n<0)return null;
  const provenance={eventSource:'regional-model',sourceGeneration:d.generated,sourceSnapshot:typeof d.snapshot==='string'&&/^[a-f0-9]{40}$/.test(d.snapshot)?d.snapshot:null,sourceGrid:{...d.grid},sourceCell:n,sourcePoint:[...p],sourceModels:Array.isArray(d.models)?d.models.map(m=>({...m})):[]};
- const lineage=readTileLineage(d,n,()=>{if(homeTile===d&&homeTileKey===pointTileKey(p))globalThis.WEATHER_APP_CONTEXT?.refreshHomeWarnings?.()});
  const out=[];for(const [kind,type] of Object.entries(TYPES))for(const state of ['active','upcoming'])for(const e of groupWarnings(d.periods,d.grid,kind,n,state,t,false,true)){
   const h=cachedPointHeightQualifier(d,e,n,state,actualHeight),summary=h?eventSummary(kind,e.stats,state,modelLevel(e.code),h,e.modern,e.daily)+' (Höhenbezug aus Modellterrain.)':e.summary;
-  out.push({kind,type,level:modelLevel(e.code),start:e.start*1000,end:e.end*1000,peakStart:e.start*1000,peakEnd:e.end*1000,value:NaN,unit:'',period:(e.end-e.start)/3600,models:['Regionale Warnanalyse'],note:summary,state:'forecast',range:null,exceptionalCandidate:false,...provenance,...(kind==='durationrain'?{rainSourceEvent:durationRainEventWitness(e,provenance)}:{}),regionalLineage:exactRegionalLineage(lineage,kind,e.start,e.end,d.snapshot,n,d.mode),...(kind==='snow'?{snowSourceBasis:e.stats.snowBasis??null,snowSourceModels:provenance.sourceModels}:{}),...(e.severityPhases?{severityPhases:e.severityPhases.map(p=>({start:p.start*1000,end:p.end*1000,level:p.level}))}:{}),...(e.kind==='storm'?{stormComponents:e.components,quantities:e.quantities}:{quantities:regionalPointQuantities(e,state)})});
+  out.push({kind,type,level:modelLevel(e.code),start:e.start*1000,end:e.end*1000,peakStart:e.start*1000,peakEnd:e.end*1000,value:NaN,unit:'',period:(e.end-e.start)/3600,models:['Regionale Warnanalyse'],note:summary,state:'forecast',range:null,exceptionalCandidate:false,...provenance,...(kind==='durationrain'?{rainSourceEvent:durationRainEventWitness(e,provenance)}:{}),...(kind==='snow'?{snowSourceBasis:e.stats.snowBasis??null,snowSourceModels:provenance.sourceModels}:{}),...(e.severityPhases?{severityPhases:e.severityPhases.map(p=>({start:p.start*1000,end:p.end*1000,level:p.level}))}:{}),...(e.kind==='storm'?{stormComponents:e.components,quantities:e.quantities}:{quantities:regionalPointQuantities(e,state)})});
  }
  // The local overview must consume the same authoritative Dauerregen risks
  // as the map. Retain the meteorological episode and its individual risk

@@ -4381,15 +4381,6 @@ function localWarningSourcePhases(w){
 function warningPhaseOverlap(a,b){return a.start<b.end&&b.start<a.end;}
 function warningPhaseConnected(a,b){return warningPhaseOverlap(a,b)||(a.source===b.source&&(a.end===b.start||b.end===a.start));}
 function warningPhaseRank(state){return ({observed:3,analysis:2,forecast:1,risk:0})[state]??-1;}
-function eventRegionalLineage(sourceWindows,kind,start,end,ambiguous){
- if(ambiguous)return null;
- const regional=sourceWindows.filter(w=>localWarningSource(w)==='regional-model');if(!regional.length)return null;
- const rows=regional.map(w=>w.regionalLineage);if(rows.some((q,i)=>!q||q.scope!=='regional-local-grid-event-only'||!/^local-grid-v1:[a-f0-9]{32}$/.test(q.identity)||q.start>regional[i].start||q.end<regional[i].end||q.publication!==regional[i].sourceSnapshot||q.cell!==regional[i].sourceCell||q.mode!=='risk'))return null;
- const v=rows[0];if(rows.some(q=>q.identity!==v.identity||q.publication!==v.publication||q.cell!==v.cell||q.mode!==v.mode||q.start!==v.start||q.end!==v.end))return null;
- // A place-local card may include additional local risk before/after the
- // regional episode. This is linkage evidence, not proof of physical identity.
- return {...v,wholeCardInterval:start>=v.start&&end<=v.end};
-}
 function buildLocalWarningEventLedger(windows,now,point){
  // The old sorted windows stay unchanged and remain responsible for badge,
  // symbol, push and all warning eligibility decisions. This ledger solely
@@ -4467,8 +4458,7 @@ function buildLocalWarningEventLedger(windows,now,point){
      const peak=(warningPhases.length?warningPhases:riskPhases).reduce((a,b)=>a.level>=b.level?a:b);
      const representative=sourceWindows.find(w=>localWarningSourcePhases(w)?.some(p=>p.level===peak.level&&p.state===peak.state&&warningPhaseOverlap(p,peak)))||sourceWindows[0];
      const state=warningPhases.length&&riskPhases.length?'mixed':new Set(phases.map(p=>p.state)).size>1?'mixed':peak.state;
-     const regionalLineage=eventRegionalLineage(sourceWindows,kind,start,end,ambiguous);
-     events.push({eventLedgerVersion:1,identity:null,identityStatus:regionalLineage?'regional-local-grid-anchor-verified':'publication-lineage-not-verified',regionalLineage,kind,type:representative.type,start,end,state,level:peak.level,peakStart:peak.start,peakEnd:peak.end,phases,warningPhases,riskPhases,sourceWindows,ambiguousRiskBridge:ambiguous,snowTotalRange:null,nonOfficial:true});
+     events.push({eventLedgerVersion:1,identity:null,identityStatus:'publication-lineage-not-verified',kind,type:representative.type,start,end,state,level:peak.level,peakStart:peak.start,peakEnd:peak.end,phases,warningPhases,riskPhases,sourceWindows,ambiguousRiskBridge:ambiguous,snowTotalRange:null,nonOfficial:true});
     }
    }
   }
@@ -5092,7 +5082,7 @@ const warningTime=(a,b)=>localTime(a,{weekday:'short',hour:'2-digit',minute:'2-d
 function warningDisplayName(w){if(w.kind==='durationrain'&&w.regionalEpisode===true&&w.minimumDurationProven===false)return 'Dauerregen-Signal';return globalThis.WeatherWarningSystem?.localHazardTitle?.(w.type,w.level,w.kind)??w.type;}
 function warningEventCards(ws){return Array.isArray(ws?.events)?ws.events:ws;}
 function eventPhaseText(p,now){
- const label=p.state==='risk'?'Risiko':p.state==='observed'?'Beobachtet':p.state==='analysis'?'Analyse':p.start>now?'Bevorstehende Warnung':'Aktive Warnung';
+ const label=p.state==='risk'?'Risiko':p.state==='observed'?'Beobachtet':p.state==='analysis'?'Analyse':p.start>now?'Bevorstehende Warnprognose':'Aktive Modellwarnprognose';
  return warningTime(p.start,p.end)+' · '+label+' L'+p.level;
 }
 function durationRainWitnessLine(w){
@@ -5188,7 +5178,7 @@ function homeWarnings(ws){
  const now=Date.now(),w=ws[0],phases=Array.isArray(w.warningPhases)?w.warningPhases:[],current=phases.find(p=>p.start<=now&&now<p.end),active=ws.filter(x=>x.state==='observed'&&x.start<=now&&now<x.end||x.warningPhases?.some(p=>p.state==='observed'&&p.start<=now&&now<p.end)).map(x=>x.type);
  const variable=phases.length>1&&new Set(phases.map(p=>p.level)).size>1,peak=w.level,level=current?.level??peak;
  const risks=[...new Set(ws.filter(x=>x.start<=now+6*HOUR_MS&&x.end>=now).map(x=>x.type))].slice(0,4);
- const overview=risks.length?' · '+risks.join(' · '):'',levelText=current&&level!==peak?'Aktuell L'+level+' · Ereignis bis L'+peak:variable?'bis L'+peak:'L'+peak+' '+warningNames[peak];
+ const overview=risks.length?' · '+risks.join(' · '):'',levelText=current&&level!==peak?(current.state==='observed'?'Aktuell beobachtet L':current.state==='analysis'?'Aktuelle Analyse L':'Aktuelle Warnprognose L')+level+' · Ereignis bis L'+peak:variable?'bis L'+peak:'L'+peak+' '+warningNames[peak];
  return '<button class="warning" id="go-local-warning" type="button">'+(level>=2?ui('alert',25):'')+'<div><b>'+liveEscape(variable?w.type:warningDisplayName({...w,level}))+' · '+levelText+'</b><div class="warning-window">'+warningTime(w.start,w.end)+(w.riskPhases?.length?' · Warn-/Risikophasen siehe Details':'')+'</div><p>'+(active.length?'Aktuell beobachtet: '+[...new Set(active)].join(' · ')+' · ':'')+'Nicht amtliche Wetterwarnung von WetterNah · '+ws.length+' Ereignisse'+overview+'</p></div>'+ui('chevron',18)+'</button>';
 }
 function renderHomeRiskOutlook(days,ws,now){
