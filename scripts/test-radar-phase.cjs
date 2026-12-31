@@ -131,3 +131,17 @@ for(const path of (process.argv.length>2?process.argv.slice(2):['assets/app.js']
  }
  console.log('PASS actual isolated radar worker source includes liquid-phase dependency; radar/phase/snowfall match main thread');
 }
+
+// Real 31 Dec 11:00 UTC OPERA packet was still the latest published at
+// 11:27:30 UTC. Simulated transport uses the exact schema/epoch, with a
+// compact deterministic wet/dry raster instead of embedding the raw image.
+(async()=>{
+ const s=fs.readFileSync('assets/app.js','utf8'),time=Date.parse('2026-12-31T11:00:00Z'),grid={west:-3,south:43,step:.02,nx:1451,ny:751,scale:.01,missing:-32768};
+ const bytes=Buffer.alloc(grid.nx*grid.ny*2);bytes.writeInt16LE(82,0);const packet={schema:1,product:'OPERA-RATE-WIDE',nativeSpacingM:2000,time:new Date(time).toISOString(),grid,amount:bytes.toString('base64')};
+ const cut=(a,b)=>{const x=s.indexOf(a),y=s.indexOf(b,x);assert.ok(x>=0&&y>x);return s.slice(x,y)};
+ async function ingest(now,raw){const ctx=vm.createContext({activePage:'map',mapSource:'live',mapRegion:'Europa',liveLayer:'satellite',liveMinute:-25,Date:class extends Date{static now(){return now}},pointRead:()=>Promise.resolve(raw),scheduleMap(){}});vm.runInContext(cut('function ownRadarFresh(','\nfunction ')+'\n'+cut('const operaWideRoot=','function outsideRadarGrid(')+cut('function historicalOperaWide(','function timelineRadarView(')+';this.get=()=>operaWide;this.fetch=fetchOperaWide;this.live=displayedOperaWide;this.hist=historicalOperaWide;',ctx);await ctx.fetch();return ctx}
+ const old=await ingest(time+27.5*60000,packet);assert.equal(old.get()?.time,time,'latest real observation should remain eligible for exact historical display');assert.equal(old.live({time,forecast:false}),null,'historical storage must not weaken the live age limit');assert.equal(old.hist({timeline:true,date:new Date(time)}),old.get());assert.equal(old.hist({timeline:true,date:new Date(time+300000)}),null);old.liveMinute=5;assert.equal(old.hist({timeline:true,date:new Date(time)}),null);old.liveMinute=-25;old.mapRegion='Deutschland';assert.equal(old.hist({timeline:true,date:new Date(time)}),null);
+ const fresh=await ingest(time+19*60000,packet);assert.ok(fresh.live({time:time+5*60000}));assert.equal(fresh.live({time:time+6*60000}),null);assert.equal(fresh.live({time,forecast:true}),null);
+ assert.equal((await ingest(time-1,packet)).get(),null);assert.equal((await ingest(time+24*3600000+1,packet)).get(),null);assert.equal((await ingest(time+27*60000,{...packet,product:'BAD'})).get(),null);
+ console.log('PASS OPERA published observation older than live age: exact history only, no future/approximate substitution, expiry and live limits unchanged');
+})().catch(error=>{console.error(error);process.exitCode=1});
