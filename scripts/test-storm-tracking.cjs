@@ -150,3 +150,25 @@ console.log('PASS actual warning tile ccde89af: active L1 wind 15–16Z (56 km/h
  assert.match(el('#st-status').textContent,/Aktuelle Zellbeobachtungen fehlen/);assert.doesNotMatch(el('#st-canvas').innerHTML,/data-storm-id/);
  console.log('PASS actual 31 Dec 14:55Z two-cell packet in dedicated view: real lightning / radar-only distinction, paths, direction and local corridor, no false active category; separately admitted model warning retained in warning map/detail after loss of tracking source; empty/stale honest.');
 })().catch(err=>{console.error(err);process.exitCode=1;});
+
+// Future real multi-hazard replay: independent historical station references,
+// never convert these into local observations or KONRAD/cell hazard admissions.
+const bayersoienRaw=fs.readFileSync(__dirname+'/fixtures/bad-bayersoien-20230826-station-reference.json');
+assert.equal(crypto.createHash('sha256').update(bayersoienRaw).digest('hex'),'dddab13e09b2ca3d4b6ffdc41414154d664270c7d780f3380b71696a2b8d1111');
+const bayersoien=JSON.parse(bayersoienRaw);assert.match(bayersoien.archiveStatus,/HTTP 403/);
+for(const o of bayersoien.observations){
+ assert.equal(o.rows.length,10);assert.ok(o.rows.every(r=>r.QN==='3'));
+ assert(o.stationMetadata.approxDistanceKm>=7);
+ const times=o.rows.map(r=>Date.parse('2023-08-26T'+r.MESS_DATUM.slice(8,10)+':'+r.MESS_DATUM.slice(10,12)+':00Z'));
+ assert(times.every((t,i)=>!i||t-times[i-1]===600000));
+ if(o.product==='precipitation'){
+  const expected={'02708':11.07,'04850':16.38,'02290':17.61}[o.station];
+  const lastSix=o.rows.slice(-6);assert(lastSix.every(r=>Number(r.RWS_10)>=0));
+  assert.equal(lastSix[0].MESS_DATUM,'202308261340');assert.equal(lastSix.at(-1).MESS_DATUM,'202308261430');
+  assert(Math.abs(lastSix.reduce((s,r)=>s+Number(r.RWS_10),0)-expected)<1e-8);
+ }else{
+  assert(o.rows.every(r=>Number(r.FX_10)>=0));
+  assert(Math.abs(Math.max(...o.rows.map(r=>Number(r.FX_10)))*3.6-({'02290':81,'15214':62.28}[o.station]))<1e-8);
+ }
+}
+console.log('PASS independent August 2023 10-minute station verification reference (not a local cell validation; archive missing)');
