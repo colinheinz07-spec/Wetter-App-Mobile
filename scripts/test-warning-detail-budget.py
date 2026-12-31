@@ -60,3 +60,17 @@ with tempfile.TemporaryDirectory() as tmp:
         part=json.load(gzip.open(Path(tmp)/'details'/f'risk-{i}-0.json.gz'))
         np.testing.assert_array_equal(r.unpack_packet(part['terrain'],2,part['grid']),expected)
 print('PASS: exact source terrain preserved in matching tile, omitted when budget unavailable, pre-existing warning bytes unchanged')
+
+# Added witness fields are kept or removed as a group before existing
+# quantities or freezing bounds are touched, regardless of partial source.
+with tempfile.TemporaryDirectory() as tmp:
+    path=Path(tmp)/'risk-5-0.json.gz'
+    d=packet(r.DETAIL_PACKET_LIMIT-100_000)
+    before=copy.deepcopy(d)
+    for p in d['periods']:
+        p['metrics'].update({k:amount for k in (*r.FREEZING_ALT_FIELDS,*r.ICE_FREEZING_ALT_FIELDS)})
+        for row in p['hourly']['ice']:row.update({k:amount for k in r.FREEZING_ALT_FIELDS})
+    assert len(json.dumps(d,separators=(',',':')))>r.DETAIL_PACKET_LIMIT
+    r.write_warning_payload(path,d,r.DETAIL_PACKET_LIMIT,'risk')
+    assert json.load(gzip.open(path))==before==d
+print('PASS: new independent freezing witness omitted atomically before legacy quantities')
