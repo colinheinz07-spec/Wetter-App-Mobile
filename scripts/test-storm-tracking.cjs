@@ -74,6 +74,15 @@ assert.ok(w.stormFresh(packet,packet.generated+30));
 assert.ok(w.stormHit(confirmed,confirmed.point,packet.generated+30).current);
 assert.ok(w.stormCorridor(confirmed,packet.generated+30).length>0);
 assert.ok(w.stormHit(radarCell,radarCell.point,packet.generated+30).current);
+// The +60 centroid is geometrically covered by several uncertainty envelopes.
+// A first intersecting segment end is NOT the arrival time or exposure end.
+const lastCentroid=confirmed.path.at(-1),firstIntersection=w.stormHit(confirmed,lastCentroid.point,packet.generated+30);
+assert.equal(lastCentroid.time,Date.parse('2026-12-31T15:55:00Z')/1000);
+assert.equal(firstIntersection.time,Date.parse('2026-12-31T15:25:00Z')/1000);
+const matched=w.stormCorridor(confirmed,packet.generated+30).filter(x=>w.pointInRing(...lastCentroid.point,x.ring));
+assert.equal(matched.length,7);assert.equal(matched.at(-1).time,lastCentroid.time);
+assert.equal(w.stormHit(confirmed,[7.12,51.65],packet.generated+30),null);
+
 // Actual independent model warning at the second radar-only cell. Same
 // source publication, unrounded metrics and admitted warning code retained;
 // a radar-only gust flag is not an event-quality source link.
@@ -112,6 +121,14 @@ console.log('PASS actual warning tile ccde89af: active L1 wind 15–16Z (56 km/h
  assert.match(el('#st-detail').innerHTML,/Konvektive Radar-Zelle/);assert.doesNotMatch(el('#st-detail').innerHTML,/Gewitterzelle/);
  handlers.get('#st-my-location:click')();assert.match(el('#st-detail').innerHTML,/Möglicher Zellbereich am gewählten Ort/);
  assert.match(el('#st-detail').innerHTML,/keine gesicherte Ankunftszeit/);
+ assert.doesNotMatch(el('#st-detail').innerHTML,/bis etwa/,'The first uncertainty-envelope endpoint is not a local arrival or exposure endpoint');
+ assert.match(el('#st-detail').innerHTML,/Geschätzte Menge beim Durchzug des stärksten Zellbereichs/);
+ assert.doesNotMatch(el('#st-detail').innerHTML,/Niederschlagspotenzial am Zellort/);
+ assert.match(el('#st-detail').innerHTML,/Radar-Rate am Zentrum/);
+ locationPoint=[7.12,51.65];handlers.get('#st-my-location:click')();
+ assert.match(el('#st-detail').innerHTML,/Kein zuletzt beobachteter oder prognostizierter Zellbereich/);
+ assert.doesNotMatch(el('#st-detail').innerHTML,/Möglicher Zellbereich am gewählten Ort/);
+
  // Mechanical independent positive control: a valid admitted model storm
  // warning at the point, not a meteorological assertion for this observation.
  const t=wall/1000,grid={west:5.5,south:47,step:.05,nx:193,ny:165},empty=Buffer.alloc(grid.nx*grid.ny),admitted=Buffer.from(empty),nx=Math.round((confirmed.point[0]-grid.west)/grid.step),ny=Math.round((confirmed.point[1]-grid.south)/grid.step);
