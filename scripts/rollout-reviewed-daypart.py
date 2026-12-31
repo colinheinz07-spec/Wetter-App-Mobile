@@ -7,14 +7,14 @@ from urllib.error import HTTPError
 
 WORKER='wetter-warning-preview'
 ORIGIN='https://wetter-warning-preview.colinheinz07-f9f.workers.dev'
-PRIOR_PREFIX='5eb4732f-63c6-43be-a893-2372d227ede7'
-PRIOR_UI_SOURCE='60abfaf28ef4053bbf40914cf73e6f16f93a1889'
+PRIOR_PREFIX='b3313e5f-daaf-49bb-bcda-41800ebd0f92'
+PRIOR_UI_SOURCE='4f389c22b6fa12ca94bde0a26138899857dedf5d'
 PRIOR_SOURCE='c5b617bd3e56c07bcf3eb6d1f618bcb909600c40'
-UI='4f389c22b6fa12ca94bde0a26138899857dedf5d'
-UI_TREE='7752749b55c6749ac550392be6517afeaf960b15'
+UI='900ea3da6c96625972c93db26b39a0f904d910c9'
+UI_TREE='7087145c63a685f2168fb961eb5e7aac272e3217'
 VERSION=re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
-PREVIOUS_CHANGED=('app.js','mobile-design.css','national-warnings.js','observations.js','satellite-timeline.js','weather-icons.js','warning-terrain.js')
-CHANGED=(*PREVIOUS_CHANGED,'national-warnings.css')
+PREVIOUS_CHANGED=('app.js','mobile-design.css','national-warnings.js','observations.js','satellite-timeline.js','weather-icons.js','warning-terrain.js','national-warnings.css')
+CHANGED=PREVIOUS_CHANGED
 # Browser worker is referenced by app.js, not directly by index.html.
 WORKER_ASSETS=('nowcast-worker.js',)
 LOCAL={'/'+('assets/'+name):'assets/'+name for name in (*CHANGED,*WORKER_ASSETS)}
@@ -145,8 +145,8 @@ def live_data_ready():
 def verify_reviewed_tree():
     require(re.fullmatch('[a-f0-9]{40}',UI_TREE),'Tree pin is not a full SHA-1')
     require(run_git('rev-parse',UI+'^{tree}').decode().strip()==UI_TREE,'Reviewed UI tree not present')
-    require(run_git('diff','--name-only',PRIOR_UI_SOURCE,UI,'--','assets','index.html','manifest.webmanifest','warning-sw.js').decode().splitlines()==['assets/app.js','assets/mobile-design.css','assets/national-warnings.css','assets/national-warnings.js','index.html'],
-            'Public UI scope differed from reviewed warning and forecast map improvements')
+    require(run_git('diff','--name-only',PRIOR_UI_SOURCE,UI,'--','assets','index.html','manifest.webmanifest','warning-sw.js').decode().splitlines()==['assets/national-warnings.js'],
+            'Public UI scope differed from reviewed storm corridor and rain-potential wording')
     require(not run_git('diff','--name-only',UI,'HEAD','--','assets','index.html','manifest.webmanifest','warning-sw.js').strip(),'Main does not contain exactly the reviewed public UI (or newer change needs review)')
     html=run_git('show',UI+':index.html')
     render_html(html,{name:run_git('show',UI+':assets/'+name) for name in CHANGED})
@@ -363,7 +363,7 @@ def selftest():
     try: uploaded_version_metadata(lambda _:None,PRIOR,PRIOR,pause=lambda _:None)
     except RuntimeError: pass
     else: raise AssertionError('Wrong recovery candidate accepted')
-    print('Release guard self-test passed: exact reviewed tree, five exact changed public source paths, exact browser-worker hash, unchanged server runtime (no network)')
+    print('Release guard self-test passed: exact reviewed tree, one exact changed public source path, exact browser-worker hash, unchanged server runtime (no network)')
 
 if __name__=='__main__':
     try: selftest() if sys.argv[1:]==['--self-test'] else main()
