@@ -1,0 +1,581 @@
+{
+  "schema": 1,
+  "case": "Bad Bayersoien 2023-08-26",
+  "sourceAttribution": "Deutscher Wetterdienst, Climate Data Center, own extraction and calculations",
+  "retrievedUTC": "2026-12-31",
+  "referencePoint": {
+    "lat": 47.691111111111105,
+    "lon": 10.995,
+    "source": "https://statistik.bayern.de/mam/produkte/statistik_kommunal/2023/09180113.pdf#page=3"
+  },
+  "classification": "Independent historical station observations, not KONRAD forecast or place-specific event measurements",
+  "timeSemantics": "UTC, end of preceding 10 minutes; keep original QN and missing sentinels. Source archives contained only product text, no instrument metadata.",
+  "archiveStatus": "KONRAD3D 202308 tar.bz2 download HTTP 403, not extracted or scored. DWD archive is reprocessed retrospective dataset, original publication lag not reconstructed.",
+  "observations": [
+    {
+      "product": "precipitation",
+      "station": "02708",
+      "zip": "10minutenwerte_nieder_02708_20200101_20251231_hist.zip",
+      "sha256": "07aa84bdd5f506a6b4f0b45828701ee4f2bb5a7f9c70c23e1472dfd3c12818b2",
+      "bytes": 877963,
+      "member": "produkt_zehn_min_rr_20200101_20251231_02708.txt",
+      "rows": [
+        {
+          "STATIONS_ID": "2708",
+          "MESS_DATUM": "202308261300",
+          "QN": "3",
+          "RWS_DAU_10": "-999",
+          "RWS_10": "0.00",
+          "RWS_IND_10": "-999",
+          "eor": "eor"
+        },
+        {
+          "STATIONS_ID": "2708",
+          "MESS_DATUM": "202308261310",
+          "QN": "3",
+          "RWS_DAU_10": "-999",
+          "RWS_10": "0.00",
+          "RWS_IND_10": "-999",
+          "eor": "eor"
+        },
+        {
+          "STATIONS_ID": "2708",
+          "MESS_DATUM": "202308261320",
+          "QN": "3",
+          "RWS_DAU_10": "-999",
+          "RWS_10": "0.00",
+          "RWS_IND_10": "-999",
+          "eor": "eor"
+        },
+        {
+          "STATIONS_ID": "2708",
+          "MESS_DATUM": "202308261330",
+          "QN": "3",
+          "RWS_DAU_10": "-999",
+          "RWS_10": "0.00",
+          "RWS_IND_10": "-999",
+          "eor": "eor"
+        },
+        {
+          "STATIONS_ID": "2708",
+          "MESS_DATUM": "202308261340",
+          "QN": "3",
+          "RWS_DAU_10": "-999",
+          "RWS_10": "0.00",
+          "RWS_IND_10": "-999",
+          "eor": "eor"
+        },
+        {
+          "STATIONS_ID": "2708",
+          "MESS_DATUM": "202308261350",
+          "QN": "3",
+          "RWS_DAU_10": "-999",
+          "RWS_10": "0.00",
+          "RWS_IND_10": "-999",
+          "eor": "eor"
+        },
+        {
+          "STATIONS_ID": "2708",
+          "MESS_DATUM": "202308261400",
+          "QN": "3",
+          "RWS_DAU_10": "-999",
+          "RWS_10": "0.00",
+          "RWS_IND_10": "-999",
+          "eor": "eor"
+        },
+        {
+          "STATIONS_ID": "2708",
+          "MESS_DATUM": "202308261410",
+          "QN": "3",
+          "RWS_DAU_10": "-999",
+          "RWS_10": "5.42",
+          "RWS_IND_10": "-999",
+          "eor": "eor"
+        },
+        {
+          "STATIONS_ID": "2708",
+          "MESS_DATUM": "202308261420",
+          "QN": "3",
+          "RWS_DAU_10": "-999",
+          "RWS_10": "4.90",
+          "RWS_IND_10": "-999",
+          "eor": "eor"
+        },
+        {
+          "STATIONS_ID": "2708",
+          "MESS_DATUM": "202308261430",
+          "QN": "3",
+          "RWS_DAU_10": "-999",
+          "RWS_10": "0.75",
+          "RWS_IND_10": "-999",
+          "eor": "eor"
+        }
+      ],
+      "stationMetadata": {
+        "name": "Kohlgrub, Bad (Rosshof)",
+        "lat": 47.6652,
+        "lon": 11.0805,
+        "elevationM": 742,
+        "approxDistanceKm": 7.02,
+        "source": "DWD CDC historical station listing; instrument epoch not independently verified"
+      },
+      "sourceURL": "https://opendata.dwd.de/climate_environment/CDC/observations_germany/climate/10_minutes/precipitation/historical/10minutenwerte_nieder_02708_20200101_20251231_hist.zip"
+    },
+    {
+      "product": "precipitation",
+      "station": "04850",
+      "zip": "10minutenwerte_nieder_04850_20200101_20251231_hist.zip",
+      "sha256": "d988afe871ee825a7486c37b924975f74a7c518b8ab2d104f50fdf27b9469880",
+      "bytes": 869499,
+      "member": "produkt_zehn_min_rr_20200101_20251231_04850.txt",
+      "rows": [
+        {
+          "STATIONS_ID": "4850",
+          "MESS_DATUM": "202308261300",
+          "QN": "3",
+          "RWS_DAU_10": "-999",
+          "RWS_10": "0.00",
+          "RWS_IND_10": "-999",
+          "eor": "eor"
+        },
+        {
+          "STATIONS_ID": "4850",
+          "MESS_DATUM": "202308261310",
+          "QN": "3",
+          "RWS_DAU_10": "-999",
+          "RWS_10": "0.00",
+          "RWS_IND_10": "-999",
+          "eor": "eor"
+        },
+        {
+          "STATIONS_ID": "4850",
+          "MESS_DATUM": "202308261320",
+          "QN": "3",
+          "RWS_DAU_10": "-999",
+          "RWS_10": "0.00",
+          "RWS_IND_10": "-999",
+          "eor": "eor"
+        },
+        {
+          "STATIONS_ID": "4850",
+          "MESS_DATUM": "202308261330",
+          "QN": "3",
+          "RWS_DAU_10": "-999",
+          "RWS_10": "0.00",
+          "RWS_IND_10": "-999",
+          "eor": "eor"
+        },
+        {
+          "STATIONS_ID": "4850",
+          "MESS_DATUM": "202308261340",
+          "QN": "3",
+          "RWS_DAU_10": "-999",
+          "RWS_10": "0.00",
+          "RWS_IND_10": "-999",
+          "eor": "eor"
+        },
+        {
+          "STATIONS_ID": "4850",
+          "MESS_DATUM": "202308261350",
+          "QN": "3",
+          "RWS_DAU_10": "-999",
+          "RWS_10": "2.15",
+          "RWS_IND_10": "-999",
+          "eor": "eor"
+        },
+        {
+          "STATIONS_ID": "4850",
+          "MESS_DATUM": "202308261400",
+          "QN": "3",
+          "RWS_DAU_10": "-999",
+          "RWS_10": "12.62",
+          "RWS_IND_10": "-999",
+          "eor": "eor"
+        },
+        {
+          "STATIONS_ID": "4850",
+          "MESS_DATUM": "202308261410",
+          "QN": "3",
+          "RWS_DAU_10": "-999",
+          "RWS_10": "1.15",
+          "RWS_IND_10": "-999",
+          "eor": "eor"
+        },
+        {
+          "STATIONS_ID": "4850",
+          "MESS_DATUM": "202308261420",
+          "QN": "3",
+          "RWS_DAU_10": "-999",
+          "RWS_10": "0.28",
+          "RWS_IND_10": "-999",
+          "eor": "eor"
+        },
+        {
+          "STATIONS_ID": "4850",
+          "MESS_DATUM": "202308261430",
+          "QN": "3",
+          "RWS_DAU_10": "-999",
+          "RWS_10": "0.18",
+          "RWS_IND_10": "-999",
+          "eor": "eor"
+        }
+      ],
+      "stationMetadata": {
+        "name": "Steingaden-Lauterbach",
+        "lat": 47.7112,
+        "lon": 10.8758,
+        "elevationM": 779,
+        "approxDistanceKm": 9.2,
+        "source": "DWD CDC historical station listing; instrument epoch not independently verified"
+      },
+      "sourceURL": "https://opendata.dwd.de/climate_environment/CDC/observations_germany/climate/10_minutes/precipitation/historical/10minutenwerte_nieder_04850_20200101_20251231_hist.zip"
+    },
+    {
+      "product": "precipitation",
+      "station": "02290",
+      "zip": "10minutenwerte_nieder_02290_20200101_20251231_hist.zip",
+      "sha256": "50cf4d2b1dfccdc2d1601829144853ae1353204a8923752fe98e6ebdd97d24f9",
+      "bytes": 942631,
+      "member": "produkt_zehn_min_rr_20200101_20251231_02290.txt",
+      "rows": [
+        {
+          "STATIONS_ID": "2290",
+          "MESS_DATUM": "202308261300",
+          "QN": "3",
+          "RWS_DAU_10": "0",
+          "RWS_10": "0.00",
+          "RWS_IND_10": "0",
+          "eor": "eor"
+        },
+        {
+          "STATIONS_ID": "2290",
+          "MESS_DATUM": "202308261310",
+          "QN": "3",
+          "RWS_DAU_10": "0",
+          "RWS_10": "0.00",
+          "RWS_IND_10": "0",
+          "eor": "eor"
+        },
+        {
+          "STATIONS_ID": "2290",
+          "MESS_DATUM": "202308261320",
+          "QN": "3",
+          "RWS_DAU_10": "0",
+          "RWS_10": "0.00",
+          "RWS_IND_10": "0",
+          "eor": "eor"
+        },
+        {
+          "STATIONS_ID": "2290",
+          "MESS_DATUM": "202308261330",
+          "QN": "3",
+          "RWS_DAU_10": "0",
+          "RWS_10": "0.00",
+          "RWS_IND_10": "0",
+          "eor": "eor"
+        },
+        {
+          "STATIONS_ID": "2290",
+          "MESS_DATUM": "202308261340",
+          "QN": "3",
+          "RWS_DAU_10": "0",
+          "RWS_10": "0.00",
+          "RWS_IND_10": "0",
+          "eor": "eor"
+        },
+        {
+          "STATIONS_ID": "2290",
+          "MESS_DATUM": "202308261350",
+          "QN": "3",
+          "RWS_DAU_10": "3",
+          "RWS_10": "0.01",
+          "RWS_IND_10": "1",
+          "eor": "eor"
+        },
+        {
+          "STATIONS_ID": "2290",
+          "MESS_DATUM": "202308261400",
+          "QN": "3",
+          "RWS_DAU_10": "10",
+          "RWS_10": "0.52",
+          "RWS_IND_10": "1",
+          "eor": "eor"
+        },
+        {
+          "STATIONS_ID": "2290",
+          "MESS_DATUM": "202308261410",
+          "QN": "3",
+          "RWS_DAU_10": "10",
+          "RWS_10": "13.78",
+          "RWS_IND_10": "1",
+          "eor": "eor"
+        },
+        {
+          "STATIONS_ID": "2290",
+          "MESS_DATUM": "202308261420",
+          "QN": "3",
+          "RWS_DAU_10": "10",
+          "RWS_10": "3.09",
+          "RWS_IND_10": "1",
+          "eor": "eor"
+        },
+        {
+          "STATIONS_ID": "2290",
+          "MESS_DATUM": "202308261430",
+          "QN": "3",
+          "RWS_DAU_10": "10",
+          "RWS_10": "0.21",
+          "RWS_IND_10": "1",
+          "eor": "eor"
+        }
+      ],
+      "stationMetadata": {
+        "name": "Hohenpeißenberg",
+        "lat": 47.8009,
+        "lon": 11.0108,
+        "elevationM": 977,
+        "approxDistanceKm": 12.27,
+        "source": "DWD CDC historical station listing; instrument epoch not independently verified"
+      },
+      "sourceURL": "https://opendata.dwd.de/climate_environment/CDC/observations_germany/climate/10_minutes/precipitation/historical/10minutenwerte_nieder_02290_20200101_20251231_hist.zip"
+    },
+    {
+      "product": "extreme_wind",
+      "station": "02290",
+      "zip": "10minutenwerte_extrema_wind_02290_20200101_20251231_hist.zip",
+      "sha256": "4ff3eebd4334ba4ec86f1225477eea57257f571d12cb004f29875660a8034655",
+      "bytes": 2443501,
+      "member": "produkt_zehn_min_fx_20200101_20251231_02290.txt",
+      "rows": [
+        {
+          "STATIONS_ID": "2290",
+          "MESS_DATUM": "202308261300",
+          "QN": "3",
+          "FX_10": "6.9",
+          "FNX_10": "1.4",
+          "FMX_10": "5.0",
+          "DX_10": "30",
+          "eor": "eor"
+        },
+        {
+          "STATIONS_ID": "2290",
+          "MESS_DATUM": "202308261310",
+          "QN": "3",
+          "FX_10": "6.7",
+          "FNX_10": "0.9",
+          "FMX_10": "4.1",
+          "DX_10": "50",
+          "eor": "eor"
+        },
+        {
+          "STATIONS_ID": "2290",
+          "MESS_DATUM": "202308261320",
+          "QN": "3",
+          "FX_10": "6.2",
+          "FNX_10": "2.0",
+          "FMX_10": "3.9",
+          "DX_10": "40",
+          "eor": "eor"
+        },
+        {
+          "STATIONS_ID": "2290",
+          "MESS_DATUM": "202308261330",
+          "QN": "3",
+          "FX_10": "6.8",
+          "FNX_10": "2.1",
+          "FMX_10": "4.2",
+          "DX_10": "30",
+          "eor": "eor"
+        },
+        {
+          "STATIONS_ID": "2290",
+          "MESS_DATUM": "202308261340",
+          "QN": "3",
+          "FX_10": "7.5",
+          "FNX_10": "2.2",
+          "FMX_10": "4.6",
+          "DX_10": "360",
+          "eor": "eor"
+        },
+        {
+          "STATIONS_ID": "2290",
+          "MESS_DATUM": "202308261350",
+          "QN": "3",
+          "FX_10": "10.7",
+          "FNX_10": "2.5",
+          "FMX_10": "6.3",
+          "DX_10": "10",
+          "eor": "eor"
+        },
+        {
+          "STATIONS_ID": "2290",
+          "MESS_DATUM": "202308261400",
+          "QN": "3",
+          "FX_10": "18.1",
+          "FNX_10": "3.0",
+          "FMX_10": "7.5",
+          "DX_10": "330",
+          "eor": "eor"
+        },
+        {
+          "STATIONS_ID": "2290",
+          "MESS_DATUM": "202308261410",
+          "QN": "3",
+          "FX_10": "22.5",
+          "FNX_10": "1.7",
+          "FMX_10": "9.8",
+          "DX_10": "300",
+          "eor": "eor"
+        },
+        {
+          "STATIONS_ID": "2290",
+          "MESS_DATUM": "202308261420",
+          "QN": "3",
+          "FX_10": "19.9",
+          "FNX_10": "2.7",
+          "FMX_10": "9.7",
+          "DX_10": "280",
+          "eor": "eor"
+        },
+        {
+          "STATIONS_ID": "2290",
+          "MESS_DATUM": "202308261430",
+          "QN": "3",
+          "FX_10": "15.7",
+          "FNX_10": "2.0",
+          "FMX_10": "8.8",
+          "DX_10": "290",
+          "eor": "eor"
+        }
+      ],
+      "stationMetadata": {
+        "name": "Hohenpeißenberg",
+        "lat": 47.8009,
+        "lon": 11.0108,
+        "elevationM": 977,
+        "approxDistanceKm": 12.27,
+        "source": "DWD CDC historical station listing; instrument epoch not independently verified"
+      },
+      "sourceURL": "https://opendata.dwd.de/climate_environment/CDC/observations_germany/climate/10_minutes/extreme_wind/historical/10minutenwerte_extrema_wind_02290_20200101_20251231_hist.zip"
+    },
+    {
+      "product": "extreme_wind",
+      "station": "15214",
+      "zip": "10minutenwerte_extrema_wind_15214_20200101_20251231_hist.zip",
+      "sha256": "6f722ea81f47403414bc1b3ac1da651752d33852cb93dab5733221a5c9d79f9b",
+      "bytes": 2405820,
+      "member": "produkt_zehn_min_fx_20200101_20251231_15214.txt",
+      "rows": [
+        {
+          "STATIONS_ID": "15214",
+          "MESS_DATUM": "202308261300",
+          "QN": "3",
+          "FX_10": "6.2",
+          "FNX_10": "2.3",
+          "FMX_10": "5.8",
+          "DX_10": "360",
+          "eor": "eor"
+        },
+        {
+          "STATIONS_ID": "15214",
+          "MESS_DATUM": "202308261310",
+          "QN": "3",
+          "FX_10": "6.3",
+          "FNX_10": "2.4",
+          "FMX_10": "4.2",
+          "DX_10": "330",
+          "eor": "eor"
+        },
+        {
+          "STATIONS_ID": "15214",
+          "MESS_DATUM": "202308261320",
+          "QN": "3",
+          "FX_10": "5.6",
+          "FNX_10": "2.4",
+          "FMX_10": "4.4",
+          "DX_10": "330",
+          "eor": "eor"
+        },
+        {
+          "STATIONS_ID": "15214",
+          "MESS_DATUM": "202308261330",
+          "QN": "3",
+          "FX_10": "5.6",
+          "FNX_10": "1.9",
+          "FMX_10": "3.9",
+          "DX_10": "320",
+          "eor": "eor"
+        },
+        {
+          "STATIONS_ID": "15214",
+          "MESS_DATUM": "202308261340",
+          "QN": "3",
+          "FX_10": "10.7",
+          "FNX_10": "1.7",
+          "FMX_10": "4.2",
+          "DX_10": "270",
+          "eor": "eor"
+        },
+        {
+          "STATIONS_ID": "15214",
+          "MESS_DATUM": "202308261350",
+          "QN": "3",
+          "FX_10": "16.8",
+          "FNX_10": "2.6",
+          "FMX_10": "8.6",
+          "DX_10": "270",
+          "eor": "eor"
+        },
+        {
+          "STATIONS_ID": "15214",
+          "MESS_DATUM": "202308261400",
+          "QN": "3",
+          "FX_10": "4.4",
+          "FNX_10": "0.1",
+          "FMX_10": "7.9",
+          "DX_10": "310",
+          "eor": "eor"
+        },
+        {
+          "STATIONS_ID": "15214",
+          "MESS_DATUM": "202308261410",
+          "QN": "3",
+          "FX_10": "17.3",
+          "FNX_10": "1.7",
+          "FMX_10": "6.7",
+          "DX_10": "310",
+          "eor": "eor"
+        },
+        {
+          "STATIONS_ID": "15214",
+          "MESS_DATUM": "202308261420",
+          "QN": "3",
+          "FX_10": "7.7",
+          "FNX_10": "0.8",
+          "FMX_10": "6.7",
+          "DX_10": "290",
+          "eor": "eor"
+        },
+        {
+          "STATIONS_ID": "15214",
+          "MESS_DATUM": "202308261430",
+          "QN": "3",
+          "FX_10": "7.2",
+          "FNX_10": "0.1",
+          "FMX_10": "3.6",
+          "DX_10": "150",
+          "eor": "eor"
+        }
+      ],
+      "stationMetadata": {
+        "name": "Halblech-Bayerniederhofen",
+        "lat": 47.6248,
+        "lon": 10.8075,
+        "elevationM": 808,
+        "approxDistanceKm": 15.85,
+        "source": "DWD CDC historical station listing; instrument epoch not independently verified"
+      },
+      "sourceURL": "https://opendata.dwd.de/climate_environment/CDC/observations_germany/climate/10_minutes/extreme_wind/historical/10minutenwerte_extrema_wind_15214_20200101_20251231_hist.zip"
+    }
+  ]
+}

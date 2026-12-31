@@ -68,6 +68,9 @@ const path=require('node:path');
   await marker.click();
   assert.match(await page.locator('#st-detail').innerText(),/42 km\/h/);
   assert.match(await page.locator('#st-detail').innerText(),/22 mm \/ 30 min/);
+  assert.match(await page.locator('#st-detail').innerText(),/Geschätzte Menge beim Durchzug des stärksten Zellbereichs/);
+  assert.match(await page.locator('#st-detail').innerText(),/keine Ortsprognose/);
+  assert.doesNotMatch(await page.locator('#st-detail').innerText(),/Niederschlagspotenzial am Zellort/);
   assert.match(await page.locator('#st-detail').innerText(),/82 km\/h/);
   assert.match(await page.locator('#st-detail').innerText(),/Hagel klassifiziert/);
   assert.match(await page.locator('#st-detail').innerText(),/keine Wetterwarnung/);
@@ -77,6 +80,19 @@ const path=require('node:path');
   assert.match(await page.locator('#st-detail').innerText(),/kein Tornadonachweis/);
   await page.locator('#st-zoom-plus').click();assert.notEqual(await page.locator('#st-canvas').getAttribute('viewBox'),'0 0 600 780');
   await page.locator('#st-zoom-reset').click();
+  // Normal my-location entry, tested with a controlled forecast corridor.
+  // The actual original multi-envelope replay is covered in test-storm-tracking.
+  await page.evaluate(()=>{window.__stormTestLocation=window.WEATHER_APP_CONTEXT.getLocation;window.WEATHER_APP_CONTEXT.getLocation=()=>({lon:8.3,lat:50})});
+  await page.locator('#st-my-location').click();
+  const corridorText=await page.locator('#st-detail').innerText();
+  assert.match(corridorText,/Möglicher Zellbereich am gewählten Ort/);
+  assert.match(corridorText,/keine gesicherte Ankunftszeit oder Aufenthaltsdauer/);
+  assert.doesNotMatch(corridorText,/bis etwa/);
+  await page.evaluate(()=>{window.WEATHER_APP_CONTEXT.getLocation=()=>({lon:9,lat:50})});
+  await page.locator('#st-my-location').click();
+  assert.match(await page.locator('#st-detail').innerText(),/Kein zuletzt beobachteter oder prognostizierter Zellbereich/);
+  await page.evaluate(()=>{window.WEATHER_APP_CONTEXT.getLocation=window.__stormTestLocation;delete window.__stormTestLocation});
+
   await page.locator('#page-storm [data-quick-nav="warnings"]').click();
   assert.equal(await page.locator('#nw-popup').isVisible(),false);
   await page.locator('[data-nw-stage="upcoming"]').click();
