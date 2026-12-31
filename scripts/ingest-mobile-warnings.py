@@ -432,6 +432,22 @@ def select_duration_witness(ev,confirmed,main):
     if confirmed.all():return clear
     return tuple(np.where(confirmed,a,b) for a,b in zip(clear,main))
 
+# Separate model witness, not a replacement for the selected primary model.
+FREEZING_ALT_FIELDS=('freezingAlt','freezingAltSource','freezingAltGround','freezingAltBound')
+ICE_FREEZING_ALT_FIELDS=('iceFreezingAlt','iceFreezingAltSource','iceFreezingAltGround','iceFreezingAltBound')
+
+def freezing_alt_witness(dest,eligible,primary,primary_upper,amount,upper,ground,source_index):
+    # Positive at reporting resolution; unresolved trace is not an exact
+    # quantity. An independent upper bound is distinct and only fills a
+    # missing primary bound. Exact evidence outranks any optional bound.
+    valid=eligible&(~np.isfinite(primary)|(np.rint(primary*10)<=0))
+    valid&=np.isfinite(ground)&(ground<=0)&(ground>-3276)
+    exact=valid&np.isfinite(amount)&(np.rint(amount*10)>0)&(amount<3276)&(~np.isfinite(dest[0])|(dest[3]==1))
+    dest[0][exact]=amount[exact];dest[1][exact]=source_index;dest[2][exact]=ground[exact];dest[3][exact]=0
+    if upper is None:return
+    bounded=valid&~np.isfinite(dest[0])&(~np.isfinite(primary_upper)|(primary_upper<=0))&np.isfinite(upper)&(upper>0)&(upper<3276)
+    dest[0][bounded]=upper[bounded];dest[1][bounded]=source_index;dest[2][bounded]=ground[bounded];dest[3][bounded]=1
+
 def hourly_block(models,hourly,end,codes,pack):
     # Only refine cells with three native, valid consecutive hourly values from
     # at least one independent model. Coarse-only cells retain the old window.
@@ -448,7 +464,7 @@ def hourly_block(models,hourly,end,codes,pack):
             if complete.any():usable.append((m,rows,complete))
         if not usable:continue
         refined=np.logical_or.reduce([ok for m,r,ok in usable])
-        blocks=[];snow_extra=[];extras=[];ice_extra=[];short_extra=[]
+        blocks=[];snow_extra=[];extras=[];ice_extra=[];short_extra=[];freezing_alt=[]
         for j in range(3):
             members=[np.where(ok,rows[j][0],255).astype(np.uint8) for m,rows,ok in usable]
             chosen=combine(family_arrays([m for m,r,ok in usable],members),k)
@@ -482,6 +498,8 @@ def hourly_block(models,hourly,end,codes,pack):
             extra=[np.full(N,np.nan,np.float32) for _ in (*SNOW_PROVENANCE,*SNOW_TIMING_PROVENANCE)] if k=='snow' else [];used={}
             rain_extra=[np.full(N,np.nan,np.float32) for _ in (*RAIN_PROVENANCE,DURATION_AMBIGUITY)] if k=='durationrain' else []
             surface=[np.full(N,np.nan,np.float32) for _ in range(4)] if k in ('ice','freezing') else [];selected=np.zeros(N,bool)
+            alt=[np.full(N,np.nan,np.float32) for _ in FREEZING_ALT_FIELDS] if k in ('ice','freezing') else []
+            primary_freezing=np.zeros(N,bool) if k=='ice' else None
             sb=[np.full(N,np.nan,np.float32) for _ in SHORT_BASIS_FIELDS] if k=='rain' else []
             for m,rows,ok in sorted(usable,key=lambda u:u[0]['step']):
                 a,v=rows[j];match=ok&(a>0)&(a<255)&np.isfinite(v)&(a>=chosen%10)
@@ -493,9 +511,17 @@ def hourly_block(models,hourly,end,codes,pack):
                         details=evidence.get('iceDetails')
                         if details is not None:
                             for dest,src in zip(surface,details):dest[hit]=np.broadcast_to(src,(N,))[hit]
+                            primary_freezing[hit]=(v.astype(np.uint8)[hit]&4)>0
+                            alternate=eligible&~hit&primary_freezing&((v.astype(np.uint8)&4)>0)
+                            if alternate.any():
+                                freezing_alt_witness(alt,alternate,surface[1],surface[3],details[1],evidence.get('freezingUpper'),details[0],next(i for i,mm in enumerate(models) if mm is m))
                     else:
                         details=evidence.get('freezingGround')
-                        if details is not None:surface[0][hit]=details[hit]
+                        if details is not None:
+                            surface[0][hit]=details[hit]
+                            alternate=eligible&~hit
+                            if alternate.any():
+                                freezing_alt_witness(alt,alternate,values,surface[3],v,evidence.get('freezingUpper'),details,next(i for i,mm in enumerate(models) if mm is m))
                     upper=evidence.get('freezingUpper')
                     if upper is not None:
                         if k=='ice':surface[3][hit&((v.astype(np.uint8)&4)>0)]=upper[hit&((v.astype(np.uint8)&4)>0)]
@@ -544,7 +570,7 @@ def hourly_block(models,hourly,end,codes,pack):
             blocks.append((chosen,values,lo,hi))
             if k=='snow':snow_extra.append(extra)
             if k=='durationrain':extras.append(rain_extra)
-            if k in ('ice','freezing'):ice_extra.append(surface)
+            if k in ('ice','freezing'):ice_extra.append(surface);freezing_alt.append(alt)
             if k=='rain':short_extra.append(sb)
         any_hit=np.logical_or.reduce([(a>0)&(a<255) for a,v,l,h in blocks])
         parent_hit=(codes[k]>0)&(codes[k]<255)
@@ -559,6 +585,9 @@ def hourly_block(models,hourly,end,codes,pack):
         result[k]=[dict(code=pack(np.where(refined,a,254).astype(np.uint8)),value=num(np.where(refined,v,np.nan)),**({metrics[0]:num(np.where(refined,l,np.nan)),metrics[1]:num(np.where(refined,h,np.nan))} if metrics else {})) for a,v,l,h in blocks]
         if k in ('ice','freezing'):
             for row,extra in zip(result[k],ice_extra):row.update({key:num(np.where(refined,x,np.nan)) for key,x in zip(('iceGround','icePrecip','icePrecipHours','freezingUpper'),extra) if key!='freezingUpper' or (refined&np.isfinite(x)).any()})
+            for row,extra in zip(result[k],freezing_alt):
+                if (refined&np.isfinite(extra[0])).any():
+                    row.update({key:num(np.where(refined,x,np.nan)) for key,x in zip(FREEZING_ALT_FIELDS,extra)})
         if k=='snow':
             for row,extra in zip(result[k],snow_extra):row.update({key:num(np.where(refined,x,np.nan)) for key,x in zip((*SNOW_PROVENANCE,*SNOW_TIMING_PROVENANCE),extra) if key not in SNOW_TIMING_PROVENANCE or (refined&np.isfinite(x)).any()})
         if k=='rain':
@@ -1369,24 +1398,31 @@ def build(now,models,ends,watch=False,hail=None,prepared=None,hourly=None,near_h
         # Select one actual family contributor for cause, surface and local amount.
         for hazard in ('ice','freezing'):
             used={};selected=np.zeros(N,bool);ground=np.full(N,np.nan,np.float32);amount=ground.copy();hours=ground.copy();cause=ground.copy();upper=ground.copy()
+            alt=[ground.copy() for _ in FREEZING_ALT_FIELDS];primary_freezing=np.zeros(N,bool)
             c=codes[hazard];target=c%10
             for model,row in priority:
                 a=row[hazard];family='DWD' if model['model'].startswith('ICON') else model['model']
                 taken=used.get(family,np.zeros(N,bool));contributor=(a!=255)&~taken;used[family]=taken|(a!=255)
-                hit=contributor&(a>0)&(a<255)&(c<255)&(target>0)&(a>=target)&~selected;selected|=hit
-                if not hit.any():continue
-                f=model['fields']
+                eligible=contributor&(a>0)&(a<255)&(c<255)&(target>0)&(a>=target)
+                hit=eligible&~selected;selected|=hit
+                alternate=eligible&~hit&(~np.isfinite(amount)|(np.rint(amount*10)<=0))&(~np.isfinite(alt[0])|(alt[3]==1))
+                if hazard=='ice':alternate&=primary_freezing
+                if not (hit|alternate).any():continue
+                f=model['fields'];source_index=next(i for i,m in enumerate(models) if m is model)
                 if hazard=='ice':
-                    causes=coarse_ice[next(i for i,m in enumerate(models) if m is model)][end]
+                    causes=coarse_ice[source_index][end]
                     g,v,h=ice_details(f,end,10800,causes)
                     cause[hit]=causes[hit];ground[hit]=g[hit];amount[hit]=v[hit];hours[hit]=h[hit]
-                    fz=hit&((causes&4)>0)
+                    fz=hit&((causes&4)>0);primary_freezing[fz]=True
                     if fz.any():upper[fz]=freezing_upper(f,end,10800,v)[fz]
+                    alternate&=(causes&4)>0
                 else:
                     g=field_value(f,end,'tground');v=freezing_amount(f,end)
                     ground[hit]=g[hit];amount[hit]=v[hit]
-                    upper[hit]=freezing_upper(f,end,10800,v)[hit]
+                    if hit.any():upper[hit]=freezing_upper(f,end,10800,v)[hit]
+                if alternate.any():freezing_alt_witness(alt,alternate,amount,upper,v,freezing_upper(f,end,10800,v),g,source_index)
             keys=[('iceGround',ground),('icePrecip',amount),('icePrecipHours',hours),('iceCause',cause),('iceFreezingUpper',upper)] if hazard=='ice' else [('freezingGround',ground),('freezing',amount),('freezingUpper',upper)]
+            if np.isfinite(alt[0]).any():keys.extend(zip(ICE_FREEZING_ALT_FIELDS if hazard=='ice' else FREEZING_ALT_FIELDS,alt))
             for key,values in keys:
                 if key in ('freezingUpper','iceFreezingUpper') and not np.isfinite(values).any():continue
                 metrics[key]=pack(np.where(np.isfinite(values)&(np.abs(values)<3276),np.rint(values*10),-32768).astype('<i2'))
@@ -1499,6 +1535,20 @@ DETAIL_PACKET_LIMIT=10*1024*1024
 def write_warning_payload(p,d,limit,mode,terrain_packet=None):
     payload=json.dumps(d,separators=(',',':')).encode()
     initial=len(payload);dropped=False
+    if len(payload)>limit:
+        # Optional independent freezing witness is atomic. Never sacrifice
+        # primary quantities, bounds, or existing timing for the addition.
+        removed=False
+        for period in d['periods']:
+            for key in (*FREEZING_ALT_FIELDS,*ICE_FREEZING_ALT_FIELDS):
+                if key in period.get('metrics',{}):period['metrics'].pop(key);removed=True
+            for row in [r for k in ('ice','freezing') for r in period.get('hourly',{}).get(k,[])]:
+                for key in FREEZING_ALT_FIELDS:
+                    if key in row:row.pop(key);removed=True
+        if removed:
+            dropped=True
+            print('Independent freezing witness omitted for packet size',p,len(payload),flush=True)
+            payload=json.dumps(d,separators=(',',':')).encode()
     if len(payload)>limit:
         # New snow timing is optional, never displace the existing quantities.
         removed=False

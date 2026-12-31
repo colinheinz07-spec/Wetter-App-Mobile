@@ -26,3 +26,23 @@ assert find('coarse','freezing','risk','metric_unavailable',2)['unavailable']==1
 assert find('coarse','freezing','risk','exact_or_upper_unavailable',2)['unavailable']==0
 assert find('hourly','freezing','risk','exact_or_upper_unavailable',2)['unavailable']==0
 print('PASS: quantitative audit distinguishes trace/unknown, counts risks separately, does not alter warnings or promote inherited rows')
+# Existing missing/zero counters remain unchanged even when a separate model
+# has a positive complete interval quantity. This is not a full event total.
+import json
+from pathlib import Path
+actual=json.loads(Path(__file__).with_name('fixtures').joinpath('freezing-quantity-source-ui-20261231.json').read_text())
+rows=audit(actual)
+r=find('hourly','freezing','warning','positive_primary_or_independent_unavailable',2)
+assert r['cellsTimes']==3 and r['unavailable']==0
+assert find('hourly','freezing','warning','metric_unavailable',2)['unavailable']==1
+assert find('hourly','freezing','warning','positive_metric_rounded_zero',2)['unavailable']==2
+assert find('hourly','ice','warning','freezing_positive_primary_or_independent_unavailable',2)['unavailable']==0
+print('PASS: independent quantity coverage separate from primary exact/zero gaps')
+current=json.loads(Path(__file__).with_name('fixtures').joinpath('freezing-quantity-current-ui-20261231.json').read_text())
+rows=audit(current)
+assert find('hourly','freezing','warning','positive_primary_or_independent_unavailable',2)['unavailable']==12
+assert find('coarse','freezing','warning','positive_primary_or_independent_unavailable',2)['unavailable']==3
+assert find('hourly','freezing','warning','positive_or_bounded_quantity_unavailable',2)['unavailable']==0
+assert find('coarse','freezing','warning','positive_or_bounded_quantity_unavailable',2)['unavailable']==0
+assert find('hourly','freezing','warning','positive_metric_rounded_zero',2)['unavailable']==3
+print('PASS: all current trace/unknown cases bounded or quantified; exact-only coverage still explicitly incomplete')

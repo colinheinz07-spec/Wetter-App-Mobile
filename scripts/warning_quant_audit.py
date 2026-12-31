@@ -32,6 +32,16 @@ def audit(data):
         def v(key):return values.get(key,missing_value)
         def finite(key):return v(key)!=MISSING
         def valid(key):return finite(key)&(v(key)>=0)
+        def freezing_alt(prefix,include_bound=False):
+            # A separate exact interval witness, never replacement of primary
+            # or an event total. Require complete, valid source provenance.
+            src=v(prefix+'Source')
+            good=(src>=0)&(src%10==0)&(v(prefix)>0)&finite(prefix+'Ground')&(v(prefix+'Ground')<=0)&np.isin(v(prefix+'Bound'),[0,10] if include_bound else [0])
+            admitted=np.zeros(size,bool)
+            sources=p.get('snowBasisSources',[])
+            for j,model in enumerate(sources):
+                if isinstance(model,dict) and isinstance(model.get('model'),str) and isinstance(model.get('run'),int) and 0<model['run']<=start and isinstance(model.get('step'),(int,float)) and model['step']>0:admitted|=src==j*10
+            return good&admitted
         if kind in SCALAR:
             # Temperatures can be negative, fog zero denotes the first 100m bin.
             good=finite(kind) if kind in ('frost','heat') else valid(kind)
@@ -48,6 +58,8 @@ def audit(data):
                 # Keep exact amount gaps visible; a total upper bound is not
                 # a freezing precipitation accumulation.
                 checks['exact_or_upper_unavailable']=valid('freezing')|(valid('freezingUpper')&(v('freezingUpper')>0))
+                checks['positive_primary_or_independent_unavailable']=(v('freezing')>0)|freezing_alt('freezingAlt')
+                checks['positive_or_bounded_quantity_unavailable']=(v('freezing')>0)|(v('freezingUpper')>0)|freezing_alt('freezingAlt',True)
             if kind=='hail':checks['hail_size_or_ship_unavailable']=(valid('hail')&(v('hail')>0))|(valid('hailShip')&(v('hailShip')>0))
         elif kind=='snow':
             local=valid('snow')
@@ -65,6 +77,10 @@ def audit(data):
             checks['ice_precip_unavailable']=((v('iceCause')//10)&22)==0
             checks['ice_precip_unavailable']|=valid('icePrecip')&(v('icePrecipHours')>0)
             checks['ice_precip_or_upper_unavailable']=checks['ice_precip_unavailable']|(((v('iceCause')//10)&4)>0)&valid('iceFreezingUpper')&(v('iceFreezingUpper')>0)
+            checks['freezing_positive_primary_or_independent_unavailable']=((v('iceCause')//10)&4)==0
+            checks['freezing_positive_primary_or_independent_unavailable']|=(v('icePrecip')>0)|freezing_alt('iceFreezingAlt')
+            checks['freezing_positive_or_bounded_quantity_unavailable']=((v('iceCause')//10)&4)==0
+            checks['freezing_positive_or_bounded_quantity_unavailable']|=(v('icePrecip')>0)|(v('iceFreezingUpper')>0)|freezing_alt('iceFreezingAlt',True)
         elif kind=='storm':
             # Secondary quantities are available or missing; the absence of all
             # is NOT evidence that a thunderstorm itself is absent.
@@ -96,6 +112,9 @@ def audit(data):
                 vals[{'ice':'iceCause'}.get(k,k)]=vals['value']
                 if k=='freezing' and 'iceGround' in vals:vals['freezingGround']=vals['iceGround']
                 if k=='ice' and 'freezingUpper' in vals:vals['iceFreezingUpper']=vals['freezingUpper']
+                if k=='ice':
+                    for suffix in ('','Source','Ground','Bound'):
+                        if 'freezingAlt'+suffix in vals:vals['iceFreezingAlt'+suffix]=vals['freezingAlt'+suffix]
                 # 'sta' durations are stage-independent; inherited 254 rows are excluded.
                 row_audit(p,k,c,vals,'hourly',p['start']+i*3600)
     return [{'scope':key[0],'kind':key[1],'level':key[2],'stage':key[3],'check':key[4],'cellsTimes':counts[0],'unavailable':counts[1],**({'example':examples[key]} if key in examples else {})} for key,counts in sorted(totals.items())]
