@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-import {createECDH,randomBytes} from 'node:crypto';
+import {createECDH,randomBytes,createHash} from 'node:crypto';
+import {gunzipSync} from 'node:zlib';
+import {join} from 'node:path';
 import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {runInNewContext} from 'node:vm';
@@ -54,6 +56,69 @@ assert.equal(planNotifications(afterGap.next,[{...resumed,level:3}],t+300,2).sen
 const afterGrace=planNotifications(afterGap.next,[],short.end+1800,2);
 assert.equal(afterGrace.next.length,0,'stale deduplication state expires after the repeat grace');
 assert.equal(planNotifications(afterGrace.next,[{...short,start:t+1900,end:t+2700}],t+1900,2).send.length,1,'a distinct later event can alert');
+
+// Persistent local lineage: no event ID depends on the latest model times,
+// displayed amount, source or severity after it has first been admitted.
+const idEvent=(start,end,level=2,extra={})=>({...one,kind:'snow',start,end,level,...extra});
+const original=idEvent(t+600,t+7200),issued=planNotifications([], [original],t,2);
+const first=issued.next[0];assert.match(first.eventId,/^wn-local-v1:/);assert.equal(first.status,'upcoming');assert.equal(first.transition,'issued');
+const migrated=planNotifications([{...original,live:false}], [original],t+300,2);
+assert.equal(migrated.send.length,0);assert.match(migrated.next[0].eventId,/^wn-local-v1:/,'legacy JSON migrates without redelivery');
+const shifted=planNotifications(issued.next,[idEvent(t+900,t+7800,2,{source:'Radar-Zellanalyse',evidenceAt:t+100,evidenceType:'forecast-track',details:'new basis'})],t+300,2);
+assert.equal(shifted.send.length,0);assert.equal(shifted.next[0].eventId,first.eventId);assert.equal(shifted.next[0].transition,'extended');
+assert.equal(shifted.next[0].start,t+900);assert.equal(shifted.next[0].end,t+7800);assert.equal(shifted.next[0].source,'Radar-Zellanalyse');
+const active=planNotifications(shifted.next,[idEvent(t+900,t+7800,2,{source:'Radar-Zellanalyse',evidenceAt:t+100,evidenceType:'forecast-track'})],t+1200,2);
+assert.equal(active.send.length,0);assert.equal(active.next[0].status,'active');assert.equal(active.next[0].transition,'activated');assert.equal(active.next[0].eventId,first.eventId);assert.equal(active.next[0].evidenceAt,t+100,'reprocessing does not retime source evidence');assert.equal(active.next[0].lastSeen,t+1200);
+const high=planNotifications(active.next,[idEvent(t+900,t+7800,4)],t+1500,2),low=planNotifications(high.next,[idEvent(t+900,t+7800,2)],t+1800,2);
+assert.equal(high.send.length,1);assert.equal(high.next[0].eventId,first.eventId);assert.equal(high.next[0].transition,'upgraded');
+assert.equal(low.send.length,0);assert.equal(low.next[0].transition,'downgraded');assert.equal(low.next[0].level,2,'current severity must not be overwritten by the earlier peak');assert.equal(low.next[0].notifiedLevel,4);
+assert.equal(planNotifications(low.next,[idEvent(t+900,t+7800,3)],t+2100,2).send.length,0,'no duplicate severity below an already notified peak');
+const split=planNotifications(issued.next,[idEvent(t+600,t+3300),idEvent(t+3900,t+7200)],t+300,2);
+assert.equal(split.next.length,2,'distinct local gaps cannot be collapsed');assert.equal(split.send.length,0,'two already covered portions should not create repeated notifications');
+assert.equal(new Set(split.next.map(e=>e.eventId)).size,2,'one prior ID cannot be assigned twice');assert.equal(split.next.filter(e=>e.eventId===first.eventId).length,1);
+assert.deepEqual(split.next.map(e=>[e.start,e.end]),[[t+600,t+3300],[t+3900,t+7200]]);
+const recombined=planNotifications(split.next,[original],t+600,2);
+assert.equal(recombined.next.length,1,'absorbed prior segment does not remain as a ghost');assert.equal(recombined.send.length,0);assert.ok(split.next.some(e=>e.eventId===recombined.next[0].eventId));
+const separate=planNotifications(issued.next,[original,idEvent(t+7500,t+9000)],t+300,2);
+assert.equal(separate.next.length,2);assert.equal(separate.send.length,1,'a separate new event in the same snapshot must not be swallowed by the repeat grace of the first');
+assert.ok(separate.next[1].eventId!==first.eventId);
+const observed=planNotifications(issued.next,[idEvent(t+600,t+3600,2,{source:'DWD Radar / HymecNG',evidenceAt:t+900,evidenceType:'radar'})],t+1200,2);
+assert.equal(observed.next[0].eventId,first.eventId);assert.equal(observed.next[0].status,'active');assert.equal(observed.send.length,0);assert.equal(observed.next[0].evidenceType,'radar');assert.equal(observed.next[0].evidenceAt,t+900);
+const unknown=planNotifications(observed.next,[],t+1500,2);
+assert.equal(unknown.next[0].status,'unconfirmed');assert.equal(unknown.next[0].eventId,first.eventId);assert.equal(unknown.next[0].lastSeen,t+1200,'an empty poll never masquerades as fresh observation');
+const returned=planNotifications(unknown.next,[idEvent(t+600,t+3600)],t+1800,2);
+assert.equal(returned.next[0].eventId,first.eventId);assert.equal(returned.send.length,0);
+const graceIdentity=planNotifications(afterGap.next,[resumed],t+300,2);
+assert.equal(graceIdentity.send.length,0,'repeat grace remains exactly applicable');assert.notEqual(graceIdentity.next[0].eventId,firstShort.next[0].eventId,'no proof of identity across a disjoint interval; grace is not meteorological continuity');
+assert.equal(graceIdentity.next.length,1,'suppression history should not linger as a duplicate record');
+assert.equal(planNotifications(issued.next,[{...original,level:3,placeId:'other'}],t+300,2).send.length,1,'local identities cannot suppress distinct places');
+assert.equal(planNotifications(issued.next,[{...original,kind:'wind',level:3}],t+300,2).send.length,1,'local identities cannot suppress distinct hazard kinds');
+console.log('PASS stable local event IDs, one-to-one split/merge, real gaps, current vs announced severity, model/observation transition, legacy migration and unconfirmed source status');
+
+// Compact causal projection of two actual consecutive, immutable warning
+// publications. Optional raw verification reads the original compressed tiles
+// locally, never the moving production ref and never any Push provider.
+const replay=JSON.parse(readFileSync(new URL('./fixtures/push-event-identity-20261229.json',import.meta.url),'utf8'));
+assert.equal(replay.snapshots[0].ifs.step,.25);assert.equal(replay.snapshots[1].ifs.step,.1);
+assert.equal(replay.snapshots[0].ifs.run,replay.snapshots[1].ifs.run);
+assert.ok(replay.snapshots.every(x=>x.asOf>=x.generated&&x.asOf-x.generated<5400));
+assert.ok(replay.snapshots[0].asOf<replay.snapshots[1].asOf);
+const originalTiles=process.env.WETTERNAH_EVENT_REPLAY_DIR?replay.snapshots.map(s=>{
+ const raw=readFileSync(join(process.env.WETTERNAH_EVENT_REPLAY_DIR,'risk-4-0-'+s.snapshot+'.json.gz'));
+ assert.equal(raw.length,s.bytes);assert.equal(createHash('sha256').update(raw).digest('hex'),s.sha256);
+ const d=JSON.parse(gunzipSync(raw));assert.equal(d.generated,s.generated);assert.deepEqual(d.models.find(m=>m.model==='IFS'),s.ifs);assert.deepEqual(d.grid,replay.grid);return d;
+}):null;
+assert.equal(replay.cases.length,9);
+for(const c of replay.cases){
+ if(originalTiles){for(let j=0;j<2;j++){
+  const t=replay.snapshots[j].asOf,raw=modelEvents(originalTiles[j],c.p,t).map(e=>({...e,placeId:c.p.join(','),placeName:'Rasterzelle '+c.i}));
+  assert.deepEqual(selectEvents(raw,t).map(({detailStart,detailEnd,...e})=>e),c.events[j],'immutable real packet must reproduce the projection');
+ }}
+ const a=planNotifications([],c.events[0],replay.snapshots[0].asOf,2),b=planNotifications(a.next,c.events[1],replay.snapshots[1].asOf,2);
+ assert.equal(a.send.length,1);assert.equal(a.next.length,1);assert.equal(b.send.length,0);assert.equal(b.next.length,1);
+ assert.equal(a.next[0].eventId,b.next[0].eventId);assert.equal(b.next[0].level,2);assert.equal(b.next[0].start,c.events[1][0].start);assert.equal(b.next[0].end,c.events[1][0].end);assert.equal(b.next[0].evidenceAt,replay.snapshots[1].generated);assert.equal(b.next[0].lastSeen,replay.snapshots[1].asOf);
+}
+console.log('PASS 9 actual local L2 snow event projections across consecutive IFS resolution upgrade; no duplicate notification planned'+(originalTiles?' (compressed source bytes and extracted events independently verified)':''));
 
 const keys=webpush.generateVAPIDKeys(),client=createECDH('prime256v1');client.generateKeys();
 const subscription={endpoint:'https://fcm.googleapis.com/fcm/send/unit-test',keys:{p256dh:client.getPublicKey().toString('base64url'),auth:randomBytes(16).toString('base64url')}};

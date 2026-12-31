@@ -66,6 +66,7 @@ on:
       - 'warning-sw.js'
       - 'manifest.webmanifest'
       - 'scripts/test-warning-push.mjs'
+      - 'scripts/fixtures/push-event-identity-20261229.json'
       - 'scripts/test-warning-push-runtime.mjs'
       - 'scripts/test-warning-push-isolated-runtime.mjs'
       - 'scripts/test-observations.cjs'
