@@ -6463,7 +6463,11 @@ function fetchOperaWide(){
  operaWideChecked=Date.now();
  operaWideRequest=pointRead(operaWideRoot,'opera-wide.json.gz',true).then(raw=>{
   const d=decodeOperaWide(raw);
-  if(!ownRadarFresh(d,20)||Date.parse(d.time)<(operaWide?.time??-Infinity))return;
+  // Keep the last actually published observation for an exact historical
+  // selection even when the 20-minute live display window has expired.
+  // displayedOperaWide still enforces the original 20-minute live age
+  // and five-minute co-time limit; no archive or new fetch is implied.
+  if(!ownRadarFresh(d,24*60)||Date.parse(d.time)<(operaWide?.time??-Infinity))return;
   const time=Date.parse(d.time);
   operaWide={grid:d.grid,time,amount:d.amount,rateFactor:1,source:'EUMETNET OPERA NIMBUS · CC BY 4.0',observationOnly:true,supplemental:true,key:'opera-wide/'+time};
   if(activePage==='map')scheduleMap();
