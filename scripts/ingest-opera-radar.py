@@ -33,19 +33,57 @@ def get(url):
 def stamp(value):
     return dt.datetime.strptime(value, '%Y%m%dT%H%M').replace(tzinfo=dt.timezone.utc)
 
+def listing_keys(bucket, prefix):
+    # A full-day S3 listing can truncate long before the most recent RATE.
+    # Limit discovery to the relevant UTC hours and require complete pages.
+    keys = set()
+    tokens = set()
+    params = {'list-type': '2', 'prefix': prefix}
+    for _ in range(3):
+        root = ET.fromstring(get(bucket+'?'+urllib.parse.urlencode(params)))
+        if root.tag.rsplit('}',1)[-1] != 'ListBucketResult':
+            raise ValueError('Unexpected OPERA listing result')
+        keys.update(el.text or '' for el in root.findall('.//{*}Key'))
+        truncated = root.findtext('{*}IsTruncated')
+        if truncated == 'false':
+            return keys
+        token = root.findtext('{*}NextContinuationToken')
+        if truncated != 'true' or not token or token in tokens:
+            raise ValueError('Incomplete OPERA listing')
+        tokens.add(token)
+        params['continuation-token'] = token
+    raise ValueError('OPERA listing exceeded bounded page count')
+
 def candidates(bucket, now):
-    records = []
-    for day in {now.date(), (now-dt.timedelta(minutes=40)).date()}:
-        prefix = day.strftime('%Y/%m/%d/OPERA/COMP/')
-        root = ET.fromstring(get(bucket+'?'+urllib.parse.urlencode({'list-type':'2','prefix':prefix})))
-        for el in root.findall('.//{*}Key'):
-            key = el.text or ''
-            parts = key.rsplit('/',1)[-1].split('@')
-            if len(parts)!=4 or parts[0]!='OPERA' or parts[2]!='0' or parts[3]!='RATE.h5':
-                continue
-            time = stamp(parts[1])
-            if now-dt.timedelta(minutes=35)<=time<=now:
-                records.append((time,key))
+    cutoff = now-dt.timedelta(minutes=35)
+    hours = sorted({now.replace(minute=0,second=0,microsecond=0),
+                    cutoff.replace(minute=0,second=0,microsecond=0)}, reverse=True)
+    records = set()
+    errors = []
+    for hour in hours:
+        prefix = hour.strftime('%Y/%m/%d/OPERA/COMP/OPERA@%Y%m%dT%H')
+        try:
+            keys = listing_keys(bucket, prefix)
+            for key in keys:
+                if not key.startswith(prefix):
+                    continue
+                parts = key.rsplit('/',1)[-1].split('@')
+                if len(parts)!=4 or parts[0]!='OPERA' or parts[2]!='0' or parts[3]!='RATE.h5':
+                    continue
+                try:
+                    time = stamp(parts[1])
+                except ValueError:
+                    continue
+                if key != time.strftime('%Y/%m/%d/OPERA/COMP/OPERA@%Y%m%dT%H%M@0@RATE.h5'):
+                    continue
+                if cutoff<=time<=now:
+                    records.add((time,key))
+        except Exception as exc:
+            errors.append(exc)
+            print(f'{bucket} {prefix}: {exc}',flush=True)
+    # A failed hour must not discard an independently complete fresh hour.
+    if not records and errors:
+        raise ValueError('OPERA hourly discovery incomplete') from errors[-1]
     return sorted(records, reverse=True)
 
 def string(value):

@@ -36,6 +36,9 @@ on:
       - '.github/workflows/mobile-warnings.yml'
       - '.github/workflows/mobile-observations.yml'
       - 'scripts/test-retain-radar-history.py'
+      - 'scripts/ingest-opera-radar.py'
+      - 'scripts/test-opera-discovery.py'
+      - 'scripts/fixtures/opera-discovery-20261231/**'
       - 'scripts/ingest-radar-history.py'
       - 'scripts/warning-event-spans.py'
       - 'scripts/test-warning-event-spans.py'
@@ -339,6 +342,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install numpy netCDF4 pillow h5py pyproj
+      - run: python scripts/test-opera-discovery.py
       - run: python scripts/test-satellite-cloud.py
       - run: python scripts/test-doppler-volume-unit.py
       - run: python scripts/test-satellite-archive.py
