@@ -1,8 +1,6 @@
 const assert=require('node:assert/strict'),fs=require('fs'),z=require('zlib'),path=require('path'),W=require('../assets/national-warnings.js');
 // Actual immutable production warning tile: 30 Dec 23:26:30 UTC, risk-1-0.
-const filename=path.join(__dirname,'fixtures','regional-event-risk-1-0.json.gz');
-const fallback=path.join(__dirname,'..','fixtures','risk-1-0.json.gz');
-const files=[filename,fallback];const actual=files.find(f=>fs.existsSync(f));assert(actual,'original source fixture required');
+const actual=path.join(__dirname,'fixtures','warning-event-20261230-risk-1-0.json.gz');
 const bytes=fs.readFileSync(actual);assert.equal(require('node:crypto').createHash('sha256').update(bytes).digest('hex'),'57d9f8c8f46410cb3758411a9d0affe623da119d761451214af8811da64c1f15');const d=JSON.parse(z.gunzipSync(bytes));assert.equal(d.generated,1798673190);W.decodeRisk(d);const g=d.grid,n=g.nx*g.ny,t=d.generated,[start,end]=W.upcomingPacketBounds(d,t);
 const center=2426,coords=[g.west+center%g.nx*g.step,g.south+Math.floor(center/g.nx)*g.step];assert(Math.abs(coords[0]-7.94)<1e-6&&Math.abs(coords[1]-47.74)<1e-6);
 const risk=W.timedGrid(d.periods,'wind',n,t,'risk',start,end),up=W.timedGrid(d.periods,'wind',n,t,'upcoming',start,end);assert.equal(risk.hazard[center],1);assert.equal(up.hazard[center],0);assert([center-1,center+1,center-g.nx,center+g.nx].every(i=>up.hazard[i]===1));
