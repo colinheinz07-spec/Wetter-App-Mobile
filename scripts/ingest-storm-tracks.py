@@ -187,9 +187,15 @@ def parse_mcd(raw,name,available,fetched):
     root=ET.fromstring(raw)
     if root.tag!='nowcast-data' or any(n.tag not in ('radar-stations','event') for n in root) or len(root.findall('radar-stations'))!=1:
         raise ValueError('invalid MCD root/coverage')
-    sites=(root.findtext('radar-stations') or '').split(',')
-    if not sites or len(sites)!=len(set(sites)) or any(s not in MCD_SITES for s in sites):
+    codes=(root.findtext('radar-stations') or '').split(',')
+    # DWD marks unavailable radar stations with lowercase IDs in the MCD
+    # coverage list (e.g. ess), while available stations stay uppercase.
+    # A missing station is not a failed product or complete radar coverage.
+    if (not codes or len(codes)!=len({s.upper() for s in codes}) or
+            any(s.upper() not in MCD_SITES or s not in (s.upper(),s.lower()) for s in codes)):
         raise ValueError('invalid MCD coverage')
+    sites={s for s in codes if s==s.upper()}
+    if not sites:raise ValueError('no available MCD radar station')
     events=root.findall('event')
     if len(events)>300:raise ValueError('MCD event limit')
     out=[];seen=set()

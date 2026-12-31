@@ -150,4 +150,39 @@ class TestMcdActualSource(unittest.TestCase):
             m.publish_mcd(out,lambda:self.read('2220','2026-12-26T22:24:38Z'),lambda:self.ref+601)
             d=json.loads(out.read_text());self.assertEqual(d['snapshot']['objects'],[]);self.assertEqual(d['check']['status'],'ok')
 
+class TestMcdPartialCoverageOriginal(unittest.TestCase):
+    def test_partial_original_scans(self):
+        p=Path(__file__).with_name('fixtures')/'mcd-20261231'
+        for suffix,available in [('1905','2026-12-31T19:10:08Z'),('1925','2026-12-31T19:30:03Z')]:
+            name='meso_20261231_'+suffix+'.xml'
+            raw=(p/name).read_bytes()
+            # Exact original bytes, distinct genuine validity/availability times.
+            a=m.epoch(available)
+            obj=m.parse_mcd(raw,name,a,a+30)
+            self.assertEqual(obj['sourceSha256'],'001cab785fbb2c7ed7341337cdb7da8c5c6d106fa3b2cb7d7d7c22a8cbeb4658')
+            self.assertEqual(obj['observed'],m.mcd_reference(name))
+            self.assertEqual(len(obj['radarSites']),16)
+            self.assertEqual(obj['missingRadarSites'],['ESS'])
+            self.assertEqual(obj['objects'],[])
+            prior={'schema':1,'product':'DWD-MCD-observed','snapshot':obj,'check':{'status':'ok'}}
+            self.assertEqual(m.merge_mcd(prior,obj,a+30)['snapshot'],obj)
+        raw=(p/'KONRAD3D_20261231T192500.xml').read_bytes()
+        self.assertEqual(__import__('hashlib').sha256(raw).hexdigest(),'f401b51131dbdff9181dc03f46c7c68e8444e50ebd489884678fe3aa25d4609d')
+        k=m.parse_storms(raw,m.epoch('2026-12-31T19:30:32Z'))
+        self.assertEqual(k['missingRadarSites'],['ess']);self.assertEqual(k['radarSites'],16)
+        self.assertEqual(len(k['cells']),1) # partial MCD is not an all-clear
+    def test_positive_existing_object_with_missing_other_site_and_invalid_guards(self):
+        p=Path(__file__).with_name('fixtures')/'mcd-20261226'
+        raw=(p/'meso_20261226_2215.xml').read_bytes()
+        name='meso_20261226_2215.xml';a=m.epoch('2026-12-26T22:19:47Z');t=a+13
+        # Controlled negatives, and preserve the original valid ASB object when
+        # another radar is marked absent. These are not new observations.
+        for bad in (raw.replace(b'ASB,BOO',b'ASB,asb'),raw.replace(b'ASB,BOO',b'AsB,BOO'),raw.replace(b'ASB,BOO',b'zzz,BOO'),raw.replace(b'ASB,BOO',b'asb,BOO')):
+            with self.assertRaises(ValueError):m.parse_mcd(bad,name,a,t)
+        original=m.parse_mcd(raw,name,a,t)
+        partial=m.parse_mcd(raw.replace(b',ESS,',b',ess,'),name,a,t)
+        self.assertEqual(partial['missingRadarSites'],['ESS'])
+        self.assertEqual(partial['objects'],original['objects'])
+        with self.assertRaises(ValueError):m.parse_mcd(b'<nowcast-data><radar-stations>asb,ess</radar-stations></nowcast-data>',name,a,t)
+
 if __name__=='__main__': unittest.main()

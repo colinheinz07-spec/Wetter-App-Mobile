@@ -172,3 +172,18 @@ for(const o of bayersoien.observations){
  }
 }
 console.log('PASS independent August 2023 10-minute station verification reference (not a local cell validation; archive missing)');
+
+// Actual 31 Dec 19:25 UTC DWD-MCD source with unavailable Essen. A
+// fresh partial packet contains zero MCD objects, not a complete all-clear.
+const partial1925=require('./fixtures/mcd-20261231/mesocyclones-1925.json');
+const pt1925=partial1925.check.checkedAt;
+assert(w.validMcdPacket(partial1925,pt1925));
+assert.equal(w.mcdState(partial1925,pt1925).state,'observed');
+assert.equal(partial1925.snapshot.radarSites.length,16);
+assert.deepEqual(partial1925.snapshot.missingRadarSites,['ESS']);
+assert.match(w.mcdObservationCoverageText(partial1925.snapshot),/16\/17 Radarstandorte.*eingeschränkt.*0 Radarobjekte.*keine Entwarnung/);
+assert.match(w.mcdObservationCoverageText(mcd.snapshot),/17 Radarstandorte.*1 Radarobjekte/);
+assert(!w.mcdObservationCoverageText(mcd.snapshot).includes('eingeschränkt'));
+const wrongCoverage={...mcd,snapshot:{...mcd.snapshot,radarSites:mcd.snapshot.radarSites.filter(s=>s!=='ASB'),missingRadarSites:['ASB']}};
+assert(!w.validMcdPacket(wrongCoverage,mt)); // object source actually ASB, now unavailable
+console.log('PASS actual DWD partial radar packet preserved and restricted coverage/no-all-clear label; unavailable object elevation rejected');
