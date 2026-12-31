@@ -61,6 +61,7 @@ on:
       - 'scripts/test-model-hourly-deployed-baseline-shadow.mjs'
       - 'scripts/build-model-hourly-single-bundle.mjs'
       - 'scripts/test-model-hourly-single-bundle.mjs'
+      - 'scripts/test-model-source-coordinator-plan.mjs'
       - 'docs/production-baselines/2026-12-27-37aa1088/**'
       - 'cloudflare/**'
       - 'warning-sw.js'
@@ -171,6 +172,8 @@ jobs:
       - run: node scripts/test-model-hourly-deployed-baseline-shadow.mjs
         if: success() || failure()
       - run: node scripts/test-model-hourly-single-bundle.mjs
+        if: success() || failure()
+      - run: node scripts/test-model-source-coordinator-plan.mjs
         if: success() || failure()
       - run: node scripts/test-ifs-fallback-app.cjs
         if: success() || failure()
