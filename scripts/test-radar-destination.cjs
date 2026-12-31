@@ -319,11 +319,11 @@ if(require.main===module){
  const src=fs.readFileSync('assets/app.js','utf8');
  const start=src.indexOf('function timelineLabels('),end=src.indexOf('function timelineWaiting(',start);
  assert.ok(start>=0&&end>start);
- let shown=null;const labels={};
+ let shown=null,wide=null;const labels={};
  const el=k=>labels[k]??={};
  const ctx=vm.createContext({el,liveMinute:120,radarRasterJob:null,satelliteRvFrameReference:()=>null,satelliteRvEndpoint:()=>null,
   localTime:v=>new Date(v).toISOString().slice(11,16),timeText:v=>v.toISOString().slice(11,16),
-  displayedSatelliteRadar:()=>shown?{frame:shown}:null});
+  displayedSatelliteRadar:()=>shown?{frame:shown}:null,timelineRadarView:()=>({base:shown?{frame:shown}:null,wide:wide?{frame:wide}:null})});
  const paint=vm.runInContext(src.slice(start,end)+'\ntimelineLabels',ctx);
  const now=Date.parse('2026-12-03T09:00:00Z'), target=new Date(now+120*60000);
  const info={date:target,available:false,source:'Keine Satellitendaten · kein Nowcast'};
@@ -351,6 +351,15 @@ if(require.main===module){
  assert.match(labels['map-valid'].textContent,/Satellit: 09:00/);
  paint({...info,available:true,img:{},imageTime:now,source:'© EUMETSAT / NASA · GeoColour'});
  assert.match(detail(),/^GeoColour:/);assert.match(labels['map-valid'].textContent,/Satellit: 09:00/);
+ // Historical OPERA is an independently timed observation, never a
+ // fabricated DWD scan or forecast. Distinct cloud time remains visible.
+ wide={key:'opera-wide',time:+target,source:'EUMETNET OPERA NIMBUS · CC BY 4.0'};
+ paint({...info,available:true,img:{},imageTime:now,source:'© EUMETSAT / NASA · GeoColour'});
+ assert.equal(radar(),wide.source);assert.match(labels['map-valid'].textContent,/Radar: 11:00$/);
+ assert.match(detail(),/nationale Radarmessung hierzu nicht verfügbar/);
+ assert.match(labels['map-view-description'].textContent,/OPERA NIMBUS/);
+ shown={key:'national',time:+target,source:'DWD RY'};paint({...info,frame:shown});
+ assert.equal(radar(),'DWD RY + '+wide.source);assert.match(detail(),/außerhalb des zeitgleichen DWD-Rasters/);
  console.log('PASS: archive legend distinguishes CTH, GeoColour, missing and pending without changing capture time');
  console.log('PASS: time slider exposes concluded gaps, preserves capture timestamps, and shows loading only during pending work');
 }
@@ -652,7 +661,7 @@ if(require.main===module){
  const ctx=vm.createContext({el,document:{querySelectorAll:()=>[]},Date:class extends Date{static now(){return clock;}},mapSource:'live',terrainMode:'weather-relief',liveHasDayTabs:()=>false,liveHourlyMode:()=>false,nowcastLayers:new Set(['radar','types','snowfall']),imageLayers:new Set(['satellite']),liveLayer:'satellite',realLiveEnabled:true,liveMinute:0,satelliteRadarAnchorFrame:null,satelliteRadarLive:()=>({time:observation}),radarBaseTime:()=>observation,
  localTime:v=>new Date(v).toISOString().slice(11,16),timeText:v=>new Date(v).toISOString().slice(11,16),
  workerNowcast:()=>{requests++;return Promise.resolve(mock.radarData)},scheduleMap:()=>redraws++,stopPlay:()=>stops++,cancelUnusedSatelliteHistory:()=>{},radarRasterJob:null,
- displayedSatelliteRadar:()=>shown?{frame:shown}:null});
+ displayedSatelliteRadar:()=>shown?{frame:shown}:null,timelineRadarView:()=>({base:shown?{frame:shown}:null,wide:null})});
  vm.runInContext(cut('let satelliteRvRun=null','let lastNowcastPointCheck=')+cut('let satelliteTimelineAnchor=null','function cthBounds(')+cut('function liveMaxMinute(','function liveBaseHour(')+cut('function syncLiveTimeControls(){','function advanceLiveTime(){')+cut('function timelineLabels(','function timelineWaiting(')+';this.api={satelliteTime,satelliteRvEndpoint,satelliteRvTimelineMax,selectSatelliteRvEnd,refreshSatelliteRvHorizon,noteSatelliteRvRun,satelliteRvFrameReference,liveMaxMinute,syncLiveTimeControls,timelineLabels};',ctx);
  const a=ctx.api;
  assert.equal(a.satelliteTime(),obs);
