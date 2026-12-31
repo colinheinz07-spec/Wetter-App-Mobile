@@ -30,6 +30,15 @@ on:
       - 'scripts/fixtures/phase-reducer-freilingen-20261229.json'
       - 'scripts/fixtures/connected-outlook-watch-1-0-20261229.json.gz'
       - 'scripts/test-national-warnings.cjs'
+      - 'scripts/test-snow-event-point-parity.cjs'
+      - 'scripts/test-regional-event-point-parity.cjs'
+      - 'scripts/test-regional-d2-snow-source.cjs'
+      - 'scripts/test-regional-d2-snow-anchor.cjs'
+      - 'scripts/fixtures/regional-d2-snow-anchor-20261231.json'
+      - 'scripts/fixtures/regional-d2-snow-source-20261231.json'
+      - 'scripts/fixtures/warning-event-20261230-risk-1-0.json.gz'
+      - 'scripts/test-event-presentation.cjs'
+      - 'scripts/fixtures/snow-event-20261230-risk-1-2.json.gz'
       - 'scripts/test-warning-detail-retry.cjs'
       - 'scripts/test-warning-snapshot-pin.cjs'
       - 'scripts/test-warning-publication.py'
@@ -211,6 +220,8 @@ jobs:
       - run: node scripts/test-fog-warning-local-matrix.cjs
         if: success() || failure()
       - run: node scripts/test-phase-reducer-freilingen.cjs
+      - run: node scripts/test-live-phase-sync-20261231.cjs
+      - run: node scripts/test-d2-hourly-forecast-proof-20261231.cjs
         if: success() || failure()
       - run: node scripts/test-local-snow-windows-p0.cjs
         if: success() || failure()
@@ -219,6 +230,16 @@ jobs:
       - run: node scripts/test-weather-ui-compact.cjs
         if: success() || failure()
       - run: node scripts/test-national-warnings.cjs
+        if: success() || failure()
+      - run: node scripts/test-snow-event-point-parity.cjs
+        if: success() || failure()
+      - run: node scripts/test-regional-event-point-parity.cjs
+      - run: node scripts/test-regional-d2-snow-source.cjs
+      - run: node scripts/test-regional-d2-snow-anchor.cjs
+        if: success() || failure()
+      - run: node scripts/test-event-presentation.cjs
+      - run: node scripts/test-freilingen-warning-event-20261231.cjs
+      - run: node scripts/test-forecast-snow-proof-no-warning.cjs
         if: success() || failure()
       - run: node scripts/test-warning-detail-retry.cjs assets/national-warnings.js
       - run: node scripts/test-warning-snapshot-pin.cjs
@@ -343,6 +364,7 @@ jobs:
       - run: python scripts/test-doppler-volume-unit.py
       - run: python scripts/test-satellite-archive.py
       - run: python scripts/test-phase-summary.py
+      - run: python scripts/test-radar-phase-sync.py
       - run: python scripts/test-history-liquid-evidence.py
       - run: python scripts/test-retain-radar-history.py
   browser:

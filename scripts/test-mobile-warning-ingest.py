@@ -329,3 +329,28 @@ try:
     assert all(x[0][0]==0 for x in gap)
 finally:r.N=original_n
 print('PASS duration rain exact 12h minimum, real rolling basis, brief known gap, missing stop, coarse dry gap, UTC discontinuity, >72h episode')
+
+# Actual original point-source codes from the same immutable warning packet.
+# Projection only: unchanged parent/classification, no altered explicit rows.
+import json
+from copy import deepcopy
+fixture=json.loads((Path(__file__).parent/'fixtures'/'regional-snow-timing-20261231.json').read_text())
+grid={'nx':1,'ny':1}
+def cp(v):return r.compact_pack(np.array([v],np.uint8))
+for case in fixture['cases']:
+    for q in case['periods']:
+        if q['hours'] is None:continue
+        p={'warningVersion':3,'layers':{'snow':cp(q['parent'])},'hourly':{'snow':[{'code':cp(c)} for c in q['hours']]},'timing':{'snowStart':cp(q['timing'][0]),'snowEnd':cp(q['timing'][1])}}
+        previous=deepcopy(p)
+        codes=r.overview_hourly_codes(p,grid)['snow']
+        start,end=q['timing'];eligible=all(c==254 for c in q['hours']) and q['parent'] in {*range(1,6),*range(11,16),*range(21,26),*range(31,36)} and 0<=start<end<=3
+        expected=[0 if eligible and not start<=i<end else c for i,c in enumerate(q['hours'])]
+        assert [int(r.unpack_packet(c['code'],1,grid)[0,0]) for c in codes]==expected
+        assert p==previous
+# Exact source source-status controls: all inherited, explicit mixed rows,
+# unknown, zero, invalid timing and out-of-scope hazard.
+grid={'nx':6,'ny':1}
+pack=lambda a:r.compact_pack(np.array(a,np.uint8))
+p={'warningVersion':3,'layers':{'snow':pack([11,11,255,0,1,11])},'timing':{'snowStart':pack([2,2,2,2,1,3]),'snowEnd':pack([3,3,3,3,2,2])},'hourly':{'snow':[{'code':pack([254,254,254,254,254,254])},{'code':pack([254,11,254,254,254,254])},{'code':pack([254,0,254,254,254,254])}],'wind':[{'code':pack([11,11,255,0,1,11])}]*3}}
+previous=deepcopy(p);out=r.overview_hourly_codes(p,grid);assert p==previous and out['wind']==p['hourly']['wind'];assert [r.unpack_packet(c['code'],1,grid)[0].tolist() for c in out['snow']]==[[0,254,254,254,0,254],[0,11,254,254,254,254],[254,0,254,254,0,254]]
+print('PASS original snow overview timing projection; unchanged raw parent, explicit hourly rows, unknown states and unrelated hazards')

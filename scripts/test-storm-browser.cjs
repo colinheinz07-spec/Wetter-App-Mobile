@@ -80,7 +80,10 @@ const path=require('node:path');
   assert.equal((await page.locator('#nw-detail').innerText()).match(/Strenger Frost · L2/g).length,1);
   assert.equal(await page.locator('#nw-detail .nw-warning-card').count(),1);
   await page.locator('#nw-detail .nw-more summary').click();
-  assert.match(await page.locator('#nw-detail .nw-next-risk').innerText(),/Danach möglich · keine Warnung/);
+  const phases=await page.locator('#nw-detail .nw-cause-phases').innerText();
+  assert.match(phases,/Ereignisphasen/);
+  assert.match(phases,/Bevorstehende Warnprognose L2/);
+  assert.match(phases,/Risiko · keine Warnung/);
 
   await page.locator('#nw-close').click();
   await page.locator('[data-nw-stage="risk"]').click();
