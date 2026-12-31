@@ -6,7 +6,7 @@ const make=(source)=>{const context=vm.createContext({Number,Math,Date,Map,Set,H
 // uses formatToParts; the test makes the same ISO date independent of locale.
 const ap=make(src); const t=Date.parse('2026-12-24T11:00:00Z'),point=[10.27,47.46];
 const makeRow=(values,amount,hours=1)=>({frame:{d:{model:'ICON-D2',hours:[0,hours],rows:{0:{rainTotal:0},[hours]:{rainTotal:amount,...values}}},hour:hours,time:t,point},amount,hours});
-for(const [v,a,expected] of [[{ww:61},.5,/Regen/],[{ww:51},.5,/Nieselregen/],[{ww:73},2,/Schneefall/],[{ww:88},3,/Graupel/],[{ww:90},7,/Hagel/],[{ww:66},.5,/gefrierender Regen/i],[{ptype:1},2,/Regen/],[{temp2:6},2,/Phasendaten fehlen/]])assert.match(ap.forecastIcon([makeRow(v,a)],a,1,100).condition,expected);
+for(const [v,a,expected] of [[{ww:61},.5,/Regen/],[{ww:51},.5,/Nieselregen/],[{ww:73},2,/Schneefall/],[{ww:88},3,/Graupel/],[{ww:90},7,/Hagel/],[{ww:66},.5,/gefrierender Regen/i],[{ptype:1},2,/Regen/],[{temp2:6},2,/Niederschlag · Art nicht sicher bestimmbar/]])assert.match(ap.forecastIcon([makeRow(v,a)],a,1,100).condition,expected);
 const unknown=ap.forecastIcon([makeRow({temp2:6},2)],2,1,90);assert.equal(unknown.icon,'69_niederschlag_unbestimmt');assert.equal(ap.forecastIcon([makeRow({ptype:12},0)],0,1,1).icon,'01_sonnig','a dry interval cannot claim freezing rain from a residual model category');
 const slow=ap.forecastIcon(Array.from({length:24},()=>makeRow({ww:61},.6)),14.4,24,100);assert.equal(slow.condition,'Leichter Regen');
 const peak=ap.forecastIcon([makeRow({ww:61},.5,5),makeRow({ww:65},15)],15.5,6,100);assert.equal(peak.condition,'Leichter Regen');assert.match(peak.source,/zeitweise intensiver/);
@@ -15,10 +15,10 @@ const disagreement=[{...makeRow({ww:65},20),weight:.5,originalAmount:20,amount:1
 const w=(icon,condition)=>({icon,condition});const day=(a,b,rain)=>{const ww=/schnee/.test(b.icon)?73:/gefrier/.test(b.icon)?66:80,intervals=rain?[makeRow({ww},rain,6)]:[];return ap.dailySummaryWeather({start:0,rain,weather:rain?ap.forecastIcon(intervals,rain,24,90):a,periods:[{start:0,end:18*3600000,weather:a,rain:0,intervals:[]},{start:18*3600000,end:24*3600000,weather:b,rain,intervals}]},0);};
 assert.equal(day(w('07_klare_nacht','Klar'),w('10_nachts_bedeckt','Bedeckt'),0).icon,'01_sonnig');assert.match(day(w('06_bedeckt','Bedeckt'),w('20_schnee_1','Schneefall'),7).icon,/schnee/);assert.equal(day(w('06_bedeckt','Bedeckt'),w('17_schauer_2','Regenschauer'),.2).icon,'06_bedeckt');assert.equal(day(w('06_bedeckt','Bedeckt'),w('33_gefrierender_regen','Gefrierender Regen'),.2).icon,'33_gefrierender_regen');
 const solar=ap.localSolarTimes(point,t);assert.ok(solar);assert.equal(ap.isNightAt(+solar.rise-60000,point),true);assert.equal(ap.isNightAt(+solar.rise+60000,point),false);assert.equal(ap.isNightAt(+solar.set-60000,point),false);assert.equal(ap.isNightAt(+solar.set+60000,point),true);
-require('../assets/weather-icons.js');const svg=globalThis.WeatherIcons.render(unknown.icon);assert.equal(svg,'','Actual phase-data gap has technical status, never a question mark or invented phase graphic');
+require('../assets/weather-icons.js');const svg=globalThis.WeatherIcons.render(unknown.icon);assert.match(svg,/wx-precip-neutral/);assert.doesNotMatch(svg,/wx-drop|wx-flake|wx-bolt/);
 console.log('PASS actual classification entry points: explicit phase, unknown neutral glyph, weighted raw intensity, 24h light rain, short peak, moon-free daily summaries, hazard priority, astronomical sunrise/sunset');
 if(process.argv[2]&&process.argv[3]){
-const cap=JSON.parse(fs.readFileSync(process.argv[2],'utf8')),before=make(fs.readFileSync(process.argv[3],'utf8'));let compared=0,known=0,unknownCount=0;const examples=[];for(const [branch,d] of Object.entries(cap.sources)){for(const [site,rows] of Object.entries(d.points)){for(let i=1;i<d.hours.length;i++){const h=d.hours[i],prev=d.hours[i-1],r=rows[h],p=rows[prev];if(!r||!p)continue;const amount=r.rainTotal-p.rainTotal;if(!(amount>=.1))continue;const frame={d:{model:d.model,hours:d.hours,rows,run:d.run},hour:h,time:Date.parse(d.run)+h*3600000,point:cap.points[site]};const list=[{frame,amount,hours:h-prev}],a=before.forecastIcon(list,amount,h-prev,r.cloud),b=ap.forecastIcon(list,amount,h-prev,r.cloud);compared++;if(a.condition!==b.condition){if(/Phasendaten fehlen/.test(b.condition))unknownCount++;else if(/Regen|Schnee|Hagel|Graupel/.test(b.condition))known++;if(examples.length<12)examples.push({site,branch,sha:d.ref,run:d.run,h,amount,ww:r.ww,ptype:r.ptype,old:a.condition,new:b.condition,oldIcon:a.icon,newIcon:b.icon});}}}}
+const cap=JSON.parse(fs.readFileSync(process.argv[2],'utf8')),before=make(fs.readFileSync(process.argv[3],'utf8'));let compared=0,known=0,unknownCount=0;const examples=[];for(const [branch,d] of Object.entries(cap.sources)){for(const [site,rows] of Object.entries(d.points)){for(let i=1;i<d.hours.length;i++){const h=d.hours[i],prev=d.hours[i-1],r=rows[h],p=rows[prev];if(!r||!p)continue;const amount=r.rainTotal-p.rainTotal;if(!(amount>=.1))continue;const frame={d:{model:d.model,hours:d.hours,rows,run:d.run},hour:h,time:Date.parse(d.run)+h*3600000,point:cap.points[site]};const list=[{frame,amount,hours:h-prev}],a=before.forecastIcon(list,amount,h-prev,r.cloud),b=ap.forecastIcon(list,amount,h-prev,r.cloud);compared++;if(a.condition!==b.condition){if(/Phasendaten fehlen|Niederschlag · Art nicht sicher bestimmbar/.test(b.condition))unknownCount++;else if(/Regen|Schnee|Hagel|Graupel/.test(b.condition))known++;if(examples.length<12)examples.push({site,branch,sha:d.ref,run:d.run,h,amount,ww:r.ww,ptype:r.ptype,old:a.condition,new:b.condition,oldIcon:a.icon,newIcon:b.icon});}}}}
 console.log(JSON.stringify({compared,changedKnown:known,changedUnknown:unknownCount,examples},null,2));}
 if(process.argv[2]&&process.argv[3]){
  const cap=JSON.parse(fs.readFileSync(process.argv[2],'utf8')),before=make(fs.readFileSync(process.argv[3],'utf8'));
@@ -41,7 +41,7 @@ const start=Date.parse(date+'T00:00:00+01:00'),periods=[],periodsNew=[];let tota
  assert.equal(entries.length,69);
  for(const key of entries){
   const svg=globalThis.WeatherIcons.render(key);
-  if(key==='69_niederschlag_unbestimmt'){assert.equal(svg,'');continue;}
+  if(key==='69_niederschlag_unbestimmt'){assert.match(svg,/wx-precip-neutral/);assert.doesNotMatch(svg,/wx-drop|wx-flake|wx-bolt/);continue;}
   assert.match(svg,new RegExp('data-weather-icon="'+key+'"'));
   assert.doesNotMatch(svg,/<text[^>]*>\s*\?\s*<\/text>/);
  }
@@ -138,7 +138,7 @@ const start=Date.parse(date+'T00:00:00+01:00'),periods=[],periodsNew=[];let tota
  assert.equal(actual.condition,'Leichter Schneeregen');assert.equal(actual.icon,'28_schneeregen_1');assert.equal(actual.intensity,1);
  const drySnow=ap.dailySummaryWeather(build(sleet,1.5,[.9,1.3]),-1);assert.equal(drySnow.phase,'rain');
  const switchWeather=ap.dailySummaryWeather(build(snow),-1);assert.equal(switchWeather.phase,'mixed_interval');assert.equal(switchWeather.condition,'Regen und Schnee');assert.equal(switchWeather.icon,'29_schneeregen_2');
- const unknown=ap.dailySummaryWeather(build({icon:'69_niederschlag_unbestimmt',condition:'Phasendaten fehlen',phaseUnavailable:true}),-1);assert.equal(unknown.phase,'rain');
+ const unknown=ap.dailySummaryWeather(build({icon:'69_niederschlag_unbestimmt',condition:'Niederschlag · Art nicht sicher bestimmbar',phaseUnavailable:true}),-1);assert.equal(unknown.phase,'rain');
  console.log('PASS daily snow quantity never independently changes phase, text, artwork or intensity; separate sleet/temporal-switch/unknown evidence');
 }
 

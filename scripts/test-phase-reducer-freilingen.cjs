@@ -19,7 +19,7 @@ function runChecks(original, models){
  for(const m of models)for(let i=1;i<m.hours.length;i++){const p=m.hours[i-1],q=m.hours[i],x=Math.max(p,a),y=Math.min(q,b);if(y<=x)continue;const frame={d:m,hour:q,time:run+q*hour,point:[7.83472,50.56083]},amount=(m.fields[q].rainTotal-m.fields[p].rainTotal)*(y-x)/(q-p);rows.push({frame,start:run+x*hour,end:run+y*hour,hours:y-x,amount:amount/3,originalAmount:amount,weight:1/3,family:m.model})}
  const total=rows.reduce((n,r)=>n+r.amount,0),b1=runtime(original),f1=runtime(candidate),before=b1.forecastIcon(rows,total,6,95,true),after=f1.forecastIcon(rows,total,6,95,true);
  check(close(total,13/36),'Actual clipped and weighted total mismatch');
- check(before.phase==='mixed_interval'&&before.condition==='Regen und Schnee'&&before.source.includes('1.77 von 3')&&b1.representativeWeatherDisplay(before).condition==='Phasendaten fehlen','Exact production symptom not reproduced');
+ check(before.phase==='mixed_interval'&&before.condition==='Regen und Schnee'&&before.source.includes('1.77 von 3')&&b1.representativeWeatherDisplay(before).condition==='Niederschlag · Art nicht sicher bestimmbar','Exact production symptom not reproduced');
  check(after.phase==='mixed_interval'&&after.condition==='Regen und Schnee'&&after.source===before.source&&after.intensity===before.intensity,'Changed original classification/intensity/provenance');
  const display=f1.representativeWeatherDisplay(after);check(display.condition==='Leichter Regen'&&display.icon==='12_regen_2'&&display.phase==='mixed_interval','Representative display not restored');
  check(close(after.phaseWater.rain,1/6)&&close(after.phaseWater.snow,1/15)&&after.phaseWater.unknown===0,'Selected mixed family water ledger wrong');
@@ -41,3 +41,4 @@ function runChecks(original, models){
  return {checks:'Actual three-family replay plus 16 controlled assertions: PASS',total,baseline:before,corrected:after,display};
 }
 const src=fs.readFileSync(process.argv[2]||'assets/app.js','utf8');const fixture=JSON.parse(fs.readFileSync(path.join(__dirname,'fixtures','phase-reducer-freilingen-20261229.json'),'utf8'));console.log(JSON.stringify(runChecks(src,fixture.models),null,2));
+require('./test-freilingen-20261231-p0.cjs');

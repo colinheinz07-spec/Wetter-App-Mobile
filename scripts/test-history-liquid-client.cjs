@@ -18,15 +18,15 @@ const ctx=vm.createContext({Date,Math,Number,Map,atob,TextDecoder,Uint8Array,Res
 vm.runInContext(src.slice(src.indexOf('function diagnoseLiquidPhase('),src.indexOf('// Some hourly ICON packets'))+src.slice(src.indexOf('const historicalPhasePackets='),src.indexOf('function localPrecipitationHour(')),ctx);
 vm.runInContext(src.slice(src.indexOf('function dominantSectionWeather('),src.indexOf('function harmonizeLocalPeriod(')),ctx);
 (async()=>{const weather=(lon,rows=[])=>{ctx.stationRows=rows;return vm.runInContext(`historicalHourWeather(stationRows,3,[${lon},50.56],${end-H},${end})`,ctx)};
- assert.equal(weather(7.84).condition,'Phasendaten fehlen');await Promise.race([refreshed,new Promise((_,r)=>{const t=setTimeout(()=>r(Error('not refreshed')),2000);t.unref()})]);
+ assert.equal(weather(7.84).condition,'Niederschlag · Art nicht sicher bestimmbar');await Promise.race([refreshed,new Promise((_,r)=>{const t=setTimeout(()=>r(Error('not refreshed')),2000);t.unref()})]);
  const a=weather(7.84),b=weather(7.85),c=weather(7.86);
  assert.equal(a.condition,'Leichter Regen');assert.match(a.source,/97 %.*Restphase offen/);
  assert.equal(b.condition,'Nieselregen');assert.match(b.source,/84 %.*Restphase offen/);
- assert.equal(c.condition,'Phasendaten fehlen');assert.equal(c.phaseEvidence.total,33);
- assert.equal(weather(7.87).condition,'Phasendaten fehlen');
+ assert.equal(c.condition,'Niederschlag · Art nicht sicher bestimmbar');assert.equal(c.phaseEvidence.total,33);
+ assert.equal(weather(7.87).condition,'Niederschlag · Art nicht sicher bestimmbar');
  assert.equal(weather(7.88).condition,'Mäßiger Regen');
- assert.equal(weather(7.89).condition,'Phasendaten fehlen');
- assert.equal(weather(7.90).condition,'Phasendaten fehlen');
+ assert.equal(weather(7.89).condition,'Niederschlag · Art nicht sicher bestimmbar');
+ assert.equal(weather(7.90).condition,'Niederschlag · Art nicht sicher bestimmbar');
  const conflict=weather(7.91,[{time:end-H,values:{phase:7}}]);assert.equal(conflict.condition,'Schneefall');assert.equal(conflict.phaseEvidence.incompatible,true);
  assert.equal(requests.length,1);
  // The actual RW afternoon accumulations 1.7 + .4 + .3 = 2.4 mm
@@ -50,9 +50,9 @@ vm.runInContext(src.slice(src.indexOf('function dominantSectionWeather('),src.in
  const upgradeCtx=vm.createContext({Date:FakeDate,Math,Number,Map,atob,TextDecoder,Uint8Array,Response,Blob,DecompressionStream,AbortSignal,refreshPointUI:()=>wake?.(),packedCell:(s,i)=>Buffer.from(s,'base64').readInt16LE(i*2),fetch:async()=>new Response(zlib.gzipSync(Buffer.from(JSON.stringify(++checks===1?old:d)))),isNightAt:()=>false,cloudWeather:()=>({icon:'06_bedeckt',condition:'Bedeckt'}),satelliteFrames:{cachedWithin:()=>[]}});
  vm.runInContext(src.slice(src.indexOf('function diagnoseLiquidPhase('),src.indexOf('// Some hourly ICON packets'))+src.slice(src.indexOf('const historicalPhasePackets='),src.indexOf('function localPrecipitationHour(')),upgradeCtx);
  const readUpgrade=()=>vm.runInContext(`historicalHourWeather([],1.7,[7.84,50.56],${end-H},${end})`,upgradeCtx);
- let changed=new Promise(r=>wake=r);assert.equal(readUpgrade().condition,'Phasendaten fehlen');await changed;
- assert.equal(readUpgrade().condition,'Phasendaten fehlen');assert.equal(checks,1);
- fakeNow+=6*60000;changed=new Promise(r=>wake=r);assert.equal(readUpgrade().condition,'Phasendaten fehlen');await changed;
+ let changed=new Promise(r=>wake=r);assert.equal(readUpgrade().condition,'Niederschlag · Art nicht sicher bestimmbar');await changed;
+ assert.equal(readUpgrade().condition,'Niederschlag · Art nicht sicher bestimmbar');assert.equal(checks,1);
+ fakeNow+=6*60000;changed=new Promise(r=>wake=r);assert.equal(readUpgrade().condition,'Niederschlag · Art nicht sicher bestimmbar');await changed;
  assert.equal(readUpgrade().condition,'Leichter Regen');assert.equal(checks,2);
  fakeNow+=6*60000;assert.equal(readUpgrade().condition,'Leichter Regen');assert.equal(checks,2);
  console.log('PASS actual phase replay: 83/13/33 cmm original RY, 82% liquid across 2.4mm RW afternoon, no mass replacement, conflict/unknown/legacy controls');
@@ -90,7 +90,7 @@ vm.runInContext(src.slice(src.indexOf('function dominantSectionWeather('),src.in
  const hours=radar.intervals.filter(r=>r.start*1000>=nightStart&&r.end*1000<=nightEnd).map(r=>{const start=r.start*1000,end=r.end*1000,rain=obs.cellAmount(radar,r,place);return {start,end,rain,historical:true,cloud:100,weather:box.historicalHourWeather([],rain,place,start,end),segments:[{start,end,amount:rain,source:'DWD RADOLAN RW'}]};});
  assert.equal(hours.length,6);assert.deepEqual(hours.map(h=>h.rain),[0,0,.1,0,0,0]);
  const night={start:nightStart,end:nightEnd,rain:.1,hasHistory:true,localHours:hours};assert.match(box.dominantSectionWeather(hours).condition,/Nieselregen/);assert.equal(box.periodWetHours(night),7/12);assert.ok(Math.abs(box.weatherSymbolEvidence(night,place,exactNow).eventFraction-7/72)<1e-9);assert.equal(box.weatherSymbolEvidence(night,place,exactNow).amount,.1);
- const unverified=hours.map(h=>h.rain>0?{...h,weather:{icon:'69_niederschlag_unbestimmt',condition:'Phasendaten fehlen',phaseUnavailable:true}}:h);assert.equal(box.dominantSectionWeather(unverified).condition,'Bedeckt');assert.ok(Number.isNaN(box.periodWetHours({...night,localHours:unverified})));
+ const unverified=hours.map(h=>h.rain>0?{...h,weather:{icon:'69_niederschlag_unbestimmt',condition:'Niederschlag · Art nicht sicher bestimmbar',phaseUnavailable:true}}:h);assert.equal(box.dominantSectionWeather(unverified).condition,'Bedeckt');assert.ok(Number.isNaN(box.periodWetHours({...night,localHours:unverified})));
  const start=exactNow,end=start+H,segments=Array.from({length:12},(_,i)=>({start:start+i*300000,end:start+(i+1)*300000,amount:i===0?.01:0,source:'DWD RADOLAN RY'})),h={start,end,rain:.01,historical:true,segments};
  assert.ok(Math.abs(box.localHourWetHours(h)-1/12)<1e-9,'0.01 mm / 5 min = 0.12 mm/h, not a dry hour');assert.equal(box.wetDurationText(1/12),'5 Min.');assert.equal(box.wetDurationText(13/12),'1 h 5 Min.');
  assert.ok(Math.abs(box.localHourWetHours({...h,historical:false,segments:segments.map(r=>({...r,source:'DWD RV'}))})-1/12)<1e-9);

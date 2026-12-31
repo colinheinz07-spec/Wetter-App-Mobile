@@ -71,7 +71,7 @@ const occurrences=(svg,cls)=>svg.split('class="'+cls+'"').length-1;
 assert.equal(globalThis.WeatherIcons.assetKeys.length,56,'Approved package assets');
 for(const key of keys){
  const svg=render(key);
- if(key==='69_niederschlag_unbestimmt'){assert.equal(svg,'','Technical phase-data status has no invented weather glyph');continue;}
+ if(key==='69_niederschlag_unbestimmt'){assert.match(svg,/wx-precip-neutral/);assert.doesNotMatch(svg,/wx-drop|wx-flake|wx-bolt/);continue;}
  assert.ok(svg.startsWith('<svg class="weather-symbol"')&&svg.endsWith('</svg>')&&svg.includes('aria-label='),'Invalid weather glyph '+key);
  assert.match(svg,/viewBox="0 0 160 145"/);
  assert.doesNotMatch(svg,/<text[^>]*>\s*\?\s*<\/text>/);
