@@ -577,7 +577,7 @@ function pointPeriods(periods,kind,n){
 }
 function windowBounds(t,window){return window==='now'?[t,t+1]:window==='0-6'?[t,t+21600]:window==='6-12'?[t+21600,t+43200]:window==='12-24'?[t+43200,t+86400]:[t,t+86400]}
 function arraysInWindow(p,kind,start,end){
- const rows=hourlyRows(p,kind),base=p.decoded[kind];if(!rows||!base)return base?[base]:[];
+ const rows=hourlyRows(p,kind),base=p.decoded[kind];if(kind==='snow'&&p.timingDecoded?.snowStart&&p.timingDecoded?.snowEnd)return stageArrays(p,kind).filter(r=>r.from<end&&r.to>start).map(r=>r.a);if(!rows||!base)return base?[base]:[];
  return rows.flatMap((r,i)=>p.start+i*3600<end&&p.start+(i+1)*3600>start?(()=>{const code=r.code;return [code.some(v=>v===254)?Uint8Array.from(code,(v,j)=>v===254?base[j]:v):code]})():[]);
 }
 // Meteorological episode overview only: adjacent positive model signals remain
@@ -1070,8 +1070,18 @@ function radarDecisionAt(sample,phase,p){
 let phaseCache=null;function radarPhaseContext(){try{const d=globalThis.WEATHER_APP_CONTEXT?.radarPhase?.()??(typeof radarPhaseData==='undefined'?null:radarPhaseData),time=Date.parse(d?.time);if(!Number.isFinite(time)||time>Date.now()||Date.now()-time>1200000)return null;if(phaseCache?.time!==time)phaseCache={time,grid:d.grid,raw:atob(d.classes)};return phaseCache}catch{return null}}
 function rectPath(lon,lat,w,h){const [x,y]=project(lon,lat).map(rounded);return `M${x},${y}h${rounded(w*MAP_DX)}v${rounded(h*MAP_DY)}h-${rounded(w*MAP_DX)}Z`}
 const areaCache=new Map();let activeRadarGeometry={key:'',path:'',markers:[]};
+// The producer retains full coarse timing in point detail. Match its
+// projection into the overview without inventing hourly amounts or changing
+// the existing event classification. Explicit hourly phases always take priority.
 function stageArrays(p,kind){
  const rows=hourlyRows(p,kind),base=p.decoded[kind];if(!base)return [];
+ const start=kind==='snow'&&p.warningVersion===3?p.timingDecoded?.snowStart:null,end=kind==='snow'&&p.warningVersion===3?p.timingDecoded?.snowEnd:null;
+ const qualified=start?.length===base.length&&end?.length===base.length&&p.end-p.start===10800;
+ if(qualified){
+  const raw=rows?.map(r=>r.code),eligible=new Uint8Array(base.length);
+  for(let n=0;n<base.length;n++)if(modelStage(base[n])&&start[n]<end[n]&&end[n]<=3&&(!raw||raw.every(a=>a[n]===254)))eligible[n]=1;
+  return [0,1,2].map(i=>({from:p.start+i*3600,to:p.start+(i+1)*3600,modern:true,a:Uint8Array.from(raw?.[i]??base,(c,n)=>eligible[n]&&(i<start[n]||i>=end[n])?0:c===254?base[n]:c)}));
+ }
  return rows?rows.map((r,i)=>{const code=r.code;return {from:p.start+i*3600,to:p.start+(i+1)*3600,a:code.includes(254)?Uint8Array.from(code,(v,j)=>v===254?base[j]:v):code,modern:p.warningVersion===3}}):[{from:p.start,to:p.end,a:base,modern:p.warningVersion===3}];
 }
 // A model grid is unchanged between its exact slot boundaries. Represent
@@ -1100,7 +1110,7 @@ function currentForecastSlot(periods,kind,n,t){
  }
  const hazard=new Uint8Array(n),known=new Uint8Array(n),base=current?.decoded[kind];
  if(!base)return {hazard,known};
- const rows=hourlyRows(current,kind),raw=rows?rows[Math.floor((t-current.start)/3600)].code:null;
+ const rows=hourlyRows(current,kind),raw=kind==='snow'&&current.timingDecoded?.snowStart&&current.timingDecoded?.snowEnd?stageArrays(current,kind).find(r=>r.from<=t&&t<r.to)?.a??null:rows?rows[Math.floor((t-current.start)/3600)].code:null;
  for(let i=0;i<n;i++){
   const c=raw&&raw[i]!==254?raw[i]:base[i];
   known[i]=c===255?0:1;hazard[i]=activeSeverity[c];
@@ -1142,7 +1152,8 @@ function localViewEvidence(periods,kinds,n,stage,t,start,end,outlook=false){
   // timedGrid routine that renders the map, including its hourly inheritance.
   const local=periods.filter(p=>p.start<end).map(p=>({start:p.start,end:p.end,warningVersion:p.warningVersion,
    decoded:{[kind]:Uint8Array.of(p.decoded?.[kind]?.[n]??255)},
-   hourlyDecoded:p.decoded?.[kind]&&hourlyRows(p,kind)?{[kind]:hourlyRows(p,kind).map(r=>({code:Uint8Array.of(r.code[n]??255)}))}:undefined}));
+   hourlyDecoded:p.decoded?.[kind]&&hourlyRows(p,kind)?{[kind]:hourlyRows(p,kind).map(r=>({code:Uint8Array.of(r.code[n]??255)}))}:undefined,
+   timingDecoded:kind==='snow'&&p.timingDecoded?.snowStart&&p.timingDecoded?.snowEnd?{snowStart:Uint8Array.of(p.timingDecoded.snowStart[n]),snowEnd:Uint8Array.of(p.timingDecoded.snowEnd[n])}:undefined}));
   const rendered=timedGrid(local,kind,1,t,stage,start,end,undefined,outlook);
   const risks=stage==='risk'?rendered:timedGrid(local,kind,1,t,'risk',start,end,undefined,outlook);
   // "Known" on the map means at least one valid slot, not continuous

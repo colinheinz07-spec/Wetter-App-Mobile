@@ -1552,6 +1552,30 @@ def write_warning_payload(p,d,limit,mode,terrain_packet=None):
         if dropped:log_quantitative_diagnostics(d,mode+'-published-tile-'+str(d['tile'][0])+'-'+str(d['tile'][1]))
     return len(payload)
 
+def overview_hourly_codes(period, grid):
+    """Preserve the coarse snowfall timing already supplied to the detail.
+
+    If all three slots inherit the parent, the local detail uses snowStart/
+    snowEnd. The map previously expanded that parent to the entire three-hour
+    window. Project only the same proven subwindow into the overview; preserve
+    explicit hourly evidence, the parent, unavailable data, and all quantities.
+    """
+    projected = {k:[{'code':r['code']} for r in rows] for k,rows in period.get('hourly',{}).items()}
+    timing = period.get('timing',{})
+    rows = projected.get('snow', [])
+    if period.get('warningVersion') != 3 or len(rows) != 3 or not all(k in timing for k in ('snowStart','snowEnd')) or 'snow' not in period.get('layers',{}):
+        return projected
+    parent = unpack_packet(period['layers']['snow'],1,grid)
+    code = np.stack([unpack_packet(row['code'],1,grid) for row in rows])
+    start,end = (unpack_packet(timing[k],1,grid) for k in ('snowStart','snowEnd'))
+    positive = (((parent>=1)&(parent<=5))|((parent>=11)&(parent<=15))|((parent>=21)&(parent<=25))|((parent>=31)&(parent<=35)))
+    eligible = (code==254).all(axis=0)&positive&(start<end)&(end<=3)
+    for i in range(3):
+        outside = eligible&((i<start)|(i>=end))
+        if np.any(outside):
+            rows[i]['code'] = compact_pack(np.where(outside,0,code[i]).astype(np.uint8))
+    return projected
+
 def write_split_snapshot(data,path,mode,tile_size=64):
     # The map receives only the codes that it actually displays; all numeric
     # values and 48-hour local timing stay in small independently fetched tiles.
@@ -1577,7 +1601,7 @@ def write_split_snapshot(data,path,mode,tile_size=64):
                     for key,v in cut(packet,1 if name=='code' else 2).items():tp[key]['hourly'][k][i][name]=v
         for key,tile in tiles.items():tile['periods'].append(tp[key])
         if mode=='watch' or p['start']<data['generated']+86400:
-            overview.append(dict(meta,layers=p['layers'],hourly={k:[{'code':r['code']} for r in rows] for k,rows in p.get('hourly',{}).items()}))
+            overview.append(dict(meta,layers=p['layers'],hourly=overview_hourly_codes(p,g)))
     out=dict(base,periods=overview,terrain=data.get('terrain'),overview=True,tileSize=tile_size,detailEnd=data['periods'][-1]['end'] if data['periods'] else data['generated'])
     path.parent.mkdir(parents=True,exist_ok=True);detail=path.parent/'details';detail.mkdir(exist_ok=True)
     size=write_warning_payload(path,out,20*1024*1024,mode);maximum=0
