@@ -36,3 +36,26 @@ const source=F.sourceWindows[0],tile={mode:'risk',generated:source.sourceGenerat
 const out=actualWarnings.qualifyRegionalMapSnow(input,tile,source.sourceSnapshot,F.point,source.sourceGeneration,(event)=>{assert.equal(event.start,q.start);assert.equal(event.end,q.end);return {start:event.start,end:event.end,line:old,display:rich,exact:true};});
 assert.match(out.summary,/6 bis 8 cm/);assert.match(out.summary,/Konkrete Warnphase/);assert.match(out.summary,/Übrige Zeitfenster: Risiko/);assert.equal(out.snowQuantityDetail,rich.detail);assert.equal(out.code,input.code);assert.equal(out.start,input.start);assert.equal(out.end,input.end);assert.deepEqual(out.regionalEventPhases,input.regionalEventPhases);
 console.log('PASS real Freilingen same-event D2 7.3764 cm + independent IFS 6.4636–6.7506 cm bounded, compact 6–8 cm; exact stage, levels and phase times preserved; incomplete and duplicate evidence excluded');
+
+// A source phase's missing additive amount is not a missing whole-event
+// amount. Reproduce the actual #55 mixed-event detail contradiction. Keep
+// the original threshold witness and uncertainty even when a different,
+// independently verified event ledger supplies the complete model amount.
+const sourcePhase=input.sourcePhases[1],partialStats={...sourcePhase.stats,snowKnown:0,count:5,snowLo:0,snowHi:0};
+const partial=actualWarnings.eventSummary('snow',partialStats,'upcoming',2);
+assert.match(partial,/Grundlage für L2: 7,4 cm/);
+assert.match(partial,/Modellabschnitt.*Neuschneesumme.*nicht vollständig/);
+assert.doesNotMatch(partial,/Gesamtsumme des ausgewiesenen Ereignisses/);
+const incomplete={...input,sourcePhases:input.sourcePhases.map((p,i)=>i===1?{...p,stats:partialStats,summary:partial}:p)};
+const qualified=actualWarnings.qualifyRegionalMapSnow(incomplete,tile,source.sourceSnapshot,F.point,source.sourceGeneration,event=>({start:event.start,end:event.end,line:old,display:rich,exact:true}));
+assert.match(actualWarnings.renderRegionalMapPhases(qualified),/Gesamtereignis.*separat.*Modellabschnitt/);
+assert.match(actualWarnings.renderRegionalMapPhases(qualified),/Grundlage für L2: 7,4 cm/);
+assert.equal(qualified.snowQuantityScope,'complete-model-interval');
+for(const quantity of [()=>null,event=>({start:event.start,end:event.end,line:'Nur Restmenge verfügbar',exact:false,remaining:true})]){
+ const missing=actualWarnings.qualifyRegionalMapSnow(incomplete,tile,source.sourceSnapshot,F.point,source.sourceGeneration,quantity);
+ assert.doesNotMatch(actualWarnings.renderRegionalMapPhases(missing),/Gesamtereignis.*separat.*Modellabschnitt/);
+ assert.match(actualWarnings.renderRegionalMapPhases(missing),/Modellabschnitt.*Neuschneesumme.*nicht vollständig/);
+}
+const complete=actualWarnings.eventSummary('snow',{...partialStats,snowKnown:5,snowLo:7.3,snowHi:7.4},'upcoming',2);
+assert.doesNotMatch(complete,/nicht vollständig/);
+console.log('PASS source phase coverage distinct from complete/bounded event quantity; missing remainder and source witness retained');
