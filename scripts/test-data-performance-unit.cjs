@@ -29,6 +29,7 @@ const ctx=vm.createContext({console,Date:TestDate,Map,Set,Math,Number,Int16Array
 const ev=s=>vm.runInContext(s,ctx);
 vm.runInContext(chunk('const realModelFiles=','async function fetchRealModel')+`
  let mapRegion='Deutschland',mapModel='ICON-D2',mapLayer='mlcape',mapSource='model',mapHour=7,activePage='map';
+ let weatherForecastBridge=null; // normal model-map entry, not the live-to-model handoff
  const fields={mlcape:{id:'mlcape',interval:0},temp2:{id:'temp2',interval:0}};
  const el=()=>null;let redraws=0;const scheduleMap=()=>redraws++;
  const grid={west:8,south:48,step:1,nx:2,ny:2,scale:.1,missing:-32768};

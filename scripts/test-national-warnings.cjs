@@ -204,12 +204,13 @@ assert.doesNotMatch(el('national-warning').innerHTML,/id="nw-list"/);
  console.log('PASS: warning publication ordering and explicit missing-family status');
  const urls=[];mobile.fetch=async url=>{urls.push(url);const d=url.includes('storm-tracks.json')?{schema:1,generated:now,observed:now-300,cells}:url.includes('national-risks.json.gz')?model:url.includes('national-watches.json.gz')?watch:null;if(!d)throw Error('Unexpected request '+url);return {ok:true,arrayBuffer:async()=>Uint8Array.from(Buffer.from(JSON.stringify(d))).buffer}};
  await handlers.get('#nw-refresh:click')();
- assert.match(canvas.innerHTML,/data-storm-id="test"/);
+ assert.doesNotMatch(canvas.innerHTML,/data-storm-id="test"/);
+ assert.doesNotMatch(el('#nw-type-tiles').innerHTML,/data-nw-kind="storm"|data-nw-kind="stormrain"|data-nw-kind="rain"/,'A cell-only signal is not an admitted warning');
  assert.match(canvas.innerHTML,/data-warning-kind="frost"/);
  // The earlier synthetic pinch suppresses subsequent clicks for 450 ms.
  await new Promise(resolve=>setTimeout(resolve,500));
  const tap=(kind,dataset)=>{const [x,y]=w.project(8,50),scale=Math.min(390/w.MAP_W,420/w.MAP_H);handlers.get('#nw-canvas:click')({clientX:x*scale+(390-w.MAP_W*scale)/2,clientY:y*scale+(420-w.MAP_H*scale)/2,target:{closest:s=>s===kind?{dataset}:null}})};
- tap('[data-storm-id]',{stormId:'test'});assert.equal(el('#nw-popup').hidden,false);assert.match(el('#nw-detail').innerHTML,/42 km\/h/);
+ tap('[data-storm-id]',{stormId:'test'});assert.equal(el('#nw-popup').hidden,false);assert.doesNotMatch(el('#nw-detail').innerHTML,/42 km\/h|Storm Tracking/);
  handlers.get('#nw-close:click')();assert.equal(el('#nw-popup').hidden,true);assert.equal(el('#nw-detail').innerHTML,'');
  assert.match(el('#nw-type-tiles').innerHTML,/data-nw-kind="frost"/);
  handlers.get('#nw-type-tiles:click')({target:{closest:()=>({dataset:{nwKind:'frost'}})}});
@@ -226,7 +227,7 @@ assert.doesNotMatch(el('national-warning').innerHTML,/id="nw-list"/);
  handlers.get('tab-active:click')();assert.equal(el('#nw-popup').hidden,true);
  tap('[data-storm-id]',{stormId:'test'});cells=[];await handlers.get('#nw-refresh:click')();assert.doesNotMatch(canvas.innerHTML,/data-storm-id="test"/);assert.doesNotMatch(el('#nw-detail').innerHTML,/42 km\/h/);
  assert.equal(urls.filter(u=>!u.includes('publication.json')).length,5);assert.equal(urls.filter(u=>u.includes('publication.json')).length,2,'two bounded pointer checks, no extra data requests');assert.ok(urls.every(url=>!url.includes('official')&&!url.includes('Warnungen_Gemeinden')));
- console.log('PASS: warning map, zoom, tap-only detail, close, forecast markers, automatic storm removal and no official API');
+ console.log('PASS: warning map, zoom, tap-only detail, close, forecast markers, cell-only signals excluded from warning map and no official API');
 })().catch(e=>{console.error(e);process.exitCode=1});
 
 

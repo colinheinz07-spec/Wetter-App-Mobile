@@ -11,8 +11,17 @@ const {pathToFileURL}=require('node:url');
    page.on('pageerror',e=>errors.push(e.message));
    const replay=process.env.WEATHER_HOME_REPLAY_DIR;
    const packet=replay?Object.fromEntries(['radar-points.json.gz','radar-phase.json.gz','satellite-cloud.json.gz'].filter(n=>fs.existsSync(path.join(replay,n))).map(n=>[n,fs.readFileSync(path.join(replay,n))])):{};
+   let bridgeFixtureEnabled=false;
+   const bridgeRun=new Date(Math.floor(Date.now()/3600000)*3600000-3600000).toISOString(),bridgeHours=Array.from({length:85},(_,i)=>i),bridgeFields=['cloud','rainTotal','ww','temp2','dew','rh2','wind','slp'];
+   const bridgeGrid={west:8,south:48,step:6,nx:2,ny:2,scale:.1,missing:-32768};
+   const bridgeValues={cloud:800,ww:61,temp2:50,dew:40,rh2:850,wind:100,slp:10100};
    await page.route(/^https?:\/\//,route=>{
-    const f=path.basename(new URL(route.request().url()).pathname);
+    const pathname=new URL(route.request().url()).pathname,f=path.basename(pathname);
+    const match=bridgeFixtureEnabled&&pathname.match(/generated-native-icon-eu(?:-de)?\/(index\.json|(\d+)-(\w+)\.json\.gz)$/);
+    if(match){const [,item,h,k]=match,json=data=>route.fulfill({json:data,headers:{'access-control-allow-origin':'*'}});
+     if(item==='index.json')return json({schema:2,model:'ICON-EU',run:bridgeRun,generated:bridgeRun,grid:bridgeGrid,hours:bridgeHours,frames:Object.fromEntries(bridgeHours.map(h=>[h,bridgeFields])),scales:Object.fromEntries(bridgeFields.map(k=>[k,k==='ww'?1:.1]))});
+     if(bridgeHours.includes(+h)&&bridgeFields.includes(k)){const v=Buffer.alloc(8);for(let i=0;i<4;i++)v.writeInt16LE(k==='rainTotal'?+h*2:bridgeValues[k],i*2);return json({schema:2,run:bridgeRun,generated:bridgeRun,hour:+h,field:k,values:v.toString('base64')});}
+    }
     if(packet[f])return route.fulfill({body:packet[f],contentType:'application/octet-stream',headers:{'access-control-allow-origin':'*'}});
     return route.abort();
    });
@@ -95,6 +104,47 @@ const {pathToFileURL}=require('node:url');
     console.log(await page.locator('#home-cloud-time').innerText(),await page.locator('#home-value-radar').innerText());
    }
    if(process.env.WEATHER_HOME_SCREENSHOT&&viewport.width===390)await page.screenshot({path:process.env.WEATHER_HOME_SCREENSHOT,fullPage:true});
+   // Existing iPhone entry point -> same fullscreen canvas -> clearly
+   // labelled model-only timeline. No provider data in this offline UI
+   // test; independently pinned actual-source samples are tested separately.
+   await page.locator('[data-home-map="radar"]').click();
+   await page.waitForSelector('#page-map.map-fullscreen.active');
+   const bridge=page.locator('#map-weather-bridge');
+   assert.equal(await bridge.isVisible(),true);assert.match(await bridge.innerText(),/bis zu 72 h/);
+   await bridge.click();
+   assert.match(await page.locator('#map-full-title').innerText(),/Modellvorhersage/);
+   assert.match(await page.locator('#map-overlay-data').innerText(),/KEINE MODELLDATEN/);
+   assert.equal(await page.locator('#map-time').isDisabled(),true);
+   assert.match(await page.locator('#map-valid').textContent(),/Keine passende Modellprognose/);
+   await bridge.click();
+   assert.match(await page.locator('#map-full-title').innerText(),/Satellit|Radar|Wolken/);
+   // Use actual network parsing and normal UI entry, not private app globals.
+   // Test-only miniature model with complete native frames and timestamps;
+   // actual provider data identities are checked in the source replay.
+   bridgeFixtureEnabled=true;
+   await page.reload({waitUntil:'load'});
+   await page.locator('[data-home-map="radar"]').click();
+   await page.waitForSelector('#page-map.map-fullscreen.active');
+   const slider=page.locator('#map-time');
+   await slider.evaluate(n=>{n.value=120;n.dispatchEvent(new Event('input',{bubbles:true}))});
+   await page.waitForFunction(()=>Number(document.querySelector('#map-time')?.value)===120);
+   await bridge.click();
+   await page.waitForFunction(()=>document.querySelector('#map-overlay-data')?.textContent==='MODELL · keine Messung'&&Number(document.querySelector('#map-time')?.max)>60);
+   assert.match(await page.locator('#map-full-subtitle').innerText(),/ICON-EU.*Prognose/);
+   const now=Date.now(),expectedLast=bridgeHours.map(h=>Date.parse(bridgeRun)+h*3600000).filter(t=>t<=now+72*3600000).at(-1);
+   const expectedHour=Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(expectedLast);
+   await slider.evaluate(n=>{n.value=n.max;n.dispatchEvent(new Event('input',{bubbles:true}))});
+   await page.waitForFunction(()=>{const n=document.querySelector('#map-time');return n?.value===n?.max&&document.querySelector('#map-overlay-data')?.textContent==='MODELL · keine Messung'});
+   assert.match(await slider.getAttribute('aria-valuetext'),new RegExp(expectedHour+' Uhr'));
+   assert.match(await page.locator('#map-interval').textContent(),/Modelllauf ICON-EU.*Niederschlagsrate im Mittel.*Keine Radar- oder Satellitenmessung/);
+   assert.equal(await page.locator('#model-canvas').count(),1);
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'forecast handoff no horizontal overflow');
+   await bridge.click();
+   assert.match(await page.locator('#map-full-title').innerText(),/Satellit|Radar|Wolken/);
+   assert.equal(await slider.inputValue(),'120','return preserves selected nowcast offset');
+   await page.locator('#map-full-close').click();
+   await page.waitForSelector('#page-weather.active');
+
    await page.locator('[data-home-risk-open]').click();
    await page.waitForSelector('#page-warnings.active');
    await page.locator('[data-page="expert"]').click();
