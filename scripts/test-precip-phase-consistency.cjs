@@ -1,7 +1,7 @@
 const fs=require('fs'),assert=require('assert/strict');
 function load(path){
  const s=fs.readFileSync(path,'utf8'),slice=(a,b)=>s.slice(s.indexOf(a),s.indexOf(b,s.indexOf(a)));
- const code=slice('function frameHumidity','function fogCondition')+slice('function radarProfilePhase','function radarModelPhase')+slice('function cloudWeather','// Some hourly ICON packets')+slice(s.includes('function precipitationWaterTolerance')?'function precipitationWaterTolerance':'function modelSnowFraction','function dailyWeatherFrame')+slice('const iconRainThresholds','const HOUR_MS')+slice('function newSnowInterval','function sumFreshSnow')+slice('function dailySummaryWeather','function dayCardRain');
+ const code=slice('function frameHumidity','function fogCondition')+slice('function radarProfilePhase','function radarModelPhase')+slice('function cloudWeather','// Some hourly ICON packets')+slice(s.includes('function precipitationWaterTolerance')?'function precipitationWaterTolerance':'function modelSnowFraction','function dailyWeatherFrame')+slice('const iconRainThresholds','const HOUR_MS')+slice(s.includes('function forecastD2SnowProofWater(')?'function forecastD2SnowProofWater':'function newSnowInterval','function sumFreshSnow')+slice('function dailySummaryWeather','function dayCardRain');
  return new Function("frameVal","fogCondition","isNightAt","periodNewSnowBounds","currentWeatherDisplay",code+";return {modelSnowFraction,frameWeather,summaryPhase, displayPrecipPhase,newSnowInterval,forecastIcon,dailySummaryWeather};")((f,k)=>f?.d?.vals?.[f.hour]?.[k]??NaN,()=>null,()=>false,d=>d.snowBounds??null,w=>w);
 }
 // Actual AIFS 2026-12-24 06 UTC point packet, generated 13:03:04.828172Z.

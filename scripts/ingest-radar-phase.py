@@ -9,6 +9,10 @@ import gzip
 import io
 import json
 import urllib.request
+import urllib.error
+import socket
+import sys
+import time
 from pathlib import Path
 
 import h5py
@@ -16,6 +20,8 @@ import numpy as np
 from pyproj import CRS, Transformer
 
 URL = 'https://opendata.dwd.de/weather/radar/composite/hymecng/composite_HymecNG_LATEST_000-hd5'
+RY_EXACT = 'https://opendata.dwd.de/weather/radar/radolan/ry/raa01-ry_10000-{stamp}-dwd---bin.hdf5'
+HYMEC_EXACT = 'https://opendata.dwd.de/weather/radar/composite/hymecng/composite_HymecNG_{stamp}_000-hd5'
 GRID = dict(west=2., south=45., step=.01, nx=1601, ny=1201, missing=255)
 CLASSES = ('NO_PRECIPITATION', 'NOT_CLASSIFIED', 'DRIZZLE', 'RAIN',
            'FREEZING_DRIZZLE', 'FREEZING_RAIN', 'SNOW_RAIN', 'SNOW',
@@ -80,12 +86,86 @@ def main():
             errors.append(str(exc))
     else:
         raise RuntimeError('No fresh DWD HymecNG scan: '+'; '.join(errors))
-    path = Path('data/radar-phase.json.gz'); path.parent.mkdir(exist_ok=True); tmp = path.with_suffix('.tmp')
+    write_packet(payload)
+
+def write_packet(payload, path=Path('data/radar-phase.json.gz')):
+    path = Path(path); path.parent.mkdir(exist_ok=True); tmp = path.with_suffix('.tmp')
     with tmp.open('wb') as file:
         with gzip.GzipFile(filename='', fileobj=file, mode='wb', mtime=0) as z:
             z.write(json.dumps(payload, separators=(',', ':')).encode())
     tmp.replace(path)
     print(f'HymecNG scan {payload["time"]}: {path.stat().st_size} bytes', flush=True)
 
+
+def recheck_after_publication(path=Path('data/radar-phase.json.gz'), *, clock=lambda:dt.datetime.now(dt.timezone.utc), sleep=time.sleep, opener=urllib.request.urlopen):
+    """Keep the initial publication; one bounded late-source recovery on phase lane only.
+
+    At most one RY HEAD and two exact HYMEC requests. A missing RY scan or a
+    stale current cycle is not evidence that a phase should be expected.
+    Validate the exact capture with the existing decoder before replacing.
+    """
+    with gzip.open(path, 'rt') as file:
+        previous=json.load(file)
+    observed=dt.datetime.fromisoformat(previous['time'])
+    now=clock(); expected=now.replace(minute=now.minute//5*5,second=0,microsecond=0)
+    if observed>=expected or expected-observed>dt.timedelta(minutes=15):
+        return False
+    try:
+        req=urllib.request.Request(RY_EXACT.format(stamp=expected.strftime('%y%m%d%H%M')),method='HEAD',headers={'User-Agent':'WetterApp/1.0'})
+        with opener(req,timeout=8) as response:
+            if response.status!=200 or int(response.headers.get('Content-Length','0'))<=0:
+                return False
+    except (OSError,ValueError,TypeError):
+        return False
+    address=HYMEC_EXACT.format(stamp=expected.strftime('%Y%m%d_%H%M'))
+    def retryable_status(status, headers):
+        # Respect explicit service throttling/denial or Retry-After. A 404
+        # for an exact recent timestamp can mean the file is not yet ready.
+        return not (headers and headers.get('Retry-After')) and (status==404 or 500<=status<=599)
+    def fetch_exact():
+        try:
+            request=urllib.request.Request(address,headers={'User-Agent':'WetterApp/1.0'})
+            with opener(request,timeout=12) as response:
+                if response.status!=200:
+                    return None,retryable_status(response.status,response.headers)
+                blob=response.read()
+        except urllib.error.HTTPError as exc:
+            return None,retryable_status(exc.code,exc.headers)
+        except urllib.error.URLError as exc:
+            why=exc.reason
+            return None,isinstance(why,(TimeoutError,ConnectionError)) or isinstance(why,socket.gaierror) and why.errno==socket.EAI_AGAIN
+        except (TimeoutError,ConnectionError):
+            return None,True
+        except OSError:
+            return None,False
+        try:
+            payload=decode(blob,clock(),max_age_minutes=20)
+            if dt.datetime.fromisoformat(payload['time'])==expected:
+                return payload,False
+        except (OSError,ValueError,KeyError,TypeError):
+            pass
+        # A corrupt file, wrong timestamp, or an unexpected class identity
+        # is not transient publication latency. Preserve the previous scan.
+        return None,False
+    payload,retryable=fetch_exact()
+    if payload is None and retryable:
+        # DWD phase publication may follow the RY scan by 1–3 minutes.
+        # Recheck once at +2:30 within this same 5-minute cycle. Existing
+        # values were already published, and other radar lanes never wait.
+        remaining=(expected+dt.timedelta(seconds=150)-clock()).total_seconds()
+        if remaining<=0 or remaining>90:
+            return False
+        sleep(remaining)
+        if clock()>=expected+dt.timedelta(minutes=5):
+            return False
+        payload,_=fetch_exact()
+    if payload is None:
+        return False
+    write_packet(payload,path)
+    return True
+
 if __name__ == '__main__':
-    main()
+    if sys.argv[1:]==['--recheck-after-publication']:
+        recheck_after_publication()
+    else:
+        main()

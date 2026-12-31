@@ -40,6 +40,8 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install h5py numpy pyproj
+      - run: python scripts/test-radar-phase-sync.py
+        if: matrix.kind == 'phase'
       - run: mkdir -p data && python scripts/${{ matrix.script }}
       - name: Validate packet and check Oberstdorf
         env:
@@ -89,17 +91,33 @@ jobs:
           git config user.email 'github-actions[bot]@users.noreply.github.com'
           ref="refs/heads/mobile-radar-$KIND"
           subject="Generated mobile radar $KIND snapshot"
-          previous=$(git ls-remote --heads origin "$ref" | cut -f1)
-          if test -n "$previous"; then
-            git fetch --depth=1 origin "$previous"
-            test "$(git ls-tree -r --name-only "$previous")" = "$PACKET"
-            test "$(git log -1 --format=%s "$previous")" = "$subject"
+          publish_snapshot() {
+            previous=$(git ls-remote --heads origin "$ref" | cut -f1)
+            if test -n "$previous"; then
+              git fetch --depth=1 origin "$previous"
+              test "$(git ls-tree -r --name-only "$previous")" = "$PACKET"
+              test "$(git log -1 --format=%s "$previous")" = "$subject"
+            fi
+            if test "$KIND" = phase && test -n "$previous"; then
+              # Guard both semantic scan monotonicity and the final Git lease.
+              # A competing newer publication must never be replaced by recovery.
+              if ! git show "$previous:$PACKET" | python -c 'import datetime,gzip,json,sys; p=json.loads(gzip.decompress(sys.stdin.buffer.read())); n=json.load(gzip.open(sys.argv[1],"rt")); assert datetime.datetime.fromisoformat(p["time"]) < datetime.datetime.fromisoformat(n["time"])' "data/$PACKET"; then
+                echo 'Phase unchanged, newer phase already published, or remote identity could not be verified; preserving remote snapshot.'
+                return 0
+              fi
+            fi
+            blob=$(git hash-object -w "data/$PACKET")
+            if test -n "$previous" && test "$(git rev-parse "$previous:$PACKET")" = "$blob"; then return 0; fi
+            tree=$(printf '100644 blob %s\t%s\n' "$blob" "$PACKET" | git mktree)
+            commit=$(git commit-tree "$tree" -m "$subject")
+            git push --force-with-lease="$ref:$previous" origin "$commit:$ref"
+          }
+          publish_snapshot
+          if test "$KIND" = phase; then
+            initial=$(git hash-object "data/$PACKET")
+            python scripts/ingest-radar-phase.py --recheck-after-publication
+            if test "$(git hash-object "data/$PACKET")" != "$initial"; then publish_snapshot recovery; fi
           fi
-          blob=$(git hash-object -w "data/$PACKET")
-          if test -n "$previous" && test "$(git rev-parse "$previous:$PACKET")" = "$blob"; then exit 0; fi
-          tree=$(printf '100644 blob %s\t%s\n' "$blob" "$PACKET" | git mktree)
-          commit=$(git commit-tree "$tree" -m "$subject")
-          git push --force-with-lease="$ref:$previous" origin "$commit:$ref"
       - name: Publish independently compressed RV frames
         if: matrix.kind == 'rv'
         run: |

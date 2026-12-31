@@ -21,13 +21,13 @@ function runChecks(original, models){
  check(close(total,13/36),'Actual clipped and weighted total mismatch');
  check(before.phase==='mixed_interval'&&before.condition==='Regen und Schnee'&&before.source.includes('1.77 von 3')&&b1.representativeWeatherDisplay(before).condition==='Niederschlag · Art nicht sicher bestimmbar','Exact production symptom not reproduced');
  check(after.phase==='mixed_interval'&&after.condition==='Regen und Schnee'&&after.source===before.source&&after.intensity===before.intensity,'Changed original classification/intensity/provenance');
- const display=f1.representativeWeatherDisplay(after);check(display.condition==='Leichter Regen'&&display.icon==='12_regen_2'&&display.phase==='mixed_interval','Representative display not restored');
+ const display=f1.representativeWeatherDisplay(after);check(display.condition==='Regen und Schnee'&&display.icon==='12_regen_2'&&display.phase==='mixed_interval','Representative display not restored');
  check(close(after.phaseWater.rain,1/6)&&close(after.phaseWater.snow,1/15)&&after.phaseWater.unknown===0,'Selected mixed family water ledger wrong');
  const b2=runtime(original,true),f2=runtime(candidate,true),rr=(phase,amount,solidWaterFraction,family='A',primaryPhase=false)=>({frame:{w:{...f2.precipitationWeather(phase,.1),...(solidWaterFraction===undefined?{}:{solidWaterFraction})}},amount,hours:1,family,primaryPhase});
  const evalRows=(r,api=f2)=>api.forecastIcon(r,r.reduce((n,v)=>n+v.amount,0),1,100,true),render=(r,api=f2)=>api.representativeWeatherDisplay(evalRows(r,api));
- check(render([rr('mixed_interval',.5,.9)]).condition==='Leichter Schneefall','Known dominant snow lost');
- check(render([rr('mixed_interval',.7,.1),rr('mixed_interval',.2)]).condition==='Leichter Regen','Known majority lost after unknown row');
- check(render([rr('mixed_interval',.2),rr('mixed_interval',.7,.1)]).condition==='Leichter Regen','Known majority lost when unknown row first');
+ check(render([rr('mixed_interval',.5,.9)]).condition==='Regen und Schnee'&&render([rr('mixed_interval',.5,.9)]).icon.startsWith('21_'),'Known dominant snow lost');
+ check(render([rr('mixed_interval',.7,.1),rr('mixed_interval',.2)]).condition==='Regen und Schnee'&&render([rr('mixed_interval',.7,.1),rr('mixed_interval',.2)]).icon.startsWith('12_'),'Known majority lost after unknown row');
+ check(render([rr('mixed_interval',.2),rr('mixed_interval',.7,.1)]).condition==='Regen und Schnee'&&render([rr('mixed_interval',.2),rr('mixed_interval',.7,.1)]).icon.startsWith('12_'),'Known majority lost when unknown row first');
  check(render([rr('mixed_interval',.2,.1),rr('mixed_interval',.7)]).phaseUnavailable===true,'Unresolved predominance must remain unknown');
  check(render([rr('mixed_interval',.7),rr('mixed_interval',.2,.1)]).phaseUnavailable===true,'Unresolved predominance must remain unknown (reversed rows)');
  check(render([rr('mixed_interval',.2)]).phaseUnavailable===true,'Missing partition must remain unknown');

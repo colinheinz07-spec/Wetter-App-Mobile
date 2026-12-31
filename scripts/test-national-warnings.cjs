@@ -577,3 +577,18 @@ const stage=k=>handlers.get('tab-'+k+':click')();
  assert.ok(w.timedGrid(intervals,'wind',2,now,'upcoming',a,now+30*H).hazard[1], 'full forecast remains valid outside this view');
  assert.deepEqual(w.upcomingPacketBounds({periods:[]},now),[now,now]);
  console.log('PASS 24h upcoming onset view, full event across boundary, later peak clearly separated, exact transition and no criterion changes');}
+
+// Original 31 Dec 03:56:56 UTC warning details: all three inherited hourly
+// codes have separate producer snowfall timing. Overview must agree with the
+// existing local event rather than fill the whole coarse interval.
+{
+ const fixture=require('./fixtures/regional-snow-timing-20261231.json'),g={west:0,south:0,step:.02,nx:1,ny:1},t=fixture.publication.generated;
+ const make=items=>items.map(q=>({start:q.start,end:q.end,warningVersion:3,decoded:{snow:Uint8Array.of(q.parent)},hourlyDecoded:q.hours?{snow:q.hours.map(c=>({code:Uint8Array.of(c)}))}:undefined,timingDecoded:{snowStart:Uint8Array.of(q.timing[0]),snowEnd:Uint8Array.of(q.timing[1])},metricValues:{},metricPackets:{}}));
+ for(const c of fixture.cases){const p=make(c.periods),end=t+86400;assert.equal(w.timedGrid(p,'snow',1,t,c.stage,t,end).hazard[0],0);assert.equal(w.regionalMapEvents(p,g,'snow',0,c.stage,t,t,end).length,0);assert.deepEqual(w.localViewEvidence(p,['snow'],0,c.stage,t,t,end).visible,[]);}
+ const at=1798686000,makeOne=(parent,hours,timing)=>make([{start:at,end:at+10800,parent,hours,timing}]),active=(p,h)=>{const a=at+h*3600+5;return w.timedGrid(p,'snow',1,a,'active',a,a+1)};
+ const full=makeOne(11,[254,254,254],[2,3]);assert.equal(active(full,0).hazard[0],0);assert.equal(active(full,1).hazard[0],0);assert.equal(active(full,2).hazard[0],1);assert.equal(w.timedGrid(full,'snow',1,at+5,'upcoming',at+5,at+10800).hazard[0],1);
+ const explicit=makeOne(11,[254,11,0],[2,3]);assert.deepEqual([0,1,2].map(h=>active(explicit,h).hazard[0]),[1,1,0]);
+ const unknown=active(makeOne(255,[254,254,254],[2,3]),0);assert.equal(unknown.known[0],0);assert.equal(unknown.hazard[0],0);
+ const invalid=makeOne(11,[254,254,254],[3,2]);assert.equal(active(invalid,0).hazard[0],1);
+ console.log('PASS actual original two snow time-window disagreements; coarse timing, explicit rows, unavailable/invalid controls, no new hazard level');
+}

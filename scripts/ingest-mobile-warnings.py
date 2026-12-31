@@ -833,7 +833,7 @@ def load_model(name,branch,max_age,now,ends,require_complete=False,_coherence_re
         model_handoff_log(name,'fallback_validated',branch=branch,run=run,
                           requestedFields=len(jobs))
 
-    return dict(model=name,run=run,fields=fields,step=g['step'],sourceProduct=branch,cacheComplete=bundle is not None and len(fields)==len(jobs) and len(jobs)>0)
+    return dict(model=name,run=run,fields=fields,step=g['step'],sourceProduct=branch,cacheComplete=bundle is not None and len(fields)==len(jobs) and len(jobs)>0,**optional_d2_snow_provenance(name,branch,m,native_bytes))
 
 def levels(v,limits):
     result=np.zeros(N,dtype=np.uint8)
@@ -1474,7 +1474,9 @@ def build(now,models,ends,watch=False,hail=None,prepared=None,hourly=None,near_h
         if ifs is not None:used_ifs[(ifs['run'],ifs['step'])]=source_summary(ifs)
         periods.append(dict(start=end-10800,end=end,layers=layers,metrics=metrics,snowBasisSources=[source_summary(m) for m in models],durationrainSources=[source_summary(m) for m in models],metricVersion=2,frostThresholdVersion=2,warningVersion=3,hourly=refinement,timing={'snowStart':pack(snow_start),'snowEnd':pack(snow_end),'frostStart':pack(frost_start),'frostEnd':pack(frost_end),'frostDaily':pack(frost_daily)},**({'ifsSource':source_summary(ifs)} if ifs is not None else {})))
     grid=dict(GRID,step=.04,nx=241,ny=206) if watch else GRID
-    summary=[source_summary(m) for m in all_models if m['model']!='IFS']
+    # Only the near-risk top-level source inventory needs the optional
+    # quantity pointer. Do not duplicate it in every period or watch tile.
+    summary=[{**source_summary(m),**({'snowLedgerSource':m['snowLedgerSource']} if not watch and m.get('snowLedgerSource') else {})} for m in all_models if m['model']!='IFS']
     # One family in the packet summary. Exact per-period source remains visible.
     representatives=sorted(used_ifs.values(),key=lambda m:(-m['run'],m['step']))
     if not representatives and len([m for m in all_models if m['model']=='IFS'])==1:representatives=[source_summary(m) for m in all_models if m['model']=='IFS']
@@ -1552,6 +1554,30 @@ def write_warning_payload(p,d,limit,mode,terrain_packet=None):
         if dropped:log_quantitative_diagnostics(d,mode+'-published-tile-'+str(d['tile'][0])+'-'+str(d['tile'][1]))
     return len(payload)
 
+def overview_hourly_codes(period, grid):
+    """Preserve the coarse snowfall timing already supplied to the detail.
+
+    If all three slots inherit the parent, the local detail uses snowStart/
+    snowEnd. The map previously expanded that parent to the entire three-hour
+    window. Project only the same proven subwindow into the overview; preserve
+    explicit hourly evidence, the parent, unavailable data, and all quantities.
+    """
+    projected = {k:[{'code':r['code']} for r in rows] for k,rows in period.get('hourly',{}).items()}
+    timing = period.get('timing',{})
+    rows = projected.get('snow', [])
+    if period.get('warningVersion') != 3 or len(rows) != 3 or not all(k in timing for k in ('snowStart','snowEnd')) or 'snow' not in period.get('layers',{}):
+        return projected
+    parent = unpack_packet(period['layers']['snow'],1,grid)
+    code = np.stack([unpack_packet(row['code'],1,grid) for row in rows])
+    start,end = (unpack_packet(timing[k],1,grid) for k in ('snowStart','snowEnd'))
+    positive = (((parent>=1)&(parent<=5))|((parent>=11)&(parent<=15))|((parent>=21)&(parent<=25))|((parent>=31)&(parent<=35)))
+    eligible = (code==254).all(axis=0)&positive&(start<end)&(end<=3)
+    for i in range(3):
+        outside = eligible&((i<start)|(i>=end))
+        if np.any(outside):
+            rows[i]['code'] = compact_pack(np.where(outside,0,code[i]).astype(np.uint8))
+    return projected
+
 def write_split_snapshot(data,path,mode,tile_size=64):
     # The map receives only the codes that it actually displays; all numeric
     # values and 48-hour local timing stay in small independently fetched tiles.
@@ -1577,7 +1603,7 @@ def write_split_snapshot(data,path,mode,tile_size=64):
                     for key,v in cut(packet,1 if name=='code' else 2).items():tp[key]['hourly'][k][i][name]=v
         for key,tile in tiles.items():tile['periods'].append(tp[key])
         if mode=='watch' or p['start']<data['generated']+86400:
-            overview.append(dict(meta,layers=p['layers'],hourly={k:[{'code':r['code']} for r in rows] for k,rows in p.get('hourly',{}).items()}))
+            overview.append(dict(meta,layers=p['layers'],hourly=overview_hourly_codes(p,g)))
     out=dict(base,periods=overview,terrain=data.get('terrain'),overview=True,tileSize=tile_size,detailEnd=data['periods'][-1]['end'] if data['periods'] else data['generated'])
     path.parent.mkdir(parents=True,exist_ok=True);detail=path.parent/'details';detail.mkdir(exist_ok=True)
     size=write_warning_payload(path,out,20*1024*1024,mode);maximum=0
@@ -1644,6 +1670,21 @@ def load_warning_model(spec,now,ends):
 
 def expand_warning_sources(models):
     return [v for m in models for v in [m,*m.get('variants',[])]]
+
+def optional_d2_snow_provenance(name,branch,m,native_bytes):
+    # No extra read, no model vote or warning decision change. Only bind an
+    # optional amount product to the exact already-read native manifest.
+    if name!='ICON-D2' or branch!='icon-d2-de' or not isinstance(native_bytes,bytes):return {}
+    try:
+        p=m['snowEventLedger']
+        if (p['product']!='native-d2-hourly-snow-proof-v1' or p['sourceProduct']!=branch or
+            p['sourceMapGenerated']!=m['generated'] or p['sourceResolutionDegrees']!=.02 or
+            p['path']!='snow-event/point-index.json' or p['hours']!=list(range(1,49)) or
+            p['tileSize']!=64 or not re.fullmatch(r'[0-9a-f]{64}',p['indexSha256']) or
+            not 0<p['compressedBytes']<=8*1024*1024 or decode_packet(native_bytes)!=m):return {}
+        return {'snowLedgerSource':dict(sourceMapManifestSha256=hashlib.sha256(native_bytes).hexdigest())}
+    except (KeyError,ValueError,TypeError):return {}
+
 
 def source_summary(m):
     return {k:m[k] for k in ('model','run','step','sourceProduct') if k in m}
