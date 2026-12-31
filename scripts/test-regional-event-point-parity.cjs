@@ -1,6 +1,7 @@
 'use strict';
 const fs=require('node:fs'),vm=require('node:vm'),z=require('node:zlib'),assert=require('node:assert/strict');
 const W=require('../assets/national-warnings.js');require('../assets/basemap.js');require('../assets/geography.js');
+require("./test-local-warning-status.cjs");
 const geo=W.mapGeometry(globalThis.WEATHER_BASEMAP,globalThis.WEATHER_EXTRA_GEO),german=p=>geo.rings.some((r,i)=>{const b=geo.boxes[i];return p[0]>=b[0]&&p[0]<=b[2]&&p[1]>=b[1]&&p[1]<=b[3]&&W.pointInRingIndexed(...p,r)});
 const fixture=fs.readFileSync(__dirname+'/fixtures/warning-event-20261230-risk-1-0.json.gz');
 assert.equal(require('node:crypto').createHash('sha256').update(fixture).digest('hex'),'57d9f8c8f46410cb3758411a9d0affe623da119d761451214af8811da64c1f15');
