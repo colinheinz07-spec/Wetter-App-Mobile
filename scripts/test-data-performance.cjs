@@ -170,7 +170,10 @@ const server=http.createServer((req,res)=>{
    throw error;
   }
   assert.match(await page.locator('#map-view-description').innerText(),/OPERA NIMBUS/);
-  assert.match(await page.locator('#map-interval').innerText(),/gewählten Zeitpunkt|zeitgleichen DWD-Rasters/);
+  // The compact map keeps the interval explanation in the collapsible detail area.
+  // Read its actual text even while collapsed; the selected source/time is independently asserted above.
+  await page.waitForFunction(()=>/gewählten Zeitpunkt|zeitgleichen DWD-Rasters/.test(document.querySelector('#map-interval')?.textContent||''),{},{timeout:15000});
+  assert.match(await page.locator('#map-interval').textContent(),/gewählten Zeitpunkt|zeitgleichen DWD-Rasters/);
   await page.locator('#map-time').focus();await page.keyboard.press('ArrowRight');
   await page.locator('[data-region="Deutschland"]').click();await page.locator('#map-full-open').click();
   await page.locator('[data-full-layer="doppler"]').click();
