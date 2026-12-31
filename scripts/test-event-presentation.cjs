@@ -12,3 +12,27 @@ assert.equal(actualWarnings.localHazardTitle('Gefrierender Nebel',2,'freezingfog
 assert.equal(actualWarnings.localHazardTitle('Glättepotenzial',1,'icepotential'),'Glättepotenzial');
 assert.equal(actualWarnings.localHazardTitle('Luftfrost',1,'frost'),'Leichter Frost');
 console.log('PASS existing local-only hazard names retained with canonical event keys');
+
+// Actual 31 Dec 13:01Z published warning tile at Freilingen, 01 Jan 09–20Z.
+// A complete D2 hourly estimate and a separate, valid coarser IFS estimate
+// must not discard one another; the underlying event level and phases stay fixed.
+const raw=fs.readFileSync(__dirname+'/fixtures/warning-snow-model-range-20261231.json');
+assert.equal(require('node:crypto').createHash('sha256').update(raw).digest('hex'),'ab043c21badbef67dfd1c7b4be191d4a8fe6cf7fc8046c177b8ce2859eb894ae');
+const F=JSON.parse(raw),q=F.q,clone=x=>JSON.parse(JSON.stringify(x));
+assert.equal(q.snowTotalEvidence.witnesses[0].intervals.length,11);
+assert(Math.abs(q.snowTotalEvidence.witnesses[0].intervals.reduce((sum,r)=>sum+r.freshSnowCM,0)-7.3764)<1e-8);
+const b=q.snowTemporalBoundEvidence.witnesses[0];assert(b.intervals.length===4&&b.partialIntervals===1&&b.exactIntervals===3);
+assert(Math.abs(b.intervals.reduce((sum,r)=>sum+r.contributionRangeCM[0],0)-6.4636)<1e-8);
+assert(Math.abs(b.intervals.reduce((sum,r)=>sum+r.contributionRangeCM[1],0)-6.7506)<1e-8);
+const rich=C.compactSnowEventQuantity(q),old=C.eventQuantityLine(q);assert.match(rich.line,/6 bis 8 cm Neuschnee/);assert.match(rich.detail,/IFS 6,46 bis 6,75 cm/);assert.match(old,/etwa 7,4 cm/);assert.doesNotMatch(rich.line,/ICON|IFS/);
+assert.match(C.compactSnowEventQuantity({...q,state:'risk'}).line,/möglich/);
+const only={...q,snowTemporalBoundRange:null,snowTemporalBoundEvidence:null};assert.match(C.compactSnowEventQuantity(only).line,/etwa 7,4 cm/);
+for(const change of [x=>x.snowTemporalBoundEvidence.witnesses[0].family=x.snowTotalEvidence.witnesses[0].family,x=>x.snowTemporalBoundEvidence.witnesses[0].start+=H,x=>x.snowTemporalBoundEvidence.witnesses[0].end-=H,x=>x.snowTemporalBoundEvidence.witnesses[0].estimated=false,x=>x.snowTemporalBoundRange=[1,100]]){const bad=clone(q);change(bad);assert.equal(C.compactSnowEventQuantity(bad),null);}
+// All admitted source intervals, stages and levels come from the captured
+// regional point event. The compact text cannot change those input records.
+const phases=F.sourceWindows.map(w=>({start:w.start/1000,end:w.end/1000,level:w.level,state:w.state==='risk'?'risk':'upcoming'}));
+const input={kind:'snow',code:12,displayLevel:2,start:q.start/1000,end:q.end/1000,summary:'original regional basis',regionalEventPhases:phases,sourcePhases:F.sourceWindows.map(w=>({start:w.start/1000,end:w.end/1000,code:w.state==='risk'?w.level:w.level+10,phaseStage:w.state==='risk'?'risk':'upcoming',stats:{snowBasis:w.snowSourceBasis},summary:'original source phase'}))};
+const source=F.sourceWindows[0],tile={mode:'risk',generated:source.sourceGeneration,models:source.sourceModels,grid:source.sourceGrid};
+const out=actualWarnings.qualifyRegionalMapSnow(input,tile,source.sourceSnapshot,F.point,source.sourceGeneration,(event)=>{assert.equal(event.start,q.start);assert.equal(event.end,q.end);return {start:event.start,end:event.end,line:old,display:rich,exact:true};});
+assert.match(out.summary,/6 bis 8 cm/);assert.match(out.summary,/Konkrete Warnphase/);assert.match(out.summary,/Übrige Zeitfenster: Risiko/);assert.equal(out.snowQuantityDetail,rich.detail);assert.equal(out.code,input.code);assert.equal(out.start,input.start);assert.equal(out.end,input.end);assert.deepEqual(out.regionalEventPhases,input.regionalEventPhases);
+console.log('PASS real Freilingen same-event D2 7.3764 cm + independent IFS 6.4636–6.7506 cm bounded, compact 6–8 cm; exact stage, levels and phase times preserved; incomplete and duplicate evidence excluded');
