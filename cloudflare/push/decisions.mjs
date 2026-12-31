@@ -84,7 +84,14 @@ export function stormEvents(d,p,t){
   const hail=c.hailFlag>0||c.hailArea>0?(c.largeHailArea>0?'Signal für großen Hagel':'Hagelsignal; Korngröße unbekannt'):'';
   const all=[c.lightning>0?'Blitzgefahr':'',rain,gust,hail].filter(Boolean).join(' · ');
   const flags={storm:level,stormrain:c.rainFlag,rain:c.rainFlag,hail:c.hailFlag,stormwind:c.gustFlag,wind:c.gustFlag};
-  return stormKinds(c).filter(kind=>Number.isInteger(flags[kind])&&flags[kind]>=2&&flags[kind]<=3).map(kind=>({kind,level:flags[kind],start:hit.current?d.observed:hit.time,end:Math.max(t+300,hit.current?t+600:hit.time+900),source:'Radar-Zellanalyse',summary:hit.current?'Aktuelle Gefahrenzelle.':'Gefahrenzelle nähert sich; Zugbahn kann sich ändern.',detailType:hit.current?'Radar-Zellschätzung':'Zellprognose, Zugbahn unsicher',details:kind==='storm'?all:['rain','stormrain'].includes(kind)?rain:kind==='hail'?hail:gust,estimatedWindow:true,validatedFuture:true}));
+  const events=stormKinds(c).filter(kind=>Number.isInteger(flags[kind])&&flags[kind]>=2&&flags[kind]<=3).map(kind=>({kind,level:flags[kind],start:hit.current?d.observed:hit.time,end:Math.max(t+300,hit.current?t+600:hit.time+900),source:'Radar-Zellanalyse',summary:hit.current?'Aktuelle Gefahrenzelle.':'Gefahrenzelle nähert sich; Zugbahn kann sich ändern.',detailType:hit.current?'Radar-Zellschätzung':'Zellprognose, Zugbahn unsicher',details:kind==='storm'?all:['rain','stormrain'].includes(kind)?rain:kind==='hail'?hail:gust,estimatedWindow:true,validatedFuture:true}));
+  // Only fold components generated from the SAME original observed cell in
+  // this call. The admitted parent already has the maximum existing level
+  // and all source-specific details. Keep original component levels and
+  // windows for audit; never merge an independent model warning by proximity.
+  // No changes to eligibility, lead, severity, thresholds or Push activation.
+  const parent=events.find(e=>e.kind==='storm');
+  return parent?[{...parent,radarSourceCellId:c.id,radarSourceObserved:d.observed,linkedStormComponents:events.filter(e=>e!==parent)}]:events;
  });
 }
 const canonicalKind=kind=>kind==='freezing'?'ice':kind;

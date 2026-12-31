@@ -150,4 +150,7 @@ class TestMcdActualSource(unittest.TestCase):
             m.publish_mcd(out,lambda:self.read('2220','2026-12-26T22:24:38Z'),lambda:self.ref+601)
             d=json.loads(out.read_text());self.assertEqual(d['snapshot']['objects'],[]);self.assertEqual(d['check']['status'],'ok')
 
-if __name__=='__main__': unittest.main()
+if __name__=='__main__':
+    import runpy
+    runpy.run_path(str(Path(__file__).with_name('test-storm-observed-replay.py')))
+    unittest.main()

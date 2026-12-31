@@ -226,3 +226,6 @@ assert.equal(beforeTest.get(authId).state,originalState,'test does not change re
 
 assert.match(modelDetails('ice',{iceCause:4,iceAmount:8,iceHours:4}),/Eisregen.*8 l\/m² in 4 h.*keine gemessene Eisdicke/);
 assert.match(modelDetails('ice',{iceCause:16}),/Schneematsch/);
+
+// Additional real source and same-cell dedup regression, without any Push delivery.
+await import('./test-storm-push-source-identity.mjs');
