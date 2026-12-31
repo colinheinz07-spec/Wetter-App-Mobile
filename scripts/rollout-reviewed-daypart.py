@@ -7,11 +7,11 @@ from urllib.error import HTTPError
 
 WORKER='wetter-warning-preview'
 ORIGIN='https://wetter-warning-preview.colinheinz07-f9f.workers.dev'
-PRIOR_PREFIX='e771623f-001c-4677-9115-1b5680f62dad'
-PRIOR_UI_SOURCE='f31a5e60c7a79ebf0abc62eb4c48ccc6ad94c3a1'
+PRIOR_PREFIX='33b71e4d-67b0-4699-99ac-2eb262245c0a'
+PRIOR_UI_SOURCE='4fa5495ca261d1b636f6df24ff6305dc6025dc7b'
 PRIOR_SOURCE='c5b617bd3e56c07bcf3eb6d1f618bcb909600c40'
-UI='4fa5495ca261d1b636f6df24ff6305dc6025dc7b'
-UI_TREE='8c9cc6b415584808b85564240201e5715daeecca'
+UI='79a9e81018f97d3fec433c14aaae5bb6a71743c1'
+UI_TREE='35032a451744a3ab39ed67a189d00642101070e3'
 VERSION=re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
 PREVIOUS_CHANGED=('app.js','mobile-design.css','national-warnings.js','observations.js','satellite-timeline.js','weather-icons.js','warning-terrain.js')
 CHANGED=PREVIOUS_CHANGED
@@ -145,8 +145,8 @@ def live_data_ready():
 def verify_reviewed_tree():
     require(re.fullmatch('[a-f0-9]{40}',UI_TREE),'Tree pin is not a full SHA-1')
     require(run_git('rev-parse',UI+'^{tree}').decode().strip()==UI_TREE,'Reviewed UI tree not present')
-    require(run_git('diff','--name-only',PRIOR_UI_SOURCE,UI,'--','assets','index.html','manifest.webmanifest','warning-sw.js').decode().splitlines()==['assets/app.js','assets/weather-icons.js'],
-            'Public UI scope differed from reviewed precipitation phase, snow coverage and calendar temperature correction')
+    require(run_git('diff','--name-only',PRIOR_UI_SOURCE,UI,'--','assets','index.html','manifest.webmanifest','warning-sw.js').decode().splitlines()==['assets/app.js','assets/national-warnings.js'],
+            'Public UI scope differed from reviewed phase synchronization, source-bound snowfall and event grouping')
     require(not run_git('diff','--name-only',UI,'HEAD','--','assets','index.html','manifest.webmanifest','warning-sw.js').strip(),'Main does not contain exactly the reviewed public UI (or newer change needs review)')
     html=run_git('show',UI+':index.html')
     render_html(html,{name:run_git('show',UI+':assets/'+name) for name in CHANGED})
@@ -254,7 +254,7 @@ def main():
              'assets':{'directory':'../../../public','run_worker_first':['/api/*']}}
         config=w/'wrangler.jsonc'
         config.write_text(json.dumps(cfg)); config.chmod(0o600)
-        result=subprocess.run([str(runtime/'.bin'/'wrangler'),'versions','upload','--config',str(config),'--message','Reviewed ICON phase partitions, neutral unresolved precipitation, calendar maximum and snow coverage; unchanged Worker backend'],cwd=w,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=110)
+        result=subprocess.run([str(runtime/'.bin'/'wrangler'),'versions','upload','--config',str(config),'--message','Reviewed phase synchronization, source-bound snowfall, event grouping and 24-hour status; unchanged Worker backend'],cwd=w,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=110)
         if result.returncode:
             # Do not publish expanded Wrangler or provider logs, which may contain configuration.
             code=re.search(r'\[code:\s*(\d+)\]',result.stdout)
