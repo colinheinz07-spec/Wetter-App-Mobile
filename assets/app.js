@@ -906,9 +906,9 @@ function mapSampleCopy(detail,visible,technical=visible){
 function liveSampleText(lon,lat,detail=null){
  if(liveLayer==='satellite'&&realLiveEnabled&&liveMinute!==0){
   const info=selectedSatelliteInfo(),point=[lon,lat],cloud=WeatherObservation.sampleField(info.mask,point);
-  const displayed=displayedSatelliteRadar(info)?.frame,r=displayed&&ownRadarPixel(displayed,point);
+  const shown=timelineRadarView(info),r=timelineRadarSample(shown,point);
   const inside=info.img&&lon>=1&&lon<=19&&lat>=44&&lat<=58,projected=info.prediction&&lon>=info.prediction.bounds[0]&&lon<=info.prediction.bounds[2]&&lat>=info.prediction.bounds[1]&&lat<=info.prediction.bounds[3];
-  const value=(Number.isFinite(cloud)?Math.round(cloud)+' % Wolkenopazität':projected?'Satelliten-Wolkenprognose':info.hold?'Letzte Satellitenmessung '+localTime(info.hold.time,{hour:'2-digit',minute:'2-digit'}):inside?'Satellit':'Wolkenbild lädt')+' · '+(r?radarSampleLabel(r)+(displayed.time!==info.date.getTime()?' · '+localTime(displayed.time,{hour:'2-digit',minute:'2-digit'}):''):'Radar lädt / außerhalb Messgebiet');
+  const value=(Number.isFinite(cloud)?Math.round(cloud)+' % Wolkenopazität':projected?'Satelliten-Wolkenprognose':info.hold?'Letzte Satellitenmessung '+localTime(info.hold.time,{hour:'2-digit',minute:'2-digit'}):inside?'Satellit':'Wolkenbild lädt')+' · '+(r?radarSampleLabel(r)+(r.time!==info.date.getTime()||r.source?.includes('OPERA NIMBUS')?' · '+localTime(r.time,{hour:'2-digit',minute:'2-digit'}):''):'Radar lädt / außerhalb Messgebiet');
   return mapSampleCopy(detail,value,value+(detail&&r?.source?' · '+r.source:''));
  }
  if(liveLayer==='satellite'&&realLiveEnabled){const info=satelliteLayerInfo(),v=WeatherObservation.sampleField(info.mask,[lon,lat]),frame=displayedSatelliteRadar(info)?.frame,r=observedMapRadarPixel(frame,[lon,lat]);const value=(Number.isFinite(v)?(v===0?'Wolkenfrei':Math.round(v)+' % Wolkenopazität') :info.useImage?'Satellitenbild':'Keine Wolkenmaskendaten')+' · '+(r?radarSampleLabel(r):'Keine Radarmessung am Punkt'),regional=!!r?.source?.includes('OPERA NIMBUS'),time=regional?' · '+localTime(r.time,{hour:'2-digit',minute:'2-digit'}):'';return mapSampleCopy(detail,value+time,value+(regional?' · '+r.source+time:detail&&r?.source?' · '+r.source:''));}
@@ -4173,9 +4173,38 @@ function dailySummaryWeather(day,now,graphic=null){
   }
  }
  if(w?.phase==='mixed_interval'){
-  let liquid=(phaseMass.get('rain')?.amount||0)+(phaseMass.get('drizzle')?.amount||0),solid=phaseMass.get('snow')?.amount||0;for(const entry of phaseIntervals.filter(r=>r.phase==='mixed_interval')){const e=entry.phaseWater;if(e&&Number.isFinite(e.rain)&&Number.isFinite(e.snow)&&Math.abs(e.rain+e.snow+(e.unknown||0)-entry.amount)<1e-6){liquid+=e.rain;solid+=e.snow;}}
+  const chronological=phaseIntervals.slice().sort((x,y)=>x.start-y.start);
+  const disjoint=chronological.every((r,i)=>Number.isFinite(r.start)&&Number.isFinite(r.end)&&r.end>r.start&&(!i||r.start>=chronological[i-1].end));
+  let liquid=disjoint?(phaseMass.get('rain')?.amount||0)+(phaseMass.get('drizzle')?.amount||0):0,solid=disjoint?(phaseMass.get('snow')?.amount||0):0;
+  if(disjoint)for(const entry of phaseIntervals.filter(r=>r.phase==='mixed_interval')){const e=entry.phaseWater,u=e?.unknown??0;if(e&&[e.rain,e.snow,u].every(v=>Number.isFinite(v)&&v>=0)&&Math.abs(e.rain+e.snow+u-entry.amount)<1e-6){liquid+=e.rain;solid+=e.snow;}}
+  // Every disjoint mixed period may carry some bounded phase-water
+  // evidence. Keep the known amounts even if another native interval is
+  // unclassified, but never allocate the remaining water to either phase.
+  let partialPhaseBudget=false;
+  if(!w.representativePhase&&disjoint){
+   let knownRain=(phaseMass.get('rain')?.amount||0)+(phaseMass.get('drizzle')?.amount||0),knownSnow=phaseMass.get('snow')?.amount||0,unresolved=0,hasPartial=false;
+   for(const entry of phaseIntervals.filter(r=>r.phase==='mixed_interval')){
+    const e=entry.phaseWater,u=e?.unknown??0;
+    if(e&&[e.rain,e.snow,u].every(v=>Number.isFinite(v)&&v>=0)&&e.rain+e.snow+u<=entry.amount+1e-6){
+     knownRain+=e.rain;knownSnow+=e.snow;unresolved+=Math.max(0,entry.amount-e.rain-e.snow);
+     hasPartial||=entry.amount-e.rain-e.snow-u>1e-6;
+    }else unresolved+=entry.amount;
+   }
+   // Only let additional partial evidence decide the representative phase
+   // if no assignment of the mixed periods' remaining water reverses it.
+   // Entirely unclassified periods remain separate and unclassified.
+   if(hasPartial&&Math.abs(knownRain-knownSnow)>unresolved+1e-8){
+    liquid=knownRain;solid=knownSnow;partialPhaseBudget=true;
+   }
+   // The old exact-budget path may also carry an explicit unknown share.
+   // Always disclose that share, including separate unclassified periods.
+   if(liquid+solid>0&&knownWater>liquid+solid+1e-6){
+    partialPhaseBudget=true;
+    w={...w,source:[w.source?.replace(/Phasengrundlage \d+% der Tagesmenge/,'Zeitabschnitte mit Phasensignal'),'Quantifizierte Regen-/Schneeanteile '+Math.round(100*(liquid+solid)/knownWater)+'% der Tagesmenge; übrige Phase nicht bestimmt'].filter(Boolean).join(' · ')};
+   }
+  }
   if(liquid>0||solid>0){const representativePhase=liquid>=solid?'rain':'snow',r=phaseMass.get(representativePhase)||phaseMass.get('drizzle'),dominant=[...(r?.icons||[])].sort((a,b)=>b[1].amount-a[1].amount)[0]?.[1]?.w;
-   w={...w,representativePhase,representativeIntensity:dominant?.intensity??w.intensity,phaseWater:{rain:liquid,snow:solid}};
+   w={...w,representativePhase,representativeIntensity:dominant?.intensity??w.intensity,phaseWater:{rain:liquid,snow:solid,...(partialPhaseBudget?{unknown:Math.max(0,knownWater-liquid-solid)}:{})}};
    // A clearly dominant actual water-equivalent phase may represent the
    // daily weather (phase switch remains explicit in provenance/details).
    if(liquid!==solid&&dominant?.condition&&graphic)w={...w,condition:dominant.condition,source:[w.source,'Zeitlicher Wechsel Regen/Schnee; repräsentative Phase nach Wasseräquivalent'].filter(Boolean).join(' · ')};
@@ -6465,12 +6494,16 @@ function drawOperaWide(ctx,b,base){
  fetchOperaWide();
  const frame=displayedOperaWide(base);
  if(!frame)return;
- const image=ownRadarRaster(frame),g=frame.grid,core=base.grid;
- if(!image)return;
+ const image=ownRadarRaster(frame);
+ if(image)drawOperaWideRaster(ctx,b,frame,image,base);
+}
+function drawOperaWideRaster(ctx,b,frame,image,base=null){
+ const g=frame.grid,core=base?.grid,bounds=[g.west-g.step/2,g.south-g.step/2,g.west+(g.nx-.5)*g.step,g.south+(g.ny-.5)*g.step];
+ if(!core){drawSmoothRadarRaster(ctx,b,image,bounds);return;}
  const [x,y]=xy(core.west-core.step/2,core.south+(core.ny-.5)*core.step,b);
  const [right,bottom]=xy(core.west+(core.nx-.5)*core.step,core.south-core.step/2,b);
  ctx.save();ctx.beginPath();ctx.rect(0,0,b.w,b.h);ctx.rect(x,y,right-x,bottom-y);ctx.clip('evenodd');
- drawSmoothRadarRaster(ctx,b,image,[g.west-g.step/2,g.south-g.step/2,g.west+(g.nx-.5)*g.step,g.south+(g.ny-.5)*g.step]);
+ drawSmoothRadarRaster(ctx,b,image,bounds);
  ctx.restore();
 }
 function decodeSwissRadar(d){
@@ -6957,12 +6990,36 @@ function displayedSatelliteRadar(info){
  const prior=liveMinute<0&&lastSatelliteRadar?.frame.forecast?lastSatelliteObservation:lastSatelliteRadar;
  return prior&&prior.frame.observationOnly&&prior.canvas.width>1&&prior.canvas.height>1&&prior.frame.time<=info.date.getTime()&&info.date.getTime()-prior.frame.time<=10*60000?prior:null;
 }
+// A recently retrieved original OPERA observation may be inspected at
+// its exact historical timestamp. This is not a forecast and does not
+// relax the existing live freshness or cross-source tolerance rules.
+function historicalOperaWide(info,wide=operaWide,now=Date.now()){
+ const target=info?.date?.getTime();
+ if(activePage!=='map'||mapSource!=='live'||mapRegion!=='Europa'||liveLayer!=='satellite'||liveMinute>=0||!info?.timeline||
+    !Number.isFinite(target)||target>now||now-target>24*3600000||!wide?.observationOnly||wide.forecast||wide.time!==target)return null;
+ return wide;
+}
+function timelineRadarView(info){
+ const base=displayedSatelliteRadar(info),candidate=historicalOperaWide(info);
+ const canvas=candidate&&ownRadarRaster(candidate);
+ if(!canvas)return {base,wide:null};
+ // Never combine a cached earlier national frame or forecast with the
+ // exact selected OPERA scan. Keep the primary raster where it matches.
+ return {base:base?.frame?.time===candidate.time&&!base.frame.forecast?base:null,wide:{frame:candidate,canvas}};
+}
+function timelineRadarSample(view,point){
+ const base=view?.base?.frame,wide=view?.wide?.frame;
+ if(base&&(!wide||!outsideRadarGrid(base.grid,point)))return ownRadarPixel(base,point);
+ return wide?ownRadarPixel(wide,point):null;
+}
 function drawSatelliteTimeline(ctx,b,info){
  if(info.img)drawSatelliteOverlay(ctx,b,info.img,info.imageBounds||satelliteFrames.bounds);
  if(info.prediction)drawTimelineRaster(ctx,b,info.prediction.canvas,info.prediction.bounds);
  if(info.hold?.mask)drawObservedField(ctx,b,'cloud',info.hold.mask);else if(info.hold?.img)drawSatelliteOverlay(ctx,b,info.hold.img,info.hold.bounds);
  if(info.mask)drawObservedField(ctx,b,'cloud',info.mask);
- const shown=displayedSatelliteRadar(info),f=shown?.frame;
+ if(liveMinute<0&&activePage==='map'&&mapSource==='live'&&mapRegion==='Europa')fetchOperaWide();
+ const view=timelineRadarView(info),shown=view.base,f=shown?.frame;
+ if(view.wide)drawOperaWideRaster(ctx,b,view.wide.frame,view.wide.canvas,f);
  if(!f)return;
  const canvas=shown.canvas;
  if(canvas){
@@ -6975,18 +7032,20 @@ function timelineLabels(info){
  el('map-layer-title').textContent='Satellitenwolken + Niederschlagsradar';
  el('map-model-badge').textContent=kind;
  el('map-overlay-model').textContent=info.available?(info.img?'Satellit · '+localTime(info.imageTime,{hour:'2-digit',minute:'2-digit'}):info.source):info.waitingCloud?'Wolkendaten laden …':info.source;
- const shown=displayedSatelliteRadar(info)?.frame,matching=shown&&shown.key===info.frame?.key;
+ const view=timelineRadarView(info),wide=view.wide?.frame,shown=view.base?.frame||wide,matching=shown&&(!!wide||shown.key===info.frame?.key);
+ const radarSource=wide?(view.base?view.base.frame.source+' + ':'')+wide.source:shown?.source;
  const radarPending=info.waitingRadar||!!(info.frame&&radarRasterJob?.key===info.frame.key);
  const radarMissing=liveMinute<0?'Keine Radarmessung zum Zeitpunkt':'Keine Radarprognose zum Zeitpunkt';
- el('map-overlay-data').textContent=matching&&shown.time===info.date.getTime()?shown.source:
+ el('map-overlay-data').textContent=matching&&shown.time===info.date.getTime()?radarSource:
   shown?(shown.forecast?'Letzte Prognose ':'Letzte Messung ')+localTime(shown.time,{hour:'2-digit',minute:'2-digit'})+(radarPending?' · lädt …':' · '+radarMissing):
   radarPending?'Radar lädt …':radarMissing;
- el('map-valid').textContent=kind+' · '+time+(liveMinute<0?' · Satellit: '+(info.img?localTime(info.imageTime,{hour:'2-digit',minute:'2-digit'}):info.mask?localTime(info.mask.time,{hour:'2-digit',minute:'2-digit'}):info.waitingCloud?'lädt':'keine Daten'):'')+(shown&&(!matching||shown.time!==info.date.getTime())?' · Radar: '+localTime(shown.time,{hour:'2-digit',minute:'2-digit'}): '');
+ el('map-valid').textContent=kind+' · '+time+(liveMinute<0?' · Satellit: '+(info.img?localTime(info.imageTime,{hour:'2-digit',minute:'2-digit'}):info.mask?localTime(info.mask.time,{hour:'2-digit',minute:'2-digit'}):info.waitingCloud?'lädt':'keine Daten'):'')+(shown&&(!matching||shown.time!==info.date.getTime()||wide)?' · Radar: '+localTime(shown.time,{hour:'2-digit',minute:'2-digit'}): '');
  el('map-data-notice').textContent=kind;
  const rv=liveMinute>0&&matching&&shown.time===info.date.getTime()?satelliteRvFrameReference(shown):null;
  el('map-time-label').textContent=localTime(info.date.getTime(),{hour:'2-digit',minute:'2-digit'})+' · '+(liveMinute>0?'+':'')+liveMinute+' min'+(rv&&rv.lead!==liveMinute?' · RV +'+rv.lead+' min':'');
- el('map-view-description').textContent=info.source;
+ el('map-view-description').textContent=info.source+(wide?' · OPERA NIMBUS, CC BY 4.0 · Messzeit '+localTime(wide.time,{hour:'2-digit',minute:'2-digit'}):'');
  el('map-interval').textContent=liveMinute<0?((info.mask?'Wolkenmaske (CTH): letzte verfügbare Messung bis zur gewählten Zeit (max. 45 Minuten alt).':info.img?'GeoColour: letzte verfügbare Aufnahme bis zur gewählten Zeit (max. 45 Minuten alt).':info.waitingCloud?'Satellitenmessung wird geladen.':'Keine Satellitenmessung bis zur gewählten Zeit verfügbar.')+' Radar: Fünf-Minuten-Aufnahmen; ältere Ersatzbilder mit tatsächlicher Messzeit.'): (info.prediction?'Wolkenbewegung aus drei Satellitenaufnahmen · Basis '+timeText(new Date(info.prediction.imageTime))+' · Niederschlag: DWD RV bevorzugt, sonst Messfeldfortschreibung; Niederschlagsart nur aus passend fortgeschriebenem DWD HymecNG; sonst unbestimmt. Wolkenhelligkeit ist kein gemessener Bedeckungsgrad.':info.hold?'Letzte tatsächliche Satellitenaufnahme: '+timeText(new Date(info.hold.time))+' · keine Wolkenprognose verfügbar.':'Keine belastbare Satellitenfortschreibung verfügbar.');
+ if(wide)el('map-interval').textContent+=view.base?' OPERA ergänzt außerhalb des zeitgleichen DWD-Rasters.':' OPERA-Messung am gewählten Zeitpunkt; nationale Radarmessung hierzu nicht verfügbar. Fehlende Messwerte bleiben offen.';
  if(liveMinute>0){
   const valid=info.date.getTime(),endpoint=satelliteRvEndpoint(valid-liveMinute*60000);
   if(rv)el('map-interval').textContent+=' DWD RV · Basis '+timeText(new Date(rv.run))+' · Vorhersage +'+rv.lead+' Min.';
@@ -7814,11 +7873,11 @@ function realLiveLabels(){
 }
 function realRadarLegend(){
  el('legend-strip').hidden=true;el('legend-ticks').hidden=true;el('radar-type-legend').hidden=false;el('live-lightning-note').hidden=true;
- const frame=liveLayer==='satellite'&&liveMinute!==0?timelineRadar(satelliteTime()):liveLayer==='satellite'?readyRadarFrame(satelliteRadarLive(),'radar',true):!liveHourlyMode()?readyRadarFrame(ownRadarFrame(realLiveTime(),liveMinute===0),liveLayer,liveMinute===0):null,root=el('radar-type-legend'),typed=liveLayer==='types',snow=liveLayer==='snowfall';
- 
- const key=[liveLayer,!!frame?.amount,!!frame?.classes,!!frame?.transport,!!frame?.models?.length,liveHourlyMode()].join('/');if(root.dataset.ownRadar===key&&root.querySelector('[data-own-radar-legend]'))return;root.dataset.ownRadar=key;
+ const view=liveLayer==='satellite'&&liveMinute<0&&mapRegion==='Europa'?timelineRadarView(selectedSatelliteInfo()):null,wide=view?.wide?.frame;
+ const frame=wide?(view.base?.frame||wide):liveLayer==='satellite'&&liveMinute!==0?timelineRadar(satelliteTime()):liveLayer==='satellite'?readyRadarFrame(satelliteRadarLive(),'radar',true):!liveHourlyMode()?readyRadarFrame(ownRadarFrame(realLiveTime(),liveMinute===0),liveLayer,liveMinute===0):null,root=el('radar-type-legend'),typed=liveLayer==='types',snow=liveLayer==='snowfall';
+ const key=[liveLayer,!!frame?.amount,!!frame?.classes,!!frame?.transport,!!frame?.models?.length,liveHourlyMode(),wide?.time||''].join('/');if(root.dataset.ownRadar===key&&root.querySelector('[data-own-radar-legend]'))return;root.dataset.ownRadar=key;
  const rows=snow?[[7,'Schnee'],[6,'Schneeregen']]:[[3,'Regen / Niesel'],[7,'Schnee'],[6,'Schneeregen'],[5,'Gefrierender Niederschlag'],[8,'Graupel'],[11,'Eiskörner'],[9,'Hagel'],[1,'Radarintensität · Phasendaten fehlen']];
- root.innerHTML='<div data-own-radar-legend style="display:grid;gap:5px">'+rows.map(([id,label])=>'<div style="display:flex;align-items:center;gap:8px"><span style="display:flex;width:90px;flex-shrink:0;height:9px;border-radius:3px;overflow:hidden">'+(typed?[ownRadarColors[id][2]]:ownRadarColors[id]).map(c=>'<i style="flex:1;background:'+c+'"></i>').join('')+'</span><span class="small">'+label+'</span></div>').join('')+'<div class="small">'+(typed?'Niederschlagsart':(snow?'Wasseräquivalent · ':'')+'Stufen: &lt;0,5 · 0,5–2 · 2–5 · 5–15 · ≥15 mm/h')+' · '+(frame?ownRadarDescription(frame):liveHourlyMode()?'Modellprognose · geschätzt':'Daten werden geladen / nicht verfügbar')+'</div></div>';
+ root.innerHTML='<div data-own-radar-legend style="display:grid;gap:5px">'+rows.map(([id,label])=>'<div style="display:flex;align-items:center;gap:8px"><span style="display:flex;width:90px;flex-shrink:0;height:9px;border-radius:3px;overflow:hidden">'+(typed?[ownRadarColors[id][2]]:ownRadarColors[id]).map(c=>'<i style="flex:1;background:'+c+'"></i>').join('')+'</span><span class="small">'+label+'</span></div>').join('')+'<div class="small">'+(typed?'Niederschlagsart':(snow?'Wasseräquivalent · ':'')+'Stufen: &lt;0,5 · 0,5–2 · 2–5 · 5–15 · ≥15 mm/h')+' · '+(frame?ownRadarDescription(frame):liveHourlyMode()?'Modellprognose · geschätzt':'Daten werden geladen / nicht verfügbar')+(wide?' · OPERA NIMBUS '+localTime(wide.time,{hour:'2-digit',minute:'2-digit'})+' · Phase nicht gemessen':'')+'</div></div>';
 }
 function initRealLive(){realLiveEnabled=true;el('map-live-data-mode').value='real';el('doppler-site').addEventListener('change',e=>{dopplerChoice=e.target.value;fetchDoppler();scheduleMap()});el('doppler-elevation').addEventListener('change',e=>{dopplerElevationChoice=e.target.value;syncDopplerSiteOptions();radarRevision++;fetchDoppler();scheduleMap()});el('map-live-data-mode').addEventListener('change',e=>{realLiveEnabled=e.target.value==='real';for(const id of ['map-live-scenario','map-live-lightning','map-live-symbols'])el(id).disabled=realLiveEnabled;stopPlay();resetLiveTime();if(realLiveEnabled&&imageLayers.has(liveLayer)){if(liveLayer==='doppler')fetchDoppler();else if(solarLayers.has(liveLayer))fetchSolar();else fetchLiveImagery()}scheduleMap()});resetLiveTime();scheduleMap();setTimeout(refreshRadarClock,0);setTimeout(warmModelCatalog,7000);setInterval(warmModelCatalog,5*60000);setTimeout(()=>{if(!document.hidden&&activePage==='map'&&!navigator.connection?.saveData){fetchLiveImagery();if(liveLayer==='doppler')fetchDoppler();if(solarLayers.has(liveLayer))fetchSolar();prepareLiveArea(true);for(const id of ['temp2','wind','rainrate']){const a=nativeAreaFrame(Date.now(),id,homeLocationPoint(location),true);if(a)fetchNativeMapFields(a.d,fields[id],a.hour,false)}}},1800);setInterval(()=>{if(!document.hidden){refreshRadarClock();if(activePage==='map'&&imageLayers.has(liveLayer)){if(liveLayer==='doppler')fetchDoppler();else if(solarLayers.has(liveLayer))fetchSolar();else fetchLiveImagery()}}},60000)}
 function drawHomeMapOutline(ctx,b,point){const geo=basemapData();drawAdmin(ctx,geo.states,b,'#222a3990',.65);drawAdmin(ctx,[geo.germany],b,'#202838',1.25);const [x,y]=xy(...point,b);ctx.beginPath();ctx.arc(x,y,4,0,Math.PI*2);ctx.fillStyle='#fff';ctx.fill();ctx.strokeStyle='#142b42';ctx.stroke();}

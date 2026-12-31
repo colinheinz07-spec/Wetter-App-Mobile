@@ -75,6 +75,40 @@ for(const path of (process.argv.length>2?process.argv.slice(2):['assets/app.js']
  console.log('PASS: European radar supplement supports only co-timed live coverage outside the retained core.');
 }
 
+// Real OPERA 31 Dec 10:00 UTC, exact wide ref
+// 16fb836c48991af2359969c6c04d77174bcfe6db; original packet sha256
+// e8763c9dee9f3d3b569bc2008467a0f4138adb5e259345e32300cc27d9163fdd.
+// Packed cell (150,150) at 0E/46N = 82 hundredths mm/h; (100,400)
+// at -1E/51N is a genuine dry zero, not missing. Historic selection must
+// not drop this data solely due to the slider being in the past.
+{
+ const source=fs.readFileSync('assets/app.js','utf8'),now=Date.parse('2026-12-31T10:17:30Z'),time=Date.parse('2026-12-31T10:00:00Z');
+ const wide={time,grid:{west:-3,south:43,step:.02,nx:1451,ny:751},observationOnly:true,supplemental:true,source:'EUMETNET OPERA NIMBUS · CC BY 4.0'};
+ const core={time,grid:{west:5,south:47,step:.01,nx:1051,ny:851},observationOnly:true,source:'DWD RY'};
+ const wideCanvas={width:1451,height:751},coreCanvas={width:1051,height:851};
+ let base=null,ready=true;
+ const sample=(f,p)=>f===wide?p[0]===0&&p[1]===46?{rate:.82,code:1,time,source:wide.source}:p[0]===-1&&p[1]===51?{rate:0,code:0,time,source:wide.source}:null:{rate:2,code:3,time,source:core.source};
+ const ctx=vm.createContext({activePage:'map',mapSource:'live',mapRegion:'Europa',liveLayer:'satellite',liveMinute:-10,operaWide:wide,Date:class extends Date{static now(){return now}},time,now,wide,core,wideCanvas,coreCanvas,ownRadarRaster:f=>ready&&f===wide?wideCanvas:null,displayedSatelliteRadar:()=>base,ownRadarPixel:sample});
+ const cut=(a,b)=>{const x=source.indexOf(a),y=source.indexOf(b,x);assert.ok(x>=0&&y>x);return source.slice(x,y)};
+ vm.runInContext(cut('function outsideRadarGrid(','function wideRadarMapActive(')+cut('function historicalOperaWide(','function drawSatelliteTimeline(')+';this.view=timelineRadarView;this.sample=timelineRadarSample;this.select=historicalOperaWide;',ctx);
+ const info={timeline:true,date:new Date(time)};
+ let v=ctx.view(info);assert.equal(v.base,null);assert.equal(v.wide.frame,wide);
+ assert.equal(ctx.sample(v,[0,46]).rate,.82);assert.equal(ctx.sample(v,[0,46]).code,1);assert.equal(ctx.sample(v,[-1,51]).rate,0);assert.equal(ctx.sample(v,[-2,44]),null);
+ base={frame:core,canvas:coreCanvas};v=ctx.view(info);assert.equal(v.base,base);assert.equal(v.wide.frame,wide);
+ assert.equal(ctx.sample(v,[8,50]).source,'DWD RY');assert.equal(ctx.sample(v,[0,46]).source,wide.source);
+ base={frame:{...core,time:time-300000},canvas:coreCanvas};v=ctx.view(info);assert.equal(v.base,null,'older national frame not mixed with exact OPERA');
+ base={frame:{...core,forecast:true},canvas:coreCanvas};assert.equal(ctx.view(info).base,null);
+ ready=false;assert.equal(ctx.view(info).wide,null,'undrawn wide frame is not advertised');ready=true;
+ assert.equal(ctx.select({timeline:true,date:new Date(time+300000)}),null);
+ assert.equal(ctx.select(info,{...wide,forecast:true}),null);
+ assert.equal(ctx.select(info,{...wide,observationOnly:false}),null);
+ assert.equal(ctx.select(info,wide,time-1),null);
+ assert.equal(ctx.select(info,wide,time+25*3600000),null);
+ ctx.mapRegion='Deutschland';assert.equal(ctx.select(info),null);ctx.mapRegion='Europa';
+ ctx.liveMinute=5;assert.equal(ctx.select(info),null);ctx.liveMinute=0;assert.equal(ctx.select(info),null);
+ console.log('PASS actual OPERA 10:00 historical rate .82 and dry 0, exact timestamp, no stale mixing or forecast, matching core priority, missing cells preserved');
+}
+
 // The worker is an isolated execution scope. Testing only the main-window
 // renderer missed an actual ReferenceError for ordinary liquid model cells.
 // Serialize the *actual* production list, execute it without global helpers,
