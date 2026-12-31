@@ -4070,8 +4070,27 @@ function dailySummaryWeather(day,now,graphic=null){
  }
  if(w?.phase==='mixed_interval'){
   let liquid=(phaseMass.get('rain')?.amount||0)+(phaseMass.get('drizzle')?.amount||0),solid=phaseMass.get('snow')?.amount||0;for(const entry of phaseIntervals.filter(r=>r.phase==='mixed_interval')){const e=entry.phaseWater;if(e&&Number.isFinite(e.rain)&&Number.isFinite(e.snow)&&Math.abs(e.rain+e.snow+(e.unknown||0)-entry.amount)<1e-6){liquid+=e.rain;solid+=e.snow;}}
+  // A classified wet period can have a partial phase-mass ledger when
+  // another disjoint native interval in that period remains unclassified.
+  // The full-coverage path above must not discard all of this evidence.
+  let partialPhaseBudget=false;
+  const chronological=phaseIntervals.slice().sort((x,y)=>x.start-y.start);
+  if(liquid===0&&solid===0&&!w.representativePhase&&chronological.every((r,i)=>Number.isFinite(r.start)&&Number.isFinite(r.end)&&r.end>r.start&&(!i||r.start>=chronological[i-1].end))){
+   let knownRain=0,knownSnow=0,unresolved=0;
+   for(const entry of phaseIntervals.filter(r=>r.phase==='mixed_interval')){
+    const e=entry.phaseWater,u=e?.unknown??0;
+    if(e&&[e.rain,e.snow,u].every(v=>Number.isFinite(v)&&v>=0)&&e.rain+e.snow+u<=entry.amount+1e-6){knownRain+=e.rain;knownSnow+=e.snow;unresolved+=Math.max(0,entry.amount-e.rain-e.snow);}
+    else unresolved+=entry.amount;
+   }
+   // Only choose a representative phase when it leads even if the mixed
+   // periods' unresolved share were assigned entirely to the other phase.
+   // Other unclassified periods stay unclassified; do not invent their phase.
+   if(Math.abs(knownRain-knownSnow)>unresolved+1e-8){
+    liquid=knownRain;solid=knownSnow;partialPhaseBudget=true;w={...w,source:[w.source?.replace(/Phasengrundlage \d+% der Tagesmenge/,'Zeitabschnitte mit Phasensignal'),'Quantifizierte Regen-/Schneeanteile '+(knownWater>0?Math.round(100*(liquid+solid)/knownWater):0)+'% der Tagesmenge; übrige Phase nicht bestimmt'].filter(Boolean).join(' · ')};
+   }
+  }
   if(liquid>0||solid>0){const representativePhase=liquid>=solid?'rain':'snow',r=phaseMass.get(representativePhase)||phaseMass.get('drizzle'),dominant=[...(r?.icons||[])].sort((a,b)=>b[1].amount-a[1].amount)[0]?.[1]?.w;
-   w={...w,representativePhase,representativeIntensity:dominant?.intensity??w.intensity,phaseWater:{rain:liquid,snow:solid}};
+   w={...w,representativePhase,representativeIntensity:dominant?.intensity??w.intensity,phaseWater:{rain:liquid,snow:solid,...(partialPhaseBudget?{unknown:Math.max(0,knownWater-liquid-solid)}:{})}};
    // A clearly dominant actual water-equivalent phase may represent the
    // daily weather (phase switch remains explicit in provenance/details).
    if(liquid!==solid&&dominant?.condition&&graphic)w={...w,condition:dominant.condition,source:[w.source,'Zeitlicher Wechsel Regen/Schnee; repräsentative Phase nach Wasseräquivalent'].filter(Boolean).join(' · ')};

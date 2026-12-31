@@ -274,3 +274,25 @@ console.log('PASS actual ICON-EU anchor, GFS dry endpoint plus same-run explicit
  assert.equal(nw.summaryPhase(make({},{ptype:3})),'freezing');assert.equal(nw.summaryPhase(make({},{ptype:5})),'snow');
  console.log('PASS 11 actual warm GFS phase recoveries, 5 still unsupported, and 10 guards');
 }
+
+// Actual Balderschwang forecast (31 Dec 2026 06:01 MEZ): AIFS 30 Dec 18 UTC,
+// generated 31 Dec 00:04:00.070088Z, original data ref
+// 79c999fdafbf1460fa77378cc5a9957877767e3b, point-5-2 tile cell164
+// (10.0E,47.5N), SHA256 a889bd3ce21897bd4d8e1b283fb2f976757728c3251b35f85e0963464978c56c.
+// Native six-hour accumulations and thermo fields decoded at source scale.
+{
+ const raw=[[264,194.6,115.3,2.6,1.7,93.5,-.6,79],[270,194.6,115.3,1.4,.1,91.5,-1.1,83],[276,194.9,115.3,.9,-.5,90.1,-1.1,89],[282,195.4,115.4,3.4,1.3,86.3,3.5,94],[288,195.6,115.4,1.4,.5,93.6,.1,93],[294,195.6,115.4,-.4,-1.9,90,-2.2,81]];
+ const d={model:'AIFS',run:'2026-12-30T18:00:00Z',hours:raw.map(r=>r[0]),scales:{rainTotal:.1,snowWaterTotal:.1},vals:{}};
+ for(const [i,[h,r,s,temp2,dew,rh2,tground,cloud]] of raw.entries())d.vals[h]={rainTotal:r,snowWaterTotal:s,temp2,dew,rh2,tground,cloud,rainrate:i?(r-raw[i-1][1])/6:NaN};
+ const native=d.hours.slice(1).map(h=>({frame:{d,hour:h},amount:d.vals[h].rainTotal-d.vals[h-6].rainTotal,hours:6,start:h-6,end:h}));
+ const periods=Array.from({length:4},(_,i)=>{const start=269+i*6,end=start+6,intervals=native.filter(r=>r.end>start&&r.start<end).map(r=>{const lo=Math.max(r.start,start),hi=Math.min(r.end,end);return {...r,start:lo,end:hi,hours:hi-lo,amount:r.amount*(hi-lo)/6}}),rain=intervals.reduce((s,r)=>s+r.amount,0);return {start,end,rain,weather:nw.forecastIcon(intervals,rain,6,85)};});
+ const rain=periods.reduce((s,p)=>s+p.rain,0),day={start:269,rain,periods},graphic={sky:'none',clearFraction:0,daylightCloud:90};
+ assert(Math.abs(rain-1)<1e-8);assert.deepEqual(periods.map(p=>nw.summaryPhase(p.weather)),['unknown','mixed_interval','mixed_interval','unknown']);
+ const w=nw.dailySummaryWeather(day,-1,graphic);assert.equal(w.representativePhase,'rain');assert.equal(w.intensity,1);assert(Math.abs(w.phaseWater.rain-.4)<1e-8&&Math.abs(w.phaseWater.snow-.1)<1e-8&&Math.abs(w.phaseWater.unknown-.5)<1e-8);assert.match(w.source,/Quantifizierte Regen-\/Schneeanteile 50%/);
+ // No manufactured phase if missing water could reverse the assessed result,
+ // source budget is impossible, or periods overlap. Keep pre-existing
+ // complete evidence decisions separate from the new partial-budget branch.
+ const control=(r,s,u=0,overlap=false)=>{const w={icon:'28_schneeregen_1',condition:'Regen und Schnee',phase:'mixed_interval',intensity:1,phaseWater:{rain:r,snow:s,unknown:u}};return {start:0,rain:2,periods:[{start:0,end:12,rain:1,weather:w},{start:overlap?11:12,end:24,rain:1,weather:{icon:'69_niederschlag_unbestimmt',condition:'Phasendaten fehlen',phase:'unknown',phaseUnavailable:true}}]}};
+ for(const x of [control(.4,.1),control(.9,.2),control(.55,.05,0,true)])assert.equal(nw.dailySummaryWeather(x,-1,graphic).representativePhase,undefined);
+ console.log('PASS actual Balderschwang 11 Jan partial daily phase-water budget and 3 fail-closed controls');
+}
