@@ -23,7 +23,7 @@ const rangeCases=[[3,7],[3,3],[7,3],[NaN,7],[3,NaN],[-12,23]].map(([low,high])=>
   assert.ok(await page.locator('#welcome-date').textContent(),'Localized day should be shown');
   const theme=await page.evaluate(()=>document.documentElement.dataset.theme);
   assert.equal(theme,width===390?'light':'dark','System theme should match device preference');
-  assert.ok(await page.locator('#page-weather .home-shortcuts button').count()===3,'Home shortcuts missing');
+  assert.ok(await page.locator('#page-weather .home-shortcuts button').count()===4,'Home shortcuts missing');
   const dimensions=await page.evaluate(()=>({viewport:innerWidth,document:document.documentElement.scrollWidth,nav:document.querySelector('#navigation').getBoundingClientRect().width}));
   if(dimensions.document>dimensions.viewport+3)failures.push(width+'px horizontal overflow '+JSON.stringify(dimensions));
   await page.locator('#navigation button[data-page="hazards"]').click();

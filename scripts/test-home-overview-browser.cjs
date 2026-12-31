@@ -95,6 +95,53 @@ const {pathToFileURL}=require('node:url');
     console.log(await page.locator('#home-cloud-time').innerText(),await page.locator('#home-value-radar').innerText());
    }
    if(process.env.WEATHER_HOME_SCREENSHOT&&viewport.width===390)await page.screenshot({path:process.env.WEATHER_HOME_SCREENSHOT,fullPage:true});
+   // Existing iPhone entry point -> same fullscreen canvas -> clearly
+   // labelled model-only timeline. No provider data in this offline UI
+   // test; independently pinned actual-source samples are tested separately.
+   await page.locator('[data-home-map="radar"]').click();
+   await page.waitForSelector('#page-map.map-fullscreen.active');
+   const bridge=page.locator('#map-weather-bridge');
+   assert.equal(await bridge.isVisible(),true);assert.match(await bridge.innerText(),/bis zu 72 h/);
+   await bridge.click();
+   assert.match(await page.locator('#map-full-title').innerText(),/Modellvorhersage/);
+   assert.match(await page.locator('#map-overlay-data').innerText(),/KEINE MODELLDATEN/);
+   assert.equal(await page.locator('#map-time').isDisabled(),true);
+   assert.match(await page.locator('#map-valid').textContent(),/Keine passende Modellprognose/);
+   await bridge.click();
+   assert.match(await page.locator('#map-full-title').innerText(),/Satellit|Radar|Wolken/);
+   // Test-only complete miniature model with explicit timestamps and fields,
+   // exercising the real renderer and slider. It is not production evidence.
+   await page.evaluate(()=>{
+    const run=new Date(Math.floor(Date.now()/3600000)*3600000-3600000).toISOString(),hours=Array.from({length:85},(_,i)=>i),frames={},decoded=new Map();
+    for(const h of hours){
+     frames[h]={cloud:true,rainTotal:true,ww:true,temp2:true,dew:true,rh2:true};
+     for(const [k,v] of [['cloud',800],['rainTotal',h*2],['ww',61],['temp2',50],['dew',40],['rh2',850]])decoded.set(h+'/'+k,new Int16Array(4).fill(v));
+    }
+    const model={nativeMap:true,file:'icon-eu-de',model:'ICON-EU',run,generated:run,grid:{west:13,south:52,step:1,nx:2,ny:2,scale:.1,missing:-32768},hours,frames,decoded};
+    nativeMapModels.set('icon-eu-de',model);nativeMapModels.set('icon-eu',{...model,file:'icon-eu'});
+   });
+   // Clicking from the nowcast endpoint starts at that validity or later,
+   // never a fabricated 5-minute model frame.
+   await page.evaluate(()=>{selectLiveNowcast(120)});
+   await bridge.click();
+   await page.waitForFunction(()=>mapFutureHours.length>0&&mapSource==='model'&&mapLayer==='weathercombo');
+   assert.match(await page.locator('#map-overlay-data').innerText(),/MODELL · keine Messung/);
+   assert.match(await page.locator('#map-full-subtitle').innerText(),/ICON-EU.*Prognose/);
+   const times=await page.evaluate(()=>({first:mapLeadTime(realData(),mapFutureHours[0]),last:mapLeadTime(realData(),mapFutureHours.at(-1)),selected:mapLeadTime(realData(),mapHour),start:weatherForecastBridge.start,now:Date.now(),count:mapFutureHours.length}));
+   assert(times.first>=times.start&&times.last<=times.now+72*3600000&&times.last>=times.now+70*3600000&&times.count>60);
+   assert.equal(times.selected,times.first);
+   await page.locator('#map-time').evaluate(n=>{n.value=n.max;n.dispatchEvent(new Event('input',{bubbles:true}))});
+   await page.waitForFunction(()=>mapHour===mapFutureHours.at(-1));
+   assert.match(await page.locator('#map-time').getAttribute('aria-valuetext'),/Uhr/);
+   assert.match(await page.locator('#map-interval').textContent(),/Modelllauf ICON-EU.*Niederschlagsrate im Mittel.*Keine Radar- oder Satellitenmessung/);
+   assert.equal(await page.locator('#model-canvas').count(),1);
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'forecast handoff no horizontal overflow');
+   await bridge.click();
+   assert.equal(await page.evaluate(()=>mapSource),'live');
+   assert.equal(await page.evaluate(()=>liveMinute),120,'return preserves selected nowcast offset');
+   await page.locator('#map-full-close').click();
+   await page.waitForSelector('#page-weather.active');
+
    await page.locator('[data-home-risk-open]').click();
    await page.waitForSelector('#page-warnings.active');
    await page.locator('[data-page="expert"]').click();

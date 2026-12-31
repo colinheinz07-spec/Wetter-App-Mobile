@@ -30,6 +30,7 @@ function testRadarDestination(source, decode){
  const nowcastMapFrames=mock.frames,nowcastFramePending=mock.pending;
  const fetchNowcastMapFrame=d=>mock.requested.push(d.getTime());
  const radarTransportFor=()=>mock.transport??null;
+ const radarPhaseModels=()=>mock.forecastModels??[];
  const satelliteTimelineAnchor=mock.anchor,satelliteRadarBasis=()=>mock.baseFrame;
  const radarMotionForBasis=()=>mock.motion,radarMotionState={key:'motion'};
  const packedCell=(s,n)=>{const b=atob(s);return (b.charCodeAt(2*n)|b.charCodeAt(2*n+1)<<8)<<16>>16};
@@ -48,7 +49,7 @@ function testRadarDestination(source, decode){
  const fc=api.observedRadarForecast(valid);mock.baseFrame.classes=originalClasses;
  eq(fc.source.startsWith('DWD RV'),true,'fresh RV preferred');
  eq(fc.classes,null,'RV does not carry phase');
- eq(fc.models.length,0,'numerical weather models are excluded from satellite nowcast');
+ eq(fc.models.length,0,'no eligible model fields remain absent');
  eq(fc.time,valid,'exact valid time');
  points.forEach((p,i)=>{const v=api.ownRadarPixel(fc,p);eq(v.code,1,'no observed phase means unknown '+i);eq(Math.round(v.rate*100),1200,'RV rate unchanged '+i);});
  const rgba=new Uint8Array(api.radarWorkerPaint(fc,'radar',api.ownRadarColors,300000));
@@ -76,7 +77,7 @@ function testRadarDestination(source, decode){
  eq(api.ownRadarPixel({...anchored,amount:'AAAAAGQAAIA='},points[0]).code,0,'anchor never creates precipitation');
  eq(api.ownRadarPixel({...anchored,amount:'AAAAAGQAAIA='},points[3]),null,'anchor never fills nodata');
  mock.transport=null;
- eq(api.ownRadarPixel(api.destinationRadarFrame({...rv,time:base+25*60000}),points[2]).code,1,'unmatched RV remains unknown regardless of model');
+ eq(api.ownRadarPixel(api.destinationRadarFrame({...rv,time:base+25*60000}),points[2]).code,1,'unmatched RV without model support remains unknown');
  const fallback=api.destinationRadarFrame({...mock.baseFrame,time:valid,forecast:true,advection:{baseTime:base,lead:10,motion:{nx:1,ny:1,w:2,h:2,flow:[0,0],valid:[1]}}});
  eq(api.ownRadarPixel(fallback,points[2]).code,3,'fallback advects measured phase along with rate field');
  eq(api.ownRadarPixel(fallback,points[2]).estimated,true,'local extrapolation is not an observation');
@@ -88,9 +89,30 @@ function testRadarDestination(source, decode){
  const end=nextFallback(120);
  eq(api.ownRadarPixel(end,points[2]).code,1,'no long-range phase from local extrapolation');
  eq(api.ownRadarPixel(end,points[2]).rate,api.ownRadarPixel(fallback,points[2]).rate,'rate stays available without phase');
- eq(end.models.length,0,'local +120 uses no model phase');
+ eq(end.models.length,0,'local +120 has no model support available');
  eq(end.source.endsWith('Phase nicht verfügbar'),true,'local +120 provenance label');
 
+ // Direct model phase is admitted only after transport is unavailable; an
+ // actual measurement and the intensity/nodata masks remain untouched.
+ mock.forecastModels=[{...model,time:base,d:{...model.d,model:'ICON-D2',run:new Date(base-3600000).toISOString()}}];
+ const direct=api.destinationRadarFrame(rv);
+ eq(direct.forecastModelPhase,true,'forecast phase fallback activated');eq(direct.models.length,1,'fresh phase model retained');
+ [3,5,7,1].forEach((code,i)=>{const v=api.ownRadarPixel(direct,points[i]);eq(v.code,code,'direct model fallback '+i);eq(v.rate,12,'direct fallback retains original rate');eq(v.estimated,code>1,'model is an estimate');if(code>1)eq(v.source.includes('Phase geschätzt: ICON-D2'),true,'point provenance');});
+ const directPixels=new Uint32Array(api.radarWorkerPaint(direct,'radar',api.ownRadarColors,300000));
+ for(let i=0;i<points.length;i++){const code=[3,5,7,1][i],rgb=parseInt(api.ownRadarColors[code][3].slice(1),16),v=new Uint8Array(directPixels.buffer,((1-Math.floor(i/2))*2+i%2)*4,4);eq(v[0],rgb>>16,'direct worker red '+i);eq(v[1],rgb>>8&255,'direct worker green '+i);eq(v[2],rgb&255,'direct worker blue '+i);}
+ const noPhase={...mock.forecastModels[0],fieldValues:{temp2:new Int16Array([50,50,50,50]),rh2:new Int16Array([90,90,90,90])},cells:new Uint8Array(4),directPhaseCells:null};
+ eq(api.ownRadarPixel({...direct,models:[noPhase]},points[0]).code,1,'no direct code stays unknown');
+ const hail={...mock.forecastModels[0],fieldValues:{ww:new Int16Array([89,89,89,89]),temp2:new Int16Array([50,50,50,50])},cells:new Uint8Array(4),directPhaseCells:null};
+ eq(api.ownRadarPixel({...direct,models:[hail]},points[0]).code,1,'model hail potential is not itself a radar phase confirmation');
+ eq(api.ownRadarPixel({...direct,models:[{...mock.forecastModels[0],time:rv.time+60000}]},points[0]).code,1,'future model valid time rejected');
+ eq(api.ownRadarPixel({...direct,models:[{...mock.forecastModels[0],time:rv.time-91*60000}]},points[0]).code,1,'old model valid time rejected');
+ eq(api.ownRadarPixel({...direct,forecast:false},points[0]).code,1,'not a future forecast: no model replacement');
+ eq(api.ownRadarPixel({...direct,amount:'AAAAAGQAAIA='},points[0]).code,0,'fallback cannot create wet cell');
+ eq(api.ownRadarPixel({...direct,amount:'AAAAAGQAAIA='},points[3]),null,'fallback cannot fill missing cell');
+ const conflicting={...mock.forecastModels[0],fieldValues:{temp2:new Int16Array([-20,-20,-20,-20]),ww:new Int16Array([71,71,71,71])},cells:new Uint8Array(4),directPhaseCells:null,d:{...model.d,model:'IFS'}};
+ eq(api.ownRadarPixel({...direct,models:[mock.forecastModels[0],conflicting]},points[0]).code,1,'incompatible direct model phases remain unknown');
+ mock.transport={key:'observed-shift',nx:1,ny:1,flow:[0,0],valid:[1],w:2,h:2,classes:'BQUFBQ==',phaseGrid:g};
+ eq(api.ownRadarPixel(api.destinationRadarFrame({...rv,time:base+300000}),points[0]).code,5,'matched transported observation remains preferred');
  return count;
 }
 if(typeof module!=='undefined'&&require.main===module){
@@ -778,15 +800,16 @@ if(require.main===module){
  // as a compact synthetic grid: rain, explicit freezing, snow, and dry.
  const actual={temp2:Int16Array.from([43,-59,-72,41]),dew:Int16Array.from([41,-72,-89,26]),rh2:Int16Array.from([983,909,873,900]),ptype:Int16Array.from([1,3,5,0])};
  const make=(model,loaded)=>({model,file:model,run,generated:run,grid,scales:{ptype:1},hours:[h],frames:{[h]:Object.fromEntries(['temp2','dew','rh2','ptype','ww','orog','t950','z950','t925','z925'].map(k=>[k,true]))},nativeMap:true,decoded:new Map(loaded.map(k=>[h+'/'+k,actual[k]]))});
- const replay=(ready1,ready2,available)=>{
+ const replay=(ready1,ready2,available,directOnly=false)=>{
   const d2=make('ICON-D2',ready1),eu=make('ICON-EU',ready2),ifs=make('IFS',[]),calls=[];const models={'ICON-D2':[d2],'ICON-EU':[eu],IFS:[ifs],GFS:[]};
   const ctx=vm.createContext({Date:class extends Date{static now(){return at;}},mapModelRuns:model=>models[model],modelRuns:()=>[],modelAgeLimit:()=>24,mapLeadTime:(d,h)=>Date.parse(d.run)+h*3600000,prepareLiveArea:()=>{},fetchNativeMapFields:(d,p,h)=>{calls.push(d.model+'/'+p.id);if(d===ifs&&available&&actual[p.id])d.decoded.set(h+'/'+p.id,actual[p.id])},fetchNativeMapModel:()=>{}});
   vm.runInContext(defs+';this.choose=radarPhaseModels;this.phase=radarModelPhase;',ctx);
-  const modelsOut=ctx.choose(at,true);return {sources:Array.from(modelsOut,m=>m.d.model),calls,codes:[0,1,2,3].map(x=>ctx.phase(modelsOut,grid.west+x,grid.south))};
+  const modelsOut=ctx.choose(at,true,directOnly);return {sources:Array.from(modelsOut,m=>m.d.model),calls,codes:[0,1,2,3].map(x=>ctx.phase(modelsOut,grid.west+x,grid.south))};
  };
  const delayed=replay(['temp2'],['temp2'],true);assert.deepEqual(delayed.sources,['IFS']);assert.ok(delayed.calls.some(s=>s.startsWith('IFS/')));assert.deepEqual(delayed.codes,[3,5,7,3]);assert.ok(delayed.calls.includes('ICON-D2/t950'));assert.ok(!delayed.calls.some(s=>/^(ICON-EU|IFS)\/(orog|[tz]9)/.test(s)),'additional expensive profile requests remain bounded');
  const missing=replay(['temp2'],['temp2'],false);assert.deepEqual(missing.sources,[]);assert.deepEqual(missing.codes,[1,1,1,1]);
  const ready=replay(['temp2','rh2'],['temp2','dew'],true);assert.deepEqual(ready.sources,['ICON-D2','ICON-EU']);assert.ok(!ready.calls.some(s=>s.startsWith('IFS/')));
+ const direct=replay(['temp2','rh2'],['temp2','dew'],true,true);assert.deepEqual(direct.sources,['IFS']);assert.ok(direct.calls.some(s=>s.startsWith('IFS/')),'direct-only timeline must not let thermodynamic fields starve a valid native model phase');
  console.log('PASS: incomplete phase input cannot starve original fallback fields; explicit freezing/snow retained, genuinely missing stays unknown; complete primary sources unchanged.');
 }
 {

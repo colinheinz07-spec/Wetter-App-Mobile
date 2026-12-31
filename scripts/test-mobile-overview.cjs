@@ -44,7 +44,7 @@ const browserArgs=process.env.WEATHER_BROWSER_ARGS?JSON.parse(process.env.WEATHE
   await menu.click();
   assert.equal(await panel.isVisible(),false);
   assert.equal(await page.locator('#navigation button[data-page]').count(),5);
-  assert.equal(await page.locator('.home-shortcuts button').count(),3);
+  assert.equal(await page.locator('.home-shortcuts button').count(),4);
   assert.match(await page.locator('#weather-right').textContent(),/Sonnenstunden|Sonnenschein/);
   await page.locator('#navigation button[data-page="map"]').click();
   assert.equal(await page.locator('#page-map.active').count(),1);

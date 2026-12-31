@@ -56,3 +56,16 @@
 
 /* High-resolution relief is below opaque warnings; only elevation lines overlay them. */
 #nw-canvas.nw-terrain-ready .nw-terrain{display:none}#nw-detail-relief,#nw-detail-contours{pointer-events:none}
+
+/* Dedicated radar tracking screen; no WetterNah warning level colors or overlays. */
+.nw-view-link{display:block;width:100%;margin-bottom:12px;min-height:44px}
+#storm-tracking{display:grid;gap:12px;min-width:0}
+#storm-tracking .nw-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+#st-refresh{flex:0 0 44px;height:44px;border:1px solid var(--line);border-radius:12px;background:var(--surface2);font-size:24px;color:var(--accent)}
+#st-canvas{display:block;position:absolute;inset:0;width:100%;height:100%;cursor:crosshair;touch-action:pan-y;overflow:hidden}
+#st-cell-list{display:grid;gap:6px;max-height:300px;overflow:auto}
+#st-cell-list button{width:100%;border-left:4px solid var(--storm-color);font-size:13px;text-align:left;min-height:52px}
+#st-cell-list button[aria-pressed=true]{border-color:var(--accent);border-left-color:var(--storm-color);outline:1px solid var(--accent)}
+#st-detail:empty,#st-cell-list:empty{display:none}
+#st-my-location{min-height:44px}
+.st-forecast-legend{background:transparent;border:1px dashed currentColor!important}

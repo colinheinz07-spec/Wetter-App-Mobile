@@ -57,3 +57,79 @@ assert.deepEqual(w.linkedMcdObjects(mcd,{...equalTime,cells:[c,second]},c,mt),[]
 const nearby={...c,polygons:[],path:[{time:mt+900,point:mo.point,ellipse:[10,10,0]}]};
 assert.deepEqual(w.linkedMcdObjects(mcd,{...equalTime,cells:[nearby]},nearby,mt),[]);
 console.log('PASS real standalone MCD stays diagnostic; exact-time unique polygon linking only, no warning-level conversion/degraded links or forecast-corridor inference');
+
+// Actual published DWD KONRAD packet, immutable ref ba5a072dc27a110cbd331add6d97014e238e10a0.
+// A genuine lightning cell plus a radar-only cell with gust potential. No source event link or
+// actual ground-gust observation: neither cell's flags alone establish a WetterNah warning.
+const fs=require('node:fs'),vm=require('node:vm'),crypto=require('node:crypto');
+const fixture=fs.readFileSync(__dirname+'/fixtures/konrad-20261231/konrad-1455.json');
+assert.equal(crypto.createHash('sha256').update(fixture).digest('hex'),'882ec3284f01bbdd3cd90bb8e91ffe15865ebf9db23836f9728d5aca0a1a7c17');
+const packet=JSON.parse(fixture),confirmed=packet.cells[0],radarCell=packet.cells[1];
+assert.equal(packet.radarSites,17);assert.deepEqual(packet.missingRadarSites,[]);
+assert.equal(packet.observed,Date.parse('2026-12-31T14:55:00Z')/1000);
+assert.equal(confirmed.lightning,10);assert.equal(radarCell.lightning,0);assert.equal(radarCell.gustFlag,1);
+assert.deepEqual(w.stormKinds(confirmed),['storm']);assert.deepEqual(w.stormKinds(radarCell),['stormwind','wind']);
+assert.equal(w.stormTitle(confirmed),'Gewitterzelle');assert.equal(w.stormTitle(radarCell),'Konvektive Radar-Zelle');
+assert.ok(w.stormFresh(packet,packet.generated+30));
+assert.ok(w.stormHit(confirmed,confirmed.point,packet.generated+30).current);
+assert.ok(w.stormCorridor(confirmed,packet.generated+30).length>0);
+assert.ok(w.stormHit(radarCell,radarCell.point,packet.generated+30).current);
+// Actual independent model warning at the second radar-only cell. Same
+// source publication, unrounded metrics and admitted warning code retained;
+// a radar-only gust flag is not an event-quality source link.
+const actualWarning=fs.readFileSync(__dirname+'/fixtures/konrad-20261231/risk-cell2-1-4.json.gz');
+assert.equal(crypto.createHash('sha256').update(actualWarning).digest('hex'),'6ee4cbcc5098abcdad771a6aa0758234699fbf79a74942cd312dc4de7d30deeb');
+const actualTile=JSON.parse(require('node:zlib').gunzipSync(actualWarning));w.decodeRisk(actualTile);
+const wt=1798729395,wn=w.cellsForPoint(actualTile.grid,radarCell.point);
+assert.equal(wn,867);
+const actualWind=w.regionalMapEvents(actualTile.periods,actualTile.grid,'wind',wn,'active',wt,wt,wt+1);
+assert.equal(actualWind.length,1);assert.equal(actualWind[0].code,11);
+assert.deepEqual(actualWind[0].regionalEventPhases,[{start:1798729200,end:1798732800,level:1,state:'active'},{start:1798732800,end:1798736400,level:1,state:'risk'}]);
+assert.match(actualWind[0].summary,/Warnphasen bis 56 km\/h erwartet/);
+assert.match(actualWind[0].summary,/Risikophasen bis 51 km\/h möglich/);
+for(const k of ['storm','stormwind','stormrain','hail']) assert.deepEqual(w.regionalMapEvents(actualTile.periods,actualTile.grid,k,wn,'active',wt,wt,wt+1),[]);
+console.log('PASS actual warning tile ccde89af: active L1 wind 15–16Z (56 km/h), contiguous risk 16–17Z (51 km/h) at radar-only cell2; no admitted storm warning, no false storm/hazard promotion.');
+
+(async()=>{
+ const elements=new Map(),handlers=new Map();let view='warnings',wall=(packet.generated+30)*1000,model=null,serving=packet,locationPoint=confirmed.path.at(-1).point;
+ const el=id=>{if(!elements.has(id))elements.set(id,{innerHTML:'',textContent:'',classList:{contains:c=>c==='active'&&id==='page-'+view},querySelector:el,querySelectorAll:s=>id==='national-warning'&&s==='[data-nw-stage]'?['active','upcoming','risk'].map(k=>Object.assign(el('tab-'+k),{dataset:{nwStage:k}})):[],addEventListener(e,fn){handlers.set(id+':'+e,fn)},setAttribute(k,v){this[k]=v},getBoundingClientRect:()=>({width:390,height:420,left:0,top:0}),style:{setProperty(){}}});return elements.get(id)};
+ class Clock extends Date{static now(){return wall;}}
+ const ctx=vm.createContext({document:{getElementById:el,documentElement:{dataset:{theme:'light'}}},setTimeout,clearTimeout,setInterval(){},Date:Clock,AbortController,AbortSignal,TextDecoder,console,atob,WEATHER_APP_CONTEXT:{getLocation:()=>({lon:locationPoint[0],lat:locationPoint[1]})},async fetch(url){const d=url.includes('storm-tracks.json')?serving:url.includes('national-risks.json.gz')?model:null;return d?{ok:true,arrayBuffer:async()=>Uint8Array.from(Buffer.from(JSON.stringify(d))).buffer}:{ok:false,status:404};}});
+ for(const file of ['basemap.js','geography.js','national-warnings.js'])vm.runInContext(fs.readFileSync(__dirname+'/../assets/'+file,'utf8'),ctx);
+ await handlers.get('#nw-refresh:click')();
+ assert.doesNotMatch(el('#nw-canvas').innerHTML,/data-storm-id/);
+ assert.doesNotMatch(el('#nw-type-tiles').innerHTML,/data-nw-kind="storm"|data-nw-kind="wind"|data-nw-kind="stormwind"/,'No warning category admitted solely from the real KONRAD flags');
+ assert.match(el('#nw-map-status').textContent,/Keine Entwarnung/);
+ view='storm';await handlers.get('#st-refresh:click')();
+ assert.equal((el('#st-canvas').innerHTML.match(/data-storm-id=/g)||[]).length,2);
+ assert.match(el('#st-canvas').innerHTML,/fill-opacity=".16"/);assert.match(el('#st-canvas').innerHTML,/stroke-dasharray="5 3"/);
+ assert.doesNotMatch(el('#st-canvas').innerHTML,/data-warning-kind/);
+ assert.match(el('#st-cell-list').innerHTML,/Gewitterzelle/);assert.match(el('#st-cell-list').innerHTML,/Konvektive Radar-Zelle/);
+ assert.match(el('#st-cell-list').innerHTML,/57 km\/h/);assert.match(el('#st-cell-list').innerHTML,/74 km\/h/);
+ handlers.get('#st-cell-list:click')({target:{closest:()=>({dataset:{stCell:confirmed.id}})}});
+ assert.match(el('#st-detail').innerHTML,/Zellzentrum/);assert.match(el('#st-detail').innerHTML,/Blitzaktivität/);assert.match(el('#st-detail').innerHTML,/6 mm \/ 60 min/);
+ handlers.get('#st-cell-list:click')({target:{closest:()=>({dataset:{stCell:radarCell.id}})}});
+ assert.match(el('#st-detail').innerHTML,/Konvektive Radar-Zelle/);assert.doesNotMatch(el('#st-detail').innerHTML,/Gewitterzelle/);
+ handlers.get('#st-my-location:click')();assert.match(el('#st-detail').innerHTML,/Möglicher Zellbereich am gewählten Ort/);
+ assert.match(el('#st-detail').innerHTML,/keine gesicherte Ankunftszeit/);
+ // Mechanical independent positive control: a valid admitted model storm
+ // warning at the point, not a meteorological assertion for this observation.
+ const t=wall/1000,grid={west:5.5,south:47,step:.05,nx:193,ny:165},empty=Buffer.alloc(grid.nx*grid.ny),admitted=Buffer.from(empty),nx=Math.round((confirmed.point[0]-grid.west)/grid.step),ny=Math.round((confirmed.point[1]-grid.south)/grid.step);
+ for(let y=ny-2;y<=ny+2;y++)for(let x=nx-2;x<=nx+2;x++)admitted[y*grid.nx+x]=12;
+ const layers=Object.fromEntries(['frost','wind','heat','fog','snow','freezing','ice','rain','storm'].map(k=>[k,(k==='storm'?admitted:empty).toString('base64')]));
+ model={schema:1,generated:t,grid,models:[],periods:[{start:t-300,end:t+10500,layers}]};
+ locationPoint=confirmed.point;view='warnings';await handlers.get('#nw-refresh:click')();handlers.get('#nw-my-location:click')();
+ assert.match(el('#nw-type-tiles').innerHTML,/data-nw-kind="storm"/);
+ assert.match(el('#nw-canvas').innerHTML,/data-warning-kind="storm"/);
+ assert.match(el('#nw-detail').innerHTML,/Gewitter/);assert.match(el('#nw-detail').innerHTML,/L2/);
+ assert.doesNotMatch(el('#nw-canvas').innerHTML,/data-storm-id/);assert.doesNotMatch(el('#nw-detail').innerHTML,/Storm Tracking|Zellfläche/);
+ // Loss of radar observations does not remove independent admitted model warning.
+ serving=null;await handlers.get('#nw-refresh:click')();
+ assert.match(el('#nw-canvas').innerHTML,/data-warning-kind="storm"/);
+ // New empty observation clears old footprints and reports no all-clear; time-expired data does too.
+ view='storm';serving={...packet,cells:[],observed:t,generated:t};await handlers.get('#st-refresh:click')();
+ assert.doesNotMatch(el('#st-canvas').innerHTML,/data-storm-id/);assert.match(el('#st-status').textContent,/Keine erkannten Zellen; das ist keine Entwarnung/);
+ wall+=1201000;serving=packet;await handlers.get('#st-refresh:click')();
+ assert.match(el('#st-status').textContent,/Aktuelle Zellbeobachtungen fehlen/);assert.doesNotMatch(el('#st-canvas').innerHTML,/data-storm-id/);
+ console.log('PASS actual 31 Dec 14:55Z two-cell packet in dedicated view: real lightning / radar-only distinction, paths, direction and local corridor, no false active category; separately admitted model warning retained in warning map/detail after loss of tracking source; empty/stale honest.');
+})().catch(err=>{console.error(err);process.exitCode=1;});
