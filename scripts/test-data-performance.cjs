@@ -164,7 +164,11 @@ const server=http.createServer((req,res)=>{
   await page.locator('[data-region="Europa"]').click();
   await page.locator('#map-time').focus();
   await page.keyboard.press('ArrowLeft');
-  await page.waitForFunction(()=>document.querySelector('#map-time')?.value==='-5'&&document.querySelector('#map-overlay-data')?.textContent.includes('OPERA NIMBUS')&&document.querySelector('#map-valid')?.textContent.includes('Radar: '+document.querySelector('#map-time-label').textContent.split(' · ')[0]),{},{timeout:20000});
+  try{await page.waitForFunction(()=>document.querySelector('#map-time')?.value==='-5'&&document.querySelector('#map-overlay-data')?.textContent.includes('OPERA NIMBUS')&&document.querySelector('#map-valid')?.textContent.includes('Radar: '+document.querySelector('#map-time-label').textContent.split(' · ')[0]),{},{timeout:20000});}catch(error){
+   console.error('OPERA timeline UI state:',await page.evaluate(()=>Object.fromEntries(['map-time','map-time-label','map-valid','map-overlay-data','map-view-description','map-interval','map-layer-title'].map(id=>[id,document.getElementById(id)?.value||document.getElementById(id)?.textContent]))));
+   console.error('OPERA timeline requests:',requests.filter(u=>u.includes('opera-wide')||u.includes('satellite-archive')).slice(-10),'page errors:',errors);
+   throw error;
+  }
   assert.match(await page.locator('#map-view-description').innerText(),/OPERA NIMBUS/);
   assert.match(await page.locator('#map-interval').innerText(),/gewählten Zeitpunkt|zeitgleichen DWD-Rasters/);
   await page.locator('#map-time').focus();await page.keyboard.press('ArrowRight');
