@@ -11,6 +11,15 @@ const values={temp2:100,dew:60,wind:140,slp:10100,cloud:750,mlcape:750,gust:400,
 const radarGrid={west:2,south:45,step:.01,nx:1601,ny:1201,scale:.01,missing:-32768};
 const radarBytes=Buffer.alloc(radarGrid.nx*radarGrid.ny*2);for(let i=0;i<radarBytes.length;i+=2)radarBytes.writeInt16LE(70,i);
 const operaPacket={schema:1,product:'OPERA-RATE',time:scan,grid:radarGrid,amount:radarBytes.toString('base64')};
+// Exact observed OPERA wide geometry with an isolated sampled wet cell
+// and a dry cell; test fixture clock is deliberately shifted with the
+// application clock, not a purported observation.
+const wideGrid={west:-3,south:43,step:.02,nx:1451,ny:751,scale:.01,missing:-32768};
+const wideBytes=Buffer.alloc(wideGrid.nx*wideGrid.ny*2);
+for(let i=0;i<wideBytes.length;i+=2)wideBytes.writeInt16LE(-32768,i);
+wideBytes.writeInt16LE(82,2*(150*wideGrid.nx+150));wideBytes.writeInt16LE(0,2*(400*wideGrid.nx+100));
+const widePacket={schema:1,product:'OPERA-RATE-WIDE',nativeSpacingM:2000,time:'2026-11-19T18:15:00Z',grid:wideGrid,amount:wideBytes.toString('base64')};
+
 const grid={west:8,south:48,step:6,nx:2,ny:2,scale:.1,missing:-32768};
 const fieldValue=(k,h)=>packed(k==='rainTotal'?h*2:values[k]??100);
 const manifest=(file,point=false)=>{
@@ -51,6 +60,7 @@ const server=http.createServer((req,res)=>{
     if(h)return json({schema:2,run,generated:run,hour:+h,field:k,values:fieldValue(k,+h)});
    }
    if(p.endsWith('/opera-radar.json.gz'))return json(operaPacket);
+   if(p.endsWith('/opera-wide.json.gz'))return json(widePacket);
    if(p.endsWith('/satellite-cloud.json.gz'))return json({schema:1,product:'DWD-METEOSAT-CTH',time:Date.parse(scan)/1000,generated:Date.parse(scan)/1000,grid:{west:2,south:45,step:.03,nx:535,ny:401},cloud:Buffer.alloc(535*401,100).toString('base64')});
    if(p.endsWith('/radar-phase.json.gz'))return groundFallback?route.fulfill({status:404,headers:{'access-control-allow-origin':'*'}}):json({schema:1,product:'HymecNG',time:scan,grid:{west:8,south:48,step:6,nx:2,ny:2,missing:255},classes:Buffer.from([7,7,7,7]).toString('base64')});
    if(u.hostname==='api.brightsky.dev'&&p==='/weather')return json({weather:[{timestamp:analysisRun,source_id:1,condition:groundFallback?'snow':'rain'}],sources:[{id:1,observation_type:groundFallback?'current':'forecast',wmo_station_id:'10384',station_name:'Berlin',lat:52.52,lon:13.405,height:35}]});
@@ -148,6 +158,17 @@ const server=http.createServer((req,res)=>{
   // freezing/orange), not the neutral underlying satellite cloud field.
   await page.waitForFunction(()=>{const c=document.querySelector('#model-canvas'),a=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let wet=0;for(let y=5;y<25;y++)for(let x=5;x<25;x++){const i=(Math.floor(y*c.height/30)*c.width+Math.floor(x*c.width/30))*4,[r,g,b]=[a[i],a[i+1],a[i+2]];if((r>g+40&&b>g+30)||(b>g+25&&g>r+30)||(g>r+70&&b>g+15)||(r>b+80&&g>b+30))wet++}return wet>100},{},{timeout:15000});
 
+  // The actual Europe satellite timeline, not a forecast or a stale
+  // composite: select the exact previously available OPERA scan.
+  await page.locator('#map-full-close').click();
+  await page.locator('[data-region="Europa"]').click();
+  await page.locator('#map-time').focus();
+  await page.keyboard.press('ArrowLeft');
+  await page.waitForFunction(()=>document.querySelector('#map-time')?.value==='-5'&&document.querySelector('#map-overlay-data')?.textContent.includes('OPERA NIMBUS')&&document.querySelector('#map-valid')?.textContent.includes('Radar: '+document.querySelector('#map-time-label').textContent.split(' · ')[0]),{},{timeout:20000});
+  assert.match(await page.locator('#map-view-description').innerText(),/OPERA NIMBUS/);
+  assert.match(await page.locator('#map-interval').innerText(),/gewählten Zeitpunkt|zeitgleichen DWD-Rasters/);
+  await page.locator('#map-time').focus();await page.keyboard.press('ArrowRight');
+  await page.locator('[data-region="Deutschland"]').click();await page.locator('#map-full-open').click();
   await page.locator('[data-full-layer="doppler"]').click();
   await page.waitForFunction(()=>document.querySelector('#map-layer-title').textContent.includes('Doppler')&&document.querySelector('#map-data-notice').textContent==='Beobachtung');
   assert.match(await page.locator('#map-interval').innerText(),/kein Tornadonachweis/);
