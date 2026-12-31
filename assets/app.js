@@ -4490,30 +4490,71 @@ function decodeRegionalSnowLedger(map,m,t,file,source,point,now){
  // per-lead packed field shapes. The restricted schema is validated above.
  try{return {...pointDataset(m,t,point,cell),snowLedgerOnly:true};}catch{return null;}
 }
+// The D2 point importer and regional map importer independently sample the
+// same DWD native GRIB grid (same UUID and nearest-cell-center mapping).
+// A matching publication is evidence for an independent model estimate,
+// not a claim that the two published byte streams are identical.
+const d2SnowPointRoot='https://raw.githubusercontent.com/colinheinz07-spec/Wetter-App/generated-points-icon-d2/';
+function validateRegionalD2SnowPoint(map,m,source,point,now){
+ try{
+  if(source?.model!=='ICON-D2'||source.sourceProduct!=='icon-d2-de'||!Number.isFinite(source.step)||!Number.isFinite(source.issuedBefore)||map?.schema!==2||m?.schema!==3||map.model!=='ICON-D2'||m.model!==map.model||m.quick||m.product||m.sourceProduct||Date.parse(map.run)!==snowLedgerRun(source.run)||Date.parse(m.run)!==Date.parse(map.run))return null;
+  const run=Date.parse(m.run),mg=Date.parse(map.generated),pg=Date.parse(m.generated);
+  if(![run,mg,pg].every(Number.isFinite)||run>now||mg<run||pg<run||mg>now||pg>now||mg>source.issuedBefore||pg>source.issuedBefore)return null;
+  const g=map.grid,q=m.grid,a=map.sourceGrid,b=m.sourceGrid;
+  if(!g||!q||!['west','south','step','nx','ny','missing','scale'].every(k=>g[k]===q[k])||Math.abs(g.step-source.step)>1e-8||g.step<=0||g.missing!==-32768||g.scale!==.1||!a||!b||a.type!=='unstructured_grid'||a.mapping!=='nearest-cell-center'||!/^([a-f0-9]{32})$/.test(a.uuid)||!Number.isFinite(a.maxDistanceKm)||a.maxDistanceKm<=0||!['type','mapping','uuid','maxDistanceKm'].every(k=>a[k]===b[k]))return null;
+  const checked=validatePointManifest(m,'ICON-D2'),cell=pointCell(checked,point);
+  if(!cell||!Array.isArray(map.hours)||!Array.isArray(checked.hours)||!checked.hours.every(h=>map.hours.includes(h)))return null;
+  return {checked,cell};
+ }catch{return null;}
+}
+function decodeRegionalD2SnowPoint(map,m,t,source,point,now){
+ try{
+  const validated=validateRegionalD2SnowPoint(map,m,source,point,now);if(!validated)return null;
+  const {checked,cell}=validated,d=pointDataset(checked,t,point,cell),fields=['rainTotal','temp2','snowWaterTotal','snowGspTotal','snowConTotal'];
+  // Quantities may only use fields which exist under the same name and
+  // packing scale in BOTH matched manifests. Missing solid anchors remain
+  // missing; never backfill them from weather codes or neighboring runs.
+  for(const h of checked.hours){
+   for(const k of Object.keys(d.frames[h])){
+    if(!fields.includes(k)||!map.frames?.[h]?.includes(k)||!Number.isFinite(map.scales?.[k])||map.scales[k]!==checked.scales[k])delete d.frames[h][k];
+   }
+  }
+  return {...d,snowLedgerOnly:true,quantitySourceProduct:'icon-d2-hourly-point',matchedRegionalSourceProduct:'icon-d2-de',matchedRegionalMapGenerated:map.generated};
+ }catch{return null;}
+}
 function regionalSnowLedgerSources(event){
  const w=Array.isArray(event?.sourceWindows)?event.sourceWindows.filter(x=>x.eventSource==='regional-model'||Array.isArray(x.snowSourceModels)):[];
  if(!w.length)return [];
  const inventories=w.map(x=>x.snowSourceModels||x.sourceModels||[]),issues=w.map(x=>snowLedgerRun(x.sourceGeneration));if(!issues.every(Number.isFinite))return [];const issuedBefore=Math.min(...issues);
- return inventories[0].filter(s=>s.model==='IFS'&&snowLedgerSources.has(s.sourceProduct)&&Number.isFinite(s.step)&&Number.isFinite(snowLedgerRun(s.run))&&inventories.every(a=>a.some(q=>q.model===s.model&&q.sourceProduct===s.sourceProduct&&snowLedgerRun(q.run)===snowLedgerRun(s.run)&&Math.abs(q.step-s.step)<1e-8))).map(s=>({...s,issuedBefore}));
+ return inventories[0].filter(s=>((s.model==='IFS'&&snowLedgerSources.has(s.sourceProduct))||(s.model==='ICON-D2'&&s.sourceProduct==='icon-d2-de'))&&Number.isFinite(s.step)&&Number.isFinite(snowLedgerRun(s.run))&&inventories.every(a=>a.some(q=>q.model===s.model&&q.sourceProduct===s.sourceProduct&&snowLedgerRun(q.run)===snowLedgerRun(s.run)&&Math.abs(q.step-s.step)<1e-8))).map(s=>({...s,issuedBefore}));
 }
 const snowLedgerKey=(p,s)=>JSON.stringify([pointKey(p),s.sourceProduct,snowLedgerRun(s.run),s.step]);
-function regionalSnowLedgerRuns(event,point,now){
- return regionalSnowLedgerSources(event).map(s=>snowLedgers.get(snowLedgerKey(point,s))).filter(d=>d&&Date.parse(d.run)<=now&&now-Date.parse(d.run)<=modelAgeLimit('IFS')*3600000);
+function regionalSnowLedgerRuns(event,point,now,model='IFS'){
+ return regionalSnowLedgerSources(event).filter(s=>s.model===model).map(s=>snowLedgers.get(snowLedgerKey(point,s))).filter(d=>d&&Date.parse(d.run)<=now&&now-Date.parse(d.run)<=modelAgeLimit(model)*3600000);
 }
 function requestRegionalSnowLedger(event,point,now=Date.now()){
  if(!point||!point.every(Number.isFinite)||event.start<now||event.end<=event.start||typeof nativeMapRead!=='function'||typeof pointRead!=='function')return;
- for(const source of regionalSnowLedgerSources(event)){
+ for(const source of regionalSnowLedgerSources(event).sort((a,b)=>Number(b.model==='IFS')-Number(a.model==='IFS'))){
   if(snowLedgerRequests.size>=3)break;
   const key=snowLedgerKey(point,source),file=source.sourceProduct,run=snowLedgerRun(source.run);
-  if(run>now||now-run>modelAgeLimit('IFS')*3600000||snowLedgers.has(key)||snowLedgerRequests.has(key)||now-(snowLedgerChecks.get(key)||0)<300000)continue;
+  if(run>now||now-run>modelAgeLimit(source.model)*3600000||snowLedgers.has(key)||snowLedgerRequests.has(key)||now-(snowLedgerChecks.get(key)||0)<300000)continue;
   snowLedgerChecks.set(key,now);while(snowLedgerChecks.size>40)snowLedgerChecks.delete(snowLedgerChecks.keys().next().value);
   const pending=(async()=>{try{
-   const map=await nativeMapRead(file,'index.json');if(!map?.snowEventLedger||Date.parse(map.run)!==run)return;
-   const l=map.snowEventLedger;if(l.path!=='snow-event/point-index.json'||l.sourceProduct!==file||l.sourceMapGenerated!==map.generated)return;
-   const root=nativeMapRoot(file)+'snow-event/',m=await pointRead(root,'point-index.json',false,map.generated);
-   if(!validateRegionalSnowLedger(map,m,file,source,Date.now()))return;
-   const cell=pointCell(m,point);if(!cell)return;
-   const t=await pointRead(root,'point-'+cell.key+'.json.gz',true,m.generated),d=decodeRegionalSnowLedger(map,m,t,file,source,point,Date.now());if(!d)return;
+   const map=await nativeMapRead(file,'index.json');if(!map||Date.parse(map.run)!==run)return;
+   let d;
+   if(source.model==='ICON-D2'){
+    const m=await pointRead(d2SnowPointRoot,'point-index.json'),validated=validateRegionalD2SnowPoint(map,m,source,point,Date.now());if(!validated)return;
+    const {cell}=validated;
+    const t=await pointRead(d2SnowPointRoot,'point-'+cell.key+'.json.gz',true,m.generated);
+    d=decodeRegionalD2SnowPoint(map,m,t,source,point,Date.now());
+   }else{
+    const l=map.snowEventLedger;if(l?.path!=='snow-event/point-index.json'||l.sourceProduct!==file||l.sourceMapGenerated!==map.generated)return;
+    const root=nativeMapRoot(file)+'snow-event/',m=await pointRead(root,'point-index.json',false,map.generated);
+    if(!validateRegionalSnowLedger(map,m,file,source,Date.now()))return;
+    const cell=pointCell(m,point);if(!cell)return;
+    const t=await pointRead(root,'point-'+cell.key+'.json.gz',true,m.generated);d=decodeRegionalSnowLedger(map,m,t,file,source,point,Date.now());
+   }
+   if(!d)return;
    snowLedgers.set(key,d);while(snowLedgers.size>12)snowLedgers.delete(snowLedgers.keys().next().value);
    if(typeof homeLocationPoint==='function'&&pointKey(homeLocationPoint(location))===pointKey(point))refreshPointUI();
    globalThis.WeatherWarningSystem?.liveChanged?.();
@@ -4555,7 +4596,7 @@ function exactEventSnowSource(d,point,start,end,now){
  const g=d.grid;if(!g||![g.west,g.south,g.step,g.nx,g.ny].every(Number.isFinite)||!(g.step>0))return null;
  const x=Math.round((point[0]-g.west)/g.step),y=Math.round((point[1]-g.south)/g.step);
  if(x<0||y<0||x>=g.nx||y>=g.ny)return null;
- return {start,end,model:d.model,run:d.run,generated:d.generated||null,sourceProduct:d.sourceProduct||null,resolution:g.step,gridPoint:[g.west+x*g.step,g.south+y*g.step],amountCM:cm,solidWaterMM:water,intervals,estimated:true,method:'Native, lückenlose Schnee-Wasseräquivalent-Intervalle desselben Modelllaufs; temperaturabhängige Umrechnung in Neuschnee, keine Schneehöhenmessung'};
+ return {start,end,model:d.model,run:d.run,generated:d.generated||null,sourceProduct:d.sourceProduct||null,...(d.snowLedgerOnly&&d.quantitySourceProduct==='icon-d2-hourly-point'?{quantitySourceProduct:d.quantitySourceProduct,matchedRegionalSourceProduct:d.matchedRegionalSourceProduct,matchedRegionalMapGenerated:d.matchedRegionalMapGenerated}:{}),resolution:g.step,gridPoint:[g.west+x*g.step,g.south+y*g.step],amountCM:cm,solidWaterMM:water,intervals,estimated:true,method:'Native, lückenlose Schnee-Wasseräquivalent-Intervalle desselben Modelllaufs; temperaturabhängige Umrechnung in Neuschnee, keine Schneehöhenmessung'};
 }
 function qualifySnowEventQuantity(event,point,now){
  if(!event||!['snow','Schneefall'].includes(event.kind||event.type)||!point||point.length!==2||!point.every(Number.isFinite)||!Number.isFinite(event.start)||!Number.isFinite(event.end)||event.end<=event.start)return event;
@@ -4563,7 +4604,7 @@ function qualifySnowEventQuantity(event,point,now){
  // event. All starts/ends are full native intervals of exactly this card.
  const families=new Set(),witnesses=[],boundedFamilies=new Set(),bounds=[];
  const sourceWindows=Array.isArray(event.sourceWindows)?event.sourceWindows:[];
- const runsFor=name=>[...(name==='IFS'&&typeof regionalSnowLedgerRuns==='function'?regionalSnowLedgerRuns(event,point,now):[]),...locationRuns(name,point)];
+ const runsFor=name=>[...(['IFS','ICON-D2'].includes(name)&&typeof regionalSnowLedgerRuns==='function'?regionalSnowLedgerRuns(event,point,now,name):[]),...locationRuns(name,point)];
  const regional=sourceWindows.filter(w=>w.eventSource==='regional-model'||Array.isArray(w.snowSourceModels));
  const sourceRun=v=>typeof v==='number'&&Number.isFinite(v)?(v<1e12?v*1000:v):Date.parse(v);
  // The short and global products of IFS must not be silently conflated.
@@ -4573,14 +4614,14 @@ function qualifySnowEventQuantity(event,point,now){
  const supported=w=>regional.every(r=>{
   const sources=r.snowSourceModels||r.sourceModels||[];
   const issue=sourceRun(r.sourceGeneration);
-  return Number.isFinite(issue)&&Date.parse(w.generated)<=issue&&sources.some(s=>s.model===w.model&&sourceRun(s.run)===sourceRun(w.run)&&Number.isFinite(s.step)&&Math.abs(s.step-w.resolution)<1e-8&&(typeof s.sourceProduct==='string'&&s.sourceProduct===w.sourceProduct));
+  return Number.isFinite(issue)&&Date.parse(w.generated)<=issue&&sources.some(s=>s.model===w.model&&sourceRun(s.run)===sourceRun(w.run)&&Number.isFinite(s.step)&&Math.abs(s.step-w.resolution)<1e-8&&(typeof s.sourceProduct==='string'&&(s.sourceProduct===w.sourceProduct||w.model==='ICON-D2'&&w.quantitySourceProduct==='icon-d2-hourly-point'&&s.sourceProduct==='icon-d2-de'&&w.matchedRegionalSourceProduct===s.sourceProduct&&Date.parse(w.matchedRegionalMapGenerated)<=issue)));
  });
  for(const name of forecastPriority){const family=modelProvider(name);if(families.has(family))continue;
   let w=null;for(const d of runsFor(name)){w=exactEventSnowSource(d,point,event.start,event.end,now);if(w&&supported(w))break;w=null;}
-  if(w){families.add(family);witnesses.push({...w,family,sourceScope:regional.length?'Modelllauf und Rasterauflösung in regionalen Warnquellen belegt; eigenständige Ortsprognose, keine Bytegleichheit des Warnprodukts zugesichert':'Eigenständige Ortsprognose für den vollständigen Ereigniszeitraum'});}
+  if(w){families.add(family);witnesses.push({...w,family,sourceScope:w.quantitySourceProduct==='icon-d2-hourly-point'?'Eigenständige ICON-D2-Ortsprognose: Modelllauf, Gitterherkunft, Raster und Feldskalen mit regionaler Warnquelle abgeglichen; keine Bytegleichheit zugesichert':regional.length?'Modelllauf und Rasterauflösung in regionalen Warnquellen belegt; eigenständige Ortsprognose, keine Bytegleichheit des Warnprodukts zugesichert':'Eigenständige Ortsprognose für den vollständigen Ereigniszeitraum'});}
   else if(!boundedFamilies.has(family)){
    let b=null;for(const d of runsFor(name)){b=boundedEventSnowSource(d,point,event.start,event.end,now)||packedEventSnowBound(d,point,event.start,event.end,now);if(b&&supported(b))break;b=null;}
-   if(b){boundedFamilies.add(family);bounds.push({...b,family,sourceScope:regional.length?'Modelllauf und Rasterauflösung in regionalen Warnquellen belegt; zeitliche Randintervalle nicht auflösbar':'Eigenständige Ortsprognose, Randintervalle nur begrenzt'});}
+   if(b){boundedFamilies.add(family);bounds.push({...b,family,sourceScope:b.quantitySourceProduct==='icon-d2-hourly-point'?'Eigenständige ICON-D2-Ortsprognose mit abgeglichener Gitter- und Laufherkunft; zeitliche Randintervalle nicht auflösbar':regional.length?'Modelllauf und Rasterauflösung in regionalen Warnquellen belegt; zeitliche Randintervalle nicht auflösbar':'Eigenständige Ortsprognose, Randintervalle nur begrenzt'});}
   }
  }
  const amounts=witnesses.map(w=>w.amountCM);
