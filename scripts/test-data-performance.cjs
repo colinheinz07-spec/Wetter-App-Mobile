@@ -18,7 +18,7 @@ const wideGrid={west:-3,south:43,step:.02,nx:1451,ny:751,scale:.01,missing:-3276
 const wideBytes=Buffer.alloc(wideGrid.nx*wideGrid.ny*2);
 for(let i=0;i<wideBytes.length;i+=2)wideBytes.writeInt16LE(-32768,i);
 wideBytes.writeInt16LE(82,2*(150*wideGrid.nx+150));wideBytes.writeInt16LE(0,2*(400*wideGrid.nx+100));
-const widePacket={schema:1,product:'OPERA-RATE-WIDE',nativeSpacingM:2000,time:'2026-11-19T18:15:00Z',grid:wideGrid,amount:wideBytes.toString('base64')};
+const widePacket={schema:1,product:'OPERA-RATE-WIDE',nativeSpacingM:2000,time:'2026-11-19T17:55:00Z',grid:wideGrid,amount:wideBytes.toString('base64')};
 
 const grid={west:8,south:48,step:6,nx:2,ny:2,scale:.1,missing:-32768};
 const fieldValue=(k,h)=>packed(k==='rainTotal'?h*2:values[k]??100);
@@ -163,8 +163,10 @@ const server=http.createServer((req,res)=>{
   await page.locator('#map-full-close').click();
   await page.locator('[data-region="Europa"]').click();
   await page.locator('#map-time').focus();
-  await page.keyboard.press('ArrowLeft');
-  try{await page.waitForFunction(()=>document.querySelector('#map-time')?.value==='-5'&&document.querySelector('#map-view-description')?.textContent.includes('OPERA NIMBUS')&&document.querySelector('#map-valid')?.textContent.includes('Radar: '+document.querySelector('#map-time-label').textContent.split(' · ')[0]),{},{timeout:20000});}catch(error){
+  // A newly opened page may receive a published observation older than
+  // the live freshness cap; it is eligible only at its exact past time.
+  for(let i=0;i<5;i++)await page.keyboard.press('ArrowLeft');
+  try{await page.waitForFunction(()=>document.querySelector('#map-time')?.value==='-25'&&document.querySelector('#map-view-description')?.textContent.includes('OPERA NIMBUS')&&document.querySelector('#map-valid')?.textContent.includes('Radar: '+document.querySelector('#map-time-label').textContent.split(' · ')[0]),{},{timeout:20000});}catch(error){
    console.error('OPERA timeline UI state:',await page.evaluate(()=>Object.fromEntries(['map-time','map-time-label','map-valid','map-overlay-data','map-view-description','map-interval','map-layer-title'].map(id=>[id,document.getElementById(id)?.value||document.getElementById(id)?.textContent]))));
    console.error('OPERA timeline requests:',requests.filter(u=>u.includes('opera-wide')||u.includes('satellite-archive')).slice(-10),'page errors:',errors);
    throw error;
@@ -174,7 +176,8 @@ const server=http.createServer((req,res)=>{
   // Read its actual text even while collapsed; the selected source/time is independently asserted above.
   await page.waitForFunction(()=>/gewählten Zeitpunkt|zeitgleichen DWD-Rasters/.test(document.querySelector('#map-interval')?.textContent||''),{},{timeout:15000});
   assert.match(await page.locator('#map-interval').textContent(),/gewählten Zeitpunkt|zeitgleichen DWD-Rasters/);
-  await page.locator('#map-time').focus();await page.keyboard.press('ArrowRight');
+  await page.locator('#map-time').focus();for(let i=0;i<5;i++)await page.keyboard.press('ArrowRight');
+  assert.equal(await page.locator('#map-time').inputValue(),'0');
   await page.locator('[data-region="Deutschland"]').click();await page.locator('#map-full-open').click();
   await page.locator('[data-full-layer="doppler"]').click();
   await page.waitForFunction(()=>document.querySelector('#map-layer-title').textContent.includes('Doppler')&&document.querySelector('#map-data-notice').textContent==='Beobachtung');
