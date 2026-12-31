@@ -115,6 +115,15 @@ function render(key,label='',tooltip='',windLevel,stormLevel=0,detail={}){
  if(!Object.hasOwn(map,key))return '';
  const w={...detail,icon:key,stormLevel:Number.isInteger(detail.stormLevel)?detail.stormLevel:stormLevel};
  const assets=registeredAsset(w),wind=windLevel===undefined?(/sturm/.test(key)?2:0):Number.isInteger(windLevel)&&windLevel>=1&&windLevel<=5?windLevel:0;
+ if(!assets&&key==='69_niederschlag_unbestimmt'){
+  // The legacy technical status code already exists. Reuse the approved
+  // cloud shape; neutral grey interval marks are neither drops nor flakes.
+  // Keep the 56 meteorological assets and every classification unchanged.
+  const graphic=detail.graphic||{},p=layout({...graphic,kind:'unknown',sky:'none'});
+  const marks='<path class="wx-precip-neutral" d="M-23 42v8 M0 42v8 M23 42v8" stroke="#a8b7c9" stroke-width="4" stroke-linecap="round"/>';
+  const body=`<g class="wx-cloud-group" transform="translate(${num(p.x)} ${num(p.y)}) scale(${num(p.scale)})"><path class="wx-cloud" d="${cloudPath}" fill="#a8b7c9" stroke="#cbd8e7" stroke-width="1.2"/>${marks}</g>`+(wind?windsock(wind):'')+(stormLevel>=3?triangle(12,35,'storm'):'');
+  return `<svg class="weather-symbol" viewBox="0 0 160 145" role="img" aria-label="${escape(label||'Niederschlag · Art nicht sicher bestimmbar')}" data-weather-icon="${key}" xmlns="http://www.w3.org/2000/svg"><title>${escape(tooltip||label||'Niederschlag · Art nicht sicher bestimmbar')}</title>${body}</svg>`;
+ }
  if(!assets){if(!wind&&!(stormLevel>=3))return '';const body=(wind?windsock(wind,true):'')+(stormLevel>=3?triangle(12,35,'storm'):'');return `<svg class="weather-symbol" viewBox="0 0 160 145" role="img" aria-label="${escape(label||labels[key])}" data-weather-icon="${key}" xmlns="http://www.w3.org/2000/svg"><title>${escape(tooltip||label||labels[key])}</title>${body}</svg>`;}
  const graphic=detail.graphic||{},legacyNight=/nacht|mond/.test(key),dryAsset=registry[assets].kind==='clear'||registry[assets].kind==='cloud';
  const sky=registry[assets].kind==='clear'?graphic.astronomicalBody??graphic.sky??(legacyNight?'night':'day'):graphic.sky??(dryAsset&&assets!=='overcast'?(legacyNight?'night':'day'):'none');

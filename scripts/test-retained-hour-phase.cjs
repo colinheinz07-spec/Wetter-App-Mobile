@@ -16,10 +16,10 @@ const archive=Object.fromEntries(Array.from({length:6},(_,i)=>[start+(i+1)*H,uni
 const initial=run({archive});assert.equal(initial.p.rain,8);assert.ok(initial.p.weather.phase==='rain');
 const reload=run({storage:initial.storage,gap:true});assert.equal(reload.p.rain,8);assert.equal(reload.p.weather.icon,initial.p.weather.icon);assert.equal(reload.daily.icon,initial.daily.icon);assert.deepEqual(reload.p.localHours.map(h=>h.rain),[1,2,1,1,2,1]);assert.ok(reload.p.localHours.every(h=>h.weather.phase==='rain'));
 const freshUnknown=Object.fromEntries(Object.keys(archive).map(k=>[k,{phase:null,evidence:null,wetFraction:null}]));
-const corrected=run({storage:initial.storage,archive:freshUnknown});assert.equal(corrected.p.weather.condition,'Phasendaten fehlen','new actual archive unknown supersedes cached phase');
-const unknownReload=run({storage:corrected.storage,gap:true});assert.equal(unknownReload.p.weather.condition,'Phasendaten fehlen');
-const unknownOnly=run({archive:{}});assert.equal(unknownOnly.p.weather.condition,'Phasendaten fehlen');assert.equal(run({storage:unknownOnly.storage,gap:true}).p.weather.condition,'Phasendaten fehlen');
-const conflict=run({archive,stationRows:[{time:start+H+1000,values:{phase:7}}]});assert.equal(conflict.p.localHours[1].weather.condition,'Phasendaten fehlen');assert.equal(run({storage:conflict.storage,gap:true}).p.localHours[1].weather.condition,'Phasendaten fehlen');
+const corrected=run({storage:initial.storage,archive:freshUnknown});assert.equal(corrected.p.weather.condition,'Niederschlag · Art nicht sicher bestimmbar','new actual archive unknown supersedes cached phase');
+const unknownReload=run({storage:corrected.storage,gap:true});assert.equal(unknownReload.p.weather.condition,'Niederschlag · Art nicht sicher bestimmbar');
+const unknownOnly=run({archive:{}});assert.equal(unknownOnly.p.weather.condition,'Niederschlag · Art nicht sicher bestimmbar');assert.equal(run({storage:unknownOnly.storage,gap:true}).p.weather.condition,'Niederschlag · Art nicht sicher bestimmbar');
+const conflict=run({archive,stationRows:[{time:start+H+1000,values:{phase:7}}]});assert.equal(conflict.p.localHours[1].weather.condition,'Niederschlag · Art nicht sicher bestimmbar');assert.equal(run({storage:conflict.storage,gap:true}).p.localHours[1].weather.condition,'Niederschlag · Art nicht sicher bestimmbar');
 assert.ok(Number.isNaN(run({storage:initial.storage,gap:true,point:[7,50]}).p.rain),'no cross-location recovery');
 const legacy=JSON.parse(JSON.stringify(initial.storage));const key=Object.keys(legacy)[0],records=JSON.parse(legacy[key]);for(const r of Object.values(records))for(const p of r)delete p.hours;legacy[key]=JSON.stringify(records);
 assert.equal(run({storage:legacy,gap:true}).p.weather.condition,'Wetter nicht vollständig erfasst','legacy water alone cannot invent a phase');

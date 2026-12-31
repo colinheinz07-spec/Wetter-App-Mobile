@@ -111,7 +111,7 @@ class Clock extends Date {constructor(...args){super(...(args.length?args:[now])
  assert.equal(get('frameWeather(f,true,false).condition'),'Leichter Regen','existing warning-phase input retains explicit model WW priority');
  get('delete model.rows[1].ww;model.rows[1].snowGspTotal=NaN;model.rows[1].snowdepth=80;model.rows[1].temp2=-8');
  assert.ok(Number.isNaN(get('modelSnowFraction(f)')));
- assert.match(get('frameWeather(f).condition'),/Phasendaten fehlen/);
+ assert.match(get('frameWeather(f).condition'),/Niederschlag · Art nicht sicher bestimmbar/);
  get('model.rows[1].rainTotal=9;model.rows[1].snowGspTotal=5');
  assert.ok(Number.isNaN(get('modelSnowFraction(f)')),'a reset/crossed accumulation is not fresh snow');
  get('model.rows[1].rainTotal=10.05;model.rows[1].snowGspTotal=4.05');

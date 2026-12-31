@@ -76,7 +76,7 @@ vm.runInContext(observations+'\n'+read('function cloudWeather(', '// Some hourly
  assert.equal(cloud(null,point,t,{}).icon,null,'CTH cannot determine local cloud class alone');
  context.liveSample=()=>model;
  assert.match(vm.runInContext('livePhaseWeather',context)(null,{rate:0,time:t,source:'RY'},null,point,t,{cloud:sky}).condition,/^Wolkig/);
- assert.equal(vm.runInContext('livePhaseWeather',context)(null,{rate:2,time:t,source:'RY'},null,point,t,{cloud:sky}).condition,'Phasendaten fehlen');
+ assert.equal(vm.runInContext('livePhaseWeather',context)(null,{rate:2,time:t,source:'RY'},null,point,t,{cloud:sky}).condition,'Niederschlag · Art nicht sicher bestimmbar');
  // Use a mock only for the old-analysis presentation branch, not as weather evidence.
  vm.runInContext('function lastLocalAnalysis(){return retained;} let retained=null;\n'+read('function currentTemperatureDisplay(', 'const currentHourSignature='),context);
  const temperatureDisplay=vm.runInContext('currentTemperatureDisplay',context);

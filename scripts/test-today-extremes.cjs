@@ -51,12 +51,12 @@ console.log('PASS: calendar temperature provenance, elapsed period boundary, cur
 
 // Screenshot regression: Monday's 09:00 low (-6°C) must beat its 00–06 night low (-5°C).
 // Hour rows carry values at the end instant; midnight belongs to the new date.
-vm.runInContext(clip('function forecastCalendarLow(', 'function forecastCalendarDays('),ctx);
+vm.runInContext(clip('function forecastCalendarExtrema(', 'function forecastCalendarDays('),ctx);
 const low=(start,temps,boundary=-4)=> {
  const rows=temps.map((temperature,i)=>({start:start+i*HOUR_MS,end:start+(i+1)*HOUR_MS,temperature}));
  const day={start,end:start+rows.length*HOUR_MS,duration:rows.length,temperatureHours:rows};
  const previous={temperatureHours:[{start:start-HOUR_MS,end:start,temperature:boundary}]};
- return vm.runInContext('forecastCalendarLow(day,previous)',Object.assign(ctx,{day,previous}));
+ return vm.runInContext('forecastCalendarExtrema(day,previous)',Object.assign(ctx,{day,previous}));
 };
 const mon=t('23:00'),rows=Array(24).fill(-2);
 rows[4]=-5;rows[8]=-6;rows[14]=-1;rows[23]=-15;
@@ -73,8 +73,8 @@ assert.equal(low(mon,rows).lowIncomplete,true,'missing hour is marked as a parti
 assert.ok(Number.isNaN(low(mon,Array(24).fill(NaN),NaN).lo),'all data missing is not 0°C');
 for(const n of [23,25])assert.equal(low(mon,Array(n).fill(-2)).lowIncomplete,false,'expected hours follow the civil day length');
 ctx.previous.temperatureHours[0].currentHour=true;ctx.previous.temperatureHours[0].temperature=-12;ctx.previous.temperatureHours[0].modelTemperature=-3;
-assert.equal(vm.runInContext('forecastCalendarLow(day,previous)',ctx).lo,-3,'late current observation is not the following midnight forecast');
-assert.match(source,/if\(i>0\)Object\.assign\(d,forecastCalendarLow\(d,days\[i-1\]\)\)/);
+assert.equal(vm.runInContext('forecastCalendarExtrema(day,previous)',ctx).lo,-3,'late current observation is not the following midnight forecast');
+assert.match(source,/if\(i>0\)Object\.assign\(d,forecastCalendarExtrema\(d,days\[i-1\]\)\)/);
 assert.match(source,/if\(index===0\)return day\.night\.lo/);
 console.log('PASS: calendar forecast minimum vs night minimum, midnight, missing hours and DST');
 

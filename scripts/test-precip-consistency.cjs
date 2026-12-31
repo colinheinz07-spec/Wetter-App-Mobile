@@ -90,12 +90,12 @@ console.log('PASS actual hourly ICON solid-water anchors; conservation, explicit
  }
  const wet=replay();close(wet.rain,.07);assert.equal(wet.weather.condition,'Leichter Regen');assert.ok(wet.snowAmountUnknown);
  assert.deepEqual(Array.from(wet.segments,s=>s.amount),actualRV);
- assert.equal(replay({ww:3,ptype:0,rainrate:0}).weather.condition,'Phasendaten fehlen');
- assert.equal(replay({ww:NaN,ptype:NaN}).weather.condition,'Phasendaten fehlen');
- assert.equal(replay({},actualRV,true).weather.condition,'Phasendaten fehlen');
+ assert.equal(replay({ww:3,ptype:0,rainrate:0}).weather.condition,'Niederschlag · Art nicht sicher bestimmbar');
+ assert.equal(replay({ww:NaN,ptype:NaN}).weather.condition,'Niederschlag · Art nicht sicher bestimmbar');
+ assert.equal(replay({},actualRV,true).weather.condition,'Niederschlag · Art nicht sicher bestimmbar');
  assert.equal(replay({ww:71,temp2:-2,tground:-1}).weather.condition,'Leichter Schneefall');
  assert.equal(replay({ww:66,temp2:-2,tground:-1}).weather.condition,'Gefrierender Regen');
- assert.equal(replay({ww:61,temp2:-4,tground:-2}).weather.condition,'Phasendaten fehlen');
+ assert.equal(replay({ww:61,temp2:-4,tground:-2}).weather.condition,'Niederschlag · Art nicht sicher bestimmbar');
  const dry=replay({},Array(12).fill(0));close(dry.rain,0);assert.notEqual(dry.weather.condition,'Leichter Regen');
  console.log('PASS real RV 0.07mm and explicit ICON-D2 WW61, seven dry/unknown/frozen controls, no amount change');
 }
