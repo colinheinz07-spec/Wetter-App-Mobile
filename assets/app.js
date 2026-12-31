@@ -4973,7 +4973,7 @@ function mapSnowEventQuantity(event,point,now){
   if(!q.snowRemainingRange)return null;
   return {line:eventQuantityLine(q),start:q.start,end:q.end,exact:false,remaining:true};
  }
- return {line:eventQuantityLine(q),start:q.start,end:q.end,exact:!!q.snowTotalRange};
+ return {line:eventQuantityLine(q),display:compactSnowEventQuantity(q),start:q.start,end:q.end,exact:!!q.snowTotalRange};
 }
 // Current analysis and forecast may share a card, but a model run cannot
 // reconstruct elapsed snowfall. Keep the remaining model interval separate;
@@ -5532,6 +5532,30 @@ function eventQuantityLine(w){
  }
  return null;
 }
+// Preserve the exact source estimates and independently bounded complete
+// event estimates as different evidence classes. A well-supported range must
+// not discard a second family just because its native time step is coarser.
+// This affects presentation only, never the warning level or interval.
+function compactSnowEventQuantity(w){
+ if(w?.kind!=='snow'||!(w.end>w.start))return null;
+ const finiteRange=r=>Array.isArray(r)&&r.length===2&&r.every(Number.isFinite)&&r[0]>=0&&r[1]>=r[0];
+ const full=x=>x?.start===w.start&&x?.end===w.end&&x.estimated===true&&typeof x.family==='string'&&x.family.length>0&&typeof x.model==='string';
+ const close=(a,b)=>Math.abs(a-b)<1e-8;
+ const validExact=w.snowTotalEvidence?.complete===true&&w.snowTotalEvidence.start===w.start&&w.snowTotalEvidence.end===w.end&&finiteRange(w.snowTotalRange);
+ const exact=validExact?w.snowTotalEvidence.witnesses:[];
+ if(!Array.isArray(exact)||!exact.every(x=>full(x)&&Number.isFinite(x.amountCM)&&x.amountCM>=0)||validExact&&(!exact.length||!close(Math.min(...exact.map(x=>x.amountCM)),w.snowTotalRange[0])||!close(Math.max(...exact.map(x=>x.amountCM)),w.snowTotalRange[1])))return null;
+ const b=w.snowTemporalBoundEvidence,validBound=b?.start===w.start&&b?.end===w.end&&finiteRange(w.snowTemporalBoundRange);
+ const bounds=validBound?b.witnesses:[];
+ if(!Array.isArray(bounds)||!bounds.every(x=>full(x)&&finiteRange(x.range))||validBound&&(!bounds.length||!close(Math.min(...bounds.map(x=>x.range[0])),w.snowTemporalBoundRange[0])||!close(Math.max(...bounds.map(x=>x.range[1])),w.snowTemporalBoundRange[1])))return null;
+ // A related model or an invalid/incomplete alternate cannot widen the range.
+ const families=[...exact,...bounds].map(x=>x.family);if(!families.length||new Set(families).size!==families.length)return null;
+ const values=[...exact.flatMap(x=>[x.amountCM,x.amountCM]),...bounds.flatMap(x=>x.range)],lo=Math.min(...values),hi=Math.max(...values);if(!(hi>0))return null;
+ const n=x=>x.toLocaleString('de-DE',{maximumFractionDigits:1}),number=(a,z)=>a===z?'etwa '+n(z):Math.floor(a)===Math.ceil(z)?'etwa '+n(z):Math.floor(a)+' bis '+Math.ceil(z);
+ const amount=hi<.1?'unter 0,1':number(lo,hi),single=exact.length===1&&!bounds.length;
+ const line=(w.state==='risk'?'Im gesamten Ereigniszeitraum sind '+amount+' cm Neuschnee möglich.':'Für das gesamte Ereignis werden '+amount+' cm Neuschnee prognostiziert.')+(single?' Nur ein vollständiger Modelllauf.':bounds.length?' Modellspanne mit zeitlich gröberer Abschätzung.':' Spanne vollständiger Modellläufe.');
+ const detail=eventQuantityLine(w)+(exact.length&&bounds.length?' Ergänzende unabhängige Modellabschätzungen: '+bounds.map(x=>x.model+' '+x.range.map(v=>v.toLocaleString('de-DE',{maximumFractionDigits:2})).join(' bis ')+' cm').join('; ')+'. Die Spanne umfasst die zeitlichen Randintervalle, keine kalibrierte Wahrscheinlichkeit.':'');
+ return {line,detail};
+}
 function warningLine(w){
  if(Array.isArray(w?.localRiskContextWindows)){
   const rows=w.localRiskContextWindows,windows=[...new Map(rows.flatMap(p=>p.localSnowRiskContext||[]).map(b=>[JSON.stringify(b),b])).values()];
@@ -5552,14 +5576,14 @@ function warningLine(w){
  const baseState=hasForecast?(currentForecast?'Aktive Modellwarnprognose':nearForecast?'Bevorstehende Warnprognose':'Warnprognose außerhalb der 24-Stunden-Ansicht'):hasObserved?'Aktuell beobachtet':warned.length?(radarPhaseOnly?'Aktuelle radarbasierte Niederschlagsanalyse':stationFrost?'Aktuelle stationsnahe Schätzung':'Aktuelle Modellanalyse'):stationFog?'Beobachtungsbasierter Risikohinweis':'Prognostiziertes Risiko';
  const state=warned.length&&risk.length?baseState+' und Risikophase':baseState;
  const header=title+' · '+(variable?'bis L'+level:'L'+level+' '+warningNames[level]);
- const quantity=eventQuantityLine(w);
+ const compactSnow=compactSnowEventQuantity(w),quantity=compactSnow?.line||eventQuantityLine(w);
  const radarEvidence=[...new Set(w.sourceWindows.map(localPhaseRadarLine).filter(Boolean))].map(line=>'<p class="warning-quantitative">'+liveEscape(line)+'</p>').join('');
  const main=(quantity?'<p class="warning-quantitative">'+liveEscape(quantity)+'</p>':'')+radarEvidence;
  // A mixed episode never implies its peak level is valid for the whole span.
  const phaseSummary=variable||warned.length&&risk.length?'<ul class="warning-phases">'+phases.map(p=>'<li>'+liveEscape(eventPhaseText(p,now))+'</li>').join('')+'</ul>':'';
  // All source text stays tied to the exact original validity, even if a
  // rolling qualifying threshold occurred outside the displayed subphase.
- const details=w.sourceWindows.map(p=>{
+ const details=(compactSnow?.detail?'<p>'+liveEscape(compactSnow.detail)+'</p>':'')+w.sourceWindows.map(p=>{
   const pRange=Array.isArray(p.range)&&p.range.length===2&&p.range.every(Number.isFinite)?' · Neuschnee '+snowfallText(p.range):'';
   const v=Number.isFinite(p.value)?' · '+displayValue(p.value,p.unit)+' '+p.unit:'';
   const regional=p.models?.includes('Regionale Warnanalyse'),basis=p.snowSourceBasis;
