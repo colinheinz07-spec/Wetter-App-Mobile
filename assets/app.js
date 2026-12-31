@@ -4640,8 +4640,19 @@ function qualifySnowEventQuantity(event,point,now){
 function boundedEventSnowSource(d,point,start,end,now){
  const H=3600000,run=Date.parse(d?.run),hours=d?.hours;
  if(!Number.isFinite(run)||!Number.isFinite(start)||!Number.isFinite(end)||start<now||end<=start||!Array.isArray(hours)||hours.length<2)return null;
- const lo=(start-run)/H,hi=(end-run)/H,enclosingLo=hours.filter(h=>h<=lo).at(-1),enclosingHi=hours.find(h=>h>=hi);
- if(!Number.isFinite(enclosingLo)||!Number.isFinite(enclosingHi))return null;
+ const lo=(start-run)/H,hi=(end-run)/H;
+ // The verified D2 point source publishes hourly weather but cumulative
+ // solid-water fields on three-hour anchors. Bound only with complete
+ // native anchors from this same matched source, never with interpolated
+ // hourly snowfall or anchors more than three hours outside the event.
+ let enclosingHours=hours;
+ const d2Anchors=d.snowLedgerOnly&&d.quantitySourceProduct==='icon-d2-hourly-point'&&d.matchedRegionalSourceProduct==='icon-d2-de'&&d.model==='ICON-D2';
+ if(d2Anchors)enclosingHours=hours.filter(h=>{
+  const v=k=>realPoint(d,point,k,h),nonnegative=k=>Number.isFinite(v(k))&&v(k)>=0;
+  return Number.isFinite(v('temp2'))&&nonnegative('rainTotal')&&(nonnegative('snowWaterTotal')||nonnegative('snowGspTotal')&&nonnegative('snowConTotal'));
+ });
+ const enclosingLo=enclosingHours.filter(h=>h<=lo).at(-1),enclosingHi=enclosingHours.find(h=>h>=hi);
+ if(!Number.isFinite(enclosingLo)||!Number.isFinite(enclosingHi)||d2Anchors&&(lo-enclosingLo>=3||enclosingHi-hi>=3))return null;
  const bounded=exactEventSnowSource(d,point,run+enclosingLo*H,run+enclosingHi*H,now);if(!bounded)return null;
  let lower=0,upper=0,exact=0,partial=0;
  const intervals=[];for(const row of bounded.intervals){const left=Math.max(start,row.start),right=Math.min(end,row.end);if(right<=left)continue;
