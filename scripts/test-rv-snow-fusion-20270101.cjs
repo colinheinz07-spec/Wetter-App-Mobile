@@ -30,3 +30,8 @@ const rwHour={...closedHour,rain:2.5,segments:[{start:p(5).start,end,amount:2.5,
 assert.equal(ctx.completedRYPhaseEvidence(closed.slice(0,11),point,p(5).start,end,end),null);assert.equal(ctx.completedRYPhaseEvidence(closed,point,p(5).start,end,end-1),null);assert.equal(ctx.completedRYPhaseEvidence(rwHour.segments,point,p(5).start,end,end),null);
 let lost=phaseMap.get(closed[0].end);phaseMap.delete(closed[0].end);assert.equal(ctx.completedRYPhaseEvidence(closed,point,p(5).start,end,end),null);phaseMap.set(closed[0].end,lost);
 console.log('PASS complete hourly original RY/Hymec evidence, 139 centi-mm=84 snow+55 mixed; missing scans/phase rejected; RW correction replaces, not adds',directAmount.range,rwAmount.range);
+// A real 13-14 mixed historical hour is quantified even if an adjacent
+// later interval is missing. Card and detailed partial total must agree;
+// do not show only the remaining future forecast and lose known snowfall.
+const dayWithGap={...day,localHours:[...all.slice(0,14),{...h5,fusedSnowEstimate:null,snowAmountUnknown:true},...all.slice(15)]};
+const partialText=ctx.snowfallRangeText(dayWithGap),card=ctx.forecastSnowCardAmount(dayWithGap);assert.ok(partialText.includes('Teilmenge'));assert.ok(card.includes(partialText));assert.ok(!card.includes('Noch erwartet'));console.log('PASS partial day card and detail use one amount',partialText);

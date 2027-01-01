@@ -3627,9 +3627,14 @@ function displaySolidSignal(p){return !!p&&(p.fusedSnowEstimate?.hasSolidSignal=
 function forecastSnowCardAmount(p){
  // Water-equivalent gaps and snowfall gaps are independent. Retain the
  // resolved snowfall contribution even if the rain total is incomplete.
- const bounds=displaySnowBounds(p),show=/schnee/.test(p.weather?.icon||'')&&!/nebel/.test(p.weather?.icon||'')||bounds?.[0]>0||displaySolidSignal(p)&&bounds?.[1]>0||!bounds&&forecastSnowCoverage(p)?.known>0;
- const now=Date.now(),leaves=q=>q.periods?.length?q.periods.flatMap(leaves):q.localHours?.length?q.localHours.flatMap(leaves):[q],rest=!bounds&&containsFusedSnow(p)&&p.start<now&&now<p.end?displaySnowWindow(leaves(p),now,p.end):null;
- const result=rest&&rest[1]>0?'<span class="forecast-fresh-snow">Noch erwartet: '+displaySnowRange(rest)+' Neuschnee</span>':show?'<span class="forecast-fresh-snow">Neuschnee: '+snowfallRangeText(p)+'</span>':'';
+ const bounds=displaySnowBounds(p),coverage=!bounds?forecastSnowCoverage(p):null,show=/schnee/.test(p.weather?.icon||'')&&!/nebel/.test(p.weather?.icon||'')||bounds?.[0]>0||displaySolidSignal(p)&&bounds?.[1]>0||coverage?.knownRange?.[1]>0;
+ const now=Date.now(),leaves=q=>q.periods?.length?q.periods.flatMap(leaves):q.localHours?.length?q.localHours.flatMap(leaves):[q],hours=leaves(p),rest=!bounds&&containsFusedSnow(p)&&p.start<now&&now<p.end?displaySnowWindow(hours,now,p.end):null;
+ // A complete future remainder is not the whole day's known contribution.
+ // If the observed past contains a quantified snow amount, expose the same
+ // explicitly partial range in the card and expanded total. Never show it
+ // beside a competing remainder; coverage details retain exact gaps.
+ const observedSnow=hours.some(h=>historicalSnowAnalysis(h)?.range?.[1]>0||h.fusedSnowEstimate?.observedWater>0&&h.fusedSnowEstimate.range?.[1]>0);
+ const result=!observedSnow&&rest&&rest[1]>0?'<span class="forecast-fresh-snow">Noch erwartet: '+displaySnowRange(rest)+' Neuschnee</span>':show?'<span class="forecast-fresh-snow">Neuschnee: '+snowfallRangeText(p)+'</span>':'';
  const alt=!containsFusedSnow(p)&&!p.modelSnowEstimate&&!bounds?snowModelEstimateCaption(snowModelEstimateWindow(p)):'';
  return result+(alt?'<span class="forecast-fresh-snow small">'+alt+' (separat)</span>':'');
 }
