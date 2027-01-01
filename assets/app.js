@@ -3465,16 +3465,25 @@ function historicalSnowAnalysis(h,allowPartial=false){
  if(![snow,mixed,e.rain,e.drizzle].every(v=>Number.isInteger(v)&&v>=0)||snow+mixed+e.rain+e.drizzle>e.total)return null;
  const unresolved=e.total-snow-mixed-e.rain-e.drizzle;
  // A small residual of demonstrably measured water does not erase the
- // observed snowfall. Only when a winter phase represents at least 80%
- // of the entire measured amount, bound the unresolved mass from zero to
- // its total, not a phase guess. A larger unresolved share remains open.
+ // observed snowfall. If at least 80% of the measured RY mass is explicitly
+ // partitioned into snow/mixed/rain/drizzle and a winter signal exists,
+ // bound the unclassified mass. Confirmed liquid is resolved, not missing.
+ // A larger unresolved mass remains open except for the documented
+ // sub-display-resolution bound on directly measured RY below.
  const unresolvedWater=h.rain*unresolved/e.total,onePackingIncrement=unresolved===1&&unresolvedWater<=.01+1e-10;
- const partial=unresolved>0&&snow+mixed<.8*e.total&&!onePackingIncrement;
+ const temp=validatedSnowTemperatureSpan(h.snowTemperatureSpan);
+ const ratio=t=>Math.max(4,Math.min(16,7-t*1.2))/10;
+ // When measured water is complete, the unresolved phase can alter a
+ // temperature-dependent snow estimate only by its maximum solid-water
+ // contribution. A sub-display-resolution bound is a defensible estimate
+ // interval, not a phase guess or a confirmed measured snow depth.
+ const exactWater=h.segments.length===12&&h.segments.every(r=>r.source==='DWD RADOLAN RY'&&r.end-r.start===300000)&&Math.abs(h.rain-e.total/100)<1e-8;
+ const smallResidualBound=unresolved>0&&snow+mixed>0&&temp&&exactWater&&unresolvedWater*1.6<.25;
+ const partial=unresolved>0&&snow+mixed+e.rain+e.drizzle<.8*e.total&&!onePackingIncrement&&!smallResidualBound;
  if(unresolved>0&&(!(snow+mixed>0)||partial&&!allowPartial))return null;
  if(rec.reports.some(c=>![...(e.rain+e.drizzle>0?[2,3]:[]),...(mixed>0?[6]:[]),...(snow>0?[7]:[])].includes(c)))return null;
  if(!(snow+mixed>0))return {range:[0,0],source:'Zeitgleiche RY/HymecNG-Flüssigphase',observedWater:h.rain};
- const temp=validatedSnowTemperatureSpan(h.snowTemperatureSpan);if(!temp)return null;
- const ratio=t=>Math.max(4,Math.min(16,7-t*1.2))/10;
+ if(!temp)return null;
  return {range:[h.rain*snow/e.total*ratio(Math.max(...temp)),h.rain*(snow+mixed+(partial?0:unresolved))/e.total*ratio(Math.min(...temp))],source:'RADOLAN-Wasseräquivalent und RY/HymecNG-Phasenanteile · temperaturabhängige Neuschneeschätzung'+(partial?' · quantifizierter Winteranteil, Restphase offen':unresolved?' · phasenoffener Rest nur als Mengenobergrenze':''),observedWater:h.rain,unresolvedWater,partial};
 }
 function displaySnowBounds(p){
@@ -3858,23 +3867,27 @@ function representativeHistoricalWinter(a,reports,night){
 // Complete, already loaded, exact-time RY/Hymec scans provide the same
 // phase mass evidence as the asynchronous hourly archive. Never use a
 // matching +/-5-minute scan, RW water as raw RY, or an RV forecast.
-function completedRYPhaseEvidence(segments,point,start,end,now){
+function completedRYPhaseEvidence(segments,point,start,end,now,allowSmallResidual=false){
  if(!Array.isArray(segments)||segments.length!==12||end-start!==HOUR_MS||end>now||!Array.isArray(point)||point.length!==2||!point.every(Number.isFinite))return null;
  const amounts={2:0,3:0,6:0,7:0,255:0},codes=new Set();let cursor=start,total=0,wet=0,peak=0;
  for(const row of segments){
   if(row.source!=='DWD RADOLAN RY'||row.start!==cursor||row.end-row.start!==300000||row.end>end||!Number.isFinite(row.amount)||row.amount<0)return null;
   cursor=row.end;const packed=Math.round(row.amount*100);if(Math.abs(row.amount*100-packed)>1e-7||packed>=65535)return null;
   if(!packed)continue;
-  const code=exactObservedSnowPhase(point,row,now,true);if(![2,3,6,7,255].includes(code))return null;
+  const rawCode=exactObservedSnowPhase(point,row,now,true);
+  // The RY amount is observed even if co-timed phase is not yet available.
+  // Record this water as unresolved, never as liquid or snow. Explicit
+  // other phase classes (e.g. freezing rain/hail) are not handled here.
+  const code=allowSmallResidual&&(rawCode===null||rawCode===0||rawCode===1)?255:rawCode;if(![2,3,6,7,255].includes(code))return null;
   codes.add(code);amounts[code]+=packed;total+=packed;wet++;peak=Math.max(peak,packed);
  }
- if(cursor!==end||!wet||total>=65535)return null;
+ if(cursor!==end||!wet||total>=65535||allowSmallResidual&&(!(amounts[6]+amounts[7]>0)||amounts[255]/100*1.6>=.25))return null;
  return {phase:codes.size===1&&!codes.has(255)?[...codes][0]:null,wet,peak:peak*.12,rate:total*.12/wet,wetFraction:wet/12,evidence:{total,rain:amounts[3],drizzle:amounts[2],wet,incompatible:amounts[6]+amounts[7]+amounts[255]>0},winter:{snow:amounts[7],mixed:amounts[6]},exactRYScans:true};
 }
 function historicalHourWeather(rows,rain,point,start,end,retained=null,segments=null,now=Date.now()){ 
  const local=rows.filter(r=>r.time>=start&&r.time<end),clouds=local.map(r=>r.values.cloud).filter(Number.isFinite),cloud=clouds.length?clouds.reduce((a,b)=>a+b)/clouds.length:NaN;
  const cached=cachedHistoricalWeatherEvidence(point,start,end);
- if(Number.isFinite(rain)&&rain>0){const freshArchive=typeof historicalPhaseAt==='function'?historicalPhaseAt(point,start,end):null,archived=freshArchive??retained?.archive??completedRYPhaseEvidence(segments,point,start,end,now);
+ if(Number.isFinite(rain)&&rain>0){const freshArchive=typeof historicalPhaseAt==='function'?historicalPhaseAt(point,start,end):null,archived=freshArchive??retained?.archive??completedRYPhaseEvidence(segments,point,start,end,now)??completedRYPhaseEvidence(segments,point,start,end,now,true);
   const freshReports=[...new Set(local.map(r=>r.values.phase).filter(v=>Number.isInteger(v)&&v>=2&&v<=11))],reportedCodes=freshReports.length?freshReports:(retained?.reports||[]),reported=reportedCodes.length===1?reportedCodes[0]:null;
   const observed=archived?archived.phase:cached.phase,phase=reportedCodes.length>1||reported&&observed&&reported!==observed?null:(observed??reported);
   // Persist the raw exact-hour archive evidence (including diagnosed uncertainty),
@@ -3944,7 +3957,7 @@ function exactObservedSnowPhase(point,segment,now,allowMissing=false){
 
  if(v&&!rememberExactSnowPhase(key,v,t,now))v=null;
  if(!v&&now-t<=2*HOUR_MS){pendingSnowPhasePoints.set(key,{point:[...point],time:t});while(pendingSnowPhasePoints.size>48)pendingSnowPhasePoints.delete(pendingSnowPhasePoints.keys().next().value);}
- return v?.time===t&&(v.code>=2&&v.code<=7||allowMissing&&v.code===255)?v.code:null;
+ return v?.time===t&&(v.code>=2&&v.code<=7||allowMissing&&Number.isInteger(v.code))?v.code:null;
 }
 function fusedSnowForSegments(e,segments,start,end,point,now){
  const unknown=null;
