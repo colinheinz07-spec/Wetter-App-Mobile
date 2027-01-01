@@ -13,6 +13,7 @@ const seedSnowReplay=({point,rows,fixture,radar,fused,older})=>{
   pointModelCache.set(pointKey(point),prior?[d,prior]:[d]);
   const proof={model:'ICON-D2',run:fixture.run,generated:fixture.ledgerGenerated,grid:fixture.grid,sourceProduct:'icon-d2-de',quantitySourceProduct:'icon-d2-native-hourly-snow-proof',snowLedgerOnly:true,snowLedgerSource:{sourceMapManifestSha256:fixture.sourceMapManifestSha256},pointKey:pointKey(point),gridPoint:point,sourceGrid:fixture.sourceGrid,hourlySnowCM:fixture.hourlySnowCM};
   snowLedgers.set('verified-fixture',proof);
+  if(older)snowLedgers.set('verified-prior-fixture',{...proof,run:older.run,generated:older.ledgerGenerated,grid:older.grid,sourceGrid:older.sourceGrid,snowLedgerSource:{sourceMapManifestSha256:older.sourceMapManifestSha256},hourlySnowCM:older.hourlySnowCM});
   // Use exactly the immutable, valid 5-minute RV source amounts supplied by
   // the fixture. The app still performs all clipping, addition, phase,
   // native estimate, coverage and presentation decisions.
