@@ -20,6 +20,7 @@ const seedSnowReplay=({point,rows,fixture,radar,fused})=>{
   if(fused){
    // These are exact point values from the immutable RY/RW and HymecNG
    // packets; preserve the real five-minute valid times and source codes.
+   Object.defineProperty(WeatherObservation,'radar',{configurable:true,get:()=>({generated:fused.radar.history.generated})});
    const obs=fused.radar.history.values.map(r=>({...r,start:r.start*1000,end:r.end*1000,source:'DWD RADOLAN '+r.source}));
    WeatherObservation.observedIntervals=(_p,start,end)=>obs.filter(r=>r.start>=start&&r.end<=end);
    WeatherObservation.accumulation=(p,start,end)=>{let cursor=start,sum=0,covered=0;for(const r of WeatherObservation.observedIntervals(p,start,end)){if(r.start!==cursor)break;sum+=r.amount;covered+=r.end-r.start;cursor=r.end;}return {sum:covered?sum:NaN,covered,through:cursor,complete:cursor===end};};
@@ -28,6 +29,7 @@ const seedSnowReplay=({point,rows,fixture,radar,fused})=>{
    const baseAt=satelliteFrames.atOrBefore.bind(satelliteFrames);satelliteFrames.atOrBefore=(kind,t,tol)=>kind==='phase'&&phaseMap.has(t)?phaseMap.get(t):baseAt(kind,t,tol);
   }
   weatherRealEnabled=true;renderWeather();
+   globalThis.__snowReplayReport=()=>{const d=forecastCalendarDays(point,Date.now(),null,2)[0];return {day:document.querySelector('[data-day="0"]')?.innerText,bounds:displaySnowBounds(d),coverage:forecastSnowCoverage(d),periods:d.periods.map(p=>({start:p.start,end:p.end,rain:p.rain,closed:p.closedRadarWaterComplete,bounds:displaySnowBounds(p),hours:p.localHours?.map(h=>({start:h.start,rain:h.rain,bounds:displaySnowBounds(h),temps:h.snowTemperatureSpan,history:h.historical,phase:h.weather?.phaseRecord,rows:h.segments?.length}))})),packets:[...historicalPhasePackets.keys()]};};
  };
 
 (async()=>{const browser=await chromium.launch({headless:true});try{for(const [width,full] of [[320,false],[390,false],[1024,false],[320,true],[390,true],[1024,true]]){
@@ -39,7 +41,7 @@ const seedSnowReplay=({point,rows,fixture,radar,fused})=>{
  await page.goto(origin+'/',{waitUntil:'load'});await page.waitForSelector('.hourly');
  await page.evaluate(args=>globalThis.__seedSnowReplay(args),{point,rows,fixture:{run:selected.run,generated:selected.generated,scales:selected.scales,grid:selected.grid,sourceGrid:selected.sourceGrid,ledgerGenerated:selected.ledgerGenerated,sourceMapManifestSha256:selected.sourceMapManifestSha256,hourlySnowCM:selected.hourlySnowCM},radar:selectedRadar,fused:full?fusion:null});
  const h=page.locator('.hour').filter({hasText:'14–15 Uhr'});assert.equal(await h.count(),1);
- if(full){await page.waitForFunction(()=>document.querySelector('[data-day="0"]')?.innerText.includes('3–6 cm'),{},{timeout:20000});assert.match(await h.innerText(),/14–15 Uhr/);}else assert.match(await h.innerText(),/2–5 mm[\s\S]*1–1,5 cm/);await h.click();
+ if(full){try{await page.waitForFunction(()=>document.querySelector('[data-day="0"]')?.innerText.includes('3–6 cm'),{},{timeout:20000});}catch(e){console.error('FULL REPLAY DIAGNOSTIC',JSON.stringify(await page.evaluate(()=>globalThis.__snowReplayReport())));throw e;}assert.match(await h.innerText(),/14–15 Uhr/);}else assert.match(await h.innerText(),/2–5 mm[\s\S]*1–1,5 cm/);await h.click();
  assert.match(await page.locator('#hour-detail').innerText(),full?/1–2 mm[\s\S]*0,5–1 cm/:/1–1,5 cm/);
  assert.match(await page.locator('#hour-detail').innerText(),full?/Schneehöhe · letzte Messung/:/Schneehöhe · Modell \(Stundenende\)/);
  await page.locator('#hour-detail .hour-source-details summary').click();assert.match(await page.locator('#hour-detail').innerText(),/Keine Schneehöhenmessung/);
