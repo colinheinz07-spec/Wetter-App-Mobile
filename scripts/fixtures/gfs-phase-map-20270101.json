@@ -1,0 +1,282 @@
+{
+  "source": "NOAA GFS 2027-01-01 00 UTC, native .25\u00b0 Germany, exact fields verified against production ref 61c67186222b4fdf3a9406c180eb710769507652 and NOAA original instantaneous/average GRIB identities. Phase support itself is proposed #59, not currently published.",
+  "sourceProofSha256": "3f215817881b6ffe22878db8efeeb5b6bcf067159e5e3a051321333de4dc375f",
+  "run": "2027-01-01T00:00:00Z",
+  "generated": "2027-01-01T06:03:03.500808Z",
+  "cases": [
+    {
+      "name": "Wet rain at both endpoints",
+      "h": 7,
+      "sourceCell": 0,
+      "point": [
+        3.75,
+        46.25
+      ],
+      "window": [
+        6,
+        7
+      ],
+      "fields": {
+        "6": {
+          "ptype": 1.0,
+          "gfsIntervalFlags": 0.0,
+          "gfsFrozenPercent": 8.2,
+          "gfsPrecipRate": 0.3,
+          "rainTotal": 0.1,
+          "temp2": 4.0,
+          "tground": 3.7,
+          "rh2": 86.8,
+          "oldPtype": 0.0
+        },
+        "7": {
+          "ptype": 1.0,
+          "gfsIntervalFlags": 1.0,
+          "gfsFrozenPercent": 0.7,
+          "gfsPrecipRate": 0.2,
+          "rainTotal": 0.4,
+          "temp2": 4.0,
+          "tground": 3.8,
+          "rh2": 91.2,
+          "oldPtype": 1.0
+        }
+      },
+      "expectedInterval": 3,
+      "expectedInstant": 3
+    },
+    {
+      "name": "Different endpoint phases, no mixed inference",
+      "h": 7,
+      "sourceCell": 3,
+      "point": [
+        4.5,
+        46.25
+      ],
+      "window": [
+        6,
+        7
+      ],
+      "fields": {
+        "6": {
+          "ptype": 5.0,
+          "gfsIntervalFlags": 8.0,
+          "gfsFrozenPercent": 38.4,
+          "gfsPrecipRate": 0.3,
+          "rainTotal": 0.2,
+          "temp2": 1.9,
+          "tground": 1.7,
+          "rh2": 86.3,
+          "oldPtype": 5.0
+        },
+        "7": {
+          "ptype": 1.0,
+          "gfsIntervalFlags": 1.0,
+          "gfsFrozenPercent": 30.0,
+          "gfsPrecipRate": 0.3,
+          "rainTotal": 0.6,
+          "temp2": 1.7,
+          "tground": 1.6,
+          "rh2": 93.7,
+          "oldPtype": 1.0
+        }
+      },
+      "expectedInterval": 1,
+      "expectedInstant": 3
+    },
+    {
+      "name": "Exact interval rain without a wet phase endpoint",
+      "h": 7,
+      "sourceCell": 39,
+      "point": [
+        13.5,
+        46.25
+      ],
+      "window": [
+        6,
+        7
+      ],
+      "fields": {
+        "6": {
+          "ptype": 0.0,
+          "gfsIntervalFlags": 1.0,
+          "gfsFrozenPercent": null,
+          "gfsPrecipRate": 0.1,
+          "rainTotal": 2.8,
+          "temp2": 1.7,
+          "tground": 0.6,
+          "rh2": 88.0,
+          "oldPtype": 1.0
+        },
+        "7": {
+          "ptype": 0.0,
+          "gfsIntervalFlags": 1.0,
+          "gfsFrozenPercent": null,
+          "gfsPrecipRate": 0.2,
+          "rainTotal": 2.9,
+          "temp2": 1.8,
+          "tground": 0.8,
+          "rh2": 89.9,
+          "oldPtype": 1.0
+        }
+      },
+      "expectedInterval": 3,
+      "expectedInstant": 1
+    },
+    {
+      "name": "Exact interval snow without a wet phase endpoint",
+      "h": 7,
+      "sourceCell": 41,
+      "point": [
+        14.0,
+        46.25
+      ],
+      "window": [
+        6,
+        7
+      ],
+      "fields": {
+        "6": {
+          "ptype": 0.0,
+          "gfsIntervalFlags": 8.0,
+          "gfsFrozenPercent": null,
+          "gfsPrecipRate": 0.1,
+          "rainTotal": 1.3,
+          "temp2": 0.1,
+          "tground": -0.4,
+          "rh2": 90.7,
+          "oldPtype": 5.0
+        },
+        "7": {
+          "ptype": 0.0,
+          "gfsIntervalFlags": 8.0,
+          "gfsFrozenPercent": null,
+          "gfsPrecipRate": 0.1,
+          "rainTotal": 1.4,
+          "temp2": -0.1,
+          "tground": -0.7,
+          "rh2": 92.6,
+          "oldPtype": 5.0
+        }
+      },
+      "expectedInterval": 7,
+      "expectedInstant": 1
+    },
+    {
+      "name": "Wet snow endpoints",
+      "h": 7,
+      "sourceCell": 93,
+      "point": [
+        13.75,
+        46.5
+      ],
+      "window": [
+        6,
+        7
+      ],
+      "fields": {
+        "6": {
+          "ptype": 5.0,
+          "gfsIntervalFlags": 8.0,
+          "gfsFrozenPercent": null,
+          "gfsPrecipRate": 0.1,
+          "rainTotal": 1.6,
+          "temp2": -3.7,
+          "tground": -3.6,
+          "rh2": 96.3,
+          "oldPtype": 5.0
+        },
+        "7": {
+          "ptype": 5.0,
+          "gfsIntervalFlags": 8.0,
+          "gfsFrozenPercent": null,
+          "gfsPrecipRate": 0.2,
+          "rainTotal": 1.7,
+          "temp2": -3.9,
+          "tground": -4.4,
+          "rh2": 96.1,
+          "oldPtype": 5.0
+        }
+      },
+      "expectedInterval": 7,
+      "expectedInstant": 7
+    },
+    {
+      "name": "Trace snowfall at endpoint, zero packed interval",
+      "h": 7,
+      "sourceCell": 60,
+      "point": [
+        5.5,
+        46.5
+      ],
+      "window": [
+        6,
+        7
+      ],
+      "fields": {
+        "6": {
+          "ptype": 0.0,
+          "gfsIntervalFlags": 8.0,
+          "gfsFrozenPercent": null,
+          "gfsPrecipRate": 0.0,
+          "rainTotal": 0.5,
+          "temp2": 2.8,
+          "tground": 2.3,
+          "rh2": 81.9,
+          "oldPtype": 5.0
+        },
+        "7": {
+          "ptype": 5.0,
+          "gfsIntervalFlags": 0.0,
+          "gfsFrozenPercent": 13.0,
+          "gfsPrecipRate": 0.1,
+          "rainTotal": 0.5,
+          "temp2": 2.9,
+          "tground": 2.4,
+          "rh2": 80.4,
+          "oldPtype": 0.0
+        }
+      },
+      "expectedInterval": 0,
+      "expectedInstant": 7
+    },
+    {
+      "name": "Six-hour freezing category is not one hourly phase",
+      "h": 30,
+      "sourceCell": 90,
+      "point": [
+        13.0,
+        46.5
+      ],
+      "window": [
+        24,
+        30
+      ],
+      "fields": {
+        "29": {
+          "ptype": 0.0,
+          "gfsIntervalFlags": 1.0,
+          "gfsFrozenPercent": null,
+          "gfsPrecipRate": 0.0,
+          "rainTotal": 21.4,
+          "temp2": -1.4,
+          "tground": -1.8,
+          "rh2": 90.8,
+          "oldPtype": 1.0
+        },
+        "30": {
+          "ptype": 0.0,
+          "gfsIntervalFlags": 2.0,
+          "gfsFrozenPercent": null,
+          "gfsPrecipRate": 0.0,
+          "rainTotal": 21.5,
+          "temp2": -2.9,
+          "tground": -3.4,
+          "rh2": 87.4,
+          "orog": 1089.0,
+          "oldPtype": 3.0
+        }
+      },
+      "expectedInterval": 1,
+      "expectedInstant": 1
+    }
+  ]
+}
