@@ -227,6 +227,7 @@ jobs:
       - run: node scripts/test-d2-hourly-forecast-proof-20261231.cjs
       - run: node scripts/test-hourly-d2-mixed-proof-20270101.cjs
       - run: node scripts/test-current-day-snow-partial-20270101.cjs
+      - run: node scripts/test-model-snow-alternative-20270101.cjs
         if: success() || failure()
       - run: node scripts/test-local-snow-windows-p0.cjs
         if: success() || failure()
@@ -401,6 +402,8 @@ jobs:
         run: node scripts/test-storm-browser.cjs && node scripts/test-mcd-browser.cjs
       - name: Test the location overview on a phone and desktop
         run: node scripts/test-home-overview-browser.cjs
+      - name: Replay native snow estimates and RV replacement in location UI
+        run: node scripts/test-model-snow-alternative-browser.cjs
       - name: Test model and radar availability, caching and explanations
         if: success() || failure()
         run: node scripts/test-data-performance.cjs

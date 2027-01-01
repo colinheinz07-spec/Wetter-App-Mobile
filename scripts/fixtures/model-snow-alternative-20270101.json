@@ -1,0 +1,1276 @@
+{
+  "source": "https://raw.githubusercontent.com/colinheinz07-spec/Wetter-App/bcf6cb0e2728c1727f8b264c279f0106c0e096ea/",
+  "run": "2027-01-01T09:00:00+00:00",
+  "generated": "2027-01-01T11:03:36.660118+00:00",
+  "grid": {
+    "west": 3.8,
+    "south": 46.3,
+    "step": 0.020000000000000018,
+    "nx": 646,
+    "ny": 476,
+    "scale": 0.1,
+    "missing": -32768
+  },
+  "scales": {
+    "rainTotal": 0.1,
+    "snowConTotal": 0.1,
+    "snowGspTotal": 0.1,
+    "temp2": 0.1,
+    "ww": 1,
+    "tground": 0.1,
+    "snowdepth": 0.1,
+    "orog": 1
+  },
+  "fields": {
+    "4-rainTotal": "dfe582fa52f3fb1313416a85e202c3e795838b376f95525e1f50bedcd93c0188",
+    "4-snowConTotal": "d816f569760f12abe0d44f5dd7f45a6a615d666f9f6f9381f71334a0ebf2fe1f",
+    "4-snowGspTotal": "b196c2766b99a2c36751f874b7d96dfcc18353c6b6d2f90e0c197495facae9cc",
+    "4-temp2": "213230f08edff83579f2f98db1fefdeaf1fea04963e757369213f6b85bd27a74",
+    "4-ww": "e8248eac839c145f817941a537852e65172a057049167b53c2154cde5c869819",
+    "4-tground": "c0af2d88ba82704c210df0cda56432c51836dfa12e5e037fa1fe36bd116faeb8",
+    "4-snowdepth": "c4ebefcb043ea81ff59a70e5f31fc8d2e38d537605733f96d86d0869b83123c3",
+    "4-orog": "cf2bf4460aea5f9a4c4e6254710056d170765d30848adec50acfc2f143ad3626",
+    "5-rainTotal": "2a58623b52defdb7792fe78cb72b11178a09ab3230bf44cd4839ebc3e63fe267",
+    "5-snowConTotal": "42fae50d2f918b451b627c1837ff2808dec807c5280053d9b56b473c2720585f",
+    "5-snowGspTotal": "8b7c16fed77092d1b8a56164b7128d9032a2036c00345a4c8f0e1c741416d777",
+    "5-temp2": "a22b5d74b40010bbf8800c62ac4120cac398c982a522f07095e3a54aedbb575b",
+    "5-ww": "3cb1024588fc922ec8cbe9f6dad7d8aa7da5b5750b08ebe6e68fad361c42ba2f",
+    "5-tground": "6e0e7032559fb5ffe0b130ce48e01d74a05e3af7d5fa0fa102ad8aea24236d86",
+    "5-snowdepth": "523fa53132c54cd1068128a23d54fda2306c7878d967d6369b47a8ee623bf258",
+    "5-orog": "68e4a12b59ad1cef34d0e6a96ba17f5f92e7c0a6a15172ea33de48afae89cf36",
+    "6-rainTotal": "bc0fddea5d954c55dcf57d5d386d17f6a6ef963f19cc7d8da285166a2ad751ef",
+    "6-snowConTotal": "0beeb3d248f4ac55d8ddb5d645b79a8e0eacab912aa7ed043242a982f56cb49f",
+    "6-snowGspTotal": "f54a75acd4e43bd71f2eda1aea7f608efbbc5c416e72eedb9a146d019bef96c5",
+    "6-temp2": "ddbfb5038b3c7fdf8cef9ded4935d39911dcef75cf0ae07a88d8d9dea0deeeaf",
+    "6-ww": "5509e7557589746f4aad03eef667cc3e48a751247462c1b7f71f155105cf10aa",
+    "6-tground": "07072371031a92229ba8dde610ccc2dfe8e04a37ef14aebf2ee12fe10c9028a6",
+    "6-snowdepth": "ad31fa38f06d697354f2e29654fd198c9ea4ead99930fd8291eee12421b93e9e",
+    "6-orog": "2776abac0dd1e16e00f7b9ef7be785c25733b4b3b02a9f8a788b4e48523c06b3",
+    "7-rainTotal": "3aace577496dc400c225cf04c28ce8e7a6be48a0e202a7eeb75c4f4f243a50e8",
+    "7-snowConTotal": "dcd20f21249e88cd2645c68ba3e9fba2327a87d151faa6f851e691e53bc4b5f4",
+    "7-snowGspTotal": "69499520d0777b0162b89c60839c05545b9acae1cfc3402b93007d11d81c83ee",
+    "7-temp2": "d5835656d118a639128ec51b01c0439fc32bf73767c86a14ab14323d67fe3c48",
+    "7-ww": "a6c5bc3ea2de5e0ae0e38b8bd86acd1081d3b293877dca87854b557cb43988d3",
+    "7-tground": "e9658a701ef799a8f1d15d18d8c91e26c91763c5904b02eb57ed14ea858633c2",
+    "7-snowdepth": "92cd54ad361dc32e66f6707f2bc86868444a7636942575b049241eda967d78a7",
+    "7-orog": "cd6326716407e49ff6a419ed806c61f76cf51145454f2369aee2d249bda894ea",
+    "8-rainTotal": "65e141685d01b16b206caf64448ea249e7354c5d06f9f44aabd9572f6babd3d9",
+    "8-snowConTotal": "1e140bfa26b00210357b903d44ca6f8ec49a70b34831560019ff89c3ae148cf0",
+    "8-snowGspTotal": "c0fe668248157e980b6a4164f2180db5cd0e3eccb40802bd2af30bc90b7520d5",
+    "8-temp2": "3ad24534aa5d7ebfc994b06ec62142a910b89e2b8cbe121e68eb5a28eb8c0407",
+    "8-ww": "03c1ab39f6a0447043a93774f47cc63982669e021b734b3a6ef88c2caac77877",
+    "8-tground": "caceff28c949a95a29dda5ced7189d4656a78fd4fd234c55a6ecf56857ddc1b5",
+    "8-snowdepth": "1afe557ac62b94ada3e8865852c020cf77ab197d325dfb33ea28f0a2e8a2f029",
+    "8-orog": "8cd5fe0e45b3cd4a3d31378dc5414dc772452647524b260c402ab4ec76a26a4c",
+    "9-rainTotal": "fe1f3a23c973214d13d41eca5819b09568a830be722016fb3af21cdadf592c97",
+    "9-snowConTotal": "9a9c1929d03d48b8ec5e5328ab6d0adc9c093a3f611683985ff96b7148fe2dae",
+    "9-snowGspTotal": "c7d6e6ee36cfcf8c89216722cbda78e1894b9e47dab01b94858a228a46824765",
+    "9-temp2": "98b797f3fc75413eec172a4fd2b4febdb156a24b58e899c2935afe9ebb9e7cc5",
+    "9-ww": "44dffb8ad7eb47b343d69a3559e342baf995a607e98c31154b60cfc2a0cfd4d0",
+    "9-tground": "b8c936c4c47e722c414fb292429c9ec505cfe1100ea65bbb28635b81a65dfbbe",
+    "9-snowdepth": "d8213f32c24c1ef96c5e7663b44d0b3e3eb1757d22e182cb715009f87c33abde",
+    "9-orog": "4bcfa22e6af2c1de6a54b6b9c702f2fc4e2e4ed393ecd9d769e80d6c99ab7d95",
+    "10-rainTotal": "82378c07d19f6eacd3d729c55fec8a9d63a90c0487ab074b39d255615280485c",
+    "10-snowConTotal": "8c492f02564d4342140359a197b1071f57f126b9951831c0d9200bccb9e7811e",
+    "10-snowGspTotal": "284896075056df6176ace3e9c65301d290089d785787f1d31f52692c1bcfafc5",
+    "10-temp2": "76ee5786c9be6ebf00468169b824645590426459f9981d8d14446ac60dab60c0",
+    "10-ww": "ac510cf193311a4c1721dabc3a9bbae4b694b85707729e56e2b8b33d71a7c60d",
+    "10-tground": "96f69310c2ddec27b542b2356622c85c570971697092071dc8f3ac0784cf8d6c",
+    "10-snowdepth": "a90a3d9a253441e35a22e143edd09451baa76f46852319774e628ed6445de07d",
+    "10-orog": "fda6bd6a68764c055c534623900ff779504628e3a6c1a5c459f2bc5cfd5068ff",
+    "11-rainTotal": "2a86991fc9a2f66f047a20766989a4612c49a7e58b431eeb7b2b77bb01da8e62",
+    "11-snowConTotal": "245e3cdea6b7dab68c990fa8e1b96da83e4620bedb2effe6f6e19a3075e19956",
+    "11-snowGspTotal": "ee43adf490588d587dcb1b3eac5e17afadd9fbd32a1e56ba831dbc457440f9e4",
+    "11-temp2": "636844b34a7526d53075cd1b1299f24d89a1025f2b0d63bd5b6e1e4d5e643a38",
+    "11-ww": "1bba38f43a92e7d78b54023ddcef9423f80c4de8ac797a1bcffbfe0fdaee1d46",
+    "11-tground": "f9520f5fc892979e6aadda98a8a5649611f215c40aa8fd8c2cb9353126c36dad",
+    "11-snowdepth": "38c40631fffb4dab14186d5b58599b19e4b0361d1c230bee22cd53dec6fcaec7",
+    "11-orog": "54116b1faa80698c5113bd0149737e8422bd0857951f4ac825b99b0ebcc0148e",
+    "12-rainTotal": "bac3e1a7103cd44b90c5e752811641a8d2c0da57677344aa001eacb1e6bedc9a",
+    "12-snowConTotal": "332b6d12195023c959370a657d7ff7684a756bbfe671ee19d4a141e6a7f31a30",
+    "12-snowGspTotal": "b80a48ffae2af28a682e4af731bdfb69041150257c919c5342a7c538ed12a3be",
+    "12-temp2": "a51387a1321a2d198a287b352b1b73b236b9a09634ca753f0769be969083f6a7",
+    "12-ww": "b781d1e769a02d1fe786c5ab3cd0ca039175d157747ae1ad603b00cb49793f53",
+    "12-tground": "863c5da38973412d432c014cf95579873d07ca6a9a6542eba0511de0d9b502e9",
+    "12-snowdepth": "369521a5c9712e1254771de5a6eb4030d50f8df3216bc9c17ddcaf5a81f137ea",
+    "12-orog": "e9df12b5086d7558ef29917b815d815a7d2200762278f86dbeb343108725f997",
+    "13-rainTotal": "48bdd262ba74bca2894c8c348218fe6da02f42ea17a4e2e0e16d5ac474bdb395",
+    "13-snowConTotal": "f9685d2a609db1ba04a5dda64b4952ffabd58e18dfd73fdac428218dbf4036d5",
+    "13-snowGspTotal": "80d5de8b8996e08ac46e7a7e0ca50aefe906444b53efb3078e8e4890021dc612",
+    "13-temp2": "5ca87e7228a3003b72bd96a3784b4bb569bfb7d8e2e624a30d7af941f482495d",
+    "13-ww": "38b4f98f04eb06fc0bfa910f34e39e94dd8ec1ee3dc25f417591fbd5737966e5",
+    "13-tground": "963be2cd2c32fe208e295f131f66c477e6161a635e0214654708c2d75ffb8f3f",
+    "13-snowdepth": "169e7769ff0bb045602dcec39a2c5c8b41fa566bff4cd94f75b6a0e52fa7d9b4",
+    "13-orog": "34bf0de4badeb04a109197d3219ca3a941facec43182cac9b64a2f07d2b74ca9",
+    "14-rainTotal": "b55b9b4df632aa319adadeb756f95cdd2b105b01788b4996885310af58d6c718",
+    "14-snowConTotal": "26d56d25f60dc03df57e49d523be59d959cf59b435c0b82abb1b5ac1161b3a7d",
+    "14-snowGspTotal": "9f32504ba308ca0134c9004a605c37edd0f5e46332717328803f57a6455834ef",
+    "14-temp2": "8ceb116f8a21d8877a124a69221d415c90a01c7adae2df214f857564334ea1b0",
+    "14-ww": "35ce41491d3c1fa2ba1b4ceb02b4c520b03cec5b54743b20364ed300c6826d55",
+    "14-tground": "9f3a181523f3d80fd90aaaa79ecbf280b6e3fadb4cf44aed2ceb0230856175e7",
+    "14-snowdepth": "28fd35eb2ab0a9e5aead46197861f8dc2b5b3544379719cb5e26e6a137805e44",
+    "14-orog": "282df6e4ccb59c81960e900ed5d34aea4d98f90ba770e0c1da870ac26ff5e600",
+    "15-rainTotal": "2e03f25998a0c4e04db2942c5fea2599b749acde9b328d7d92dc641471db1ef7",
+    "15-snowConTotal": "dc9391c0d995f024418ca3667bf1df3a206ae682be250353b8c87e3bf72b82b9",
+    "15-snowGspTotal": "760b5dd7c4617882a74ab4ca9f3f34ae1e8fac04b899bd2081c7deb7e5a7dac3",
+    "15-temp2": "c121a5224500a98f47de3a23d603237199bc67c0618e050756c84950c66f8d3f",
+    "15-ww": "a49b86cd49dce2333f825f4e4daa4d94f6d88407c57c60dcdc98363fbf15a194",
+    "15-tground": "142d50dec3eae268d01a0d3a557a310d373b5b8067e7d7d387afb93a74ee5d8c",
+    "15-snowdepth": "6adfcb7ba15237aee280f2b48fbe5df37ed6c3ee7a4323e0d9c8a4a6f8704443",
+    "15-orog": "03a101f058267635304d2545ea105959311ad6023e9901f465257b54d0509920"
+  },
+  "locations": {
+    "Freilingen": {
+      "point": [
+        7.84,
+        50.56
+      ],
+      "cell": [
+        202,
+        213
+      ],
+      "rows": [
+        {
+          "h": 4,
+          "rainTotal": 1.6,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.1,
+          "temp2": 1.5,
+          "ww": 61.0,
+          "tground": 1.4000000000000001,
+          "snowdepth": 0.0,
+          "orog": 399.0
+        },
+        {
+          "h": 5,
+          "rainTotal": 5.4,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 2.3000000000000003,
+          "temp2": 0.5,
+          "ww": 73.0,
+          "tground": 0.2,
+          "snowdepth": 0.5,
+          "orog": 399.0
+        },
+        {
+          "h": 6,
+          "rainTotal": 9.600000000000001,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 6.0,
+          "temp2": 0.2,
+          "ww": 73.0,
+          "tground": 0.1,
+          "snowdepth": 2.5,
+          "orog": 399.0
+        },
+        {
+          "h": 7,
+          "rainTotal": 12.3,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 8.4,
+          "temp2": 0.30000000000000004,
+          "ww": 73.0,
+          "tground": 0.1,
+          "snowdepth": 4.0,
+          "orog": 399.0
+        },
+        {
+          "h": 8,
+          "rainTotal": 13.100000000000001,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 9.1,
+          "temp2": 0.5,
+          "ww": 71.0,
+          "tground": 0.2,
+          "snowdepth": 4.2,
+          "orog": 399.0
+        },
+        {
+          "h": 9,
+          "rainTotal": 14.0,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 9.4,
+          "temp2": 0.8,
+          "ww": 61.0,
+          "tground": 0.5,
+          "snowdepth": 4.0,
+          "orog": 399.0
+        },
+        {
+          "h": 10,
+          "rainTotal": 16.3,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 10.100000000000001,
+          "temp2": 0.9,
+          "ww": 61.0,
+          "tground": 0.5,
+          "snowdepth": 4.0,
+          "orog": 399.0
+        },
+        {
+          "h": 11,
+          "rainTotal": 17.7,
+          "snowConTotal": 0.2,
+          "snowGspTotal": 10.100000000000001,
+          "temp2": 1.9000000000000001,
+          "ww": 61.0,
+          "tground": 1.0,
+          "snowdepth": 3.8000000000000003,
+          "orog": 399.0
+        },
+        {
+          "h": 12,
+          "rainTotal": 18.400000000000002,
+          "snowConTotal": 0.2,
+          "snowGspTotal": 10.100000000000001,
+          "temp2": 2.8000000000000003,
+          "ww": 61.0,
+          "tground": 1.8,
+          "snowdepth": 3.6,
+          "orog": 399.0
+        },
+        {
+          "h": 13,
+          "rainTotal": 19.700000000000003,
+          "snowConTotal": 0.2,
+          "snowGspTotal": 10.100000000000001,
+          "temp2": 2.5,
+          "ww": 61.0,
+          "tground": 1.8,
+          "snowdepth": 3.2,
+          "orog": 399.0
+        },
+        {
+          "h": 14,
+          "rainTotal": 21.200000000000003,
+          "snowConTotal": 0.2,
+          "snowGspTotal": 11.0,
+          "temp2": -0.2,
+          "ww": 73.0,
+          "tground": -0.1,
+          "snowdepth": 3.5,
+          "orog": 399.0
+        },
+        {
+          "h": 15,
+          "rainTotal": 22.0,
+          "snowConTotal": 0.2,
+          "snowGspTotal": 11.700000000000001,
+          "temp2": -0.2,
+          "ww": 77.0,
+          "tground": -0.1,
+          "snowdepth": 4.0,
+          "orog": 399.0
+        }
+      ]
+    },
+    "Trier": {
+      "point": [
+        6.64,
+        49.76
+      ],
+      "cell": [
+        142,
+        173
+      ],
+      "rows": [
+        {
+          "h": 4,
+          "rainTotal": 6.0,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 3.5,
+          "ww": 63.0,
+          "tground": 3.7,
+          "snowdepth": 0.0,
+          "orog": 150.0
+        },
+        {
+          "h": 5,
+          "rainTotal": 8.9,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 4.3,
+          "ww": 63.0,
+          "tground": 3.8000000000000003,
+          "snowdepth": 0.0,
+          "orog": 150.0
+        },
+        {
+          "h": 6,
+          "rainTotal": 11.9,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 4.9,
+          "ww": 63.0,
+          "tground": 4.3,
+          "snowdepth": 0.0,
+          "orog": 150.0
+        },
+        {
+          "h": 7,
+          "rainTotal": 12.3,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 5.2,
+          "ww": 61.0,
+          "tground": 4.6000000000000005,
+          "snowdepth": 0.0,
+          "orog": 150.0
+        },
+        {
+          "h": 8,
+          "rainTotal": 13.4,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 6.1000000000000005,
+          "ww": 61.0,
+          "tground": 5.2,
+          "snowdepth": 0.0,
+          "orog": 150.0
+        },
+        {
+          "h": 9,
+          "rainTotal": 15.100000000000001,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 6.4,
+          "ww": 61.0,
+          "tground": 5.5,
+          "snowdepth": 0.0,
+          "orog": 150.0
+        },
+        {
+          "h": 10,
+          "rainTotal": 15.5,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 6.6000000000000005,
+          "ww": 61.0,
+          "tground": 5.800000000000001,
+          "snowdepth": 0.0,
+          "orog": 150.0
+        },
+        {
+          "h": 11,
+          "rainTotal": 16.2,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 6.0,
+          "ww": 61.0,
+          "tground": 5.5,
+          "snowdepth": 0.0,
+          "orog": 150.0
+        },
+        {
+          "h": 12,
+          "rainTotal": 16.8,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 3.8000000000000003,
+          "ww": 61.0,
+          "tground": 4.0,
+          "snowdepth": 0.0,
+          "orog": 150.0
+        },
+        {
+          "h": 13,
+          "rainTotal": 17.1,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 2.9000000000000004,
+          "ww": 61.0,
+          "tground": 2.9000000000000004,
+          "snowdepth": 0.0,
+          "orog": 150.0
+        },
+        {
+          "h": 14,
+          "rainTotal": 17.5,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 3.0,
+          "ww": 61.0,
+          "tground": 2.8000000000000003,
+          "snowdepth": 0.0,
+          "orog": 150.0
+        },
+        {
+          "h": 15,
+          "rainTotal": 18.0,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 3.2,
+          "ww": 61.0,
+          "tground": 2.9000000000000004,
+          "snowdepth": 0.0,
+          "orog": 150.0
+        }
+      ]
+    },
+    "Brocken": {
+      "point": [
+        10.62,
+        51.8
+      ],
+      "cell": [
+        341,
+        275
+      ],
+      "rows": [
+        {
+          "h": 4,
+          "rainTotal": 0.1,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": -2.0,
+          "ww": 85.0,
+          "tground": -1.7000000000000002,
+          "snowdepth": 1.9000000000000001,
+          "orog": 942.0
+        },
+        {
+          "h": 5,
+          "rainTotal": 0.5,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.30000000000000004,
+          "temp2": -2.0,
+          "ww": 71.0,
+          "tground": -1.7000000000000002,
+          "snowdepth": 2.1,
+          "orog": 942.0
+        },
+        {
+          "h": 6,
+          "rainTotal": 0.8,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.4,
+          "temp2": -2.2,
+          "ww": 71.0,
+          "tground": -1.9000000000000001,
+          "snowdepth": 2.3000000000000003,
+          "orog": 942.0
+        },
+        {
+          "h": 7,
+          "rainTotal": 2.0,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 1.4000000000000001,
+          "temp2": -2.4000000000000004,
+          "ww": 73.0,
+          "tground": -2.2,
+          "snowdepth": 3.2,
+          "orog": 942.0
+        },
+        {
+          "h": 8,
+          "rainTotal": 5.9,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 5.0,
+          "temp2": -2.4000000000000004,
+          "ww": 73.0,
+          "tground": -2.3000000000000003,
+          "snowdepth": 6.0,
+          "orog": 942.0
+        },
+        {
+          "h": 9,
+          "rainTotal": 10.4,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 9.1,
+          "temp2": -2.6,
+          "ww": 73.0,
+          "tground": -2.5,
+          "snowdepth": 9.3,
+          "orog": 942.0
+        },
+        {
+          "h": 10,
+          "rainTotal": 14.0,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 12.200000000000001,
+          "temp2": -2.9000000000000004,
+          "ww": 73.0,
+          "tground": -2.8000000000000003,
+          "snowdepth": 11.700000000000001,
+          "orog": 942.0
+        },
+        {
+          "h": 11,
+          "rainTotal": 17.0,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 14.700000000000001,
+          "temp2": -2.9000000000000004,
+          "ww": 77.0,
+          "tground": -2.9000000000000004,
+          "snowdepth": 13.8,
+          "orog": 942.0
+        },
+        {
+          "h": 12,
+          "rainTotal": 19.0,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 16.0,
+          "temp2": -2.8000000000000003,
+          "ww": 73.0,
+          "tground": -2.7,
+          "snowdepth": 15.0,
+          "orog": 942.0
+        },
+        {
+          "h": 13,
+          "rainTotal": 20.200000000000003,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 16.6,
+          "temp2": -2.3000000000000003,
+          "ww": 73.0,
+          "tground": -2.4000000000000004,
+          "snowdepth": 15.5,
+          "orog": 942.0
+        },
+        {
+          "h": 14,
+          "rainTotal": 21.1,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 17.1,
+          "temp2": -1.9000000000000001,
+          "ww": 71.0,
+          "tground": -2.1,
+          "snowdepth": 15.8,
+          "orog": 942.0
+        },
+        {
+          "h": 15,
+          "rainTotal": 22.1,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 18.0,
+          "temp2": -1.9000000000000001,
+          "ww": 71.0,
+          "tground": -2.1,
+          "snowdepth": 16.2,
+          "orog": 942.0
+        }
+      ]
+    },
+    "Balderschwang": {
+      "point": [
+        10.1,
+        47.46
+      ],
+      "cell": [
+        315,
+        58
+      ],
+      "rows": [
+        {
+          "h": 4,
+          "rainTotal": 0.0,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 3.1,
+          "ww": 3.0,
+          "tground": 0.5,
+          "snowdepth": 5.9,
+          "orog": 1145.0
+        },
+        {
+          "h": 5,
+          "rainTotal": 0.0,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 3.6,
+          "ww": 3.0,
+          "tground": -0.1,
+          "snowdepth": 5.800000000000001,
+          "orog": 1145.0
+        },
+        {
+          "h": 6,
+          "rainTotal": 0.0,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 3.8000000000000003,
+          "ww": 3.0,
+          "tground": 0.0,
+          "snowdepth": 5.7,
+          "orog": 1145.0
+        },
+        {
+          "h": 7,
+          "rainTotal": 0.0,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 3.4000000000000004,
+          "ww": 3.0,
+          "tground": 0.0,
+          "snowdepth": 5.6000000000000005,
+          "orog": 1145.0
+        },
+        {
+          "h": 8,
+          "rainTotal": 0.0,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 2.5,
+          "ww": 3.0,
+          "tground": 0.0,
+          "snowdepth": 5.5,
+          "orog": 1145.0
+        },
+        {
+          "h": 9,
+          "rainTotal": 0.1,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.1,
+          "temp2": 1.2000000000000002,
+          "ww": 71.0,
+          "tground": -0.4,
+          "snowdepth": 5.4,
+          "orog": 1145.0
+        },
+        {
+          "h": 10,
+          "rainTotal": 0.30000000000000004,
+          "snowConTotal": 0.2,
+          "snowGspTotal": 0.1,
+          "temp2": 1.5,
+          "ww": 71.0,
+          "tground": -0.5,
+          "snowdepth": 5.4,
+          "orog": 1145.0
+        },
+        {
+          "h": 11,
+          "rainTotal": 0.7000000000000001,
+          "snowConTotal": 0.5,
+          "snowGspTotal": 0.1,
+          "temp2": 1.5,
+          "ww": 71.0,
+          "tground": -0.7000000000000001,
+          "snowdepth": 5.300000000000001,
+          "orog": 1145.0
+        },
+        {
+          "h": 12,
+          "rainTotal": 1.0,
+          "snowConTotal": 0.7000000000000001,
+          "snowGspTotal": 0.30000000000000004,
+          "temp2": 0.2,
+          "ww": 71.0,
+          "tground": -0.6000000000000001,
+          "snowdepth": 5.300000000000001,
+          "orog": 1145.0
+        },
+        {
+          "h": 13,
+          "rainTotal": 3.2,
+          "snowConTotal": 0.7000000000000001,
+          "snowGspTotal": 2.0,
+          "temp2": 0.2,
+          "ww": 86.0,
+          "tground": -0.7000000000000001,
+          "snowdepth": 6.6000000000000005,
+          "orog": 1145.0
+        },
+        {
+          "h": 14,
+          "rainTotal": 3.2,
+          "snowConTotal": 0.8,
+          "snowGspTotal": 2.0,
+          "temp2": 0.2,
+          "ww": 85.0,
+          "tground": -1.2000000000000002,
+          "snowdepth": 6.6000000000000005,
+          "orog": 1145.0
+        },
+        {
+          "h": 15,
+          "rainTotal": 3.2,
+          "snowConTotal": 0.8,
+          "snowGspTotal": 2.0,
+          "temp2": -0.7000000000000001,
+          "ww": 3.0,
+          "tground": -1.7000000000000002,
+          "snowdepth": 6.5,
+          "orog": 1145.0
+        }
+      ]
+    },
+    "Hamburg": {
+      "point": [
+        10,
+        53.56
+      ],
+      "cell": [
+        310,
+        363
+      ],
+      "rows": [
+        {
+          "h": 4,
+          "rainTotal": 0.0,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 5.300000000000001,
+          "ww": 2.0,
+          "tground": 5.800000000000001,
+          "snowdepth": 0.0,
+          "orog": 22.0
+        },
+        {
+          "h": 5,
+          "rainTotal": 0.0,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 5.0,
+          "ww": 3.0,
+          "tground": 5.300000000000001,
+          "snowdepth": 0.0,
+          "orog": 22.0
+        },
+        {
+          "h": 6,
+          "rainTotal": 0.0,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 4.5,
+          "ww": 3.0,
+          "tground": 4.4,
+          "snowdepth": 0.0,
+          "orog": 22.0
+        },
+        {
+          "h": 7,
+          "rainTotal": 0.0,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 4.0,
+          "ww": 3.0,
+          "tground": 3.8000000000000003,
+          "snowdepth": 0.0,
+          "orog": 22.0
+        },
+        {
+          "h": 8,
+          "rainTotal": 0.0,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 4.0,
+          "ww": 3.0,
+          "tground": 3.8000000000000003,
+          "snowdepth": 0.0,
+          "orog": 22.0
+        },
+        {
+          "h": 9,
+          "rainTotal": 0.0,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 3.9000000000000004,
+          "ww": 3.0,
+          "tground": 3.7,
+          "snowdepth": 0.0,
+          "orog": 22.0
+        },
+        {
+          "h": 10,
+          "rainTotal": 0.1,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 3.8000000000000003,
+          "ww": 61.0,
+          "tground": 3.8000000000000003,
+          "snowdepth": 0.0,
+          "orog": 22.0
+        },
+        {
+          "h": 11,
+          "rainTotal": 1.0,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 2.8000000000000003,
+          "ww": 61.0,
+          "tground": 3.6,
+          "snowdepth": 0.0,
+          "orog": 22.0
+        },
+        {
+          "h": 12,
+          "rainTotal": 2.9000000000000004,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 1.8,
+          "ww": 61.0,
+          "tground": 3.0,
+          "snowdepth": 0.0,
+          "orog": 22.0
+        },
+        {
+          "h": 13,
+          "rainTotal": 4.3,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.30000000000000004,
+          "temp2": 1.4000000000000001,
+          "ww": 61.0,
+          "tground": 2.5,
+          "snowdepth": 0.0,
+          "orog": 22.0
+        },
+        {
+          "h": 14,
+          "rainTotal": 4.9,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.4,
+          "temp2": 1.4000000000000001,
+          "ww": 61.0,
+          "tground": 2.5,
+          "snowdepth": 0.0,
+          "orog": 22.0
+        },
+        {
+          "h": 15,
+          "rainTotal": 5.2,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.4,
+          "temp2": 1.5,
+          "ww": 61.0,
+          "tground": 2.5,
+          "snowdepth": 0.0,
+          "orog": 22.0
+        }
+      ]
+    },
+    "Berlin": {
+      "point": [
+        13.4,
+        52.52
+      ],
+      "cell": [
+        480,
+        311
+      ],
+      "rows": [
+        {
+          "h": 4,
+          "rainTotal": 0.1,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 6.300000000000001,
+          "ww": 2.0,
+          "tground": 7.4,
+          "snowdepth": 0.0,
+          "orog": 45.0
+        },
+        {
+          "h": 5,
+          "rainTotal": 0.1,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 6.2,
+          "ww": 1.0,
+          "tground": 6.6000000000000005,
+          "snowdepth": 0.0,
+          "orog": 45.0
+        },
+        {
+          "h": 6,
+          "rainTotal": 0.1,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 5.6000000000000005,
+          "ww": 3.0,
+          "tground": 5.1000000000000005,
+          "snowdepth": 0.0,
+          "orog": 45.0
+        },
+        {
+          "h": 7,
+          "rainTotal": 0.1,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 4.800000000000001,
+          "ww": 3.0,
+          "tground": 4.1000000000000005,
+          "snowdepth": 0.0,
+          "orog": 45.0
+        },
+        {
+          "h": 8,
+          "rainTotal": 0.1,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 4.3,
+          "ww": 3.0,
+          "tground": 3.7,
+          "snowdepth": 0.0,
+          "orog": 45.0
+        },
+        {
+          "h": 9,
+          "rainTotal": 0.1,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 3.9000000000000004,
+          "ww": 3.0,
+          "tground": 3.3000000000000003,
+          "snowdepth": 0.0,
+          "orog": 45.0
+        },
+        {
+          "h": 10,
+          "rainTotal": 0.1,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 4.2,
+          "ww": 3.0,
+          "tground": 3.7,
+          "snowdepth": 0.0,
+          "orog": 45.0
+        },
+        {
+          "h": 11,
+          "rainTotal": 0.30000000000000004,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 3.9000000000000004,
+          "ww": 61.0,
+          "tground": 4.0,
+          "snowdepth": 0.0,
+          "orog": 45.0
+        },
+        {
+          "h": 12,
+          "rainTotal": 2.4000000000000004,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.1,
+          "temp2": 1.8,
+          "ww": 61.0,
+          "tground": 2.9000000000000004,
+          "snowdepth": 0.0,
+          "orog": 45.0
+        },
+        {
+          "h": 13,
+          "rainTotal": 3.7,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.2,
+          "temp2": 2.0,
+          "ww": 61.0,
+          "tground": 2.7,
+          "snowdepth": 0.0,
+          "orog": 45.0
+        },
+        {
+          "h": 14,
+          "rainTotal": 4.1000000000000005,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.2,
+          "temp2": 2.7,
+          "ww": 61.0,
+          "tground": 3.1,
+          "snowdepth": 0.0,
+          "orog": 45.0
+        },
+        {
+          "h": 15,
+          "rainTotal": 4.5,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.2,
+          "temp2": 2.6,
+          "ww": 61.0,
+          "tground": 3.2,
+          "snowdepth": 0.0,
+          "orog": 45.0
+        }
+      ]
+    },
+    "Zugspitze": {
+      "point": [
+        10.98,
+        47.42
+      ],
+      "cell": [
+        359,
+        56
+      ],
+      "rows": [
+        {
+          "h": 4,
+          "rainTotal": 0.0,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": -5.4,
+          "ww": 1.0,
+          "tground": -7.300000000000001,
+          "snowdepth": 112.5,
+          "orog": 2177.0
+        },
+        {
+          "h": 5,
+          "rainTotal": 0.0,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": -4.800000000000001,
+          "ww": 3.0,
+          "tground": -7.1000000000000005,
+          "snowdepth": 112.5,
+          "orog": 2177.0
+        },
+        {
+          "h": 6,
+          "rainTotal": 0.0,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": -4.4,
+          "ww": 3.0,
+          "tground": -7.1000000000000005,
+          "snowdepth": 112.5,
+          "orog": 2177.0
+        },
+        {
+          "h": 7,
+          "rainTotal": 0.0,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": -4.5,
+          "ww": 3.0,
+          "tground": -7.300000000000001,
+          "snowdepth": 112.5,
+          "orog": 2177.0
+        },
+        {
+          "h": 8,
+          "rainTotal": 0.0,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": -4.6000000000000005,
+          "ww": 3.0,
+          "tground": -7.2,
+          "snowdepth": 112.5,
+          "orog": 2177.0
+        },
+        {
+          "h": 9,
+          "rainTotal": 0.1,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.1,
+          "temp2": -5.5,
+          "ww": 71.0,
+          "tground": -6.9,
+          "snowdepth": 112.60000000000001,
+          "orog": 2177.0
+        },
+        {
+          "h": 10,
+          "rainTotal": 0.2,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.2,
+          "temp2": -5.1000000000000005,
+          "ww": 71.0,
+          "tground": -6.800000000000001,
+          "snowdepth": 112.7,
+          "orog": 2177.0
+        },
+        {
+          "h": 11,
+          "rainTotal": 0.2,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.2,
+          "temp2": -5.1000000000000005,
+          "ww": 3.0,
+          "tground": -6.9,
+          "snowdepth": 112.60000000000001,
+          "orog": 2177.0
+        },
+        {
+          "h": 12,
+          "rainTotal": 0.2,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.2,
+          "temp2": -5.0,
+          "ww": 3.0,
+          "tground": -7.0,
+          "snowdepth": 112.60000000000001,
+          "orog": 2177.0
+        },
+        {
+          "h": 13,
+          "rainTotal": 0.30000000000000004,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.30000000000000004,
+          "temp2": -6.300000000000001,
+          "ww": 3.0,
+          "tground": -6.9,
+          "snowdepth": 112.60000000000001,
+          "orog": 2177.0
+        },
+        {
+          "h": 14,
+          "rainTotal": 0.5,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.4,
+          "temp2": -7.2,
+          "ww": 85.0,
+          "tground": -6.9,
+          "snowdepth": 112.80000000000001,
+          "orog": 2177.0
+        },
+        {
+          "h": 15,
+          "rainTotal": 0.5,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.5,
+          "temp2": -7.7,
+          "ww": 1.0,
+          "tground": -7.4,
+          "snowdepth": 112.80000000000001,
+          "orog": 2177.0
+        }
+      ]
+    },
+    "Koblenz": {
+      "point": [
+        7.6,
+        50.36
+      ],
+      "cell": [
+        190,
+        203
+      ],
+      "rows": [
+        {
+          "h": 4,
+          "rainTotal": 1.3,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 4.6000000000000005,
+          "ww": 61.0,
+          "tground": 4.9,
+          "snowdepth": 0.0,
+          "orog": 70.0
+        },
+        {
+          "h": 5,
+          "rainTotal": 5.4,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 3.3000000000000003,
+          "ww": 63.0,
+          "tground": 4.0,
+          "snowdepth": 0.0,
+          "orog": 70.0
+        },
+        {
+          "h": 6,
+          "rainTotal": 8.8,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 3.2,
+          "ww": 63.0,
+          "tground": 3.6,
+          "snowdepth": 0.0,
+          "orog": 70.0
+        },
+        {
+          "h": 7,
+          "rainTotal": 11.200000000000001,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 2.9000000000000004,
+          "ww": 61.0,
+          "tground": 3.4000000000000004,
+          "snowdepth": 0.0,
+          "orog": 70.0
+        },
+        {
+          "h": 8,
+          "rainTotal": 12.0,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 4.0,
+          "ww": 61.0,
+          "tground": 3.6,
+          "snowdepth": 0.0,
+          "orog": 70.0
+        },
+        {
+          "h": 9,
+          "rainTotal": 13.100000000000001,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 4.800000000000001,
+          "ww": 61.0,
+          "tground": 4.3,
+          "snowdepth": 0.0,
+          "orog": 70.0
+        },
+        {
+          "h": 10,
+          "rainTotal": 13.4,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 5.4,
+          "ww": 61.0,
+          "tground": 4.6000000000000005,
+          "snowdepth": 0.0,
+          "orog": 70.0
+        },
+        {
+          "h": 11,
+          "rainTotal": 13.9,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 5.800000000000001,
+          "ww": 61.0,
+          "tground": 4.800000000000001,
+          "snowdepth": 0.0,
+          "orog": 70.0
+        },
+        {
+          "h": 12,
+          "rainTotal": 13.9,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 6.5,
+          "ww": 61.0,
+          "tground": 5.4,
+          "snowdepth": 0.0,
+          "orog": 70.0
+        },
+        {
+          "h": 13,
+          "rainTotal": 15.4,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 4.5,
+          "ww": 61.0,
+          "tground": 4.9,
+          "snowdepth": 0.0,
+          "orog": 70.0
+        },
+        {
+          "h": 14,
+          "rainTotal": 16.0,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 2.7,
+          "ww": 61.0,
+          "tground": 3.4000000000000004,
+          "snowdepth": 0.0,
+          "orog": 70.0
+        },
+        {
+          "h": 15,
+          "rainTotal": 16.6,
+          "snowConTotal": 0.0,
+          "snowGspTotal": 0.0,
+          "temp2": 3.0,
+          "ww": 61.0,
+          "tground": 3.3000000000000003,
+          "snowdepth": 0.0,
+          "orog": 70.0
+        }
+      ]
+    }
+  }
+}

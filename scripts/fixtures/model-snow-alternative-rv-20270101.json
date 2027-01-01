@@ -1,0 +1,278 @@
+{
+  "rvRef": "c7ea7db115babce8df3996b458b1bd1bc8d1f118",
+  "rvPacketSHA": "188b168483edd9b12fb4d4201381c7dba936c4122e4375053a4c800a05f096e8",
+  "run": "2027-01-01T12:10:00+00:00",
+  "coord": [
+    7.84,
+    50.56
+  ],
+  "rows": [
+    {
+      "start": "2027-01-01T12:10:00+00:00",
+      "end": "2027-01-01T12:15:00+00:00",
+      "amountMM": 0.01
+    },
+    {
+      "start": "2027-01-01T12:15:00+00:00",
+      "end": "2027-01-01T12:20:00+00:00",
+      "amountMM": 0.01
+    },
+    {
+      "start": "2027-01-01T12:20:00+00:00",
+      "end": "2027-01-01T12:25:00+00:00",
+      "amountMM": 0.01
+    },
+    {
+      "start": "2027-01-01T12:25:00+00:00",
+      "end": "2027-01-01T12:30:00+00:00",
+      "amountMM": 0.0
+    },
+    {
+      "start": "2027-01-01T12:30:00+00:00",
+      "end": "2027-01-01T12:35:00+00:00",
+      "amountMM": 0.01
+    },
+    {
+      "start": "2027-01-01T12:35:00+00:00",
+      "end": "2027-01-01T12:40:00+00:00",
+      "amountMM": 0.03
+    },
+    {
+      "start": "2027-01-01T12:40:00+00:00",
+      "end": "2027-01-01T12:45:00+00:00",
+      "amountMM": 0.05
+    },
+    {
+      "start": "2027-01-01T12:45:00+00:00",
+      "end": "2027-01-01T12:50:00+00:00",
+      "amountMM": 0.08
+    },
+    {
+      "start": "2027-01-01T12:50:00+00:00",
+      "end": "2027-01-01T12:55:00+00:00",
+      "amountMM": 0.13
+    },
+    {
+      "start": "2027-01-01T12:55:00+00:00",
+      "end": "2027-01-01T13:00:00+00:00",
+      "amountMM": 0.11
+    },
+    {
+      "start": "2027-01-01T13:00:00+00:00",
+      "end": "2027-01-01T13:05:00+00:00",
+      "amountMM": 0.16
+    },
+    {
+      "start": "2027-01-01T13:05:00+00:00",
+      "end": "2027-01-01T13:10:00+00:00",
+      "amountMM": 0.37
+    },
+    {
+      "start": "2027-01-01T13:10:00+00:00",
+      "end": "2027-01-01T13:15:00+00:00",
+      "amountMM": 0.32
+    },
+    {
+      "start": "2027-01-01T13:15:00+00:00",
+      "end": "2027-01-01T13:20:00+00:00",
+      "amountMM": 0.21
+    },
+    {
+      "start": "2027-01-01T13:20:00+00:00",
+      "end": "2027-01-01T13:25:00+00:00",
+      "amountMM": 0.15
+    },
+    {
+      "start": "2027-01-01T13:25:00+00:00",
+      "end": "2027-01-01T13:30:00+00:00",
+      "amountMM": 0.24
+    },
+    {
+      "start": "2027-01-01T13:30:00+00:00",
+      "end": "2027-01-01T13:35:00+00:00",
+      "amountMM": 0.32
+    },
+    {
+      "start": "2027-01-01T13:35:00+00:00",
+      "end": "2027-01-01T13:40:00+00:00",
+      "amountMM": 0.59
+    },
+    {
+      "start": "2027-01-01T13:40:00+00:00",
+      "end": "2027-01-01T13:45:00+00:00",
+      "amountMM": 0.33
+    },
+    {
+      "start": "2027-01-01T13:45:00+00:00",
+      "end": "2027-01-01T13:50:00+00:00",
+      "amountMM": 0.37
+    },
+    {
+      "start": "2027-01-01T13:50:00+00:00",
+      "end": "2027-01-01T13:55:00+00:00",
+      "amountMM": 0.56
+    },
+    {
+      "start": "2027-01-01T13:55:00+00:00",
+      "end": "2027-01-01T14:00:00+00:00",
+      "amountMM": 0.54
+    },
+    {
+      "start": "2027-01-01T14:00:00+00:00",
+      "end": "2027-01-01T14:05:00+00:00",
+      "amountMM": 0.7000000000000001
+    },
+    {
+      "start": "2027-01-01T14:05:00+00:00",
+      "end": "2027-01-01T14:10:00+00:00",
+      "amountMM": 0.33
+    }
+  ],
+  "modelRef": "https://raw.githubusercontent.com/colinheinz07-spec/Wetter-App/bcf6cb0e2728c1727f8b264c279f0106c0e096ea/",
+  "modelRows": [
+    {
+      "h": 4,
+      "localHourEnd": 14,
+      "rain": 1.4000000000000001,
+      "solid": 0.1,
+      "ledgerCm": 0.052000000000000005,
+      "proofSolid": 0.1,
+      "appCm": 0.0472,
+      "previousTemp": 2.3000000000000003,
+      "temp": 1.5,
+      "sourceFields": [
+        {
+          "value": 0.2,
+          "sha": "b2b216ab6703c0542d6f31764937abce6a92cd03077735ee9174e0a27cfbed30"
+        },
+        {
+          "value": 0.0,
+          "sha": "03ad58f1832e14b8f21d10cc1967292b7858070afc0f2dfed483d12ff28c08b0"
+        },
+        {
+          "value": 0.0,
+          "sha": "d87a3de764872a48ca44a8aea37b2b014f792c56ec66d7728ca5ec2e4a2c2555"
+        },
+        {
+          "value": 2.3000000000000003,
+          "sha": "abf60e2d628e0d70e8e6452604cf0e4dfaf5aa8e3f920f8d14dbce106daa6413"
+        },
+        {
+          "value": 1.6,
+          "sha": "dfe582fa52f3fb1313416a85e202c3e795838b376f95525e1f50bedcd93c0188"
+        },
+        {
+          "value": 0.0,
+          "sha": "d816f569760f12abe0d44f5dd7f45a6a615d666f9f6f9381f71334a0ebf2fe1f"
+        },
+        {
+          "value": 0.1,
+          "sha": "b196c2766b99a2c36751f874b7d96dfcc18353c6b6d2f90e0c197495facae9cc"
+        },
+        {
+          "value": 1.5,
+          "sha": "213230f08edff83579f2f98db1fefdeaf1fea04963e757369213f6b85bd27a74"
+        }
+      ]
+    },
+    {
+      "h": 5,
+      "localHourEnd": 15,
+      "rain": 3.8000000000000003,
+      "solid": 2.2,
+      "ledgerCm": 1.4080000000000001,
+      "proofSolid": 2.2,
+      "appCm": 1.276,
+      "previousTemp": 1.5,
+      "temp": 0.5,
+      "sourceFields": [
+        {
+          "value": 1.6,
+          "sha": "dfe582fa52f3fb1313416a85e202c3e795838b376f95525e1f50bedcd93c0188"
+        },
+        {
+          "value": 0.0,
+          "sha": "d816f569760f12abe0d44f5dd7f45a6a615d666f9f6f9381f71334a0ebf2fe1f"
+        },
+        {
+          "value": 0.1,
+          "sha": "b196c2766b99a2c36751f874b7d96dfcc18353c6b6d2f90e0c197495facae9cc"
+        },
+        {
+          "value": 1.5,
+          "sha": "213230f08edff83579f2f98db1fefdeaf1fea04963e757369213f6b85bd27a74"
+        },
+        {
+          "value": 5.4,
+          "sha": "2a58623b52defdb7792fe78cb72b11178a09ab3230bf44cd4839ebc3e63fe267"
+        },
+        {
+          "value": 0.0,
+          "sha": "42fae50d2f918b451b627c1837ff2808dec807c5280053d9b56b473c2720585f"
+        },
+        {
+          "value": 2.3000000000000003,
+          "sha": "8b7c16fed77092d1b8a56164b7128d9032a2036c00345a4c8f0e1c741416d777"
+        },
+        {
+          "value": 0.5,
+          "sha": "a22b5d74b40010bbf8800c62ac4120cac398c982a522f07095e3a54aedbb575b"
+        }
+      ]
+    },
+    {
+      "h": 6,
+      "localHourEnd": 16,
+      "rain": 4.200000000000001,
+      "solid": 3.6999999999999997,
+      "ledgerCm": 2.5012000000000003,
+      "proofSolid": 3.7,
+      "appCm": 2.4346,
+      "previousTemp": 0.5,
+      "temp": 0.2,
+      "sourceFields": [
+        {
+          "value": 5.4,
+          "sha": "2a58623b52defdb7792fe78cb72b11178a09ab3230bf44cd4839ebc3e63fe267"
+        },
+        {
+          "value": 0.0,
+          "sha": "42fae50d2f918b451b627c1837ff2808dec807c5280053d9b56b473c2720585f"
+        },
+        {
+          "value": 2.3000000000000003,
+          "sha": "8b7c16fed77092d1b8a56164b7128d9032a2036c00345a4c8f0e1c741416d777"
+        },
+        {
+          "value": 0.5,
+          "sha": "a22b5d74b40010bbf8800c62ac4120cac398c982a522f07095e3a54aedbb575b"
+        },
+        {
+          "value": 9.600000000000001,
+          "sha": "bc0fddea5d954c55dcf57d5d386d17f6a6ef963f19cc7d8da285166a2ad751ef"
+        },
+        {
+          "value": 0.0,
+          "sha": "0beeb3d248f4ac55d8ddb5d645b79a8e0eacab912aa7ed043242a982f56cb49f"
+        },
+        {
+          "value": 6.0,
+          "sha": "f54a75acd4e43bd71f2eda1aea7f608efbbc5c416e72eedb9a146d019bef96c5"
+        },
+        {
+          "value": 0.2,
+          "sha": "ddbfb5038b3c7fdf8cef9ded4935d39911dcef75cf0ae07a88d8d9dea0deeeaf"
+        }
+      ]
+    }
+  ],
+  "comparison": {
+    "14-15local": {
+      "RV": 4.16,
+      "D2_total": 3.8000000000000003,
+      "D2_solid": 2.2,
+      "D2_newSnowCM": 1.276,
+      "meaning": "RV liquid-water-equivalent only; D2 standalone snowfall estimate separately, no conversion of RV water as confirmed snow."
+    }
+  }
+}
