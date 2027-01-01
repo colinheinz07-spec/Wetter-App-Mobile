@@ -73,32 +73,49 @@ export default {
  async fetch(request,env){
   if(request.method!=='GET'||new URL(request.url).pathname!=='/health')return new Response('Not found',{status:404});
   const configured=!!env.GITHUB_TOKEN&&typeof env.MODEL_RECOVERY_DB?.prepare==='function',enabled=env.MODEL_HOURLY_ENABLED==='true';
-  return Response.json({status:enabled&&configured?'configured':'not_enabled',enabled,configured,cron:'0 * * * *',sourceProbeCron:SOURCE_CRON,sourceProbeMode:env.MODEL_IFS_EARLY_RECOVERY_ENABLED==='true'?'ifs_main_targeted':'read_only',sourceProbeCronStatus:'expected_dashboard_configuration_not_asserted',targets:TARGETS.map(t=>t.repo+'/'+t.workflow),note:'Configured does not prove publication. Check the coordinator publication report.'},{status:enabled&&configured?200:503,headers:{'Cache-Control':'no-store'}});
+  return Response.json({status:enabled&&configured?'configured':'not_enabled',enabled,configured,cron:'0 * * * *',sourceProbeCron:SOURCE_CRON,sourceProbeMode:env.MODEL_NATIVE_EARLY_RECOVERY_ENABLED==='true'?'native_targeted':env.MODEL_IFS_EARLY_RECOVERY_ENABLED==='true'?'ifs_main_targeted':'read_only',sourceProbeCronStatus:'expected_dashboard_configuration_not_asserted',targets:TARGETS.map(t=>t.repo+'/'+t.workflow),note:'Configured does not prove publication. Check the coordinator publication report.'},{status:enabled&&configured?200:503,headers:{'Cache-Control':'no-store'}});
  },
  async scheduled(controller,env){
   const kind=triggerKind(controller);
   if(kind==='source'){
-   const now=Date.now(),early=env.MODEL_IFS_EARLY_RECOVERY_ENABLED==='true';
+   const now=Date.now(),includeIFS=env.MODEL_IFS_EARLY_RECOVERY_ENABLED==='true',allNative=env.MODEL_NATIVE_EARLY_RECOVERY_ENABLED==='true',early=includeIFS||allNative;
    // Free Worker limits distinguish external requests (50) and Cloudflare
    // service requests (1000). Deliberately cap D1 at 20; no redirects/retries.
    let external=0,internal=0;const limit=50;
    const bounded=(fn,service=false)=>(...args)=>{if(service){if(early&&internal>=20)throw Error('D1 budget exhausted');internal++;}else{if(early&&external>=limit)throw Error('source budget exhausted');external++;}return fn(...args)};
    const reserve=bounded((key,slot)=>reserveRecoverySlot(env.MODEL_RECOVERY_DB,key,slot),true);
    const read=bounded(key=>readRecoverySlot(env.MODEL_RECOVERY_DB,key),true);
-   const head=bounded(url=>fetch(url,{method:'HEAD',redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(6500)}));
+   const networkHead=bounded(url=>fetch(url,{method:'HEAD',redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(6500)}));
+   // One initialization-field existence hint per immutable EU cycle can be
+   // reused after an actual 200. Its terminal +120h sentinel is ALWAYS checked
+   // live. This preserves the 50-external budget even on 40-HEAD source ticks.
+   // The data coordinator rechecks both originals; cached existence is not
+   // an observation, an import, or a claim that the source is currently up.
+   const nativeCycle=Math.floor(now/(6*HOUR))*6*HOUR;
+   const initialEU='https://opendata.dwd.de/weather/nwp/v1/m/icon-eu/p/T_2M/r/'+encodeURIComponent(new Date(nativeCycle).toISOString().slice(0,16))+'/s/PT000H00M.grib2';
+   let cachedImmutableChecks=0;
+   const head=async url=>{
+    if(!allNative||url!==initialEU)return networkHead(url);
+    const key='source-shadow/eu0-known-v1';
+    let previous=null;try{previous=await read(key)}catch{}
+    if(previous===nativeCycle){cachedImmutableChecks++;return {status:200,headers:{get:()=>null}};}
+    const response=await networkHead(url);
+    if(response.status===200&&!response.headers?.get?.('Retry-After'))try{await reserve(key,nativeCycle)}catch{}
+    return response;
+   };
    const report=await shadowForSlot({controller,now,enabled:env.MODEL_HOURLY_ENABLED==='true',clock:Date.now,
     claim:reserve,peekCooldown:provider=>read('source-shadow/cooldown/'+provider),
     writeCooldown:(provider,until)=>reserve('source-shadow/cooldown/'+provider,until),head});
-   console.log('weather-model-source-hints',JSON.stringify({...report,scheduledTime:controller.scheduledTime}));
+   console.log('weather-model-source-hints',JSON.stringify({...report,scheduledTime:controller.scheduledTime,...(allNative?{cachedImmutableChecks,external}: {})}));
    if(early&&env.MODEL_HOURLY_ENABLED==='true'){
     const gh=bounded((method,inputs,status)=>github(env,{...TARGETS[0],earlyRequest:true,activeStatus:status},method,inputs));
-    const result=await recoverIFSMain({report,slot:scheduledSourceSlot(controller,now),clock:Date.now,remaining:()=>limit-external,peek:read,claim:reserve,history:()=>activeCoordinatorHistory(status=>gh('GET',undefined,status)),dispatch:input=>gh('POST',input)});
+    const result=await recoverIFSMain({report,slot:scheduledSourceSlot(controller,now),clock:Date.now,remaining:()=>limit-external,peek:read,claim:reserve,allNative,includeIFS,history:()=>activeCoordinatorHistory(status=>gh('GET',undefined,status)),dispatch:input=>gh('POST',input)});
     console.log('weather-model-ifs-early-recovery',JSON.stringify({...result,external,internal}));
    }return;
   }
   if(kind!=='hourly'){console.log('weather-model-unknown-trigger');return;}
   const now=Date.now(),slot=scheduledHour(controller,now);
-  const report=await fullHour({slot,now,enabled:env.MODEL_HOURLY_ENABLED==='true',earlyIFS:env.MODEL_IFS_EARLY_RECOVERY_ENABLED==='true',
+  const report=await fullHour({slot,now,enabled:env.MODEL_HOURLY_ENABLED==='true',earlyIFS:env.MODEL_IFS_EARLY_RECOVERY_ENABLED==='true'||env.MODEL_NATIVE_EARLY_RECOVERY_ENABLED==='true',
    github:(t,method,inputs)=>github(env,t,method,inputs),reserve:(key,slot)=>reserveRecoverySlot(env.MODEL_RECOVERY_DB,key,slot),
    log:r=>console.log('weather-model-hourly',JSON.stringify(r))});
   console.log('weather-model-hourly-summary',JSON.stringify({...report,scheduledTime:Number.isSafeInteger(controller?.scheduledTime)?controller.scheduledTime:null,slot}));

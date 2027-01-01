@@ -32,3 +32,32 @@ async function simulate(m){
  }finally{Date.now=previous.now;globalThis.fetch=previous.fetch;console.log=previous.log;}
 }
 assert.deepEqual(await simulate(candidates[0]),await simulate(candidates[1]));console.log('PASS actual scheduled modular/bundle entrypoint, 39+10+1=50 external calls, duplicate suppressed');
+// Real Jan 1 EU 06 source availability: 0h 08:38:34Z, 48h 08:50:26Z,
+// 120h 09:09:04Z. Replay source status without dispatching anything live.
+const {readyNativeGroups}=await import('../cloudflare/ifs-main-early-recovery.mjs');
+const {allSourceShadow,sourcePlan}=await import('../cloudflare/all-model-source-probe.mjs');
+const euSlot=Date.parse('2027-01-01T09:15:00Z'),euRun='2027-01-01T06:00:00.000Z';
+const expectedEU=new Set(sourcePlan(euSlot).filter(x=>x.family==='ICON-EU'&&x.run===Date.parse(euRun)).flatMap(x=>x.checks));
+function euHead(url,complete){return new Response(null,{status:expectedEU.has(url)&&(!url.includes('PT120H')||complete)?200:404});}
+const oldHint=await allSourceShadow({slot:euSlot,now:euSlot+1000,head:async url=>euHead(url,false)});
+assert.equal(readyNativeGroups(oldHint,euSlot).length,0,'48h source must not admit 120h native products');
+const freshHint=await allSourceShadow({slot:euSlot,now:euSlot+1000,head:async url=>euHead(url,true)});
+assert.deepEqual(readyNativeGroups(freshHint,euSlot).map(c=>c.ids),[['icon-eu-de','icon-eu']]);
+assert.equal(readyNativeGroups({...freshHint,reports:[...freshHint.reports,...freshHint.reports]},euSlot).length,0);
+assert.equal(readyNativeGroups({...freshHint,reports:freshHint.reports.map(r=>({...r,run:'2027-01-01T00:00:00.000Z'}))},euSlot).length,0);
+const allReady=await allSourceShadow({slot:euSlot,now:euSlot+1000,head:async()=>new Response(null,{status:200})});
+assert.deepEqual(new Set(readyNativeGroups(allReady,euSlot).flatMap(c=>c.ids)),new Set(['icon-d2','icon-d2-de','icon-eu','icon-eu-de','gfs','gfs-de','aifs','aifs-ens-control','ifs-short','ifs-short-de']));
+async function simulateNative(m){
+ let now=euSlot-2*300000+1000,heads=0,gets=0,posts=[],db=new Map(),logs=[],complete=false;const previous={now:Date.now,fetch:globalThis.fetch,log:console.log};
+ try{Date.now=()=>now;console.log=(...r)=>logs.push(r);globalThis.fetch=async (u,o)=>{
+  if(o.method==='HEAD'){heads++;assert.equal(o.redirect,'manual');return euHead(u,complete);}
+  assert.equal(o.redirect,'manual');if(o.method==='GET'){gets++;return Response.json({total_count:0,workflow_runs:[]},{headers:{'x-ratelimit-remaining':'4999'}});}
+  posts.push(JSON.parse(o.body));return new Response(null,{status:204});
+ };const env={MODEL_HOURLY_ENABLED:'true',MODEL_NATIVE_EARLY_RECOVERY_ENABLED:'true',GITHUB_TOKEN:'stub',MODEL_RECOVERY_DB:{prepare:sql=>({bind:(key,value)=>({first:async()=>db.has(key)?{slot_ms:db.get(key)}:null,run:async()=>{if(db.has(key)&&db.get(key)>=value)return {success:true,meta:{changes:0}};db.set(key,value);return {success:true,meta:{changes:1}};}})})}};
+  const caps={cron:'*/5 * * * *',scheduledTime:euSlot-2*300000};await m.default.scheduled(caps,env);assert.equal(gets,0);assert.equal(posts.length,0);assert.equal(heads,40);assert.equal(db.get('source-shadow/eu0-known-v1'),Date.parse(euRun));
+  // 09:10: the terminal sentinel has become available; cached 0h existence
+  // avoids only one external request. Actual 39+10+1 ceiling retained.
+  complete=true;now+=300000;const before=heads;const at={...caps,scheduledTime:caps.scheduledTime+300000};await m.default.scheduled(at,env);assert.equal(gets,10);assert.equal(posts.length,1);assert.equal(heads-before,39);assert.equal(heads-before+gets+posts.length,50);assert.deepEqual(JSON.parse(posts[0].inputs.probe_products),['icon-eu-de','icon-eu']);const firstHeads=heads;await m.default.scheduled(at,env);assert.equal(posts.length,1);assert.equal(heads,firstHeads);now+=300000;await m.default.scheduled({...at,scheduledTime:at.scheduledTime+300000},env);assert.equal(posts.length,1,'same EU06 generation not dispatched again at next tick');return {heads,gets,posts,logs,db:[...db]};
+ }finally{Date.now=previous.now;globalThis.fetch=previous.fetch;console.log=previous.log;}
+}
+assert.deepEqual(await simulateNative(candidates[0]),await simulateNative(candidates[1]));console.log('PASS actual EU06 late-source fixture, full 120h gate, both native domains in one request, no repeat, all native lane routing, bundle parity');
