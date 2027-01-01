@@ -59,3 +59,5 @@ claims.clear();calls.length=0;history=[lateProbe];const hour=await fullHour(opts
 claims.clear();calls.length=0;history=[];const differentHistory={...opts,github:async(t,method,inputs)=>{if(method==='GET')return{workflow_runs:t.workflow==='model-hourly.yml'?[lateProbe]:[]};calls.push([t.workflow,inputs])}};await fullHour(differentHistory);assert.deepEqual(calls.map(x=>x[0]),['mobile-eps.yml']);await fullHour(differentHistory);assert.equal(calls.length,1);
 assert.equal(scheduledHour({cron:SOURCE_CRON,scheduledTime:sourceTime},sourceTime+1000),null);
 console.log('PASS narrow source hints, shadow no mutation, lock failure, concurrent/expired claims, bounded',budgets.reduce((a,b)=>a+b,0),'subrequests, mandatory hour preserved');
+
+await import('./test-imagery-five-minute.mjs');
