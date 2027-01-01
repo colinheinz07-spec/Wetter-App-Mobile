@@ -3,17 +3,17 @@ const src=fs.readFileSync('assets/app.js','utf8');
 const read=(a,b)=>{const i=src.indexOf(a), j=src.indexOf(b,i);assert.ok(i>=0&&j>i);return src.slice(i,j)};
 const node={querySelector:()=>action},action={},calls=[];
 const context=vm.createContext({el:()=>node,warningDisplayName:w=>w.type,warningColor:()=>'#fff',
- liveEscape:s=>s,localTime:()=>'Folgetag',setPage:p=>calls.push(p),HOUR_MS:3600000});
-vm.runInContext(read('function renderHomeRiskOutlook','function renderLocalWarnings')+
+ warningTime:(a,b)=>a+'–'+b,liveEscape:s=>s,localTime:()=>'Folgetag',setPage:p=>calls.push(p),HOUR_MS:3600000});
+vm.runInContext(read('const localWarningKinds=','// The dedicated minimal snow-ledger')+read('function localRiskContextOnly(','function durationRainWitnessLine(')+read('function homeRiskDayGroups','function renderLocalWarnings')+
  read('function shortRangeFogForecast','function applyCurrentHour'),context);
 const H=3600000,t=Date.parse('2026-12-03T08:06:00Z'),midnight=Date.parse('2026-12-03T00:00:00Z');
 const days=Array.from({length:3},(_,i)=>({start:midnight+i*24*H,end:midnight+(i+1)*24*H}));
 const risk=(type,level,start,end,state='risk')=>({type,level,start:t+start*H,end:t+end*H,state});
 context.renderHomeRiskOutlook(days,[risk('Wind',3,4,36),risk('Wind',5,4,35),risk('Nebel',1,1,24,'forecast'),risk('Nebel',1,1,12),risk('Schnee',2,48,60),risk('Glätte',6,1,14),risk('Starkregen',2,-4,-1)],t);
 assert.equal((node.innerHTML.match(/class="home-risk-day"/g)||[]).length,3);
-assert.equal((node.innerHTML.match(/>L5</g)||[]).length,2);
+assert.equal((node.innerHTML.match(/>bis L5</g)||[]).length,2);
 assert.doesNotMatch(node.innerHTML,/>L3<|Schnee|Glätte|Starkregen/);
-assert.match(node.innerHTML,/Warnprognose/);assert.match(node.innerHTML,/Potenzial/);assert.match(node.innerHTML,/Nur teilweise abgedeckt/);
+assert.match(node.innerHTML,/Warnprognose/);assert.match(node.innerHTML,/Potenzial|und Risiko/);assert.match(node.innerHTML,/Nur teilweise abgedeckt/);
 assert.match(node.innerHTML,/Keine Entwarnung/);action.onclick();assert.deepEqual(calls,['warnings']);
 const fixture=JSON.parse(fs.readFileSync('scripts/fixtures/observed-fog-replay-20261203.json','utf8'));
 const records=(function find(o){if(!o||typeof o!=='object')return null;if(Array.isArray(o)&&o.some(r=>r?.id==='10548'))return o;for(const x of Object.values(o)){const r=find(x);if(r)return r}return null})(fixture);

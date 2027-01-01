@@ -1,0 +1,1517 @@
+{
+  "metadata": {
+    "ref": "93fc66132a103117c13785079ce59adbb2eabfa8",
+    "snapshot": "93fc66132a103117c13785079ce59adbb2eabfa8",
+    "sha256": "27652930bedccc833b4407ff4392fbfa924c5d68f99777b96ecc4e7a7fe893b1",
+    "generated": 1798820210,
+    "sourceProduct": "details/risk-1-2.json.gz",
+    "point": [
+      7.84,
+      50.56
+    ],
+    "at": 1798820340000,
+    "c": 3253
+  },
+  "windows": [
+    {
+      "kind": "frost",
+      "type": "Luftfrost",
+      "start": 1798959600000,
+      "end": 1798963200000,
+      "state": "forecast",
+      "level": 1,
+      "severityPhases": [
+        {
+          "start": 1798959600000,
+          "end": 1798963200000,
+          "level": 1
+        }
+      ],
+      "models": [
+        "Regionale Warnanalyse"
+      ],
+      "note": "Es wird leichter Frost mit Temperaturen von 0 °C erwartet.",
+      "eventSource": "regional-model",
+      "sourceGeneration": 1798820210,
+      "sourceSnapshot": "93fc66132a103117c13785079ce59adbb2eabfa8",
+      "sourceGrid": {
+        "west": 6.78,
+        "south": 49.56,
+        "step": 0.02,
+        "nx": 64,
+        "ny": 64
+      },
+      "sourceCell": 3253,
+      "sourcePoint": [
+        7.84,
+        50.56
+      ],
+      "sourceModels": [
+        {
+          "model": "ICON-D2",
+          "run": 1798804800,
+          "step": 0.020000000000000018,
+          "sourceProduct": "icon-d2-de",
+          "snowLedgerSource": {
+            "sourceMapManifestSha256": "41879c3ab1ce10cf4a36b5f84fe81ce7aa8bd51f725d774f41d8c445baaa22f8"
+          }
+        },
+        {
+          "model": "ICON-EU",
+          "run": 1798804800,
+          "step": 0.0625,
+          "sourceProduct": "icon-eu-de"
+        },
+        {
+          "model": "IFS",
+          "run": 1798783200,
+          "step": 0.1,
+          "sourceProduct": "ifs-short-de"
+        },
+        {
+          "model": "GFS",
+          "run": 1798783200,
+          "step": 0.25,
+          "sourceProduct": "gfs-de"
+        }
+      ]
+    },
+    {
+      "kind": "frost",
+      "type": "Luftfrost",
+      "start": 1798988400000,
+      "end": 1798999200000,
+      "state": "forecast",
+      "level": 1,
+      "severityPhases": [
+        {
+          "start": 1798988400000,
+          "end": 1798999200000,
+          "level": 1
+        }
+      ],
+      "models": [
+        "Regionale Warnanalyse"
+      ],
+      "note": "Es wird leichter Frost mit Temperaturen von -1 °C erwartet.",
+      "eventSource": "regional-model",
+      "sourceGeneration": 1798820210,
+      "sourceSnapshot": "93fc66132a103117c13785079ce59adbb2eabfa8",
+      "sourceGrid": {
+        "west": 6.78,
+        "south": 49.56,
+        "step": 0.02,
+        "nx": 64,
+        "ny": 64
+      },
+      "sourceCell": 3253,
+      "sourcePoint": [
+        7.84,
+        50.56
+      ],
+      "sourceModels": [
+        {
+          "model": "ICON-D2",
+          "run": 1798804800,
+          "step": 0.020000000000000018,
+          "sourceProduct": "icon-d2-de",
+          "snowLedgerSource": {
+            "sourceMapManifestSha256": "41879c3ab1ce10cf4a36b5f84fe81ce7aa8bd51f725d774f41d8c445baaa22f8"
+          }
+        },
+        {
+          "model": "ICON-EU",
+          "run": 1798804800,
+          "step": 0.0625,
+          "sourceProduct": "icon-eu-de"
+        },
+        {
+          "model": "IFS",
+          "run": 1798783200,
+          "step": 0.1,
+          "sourceProduct": "ifs-short-de"
+        },
+        {
+          "model": "GFS",
+          "run": 1798783200,
+          "step": 0.25,
+          "sourceProduct": "gfs-de"
+        }
+      ]
+    },
+    {
+      "kind": "wind",
+      "type": "Wind / Sturm",
+      "start": 1798840800000,
+      "end": 1798851600000,
+      "state": "forecast",
+      "level": 1,
+      "severityPhases": [
+        {
+          "start": 1798840800000,
+          "end": 1798851600000,
+          "level": 1
+        }
+      ],
+      "models": [
+        "Regionale Warnanalyse"
+      ],
+      "note": "Böen von 51 bis 55 km/h werden erwartet. Spanne berechneter Modellwerte im Ereigniszeitraum.",
+      "eventSource": "regional-model",
+      "sourceGeneration": 1798820210,
+      "sourceSnapshot": "93fc66132a103117c13785079ce59adbb2eabfa8",
+      "sourceGrid": {
+        "west": 6.78,
+        "south": 49.56,
+        "step": 0.02,
+        "nx": 64,
+        "ny": 64
+      },
+      "sourceCell": 3253,
+      "sourcePoint": [
+        7.84,
+        50.56
+      ],
+      "sourceModels": [
+        {
+          "model": "ICON-D2",
+          "run": 1798804800,
+          "step": 0.020000000000000018,
+          "sourceProduct": "icon-d2-de",
+          "snowLedgerSource": {
+            "sourceMapManifestSha256": "41879c3ab1ce10cf4a36b5f84fe81ce7aa8bd51f725d774f41d8c445baaa22f8"
+          }
+        },
+        {
+          "model": "ICON-EU",
+          "run": 1798804800,
+          "step": 0.0625,
+          "sourceProduct": "icon-eu-de"
+        },
+        {
+          "model": "IFS",
+          "run": 1798783200,
+          "step": 0.1,
+          "sourceProduct": "ifs-short-de"
+        },
+        {
+          "model": "GFS",
+          "run": 1798783200,
+          "step": 0.25,
+          "sourceProduct": "gfs-de"
+        }
+      ]
+    },
+    {
+      "kind": "snow",
+      "type": "Schneefall",
+      "start": 1798815600000,
+      "end": 1798826400000,
+      "state": "forecast",
+      "level": 1,
+      "severityPhases": [
+        {
+          "start": 1798815600000,
+          "end": 1798826400000,
+          "level": 1
+        }
+      ],
+      "models": [
+        "Regionale Warnanalyse"
+      ],
+      "note": "0 bis 2 cm Neuschnee werden erwartet. Grundlage für L1: 1,5 cm geschätzter Neuschnee in 3 h (ICON-D2, Modellgelände 399 m, 01.01., 16:00 – 01.01., 19:00).",
+      "eventSource": "regional-model",
+      "sourceGeneration": 1798820210,
+      "sourceSnapshot": "93fc66132a103117c13785079ce59adbb2eabfa8",
+      "sourceGrid": {
+        "west": 6.78,
+        "south": 49.56,
+        "step": 0.02,
+        "nx": 64,
+        "ny": 64
+      },
+      "sourceCell": 3253,
+      "sourcePoint": [
+        7.84,
+        50.56
+      ],
+      "sourceModels": [
+        {
+          "model": "ICON-D2",
+          "run": 1798804800,
+          "step": 0.020000000000000018,
+          "sourceProduct": "icon-d2-de",
+          "snowLedgerSource": {
+            "sourceMapManifestSha256": "41879c3ab1ce10cf4a36b5f84fe81ce7aa8bd51f725d774f41d8c445baaa22f8"
+          }
+        },
+        {
+          "model": "ICON-EU",
+          "run": 1798804800,
+          "step": 0.0625,
+          "sourceProduct": "icon-eu-de"
+        },
+        {
+          "model": "IFS",
+          "run": 1798783200,
+          "step": 0.1,
+          "sourceProduct": "ifs-short-de"
+        },
+        {
+          "model": "GFS",
+          "run": 1798783200,
+          "step": 0.25,
+          "sourceProduct": "gfs-de"
+        }
+      ]
+    },
+    {
+      "kind": "snow",
+      "type": "Schneefall",
+      "start": 1798840800000,
+      "end": 1798855200000,
+      "state": "forecast",
+      "level": 1,
+      "severityPhases": [
+        {
+          "start": 1798840800000,
+          "end": 1798855200000,
+          "level": 1
+        }
+      ],
+      "models": [
+        "Regionale Warnanalyse"
+      ],
+      "note": "1 bis 2 cm Neuschnee werden erwartet. Grundlage für L1: 1,4 cm geschätzter Neuschnee in 4 h (ICON-D2, Modellgelände 399 m, 01.01., 23:00 – 02.01., 03:00). Zusammenhängende Schneefallphase in diesem Modell: 01.01., 23:00 – 02.01., 03:00.",
+      "eventSource": "regional-model",
+      "sourceGeneration": 1798820210,
+      "sourceSnapshot": "93fc66132a103117c13785079ce59adbb2eabfa8",
+      "sourceGrid": {
+        "west": 6.78,
+        "south": 49.56,
+        "step": 0.02,
+        "nx": 64,
+        "ny": 64
+      },
+      "sourceCell": 3253,
+      "sourcePoint": [
+        7.84,
+        50.56
+      ],
+      "sourceModels": [
+        {
+          "model": "ICON-D2",
+          "run": 1798804800,
+          "step": 0.020000000000000018,
+          "sourceProduct": "icon-d2-de",
+          "snowLedgerSource": {
+            "sourceMapManifestSha256": "41879c3ab1ce10cf4a36b5f84fe81ce7aa8bd51f725d774f41d8c445baaa22f8"
+          }
+        },
+        {
+          "model": "ICON-EU",
+          "run": 1798804800,
+          "step": 0.0625,
+          "sourceProduct": "icon-eu-de"
+        },
+        {
+          "model": "IFS",
+          "run": 1798783200,
+          "step": 0.1,
+          "sourceProduct": "ifs-short-de"
+        },
+        {
+          "model": "GFS",
+          "run": 1798783200,
+          "step": 0.25,
+          "sourceProduct": "gfs-de"
+        }
+      ]
+    },
+    {
+      "kind": "snow",
+      "type": "Schneefall",
+      "start": 1798858800000,
+      "end": 1798862400000,
+      "state": "forecast",
+      "level": 1,
+      "severityPhases": [
+        {
+          "start": 1798858800000,
+          "end": 1798862400000,
+          "level": 1
+        }
+      ],
+      "models": [
+        "Regionale Warnanalyse"
+      ],
+      "note": "0 bis 1 cm Neuschnee werden erwartet. Grundlage für L1: 1,2 cm geschätzter Neuschnee in 3 h (ICON-D2, Modellgelände 399 m, 02.01., 04:00 – 02.01., 07:00). Zusammenhängende Schneefallphase in diesem Modell: 02.01., 04:00 – 02.01., 07:00.",
+      "eventSource": "regional-model",
+      "sourceGeneration": 1798820210,
+      "sourceSnapshot": "93fc66132a103117c13785079ce59adbb2eabfa8",
+      "sourceGrid": {
+        "west": 6.78,
+        "south": 49.56,
+        "step": 0.02,
+        "nx": 64,
+        "ny": 64
+      },
+      "sourceCell": 3253,
+      "sourcePoint": [
+        7.84,
+        50.56
+      ],
+      "sourceModels": [
+        {
+          "model": "ICON-D2",
+          "run": 1798804800,
+          "step": 0.020000000000000018,
+          "sourceProduct": "icon-d2-de",
+          "snowLedgerSource": {
+            "sourceMapManifestSha256": "41879c3ab1ce10cf4a36b5f84fe81ce7aa8bd51f725d774f41d8c445baaa22f8"
+          }
+        },
+        {
+          "model": "ICON-EU",
+          "run": 1798804800,
+          "step": 0.0625,
+          "sourceProduct": "icon-eu-de"
+        },
+        {
+          "model": "IFS",
+          "run": 1798783200,
+          "step": 0.1,
+          "sourceProduct": "ifs-short-de"
+        },
+        {
+          "model": "GFS",
+          "run": 1798783200,
+          "step": 0.25,
+          "sourceProduct": "gfs-de"
+        }
+      ]
+    },
+    {
+      "kind": "snow",
+      "type": "Schneefall",
+      "start": 1798898400000,
+      "end": 1798912800000,
+      "state": "forecast",
+      "level": 1,
+      "severityPhases": [
+        {
+          "start": 1798898400000,
+          "end": 1798912800000,
+          "level": 1
+        }
+      ],
+      "models": [
+        "Regionale Warnanalyse"
+      ],
+      "note": "0 bis 1 cm Neuschnee werden erwartet.",
+      "eventSource": "regional-model",
+      "sourceGeneration": 1798820210,
+      "sourceSnapshot": "93fc66132a103117c13785079ce59adbb2eabfa8",
+      "sourceGrid": {
+        "west": 6.78,
+        "south": 49.56,
+        "step": 0.02,
+        "nx": 64,
+        "ny": 64
+      },
+      "sourceCell": 3253,
+      "sourcePoint": [
+        7.84,
+        50.56
+      ],
+      "sourceModels": [
+        {
+          "model": "ICON-D2",
+          "run": 1798804800,
+          "step": 0.020000000000000018,
+          "sourceProduct": "icon-d2-de",
+          "snowLedgerSource": {
+            "sourceMapManifestSha256": "41879c3ab1ce10cf4a36b5f84fe81ce7aa8bd51f725d774f41d8c445baaa22f8"
+          }
+        },
+        {
+          "model": "ICON-EU",
+          "run": 1798804800,
+          "step": 0.0625,
+          "sourceProduct": "icon-eu-de"
+        },
+        {
+          "model": "IFS",
+          "run": 1798783200,
+          "step": 0.1,
+          "sourceProduct": "ifs-short-de"
+        },
+        {
+          "model": "GFS",
+          "run": 1798783200,
+          "step": 0.25,
+          "sourceProduct": "gfs-de"
+        }
+      ]
+    },
+    {
+      "kind": "snow",
+      "type": "Schneefall",
+      "start": 1798923600000,
+      "end": 1798934400000,
+      "state": "forecast",
+      "level": 1,
+      "severityPhases": [
+        {
+          "start": 1798923600000,
+          "end": 1798934400000,
+          "level": 1
+        }
+      ],
+      "models": [
+        "Regionale Warnanalyse"
+      ],
+      "note": "0 bis 1 cm Neuschnee werden erwartet.",
+      "eventSource": "regional-model",
+      "sourceGeneration": 1798820210,
+      "sourceSnapshot": "93fc66132a103117c13785079ce59adbb2eabfa8",
+      "sourceGrid": {
+        "west": 6.78,
+        "south": 49.56,
+        "step": 0.02,
+        "nx": 64,
+        "ny": 64
+      },
+      "sourceCell": 3253,
+      "sourcePoint": [
+        7.84,
+        50.56
+      ],
+      "sourceModels": [
+        {
+          "model": "ICON-D2",
+          "run": 1798804800,
+          "step": 0.020000000000000018,
+          "sourceProduct": "icon-d2-de",
+          "snowLedgerSource": {
+            "sourceMapManifestSha256": "41879c3ab1ce10cf4a36b5f84fe81ce7aa8bd51f725d774f41d8c445baaa22f8"
+          }
+        },
+        {
+          "model": "ICON-EU",
+          "run": 1798804800,
+          "step": 0.0625,
+          "sourceProduct": "icon-eu-de"
+        },
+        {
+          "model": "IFS",
+          "run": 1798783200,
+          "step": 0.1,
+          "sourceProduct": "ifs-short-de"
+        },
+        {
+          "model": "GFS",
+          "run": 1798783200,
+          "step": 0.25,
+          "sourceProduct": "gfs-de"
+        }
+      ]
+    },
+    {
+      "kind": "snow",
+      "type": "Schneefall",
+      "start": 1798956000000,
+      "end": 1798966800000,
+      "state": "forecast",
+      "level": 1,
+      "severityPhases": [
+        {
+          "start": 1798956000000,
+          "end": 1798966800000,
+          "level": 1
+        }
+      ],
+      "models": [
+        "Regionale Warnanalyse"
+      ],
+      "note": "0 bis 1 cm Neuschnee werden erwartet.",
+      "eventSource": "regional-model",
+      "sourceGeneration": 1798820210,
+      "sourceSnapshot": "93fc66132a103117c13785079ce59adbb2eabfa8",
+      "sourceGrid": {
+        "west": 6.78,
+        "south": 49.56,
+        "step": 0.02,
+        "nx": 64,
+        "ny": 64
+      },
+      "sourceCell": 3253,
+      "sourcePoint": [
+        7.84,
+        50.56
+      ],
+      "sourceModels": [
+        {
+          "model": "ICON-D2",
+          "run": 1798804800,
+          "step": 0.020000000000000018,
+          "sourceProduct": "icon-d2-de",
+          "snowLedgerSource": {
+            "sourceMapManifestSha256": "41879c3ab1ce10cf4a36b5f84fe81ce7aa8bd51f725d774f41d8c445baaa22f8"
+          }
+        },
+        {
+          "model": "ICON-EU",
+          "run": 1798804800,
+          "step": 0.0625,
+          "sourceProduct": "icon-eu-de"
+        },
+        {
+          "model": "IFS",
+          "run": 1798783200,
+          "step": 0.1,
+          "sourceProduct": "ifs-short-de"
+        },
+        {
+          "model": "GFS",
+          "run": 1798783200,
+          "step": 0.25,
+          "sourceProduct": "gfs-de"
+        }
+      ]
+    },
+    {
+      "kind": "frost",
+      "type": "Luftfrost",
+      "level": 1,
+      "start": 1798945200000,
+      "end": 1798959600000,
+      "peakStart": 1798945200000,
+      "peakEnd": 1798959600000,
+      "value": null,
+      "unit": "",
+      "period": 4,
+      "models": [
+        "Regionale Warnanalyse"
+      ],
+      "note": "Es wird leichter Frost mit Temperaturen zwischen 0 und -1 °C für möglich gehalten.",
+      "state": "risk",
+      "range": null,
+      "exceptionalCandidate": false,
+      "eventSource": "regional-model",
+      "sourceGeneration": 1798820210,
+      "sourceSnapshot": "93fc66132a103117c13785079ce59adbb2eabfa8",
+      "sourceGrid": {
+        "west": 6.78,
+        "south": 49.56,
+        "step": 0.02,
+        "nx": 64,
+        "ny": 64
+      },
+      "sourceCell": 3253,
+      "sourcePoint": [
+        7.84,
+        50.56
+      ],
+      "sourceModels": [
+        {
+          "model": "ICON-D2",
+          "run": 1798804800,
+          "step": 0.020000000000000018,
+          "sourceProduct": "icon-d2-de",
+          "snowLedgerSource": {
+            "sourceMapManifestSha256": "41879c3ab1ce10cf4a36b5f84fe81ce7aa8bd51f725d774f41d8c445baaa22f8"
+          }
+        },
+        {
+          "model": "ICON-EU",
+          "run": 1798804800,
+          "step": 0.0625,
+          "sourceProduct": "icon-eu-de"
+        },
+        {
+          "model": "IFS",
+          "run": 1798783200,
+          "step": 0.1,
+          "sourceProduct": "ifs-short-de"
+        },
+        {
+          "model": "GFS",
+          "run": 1798783200,
+          "step": 0.25,
+          "sourceProduct": "gfs-de"
+        }
+      ],
+      "regionalEventContext": true,
+      "severityPhases": [
+        {
+          "start": 1798945200000,
+          "end": 1798959600000,
+          "level": 1
+        }
+      ],
+      "quantities": [
+        {
+          "start": 1798945200000,
+          "end": 1798959600000,
+          "complete": true,
+          "state": "risk",
+          "source": {
+            "product": "Regionale Warnanalyse"
+          },
+          "level": 1,
+          "label": "Erwartete Temperaturspanne",
+          "unit": "°C",
+          "range": [
+            -0.6,
+            -0.1
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "wind",
+      "type": "Wind / Sturm",
+      "level": 1,
+      "start": 1798851600000,
+      "end": 1798855200000,
+      "peakStart": 1798851600000,
+      "peakEnd": 1798855200000,
+      "value": null,
+      "unit": "",
+      "period": 1,
+      "models": [
+        "Regionale Warnanalyse"
+      ],
+      "note": "Böen bis 55 km/h möglich.",
+      "state": "risk",
+      "range": null,
+      "exceptionalCandidate": false,
+      "eventSource": "regional-model",
+      "sourceGeneration": 1798820210,
+      "sourceSnapshot": "93fc66132a103117c13785079ce59adbb2eabfa8",
+      "sourceGrid": {
+        "west": 6.78,
+        "south": 49.56,
+        "step": 0.02,
+        "nx": 64,
+        "ny": 64
+      },
+      "sourceCell": 3253,
+      "sourcePoint": [
+        7.84,
+        50.56
+      ],
+      "sourceModels": [
+        {
+          "model": "ICON-D2",
+          "run": 1798804800,
+          "step": 0.020000000000000018,
+          "sourceProduct": "icon-d2-de",
+          "snowLedgerSource": {
+            "sourceMapManifestSha256": "41879c3ab1ce10cf4a36b5f84fe81ce7aa8bd51f725d774f41d8c445baaa22f8"
+          }
+        },
+        {
+          "model": "ICON-EU",
+          "run": 1798804800,
+          "step": 0.0625,
+          "sourceProduct": "icon-eu-de"
+        },
+        {
+          "model": "IFS",
+          "run": 1798783200,
+          "step": 0.1,
+          "sourceProduct": "ifs-short-de"
+        },
+        {
+          "model": "GFS",
+          "run": 1798783200,
+          "step": 0.25,
+          "sourceProduct": "gfs-de"
+        }
+      ],
+      "regionalEventContext": true,
+      "severityPhases": [
+        {
+          "start": 1798851600000,
+          "end": 1798855200000,
+          "level": 1
+        }
+      ],
+      "quantities": [
+        {
+          "start": 1798851600000,
+          "end": 1798855200000,
+          "complete": true,
+          "state": "risk",
+          "source": {
+            "product": "Regionale Warnanalyse"
+          },
+          "level": 1,
+          "label": "Erwartetes Böenmaximum",
+          "unit": "km/h",
+          "range": [
+            54.7,
+            54.7
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "snow",
+      "type": "Schneefall",
+      "level": 2,
+      "start": 1798826400000,
+      "end": 1798837200000,
+      "peakStart": 1798826400000,
+      "peakEnd": 1798837200000,
+      "value": null,
+      "unit": "",
+      "period": 3,
+      "models": [
+        "Regionale Warnanalyse"
+      ],
+      "note": "Am ausgewählten Ort besteht die Möglichkeit für Schneefall. Grundlage für L2: 5,6 cm geschätzter Neuschnee in 6 h (IFS, Modellgelände 377 m). Für diesen Modellabschnitt ist die Neuschneesumme nicht vollständig berechenbar.",
+      "state": "risk",
+      "range": null,
+      "exceptionalCandidate": false,
+      "eventSource": "regional-model",
+      "sourceGeneration": 1798820210,
+      "sourceSnapshot": "93fc66132a103117c13785079ce59adbb2eabfa8",
+      "sourceGrid": {
+        "west": 6.78,
+        "south": 49.56,
+        "step": 0.02,
+        "nx": 64,
+        "ny": 64
+      },
+      "sourceCell": 3253,
+      "sourcePoint": [
+        7.84,
+        50.56
+      ],
+      "sourceModels": [
+        {
+          "model": "ICON-D2",
+          "run": 1798804800,
+          "step": 0.020000000000000018,
+          "sourceProduct": "icon-d2-de",
+          "snowLedgerSource": {
+            "sourceMapManifestSha256": "41879c3ab1ce10cf4a36b5f84fe81ce7aa8bd51f725d774f41d8c445baaa22f8"
+          }
+        },
+        {
+          "model": "ICON-EU",
+          "run": 1798804800,
+          "step": 0.0625,
+          "sourceProduct": "icon-eu-de"
+        },
+        {
+          "model": "IFS",
+          "run": 1798783200,
+          "step": 0.1,
+          "sourceProduct": "ifs-short-de"
+        },
+        {
+          "model": "GFS",
+          "run": 1798783200,
+          "step": 0.25,
+          "sourceProduct": "gfs-de"
+        }
+      ],
+      "regionalEventContext": true,
+      "snowSourceBasis": {
+        "amount": 5.6,
+        "hours": 6,
+        "orog": 377,
+        "source": {
+          "model": "IFS",
+          "run": 1798783200,
+          "step": 0.1,
+          "sourceProduct": "ifs-short-de"
+        },
+        "level": 2
+      },
+      "snowSourceModels": [
+        {
+          "model": "ICON-D2",
+          "run": 1798804800,
+          "step": 0.020000000000000018,
+          "sourceProduct": "icon-d2-de",
+          "snowLedgerSource": {
+            "sourceMapManifestSha256": "41879c3ab1ce10cf4a36b5f84fe81ce7aa8bd51f725d774f41d8c445baaa22f8"
+          }
+        },
+        {
+          "model": "ICON-EU",
+          "run": 1798804800,
+          "step": 0.0625,
+          "sourceProduct": "icon-eu-de"
+        },
+        {
+          "model": "IFS",
+          "run": 1798783200,
+          "step": 0.1,
+          "sourceProduct": "ifs-short-de"
+        },
+        {
+          "model": "GFS",
+          "run": 1798783200,
+          "step": 0.25,
+          "sourceProduct": "gfs-de"
+        }
+      ],
+      "severityPhases": [
+        {
+          "start": 1798826400000,
+          "end": 1798837200000,
+          "level": 2
+        }
+      ],
+      "quantities": []
+    },
+    {
+      "kind": "snow",
+      "type": "Schneefall",
+      "level": 1,
+      "start": 1798855200000,
+      "end": 1798858800000,
+      "peakStart": 1798855200000,
+      "peakEnd": 1798858800000,
+      "value": null,
+      "unit": "",
+      "period": 1,
+      "models": [
+        "Regionale Warnanalyse"
+      ],
+      "note": "0 bis 1 cm Neuschnee möglich. Grundlage für L1: 2,2 cm geschätzter Neuschnee in 6 h (GFS, Modellgelände 305 m, 01.01., 23:00 – 02.01., 05:00). Zusammenhängende Schneefallphase in diesem Modell: 01.01., 23:00 – 02.01., 05:00.",
+      "state": "risk",
+      "range": null,
+      "exceptionalCandidate": false,
+      "eventSource": "regional-model",
+      "sourceGeneration": 1798820210,
+      "sourceSnapshot": "93fc66132a103117c13785079ce59adbb2eabfa8",
+      "sourceGrid": {
+        "west": 6.78,
+        "south": 49.56,
+        "step": 0.02,
+        "nx": 64,
+        "ny": 64
+      },
+      "sourceCell": 3253,
+      "sourcePoint": [
+        7.84,
+        50.56
+      ],
+      "sourceModels": [
+        {
+          "model": "ICON-D2",
+          "run": 1798804800,
+          "step": 0.020000000000000018,
+          "sourceProduct": "icon-d2-de",
+          "snowLedgerSource": {
+            "sourceMapManifestSha256": "41879c3ab1ce10cf4a36b5f84fe81ce7aa8bd51f725d774f41d8c445baaa22f8"
+          }
+        },
+        {
+          "model": "ICON-EU",
+          "run": 1798804800,
+          "step": 0.0625,
+          "sourceProduct": "icon-eu-de"
+        },
+        {
+          "model": "IFS",
+          "run": 1798783200,
+          "step": 0.1,
+          "sourceProduct": "ifs-short-de"
+        },
+        {
+          "model": "GFS",
+          "run": 1798783200,
+          "step": 0.25,
+          "sourceProduct": "gfs-de"
+        }
+      ],
+      "regionalEventContext": true,
+      "snowSourceBasis": {
+        "amount": 2.2,
+        "hours": 6,
+        "orog": 305,
+        "source": {
+          "model": "GFS",
+          "run": 1798783200,
+          "step": 0.25,
+          "sourceProduct": "gfs-de"
+        },
+        "level": 1,
+        "start": 1798840800,
+        "end": 1798862400,
+        "eventStart": 1798840800,
+        "eventEnd": 1798862400
+      },
+      "snowSourceModels": [
+        {
+          "model": "ICON-D2",
+          "run": 1798804800,
+          "step": 0.020000000000000018,
+          "sourceProduct": "icon-d2-de",
+          "snowLedgerSource": {
+            "sourceMapManifestSha256": "41879c3ab1ce10cf4a36b5f84fe81ce7aa8bd51f725d774f41d8c445baaa22f8"
+          }
+        },
+        {
+          "model": "ICON-EU",
+          "run": 1798804800,
+          "step": 0.0625,
+          "sourceProduct": "icon-eu-de"
+        },
+        {
+          "model": "IFS",
+          "run": 1798783200,
+          "step": 0.1,
+          "sourceProduct": "ifs-short-de"
+        },
+        {
+          "model": "GFS",
+          "run": 1798783200,
+          "step": 0.25,
+          "sourceProduct": "gfs-de"
+        }
+      ],
+      "severityPhases": [
+        {
+          "start": 1798855200000,
+          "end": 1798858800000,
+          "level": 1
+        }
+      ],
+      "quantities": []
+    },
+    {
+      "kind": "snow",
+      "type": "Schneefall",
+      "level": 1,
+      "start": 1798862400000,
+      "end": 1798869600000,
+      "peakStart": 1798862400000,
+      "peakEnd": 1798869600000,
+      "value": null,
+      "unit": "",
+      "period": 2,
+      "models": [
+        "Regionale Warnanalyse"
+      ],
+      "note": "0 bis 1 cm Neuschnee möglich. Grundlage für L1: 1,2 cm geschätzter Neuschnee in 3 h (ICON-D2, Modellgelände 399 m, 02.01., 04:00 – 02.01., 07:00). Zusammenhängende Schneefallphase in diesem Modell: 02.01., 04:00 – 02.01., 07:00.",
+      "state": "risk",
+      "range": null,
+      "exceptionalCandidate": false,
+      "eventSource": "regional-model",
+      "sourceGeneration": 1798820210,
+      "sourceSnapshot": "93fc66132a103117c13785079ce59adbb2eabfa8",
+      "sourceGrid": {
+        "west": 6.78,
+        "south": 49.56,
+        "step": 0.02,
+        "nx": 64,
+        "ny": 64
+      },
+      "sourceCell": 3253,
+      "sourcePoint": [
+        7.84,
+        50.56
+      ],
+      "sourceModels": [
+        {
+          "model": "ICON-D2",
+          "run": 1798804800,
+          "step": 0.020000000000000018,
+          "sourceProduct": "icon-d2-de",
+          "snowLedgerSource": {
+            "sourceMapManifestSha256": "41879c3ab1ce10cf4a36b5f84fe81ce7aa8bd51f725d774f41d8c445baaa22f8"
+          }
+        },
+        {
+          "model": "ICON-EU",
+          "run": 1798804800,
+          "step": 0.0625,
+          "sourceProduct": "icon-eu-de"
+        },
+        {
+          "model": "IFS",
+          "run": 1798783200,
+          "step": 0.1,
+          "sourceProduct": "ifs-short-de"
+        },
+        {
+          "model": "GFS",
+          "run": 1798783200,
+          "step": 0.25,
+          "sourceProduct": "gfs-de"
+        }
+      ],
+      "regionalEventContext": true,
+      "snowSourceBasis": {
+        "amount": 1.2,
+        "hours": 3,
+        "orog": 399,
+        "source": {
+          "model": "ICON-D2",
+          "run": 1798804800,
+          "step": 0.020000000000000018,
+          "sourceProduct": "icon-d2-de"
+        },
+        "level": 1,
+        "start": 1798858800,
+        "end": 1798869600,
+        "eventStart": 1798858800,
+        "eventEnd": 1798869600
+      },
+      "snowSourceModels": [
+        {
+          "model": "ICON-D2",
+          "run": 1798804800,
+          "step": 0.020000000000000018,
+          "sourceProduct": "icon-d2-de",
+          "snowLedgerSource": {
+            "sourceMapManifestSha256": "41879c3ab1ce10cf4a36b5f84fe81ce7aa8bd51f725d774f41d8c445baaa22f8"
+          }
+        },
+        {
+          "model": "ICON-EU",
+          "run": 1798804800,
+          "step": 0.0625,
+          "sourceProduct": "icon-eu-de"
+        },
+        {
+          "model": "IFS",
+          "run": 1798783200,
+          "step": 0.1,
+          "sourceProduct": "ifs-short-de"
+        },
+        {
+          "model": "GFS",
+          "run": 1798783200,
+          "step": 0.25,
+          "sourceProduct": "gfs-de"
+        }
+      ],
+      "severityPhases": [
+        {
+          "start": 1798862400000,
+          "end": 1798869600000,
+          "level": 1
+        }
+      ],
+      "quantities": []
+    },
+    {
+      "kind": "snow",
+      "type": "Schneefall",
+      "level": 1,
+      "start": 1798894800000,
+      "end": 1798898400000,
+      "peakStart": 1798894800000,
+      "peakEnd": 1798898400000,
+      "value": null,
+      "unit": "",
+      "period": 1,
+      "models": [
+        "Regionale Warnanalyse"
+      ],
+      "note": "0 bis 1 cm Neuschnee möglich.",
+      "state": "risk",
+      "range": null,
+      "exceptionalCandidate": false,
+      "eventSource": "regional-model",
+      "sourceGeneration": 1798820210,
+      "sourceSnapshot": "93fc66132a103117c13785079ce59adbb2eabfa8",
+      "sourceGrid": {
+        "west": 6.78,
+        "south": 49.56,
+        "step": 0.02,
+        "nx": 64,
+        "ny": 64
+      },
+      "sourceCell": 3253,
+      "sourcePoint": [
+        7.84,
+        50.56
+      ],
+      "sourceModels": [
+        {
+          "model": "ICON-D2",
+          "run": 1798804800,
+          "step": 0.020000000000000018,
+          "sourceProduct": "icon-d2-de",
+          "snowLedgerSource": {
+            "sourceMapManifestSha256": "41879c3ab1ce10cf4a36b5f84fe81ce7aa8bd51f725d774f41d8c445baaa22f8"
+          }
+        },
+        {
+          "model": "ICON-EU",
+          "run": 1798804800,
+          "step": 0.0625,
+          "sourceProduct": "icon-eu-de"
+        },
+        {
+          "model": "IFS",
+          "run": 1798783200,
+          "step": 0.1,
+          "sourceProduct": "ifs-short-de"
+        },
+        {
+          "model": "GFS",
+          "run": 1798783200,
+          "step": 0.25,
+          "sourceProduct": "gfs-de"
+        }
+      ],
+      "regionalEventContext": true,
+      "snowSourceBasis": null,
+      "snowSourceModels": [
+        {
+          "model": "ICON-D2",
+          "run": 1798804800,
+          "step": 0.020000000000000018,
+          "sourceProduct": "icon-d2-de",
+          "snowLedgerSource": {
+            "sourceMapManifestSha256": "41879c3ab1ce10cf4a36b5f84fe81ce7aa8bd51f725d774f41d8c445baaa22f8"
+          }
+        },
+        {
+          "model": "ICON-EU",
+          "run": 1798804800,
+          "step": 0.0625,
+          "sourceProduct": "icon-eu-de"
+        },
+        {
+          "model": "IFS",
+          "run": 1798783200,
+          "step": 0.1,
+          "sourceProduct": "ifs-short-de"
+        },
+        {
+          "model": "GFS",
+          "run": 1798783200,
+          "step": 0.25,
+          "sourceProduct": "gfs-de"
+        }
+      ],
+      "severityPhases": [
+        {
+          "start": 1798894800000,
+          "end": 1798898400000,
+          "level": 1
+        }
+      ],
+      "quantities": []
+    },
+    {
+      "kind": "snow",
+      "type": "Schneefall",
+      "level": 1,
+      "start": 1798920000000,
+      "end": 1798923600000,
+      "peakStart": 1798920000000,
+      "peakEnd": 1798923600000,
+      "value": null,
+      "unit": "",
+      "period": 1,
+      "models": [
+        "Regionale Warnanalyse"
+      ],
+      "note": "0 bis 1 cm Neuschnee möglich.",
+      "state": "risk",
+      "range": null,
+      "exceptionalCandidate": false,
+      "eventSource": "regional-model",
+      "sourceGeneration": 1798820210,
+      "sourceSnapshot": "93fc66132a103117c13785079ce59adbb2eabfa8",
+      "sourceGrid": {
+        "west": 6.78,
+        "south": 49.56,
+        "step": 0.02,
+        "nx": 64,
+        "ny": 64
+      },
+      "sourceCell": 3253,
+      "sourcePoint": [
+        7.84,
+        50.56
+      ],
+      "sourceModels": [
+        {
+          "model": "ICON-D2",
+          "run": 1798804800,
+          "step": 0.020000000000000018,
+          "sourceProduct": "icon-d2-de",
+          "snowLedgerSource": {
+            "sourceMapManifestSha256": "41879c3ab1ce10cf4a36b5f84fe81ce7aa8bd51f725d774f41d8c445baaa22f8"
+          }
+        },
+        {
+          "model": "ICON-EU",
+          "run": 1798804800,
+          "step": 0.0625,
+          "sourceProduct": "icon-eu-de"
+        },
+        {
+          "model": "IFS",
+          "run": 1798783200,
+          "step": 0.1,
+          "sourceProduct": "ifs-short-de"
+        },
+        {
+          "model": "GFS",
+          "run": 1798783200,
+          "step": 0.25,
+          "sourceProduct": "gfs-de"
+        }
+      ],
+      "regionalEventContext": true,
+      "snowSourceBasis": null,
+      "snowSourceModels": [
+        {
+          "model": "ICON-D2",
+          "run": 1798804800,
+          "step": 0.020000000000000018,
+          "sourceProduct": "icon-d2-de",
+          "snowLedgerSource": {
+            "sourceMapManifestSha256": "41879c3ab1ce10cf4a36b5f84fe81ce7aa8bd51f725d774f41d8c445baaa22f8"
+          }
+        },
+        {
+          "model": "ICON-EU",
+          "run": 1798804800,
+          "step": 0.0625,
+          "sourceProduct": "icon-eu-de"
+        },
+        {
+          "model": "IFS",
+          "run": 1798783200,
+          "step": 0.1,
+          "sourceProduct": "ifs-short-de"
+        },
+        {
+          "model": "GFS",
+          "run": 1798783200,
+          "step": 0.25,
+          "sourceProduct": "gfs-de"
+        }
+      ],
+      "severityPhases": [
+        {
+          "start": 1798920000000,
+          "end": 1798923600000,
+          "level": 1
+        }
+      ],
+      "quantities": []
+    },
+    {
+      "kind": "snow",
+      "type": "Schneefall",
+      "level": 1,
+      "start": 1798934400000,
+      "end": 1798945200000,
+      "peakStart": 1798934400000,
+      "peakEnd": 1798945200000,
+      "value": null,
+      "unit": "",
+      "period": 3,
+      "models": [
+        "Regionale Warnanalyse"
+      ],
+      "note": "0 bis 1 cm Neuschnee möglich.",
+      "state": "risk",
+      "range": null,
+      "exceptionalCandidate": false,
+      "eventSource": "regional-model",
+      "sourceGeneration": 1798820210,
+      "sourceSnapshot": "93fc66132a103117c13785079ce59adbb2eabfa8",
+      "sourceGrid": {
+        "west": 6.78,
+        "south": 49.56,
+        "step": 0.02,
+        "nx": 64,
+        "ny": 64
+      },
+      "sourceCell": 3253,
+      "sourcePoint": [
+        7.84,
+        50.56
+      ],
+      "sourceModels": [
+        {
+          "model": "ICON-D2",
+          "run": 1798804800,
+          "step": 0.020000000000000018,
+          "sourceProduct": "icon-d2-de",
+          "snowLedgerSource": {
+            "sourceMapManifestSha256": "41879c3ab1ce10cf4a36b5f84fe81ce7aa8bd51f725d774f41d8c445baaa22f8"
+          }
+        },
+        {
+          "model": "ICON-EU",
+          "run": 1798804800,
+          "step": 0.0625,
+          "sourceProduct": "icon-eu-de"
+        },
+        {
+          "model": "IFS",
+          "run": 1798783200,
+          "step": 0.1,
+          "sourceProduct": "ifs-short-de"
+        },
+        {
+          "model": "GFS",
+          "run": 1798783200,
+          "step": 0.25,
+          "sourceProduct": "gfs-de"
+        }
+      ],
+      "regionalEventContext": true,
+      "snowSourceBasis": null,
+      "snowSourceModels": [
+        {
+          "model": "ICON-D2",
+          "run": 1798804800,
+          "step": 0.020000000000000018,
+          "sourceProduct": "icon-d2-de",
+          "snowLedgerSource": {
+            "sourceMapManifestSha256": "41879c3ab1ce10cf4a36b5f84fe81ce7aa8bd51f725d774f41d8c445baaa22f8"
+          }
+        },
+        {
+          "model": "ICON-EU",
+          "run": 1798804800,
+          "step": 0.0625,
+          "sourceProduct": "icon-eu-de"
+        },
+        {
+          "model": "IFS",
+          "run": 1798783200,
+          "step": 0.1,
+          "sourceProduct": "ifs-short-de"
+        },
+        {
+          "model": "GFS",
+          "run": 1798783200,
+          "step": 0.25,
+          "sourceProduct": "gfs-de"
+        }
+      ],
+      "severityPhases": [
+        {
+          "start": 1798934400000,
+          "end": 1798945200000,
+          "level": 1
+        }
+      ],
+      "quantities": []
+    },
+    {
+      "kind": "snow",
+      "type": "Schneefall",
+      "level": 1,
+      "start": 1798966800000,
+      "end": 1798977600000,
+      "peakStart": 1798966800000,
+      "peakEnd": 1798977600000,
+      "value": null,
+      "unit": "",
+      "period": 3,
+      "models": [
+        "Regionale Warnanalyse"
+      ],
+      "note": "0 bis 1 cm Neuschnee möglich.",
+      "state": "risk",
+      "range": null,
+      "exceptionalCandidate": false,
+      "eventSource": "regional-model",
+      "sourceGeneration": 1798820210,
+      "sourceSnapshot": "93fc66132a103117c13785079ce59adbb2eabfa8",
+      "sourceGrid": {
+        "west": 6.78,
+        "south": 49.56,
+        "step": 0.02,
+        "nx": 64,
+        "ny": 64
+      },
+      "sourceCell": 3253,
+      "sourcePoint": [
+        7.84,
+        50.56
+      ],
+      "sourceModels": [
+        {
+          "model": "ICON-D2",
+          "run": 1798804800,
+          "step": 0.020000000000000018,
+          "sourceProduct": "icon-d2-de",
+          "snowLedgerSource": {
+            "sourceMapManifestSha256": "41879c3ab1ce10cf4a36b5f84fe81ce7aa8bd51f725d774f41d8c445baaa22f8"
+          }
+        },
+        {
+          "model": "ICON-EU",
+          "run": 1798804800,
+          "step": 0.0625,
+          "sourceProduct": "icon-eu-de"
+        },
+        {
+          "model": "IFS",
+          "run": 1798783200,
+          "step": 0.1,
+          "sourceProduct": "ifs-short-de"
+        },
+        {
+          "model": "GFS",
+          "run": 1798783200,
+          "step": 0.25,
+          "sourceProduct": "gfs-de"
+        }
+      ],
+      "regionalEventContext": true,
+      "snowSourceBasis": null,
+      "snowSourceModels": [
+        {
+          "model": "ICON-D2",
+          "run": 1798804800,
+          "step": 0.020000000000000018,
+          "sourceProduct": "icon-d2-de",
+          "snowLedgerSource": {
+            "sourceMapManifestSha256": "41879c3ab1ce10cf4a36b5f84fe81ce7aa8bd51f725d774f41d8c445baaa22f8"
+          }
+        },
+        {
+          "model": "ICON-EU",
+          "run": 1798804800,
+          "step": 0.0625,
+          "sourceProduct": "icon-eu-de"
+        },
+        {
+          "model": "IFS",
+          "run": 1798783200,
+          "step": 0.1,
+          "sourceProduct": "ifs-short-de"
+        },
+        {
+          "model": "GFS",
+          "run": 1798783200,
+          "step": 0.25,
+          "sourceProduct": "gfs-de"
+        }
+      ],
+      "severityPhases": [
+        {
+          "start": 1798966800000,
+          "end": 1798977600000,
+          "level": 1
+        }
+      ],
+      "quantities": []
+    }
+  ]
+}

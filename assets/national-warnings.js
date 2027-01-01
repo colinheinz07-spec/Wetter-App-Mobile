@@ -294,14 +294,15 @@ function pickPeriods(d,t,window){if(!d)return [];if(window==='now')return d.peri
 function radarKind(code){return code===2||code===3?'rain':code===4||code===5?'freezing':code===7?'snow':code===6?'mixed':code===9||code===10?'hail':'precip'}
 // A time-matched HymecNG freezing-phase classification is a glatteis signal even at trace rates.
 // Not proof that every road surface is icy; missing or unclassified phase cannot create this signal.
-// Rain rates are observation signals, not measured 1/3/6-hour totals.
- // Existing model, KONRAD, official and non-rain radar warnings are unchanged.
-function radarHazards(rate,phase){if(!Number.isFinite(rate)||rate<=0)return [];const kind=radarKind(phase);if(kind==='precip'||kind==='rain')return [];if(kind==='freezing')return [{kind:'ice',level:2}];const level=rate>=60?3:rate>=30?2:rate>=15?1:0;return level?[{kind,level}]:[]}
+// Rain and mixed-phase instantaneous rates are observation signals, not
+// measured or forecast 1/3/6-hour totals. Mixed phase is not freezing phase.
+// Existing model, KONRAD, official, freezing, snow and hail decisions unchanged.
+function radarHazards(rate,phase){if(!Number.isFinite(rate)||rate<=0)return [];const kind=radarKind(phase);if(kind==='precip'||kind==='rain'||kind==='mixed')return [];if(kind==='freezing')return [{kind:'ice',level:2}];const level=rate>=60?3:rate>=30?2:rate>=15?1:0;return level?[{kind,level}]:[]}
 function radarRateDecision(sample,phase,evidence,corroborated=false){
  const hazards=radarHazards(sample?.rate,phase),kind=radarKind(phase);
  const confirmedQuality=!!sample&&evidence?.quality==='repeated-isolated-crosscheck'&&evidence.time===sample.time&&Math.abs(evidence.rate-sample.rate)<1e-6;
  const qualify=kind==='rain'&&sample?.priority===0&&sample.rateFactor===12&&/DWD/.test(sample.source||'')&&confirmedQuality&&!corroborated;
- const rateSignal=['rain','precip'].includes(kind)&&Number.isFinite(sample?.rate)&&sample.rate>=15?{kind,rate:sample.rate,time:sample.time,source:sample.source}:null;
+ const rateSignal=['rain','precip','mixed'].includes(kind)&&Number.isFinite(sample?.rate)&&sample.rate>=15?{kind,rate:sample.rate,time:sample.time,source:sample.source,amount5min:sample.priority===0&&sample.rateFactor===12?sample.rate/12:null}:null;
  // Keep the original suspect measurement and unqualified signal visible.
  return {hazards,quality:qualify?evidence:null,rawQuality:confirmedQuality?evidence:null,rateSignal};
 }
@@ -1405,7 +1406,7 @@ function render(){
   const pointPhase=radarPhaseContext(),decision=point&&currentRadarWindow()&&showRadar?radarDecisionAt(sample,radarPhaseCode(pointPhase,point,sample.time),point):{hazards:[],quality:null,rateSignal:null};
   const radar=decision.hazards.filter(h=>filter==='all'||filter===h.kind);
   const rateSignal=filter==='all'?decision.rateSignal:null;
-  const rateText=rateSignal&&!decision.quality?'<p data-nw-neutral-rate><b>Hohe Radar-Niederschlagsrate · keine bestätigte Warnstufe</b><br>'+rateSignal.rate.toLocaleString('de-DE',{maximumFractionDigits:2})+' mm/h · '+esc(rateSignal.source||'Radar')+' · '+esc(fmt(rateSignal.time/1000))+'. Keine gesicherte Stundenmenge; mögliche örtliche Gefahr, keine Entwarnung.</p>':'';
+  const rateText=rateSignal&&!decision.quality?'<p data-nw-neutral-rate><b>'+(rateSignal.kind==='mixed'?'Intensiver Mischniederschlag im Radar':'Hohe Radar-Niederschlagsrate')+' · keine bestätigte Warnstufe</b><br>'+(Number.isFinite(rateSignal.amount5min)?rateSignal.amount5min.toLocaleString('de-DE',{maximumFractionDigits:2})+' l/m² in 5 Min. · ':'')+rateSignal.rate.toLocaleString('de-DE',{maximumFractionDigits:2})+' mm/h momentane Rate · '+esc(rateSignal.source||'Radar')+' · '+esc(fmt(rateSignal.time/1000))+'. Keine gesicherte Stundenmenge; mögliche örtliche Gefahr, keine Entwarnung.</p>':'';
   const quality=filter==='all'?decision.quality:null;
   const qualityText=quality?'<p data-nw-radar-quality><b>Radarauffälligkeit – Intensität unsicher</b><br>'+quality.rate.toLocaleString('de-DE',{maximumFractionDigits:2})+' mm/h Roh-Radarrate. Wiederholt isolierte Signale am selben Radarbildpunkt; '+quality.rawMm.toLocaleString('de-DE',{maximumFractionDigits:2})+' l/m² RY gegenüber '+quality.rwMm.toLocaleString('de-DE',{maximumFractionDigits:2})+' l/m² RW im selben abgeschlossenen Stundenfenster ('+esc(displayWarningWindow(quality.matchedStart/1000,quality.matchedEnd/1000))+'). Aus dieser Radarrate kein bestätigter Starkregenbeleg, keine Entwarnung.</p>':'';
   const stationIce=point&&stationFreezing.find(r=>r.lon===point[0]&&r.lat===point[1]);

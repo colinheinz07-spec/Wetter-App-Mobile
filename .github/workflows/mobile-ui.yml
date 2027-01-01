@@ -30,6 +30,11 @@ on:
       - 'scripts/fixtures/phase-reducer-freilingen-20261229.json'
       - 'scripts/fixtures/connected-outlook-watch-1-0-20261229.json.gz'
       - 'scripts/test-national-warnings.cjs'
+      - 'scripts/test-mixed-radar.cjs'
+      - 'scripts/test-home-risk-overview.cjs'
+      - 'scripts/fixtures/home-risk-freilingen-20270101.json'
+      - 'scripts/test-late-snow-browser.cjs'
+      - 'scripts/fixtures/freilingen-late-snow-20270101.json'
       - 'scripts/test-snow-event-point-parity.cjs'
       - 'scripts/test-regional-event-point-parity.cjs'
       - 'scripts/test-regional-d2-snow-source.cjs'
@@ -315,6 +320,8 @@ jobs:
         if: success() || failure()
       - run: node scripts/test-unified-hourly.cjs
         if: success() || failure()
+      - run: node scripts/test-home-risk-overview.cjs
+        if: success() || failure()
       - run: node scripts/test-home-outlook.cjs
       - run: node scripts/test-durationrain-home-risk.cjs
   warning-push:
@@ -450,6 +457,10 @@ jobs:
         env:
           WEATHER_BROWSER: ${{ matrix.engine }}
       - run: node scripts/test-warning-cross-browser.cjs
+        env:
+          WEATHER_BROWSER: ${{ matrix.engine }}
+      - name: Replay late observed snow mass and daily estimate in mobile browser
+        run: node scripts/test-late-snow-browser.cjs
         env:
           WEATHER_BROWSER: ${{ matrix.engine }}
   deploy-push-preview:
