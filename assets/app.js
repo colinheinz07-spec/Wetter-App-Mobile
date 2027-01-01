@@ -3355,7 +3355,7 @@ function newSnowInterval(r,waterOnly=false,useForecastProof=false){
 function nativeSnowModelEstimate(p,start,end,now,allowCurrent=false){
  if(!((start>=now||allowCurrent&&start<=now&&end>now)&&end-start===HOUR_MS&&p?.step===1&&p.start===start&&p.end===end&&p.nativeIntervals?.length===1))return null;
  const r=p.nativeIntervals[0],f=r.frame,b=r.before,d=f?.d,run=Date.parse(d?.run),generated=Date.parse(d?.generated);
- if(!d||p.data!==d||b?.d!==d||f.interpolated||b.interpolated||!Array.isArray(f.point)||f.point.length!==2||!f.point.every(Number.isFinite)||!Array.isArray(b.point)||b.point.length!==2||!b.point.every((v,i)=>v===f.point[i])||r.start!==start||r.end!==end||r.hours!==1||f.hour!==b.hour+1||f.time!==end||b.time!==start||!Number.isFinite(run)||run>now||!Number.isFinite(generated)||generated<run||generated>Math.min(now,start)||!Number.isFinite(p.rain)||p.rain<0||now-run>modelAgeLimit(d.model)*HOUR_MS)return null;
+ if(!d||p.data!==d||b?.d!==d||f.interpolated||b.interpolated||!Array.isArray(f.point)||f.point.length!==2||!f.point.every(Number.isFinite)||!Array.isArray(b.point)||b.point.length!==2||!b.point.every((v,i)=>v===f.point[i])||r.start!==start||r.end!==end||r.hours!==1||f.hour!==b.hour+1||f.time!==end||b.time!==start||!Number.isFinite(run)||run>Math.min(now,start)||!Number.isFinite(generated)||generated<run||generated>(allowCurrent&&start<now&&now<end?now:Math.min(now,start))||!Number.isFinite(p.rain)||p.rain<0||now-run>modelAgeLimit(d.model)*HOUR_MS)return null;
  const scale=id=>{const s=d.scales?.[id];return Number.isFinite(s)&&s>0?s:NaN;};
  const delta=id=>{const a=frameVal(b,id),z=frameVal(f,id);return Number.isFinite(a)&&Number.isFinite(z)&&a>=0&&z>=a?z-a:NaN;};
  const total=delta('rainTotal'),rainScale=scale('rainTotal');if(!Number.isFinite(total)||!Number.isFinite(rainScale)||!Number.isFinite(r.amount)||Math.abs(total-p.rain)>1e-7||Math.abs(total-r.amount)>1e-7)return null;
@@ -3372,7 +3372,7 @@ function nativeSnowModelEstimate(p,start,end,now,allowCurrent=false){
  if(![lo,hi].every(Number.isFinite)||hi<lo)return null;
  const sourceKey=JSON.stringify([d.model,d.run,d.generated,d.grid?.west,d.grid?.south,d.grid?.step,d.grid?.nx,d.grid?.ny,d.sourceGrid?.uuid,d.sourceGrid?.mapping,f.point]);
  const density=[ratio(Math.max(t0,t1)+tPrecision/2)/10,ratio(Math.min(t0,t1)-tPrecision/2)/10],fraction=total>0?[Math.max(0,water-error)/(total+rainScale),Math.min(1,(water+error)/Math.max(total-rainScale,1e-8))]:null;
- return {start,end,model:d.model,run:d.run,generated,sourceKey,range:[lo,hi],snowWater:water,modelWater:total,density,fraction,solidFraction:total>0?Math.min(1,water/total):null,temperature:[t0,t1],ground:ground.length?Math.max(...ground):null,method,estimateOnly:true};
+ return {start,end,model:d.model,run:d.run,generated,sourceKey,range:[lo,hi],snowWater:water,modelWater:total,density,fraction,solidFraction:total>0?Math.min(1,water/total):null,temperature:[t0,t1],ground:ground.length?Math.max(...ground):null,method,estimateOnly:true,lateCurrent:generated>start};
 }
 function sumFreshSnow(values){return values.length&&values.every(Number.isFinite)?values.reduce((s,v)=>s+v,0):NaN}
 function hourlyNewSnowWindow(hours,start,end){
@@ -3484,6 +3484,7 @@ function displaySnowBounds(p){
  if(children&&children.some(containsFusedSnow)){
   let cursor=p.start;const bounds=[];for(const h of children){if(h.start!==cursor||h.end<=cursor||h.end>p.end)return null;bounds.push(displaySnowBounds(h));cursor=h.end;}return cursor===p.end?addSnowBounds(bounds):null;
  }
+ if(p.fusedSnowEstimate?.partial)return null;
  return p.fusedSnowEstimate?.range||(!p.radarUsed&&!p.hasHistory&&p.modelSnowEstimate?.start===p.start&&p.modelSnowEstimate?.end===p.end?p.modelSnowEstimate.range:null)||periodNewSnowBounds(p);
 }
 function displaySnowRange(bounds,wholeCm=false){
@@ -3545,7 +3546,7 @@ function forecastSnowCoverage(p){
  // separate exact-interval fused estimate exists. Keep proved quantities
  // before testing that legacy flag; do not make a resolved hour disappear
  // just because some other hour is genuinely incomplete.
- else if(validDisplaySnowEstimate(p.fusedSnowEstimate,p.start,p.end)){const e=p.fusedSnowEstimate;rows.push({start:p.start,end:p.end,amount:e.range[0],range:e.range,fused:true});}
+ else if(validDisplaySnowEstimate(p.fusedSnowEstimate,p.start,p.end)){const e=p.fusedSnowEstimate;if(e.partial){for(const r of e.rows)rows.push(r.range?.every(Number.isFinite)?{start:r.start,end:r.end,amount:r.range[0],range:r.range,fused:true}:unknown(r.start,r.end));}else rows.push({start:p.start,end:p.end,amount:e.range[0],range:e.range,fused:true});}
  else if(!p.radarUsed&&!p.hasHistory&&validDisplaySnowEstimate(p.modelSnowEstimate,p.start,p.end)){const range=p.modelSnowEstimate.range;rows.push({start:p.start,end:p.end,amount:range[0],range,fused:true});}
  else if(Number.isFinite(p.snowPackingBound)&&p.snowPackingBound>0){rows.push({...unknown(p.start,p.end),packingBound:p.snowPackingBound});}
  else if(p.snowAmountUnknown){rows.push(unknown(p.start,p.end));}
@@ -3581,7 +3582,7 @@ function snowModelEstimateCaption(e){
 function fusedSnowEstimateDetail(p){
  const leaves=q=>q.periods?.length?q.periods.flatMap(leaves):q.localHours?.length?q.localHours.flatMap(leaves):[q],rows=leaves(p).filter(h=>h.fusedSnowEstimate||historicalSnowAnalysis(h,true));if(!rows.length)return [];
  const message='Berechnete Neuschneehöhe aus zeitlich getrenntem RADOLAN/RV-Wasseräquivalent, beobachteter oder modellierter Niederschlagsphase und temperaturabhängiger Schneedichte. Keine Schneehöhenmessung oder kalibrierte Wahrscheinlichkeitsbandbreite. Bereits gefallener Niederschlag und Restprognose nicht doppelt gezählt. Zeitnahe RV-Ersatzschätzungen bleiben bis zur Nachlieferung getrennt von Messungen; Abschmelzung beeinflusst die liegende Schneehöhe.';
- return [['Neuschnee · Berechnungsgrundlage',message]];
+ return [['Neuschnee · Berechnungsgrundlage',message+(rows.some(h=>h.fusedSnowEstimate?.lateCurrent)?' Ein während der Stunde bereitgestelltes Modell stützt nur die Restprognose; bereits gefallene Mengen werden aus zeitgleichen Beobachtungsphasen und der temperaturabhängigen Umrechnung bestimmt.':'')+(rows.some(h=>h.fusedSnowEstimate?.lateCurrent&&h.fusedSnowEstimate?.unresolvedObservedWater>0&&!h.fusedSnowEstimate?.partial)?' Ein einzelner gemessener 0,01-mm-Radarschritt ohne eindeutige Phase geht ausschließlich als Spanne von null bis vollständig fest ein.':'')]];
 }
 function snowModelEstimateDetail(p){
  if(containsFusedSnow(p)){const q=p.modelSnowEstimate;if(!q||p.fusedSnowEstimate||p.radarUsed||p.hasHistory||!(q.snowWater>0))return [];return [['Neuschnee · Berechnungsgrundlage',liveEscape(q.model)+' · Lauf '+localTime(Date.parse(q.run),{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+' · feste Modellwasseranteile und temperaturabhängige Dichte; keine Neuschneehöhenmessung.']];}
@@ -3913,20 +3914,47 @@ function modelSnowForSegments(p,segments,start,end){
  if(cursor!==end)return unknown;
  return {newSnow:exact&&Math.abs(hi-lo)<1e-8?lo:NaN,newSnowBounds:[lo,hi],...(boundedZeroUsed?{snowPackingBound:hi-lo}:{})};
 }
+// A current hour can contain twelve wet scan times while the shared map
+// raster cache only retains eight entries. Keep exact point codes, not
+// additional rasters; a phase completion refreshes the normal point UI.
+const exactSnowPhasePoints=new Map(),pendingSnowPhasePoints=new Map();
+const snowPhasePointKey=(point,t)=>point[0]+','+point[1]+'/'+t;
+function rememberExactSnowPhase(key,v,t,now){
+ if(v?.time!==t||!Number.isInteger(v.code)||!(v.code>=0&&v.code<=10||v.code===255))return false;
+ exactSnowPhasePoints.set(key,{code:v.code,time:t});pendingSnowPhasePoints.delete(key);
+ for(const [k,q] of exactSnowPhasePoints){if(now-q.time>2*HOUR_MS||exactSnowPhasePoints.size>96)exactSnowPhasePoints.delete(k);}
+ return true;
+}
+function flushPendingSnowPhases(){
+ if(!pendingSnowPhasePoints.size||typeof satelliteFrames?.cachedWithin!=='function')return;
+ const now=Date.now();let resolved=false;
+ for(const [key,q] of pendingSnowPhasePoints){
+  if(now-q.time>2*HOUR_MS){pendingSnowPhasePoints.delete(key);continue;}
+  const a=satelliteFrames.cachedWithin('phase',q.time,q.time+1).find(r=>r.time===q.time)||satelliteFrames.atOrBefore('phase',q.time,0);
+  if(a?.time===q.time&&rememberExactSnowPhase(key,radarPhaseAt(a.value,q.point,q.time,true),q.time,now))resolved=true;
+ }
+ if(resolved)refreshPointUI();
+}
 function exactObservedSnowPhase(point,segment,now,allowMissing=false){
- if(segment.source!=='DWD RADOLAN RY'||segment.end-segment.start!==300000)return null;
- const t=segment.end;let v=typeof radarPhaseData!=='undefined'&&Date.parse(radarPhaseData?.time)===t?radarPhaseAt(radarPhaseData,point,now,allowMissing):null;
- if(!v&&typeof satelliteFrames!=='undefined'){const a=satelliteFrames.atOrBefore('phase',t,0);if(a&&a.time===t)v=radarPhaseAt(a.value,point,t,allowMissing);}
+ if(segment.source!=='DWD RADOLAN RY'||segment.end-segment.start!==300000||!Array.isArray(point)||point.length!==2||!point.every(Number.isFinite)||segment.end>now)return null;
+ const t=segment.end,key=snowPhasePointKey(point,t);let v=exactSnowPhasePoints.get(key);
+ if(typeof radarPhaseData!=='undefined'&&Date.parse(radarPhaseData?.time)===t)v=radarPhaseAt(radarPhaseData,point,now,true)||v;
+ if(typeof satelliteFrames!=='undefined'){const cached=satelliteFrames.cachedWithin?.('phase',t,t+1)?.find(a=>a.time===t);if(cached)v=radarPhaseAt(cached.value,point,t,true)||v;
+  if(!v){const a=satelliteFrames.atOrBefore('phase',t,0);if(a&&a.time===t)v=radarPhaseAt(a.value,point,t,true);}}
+
+ if(v&&!rememberExactSnowPhase(key,v,t,now))v=null;
+ if(!v&&now-t<=2*HOUR_MS){pendingSnowPhasePoints.set(key,{point:[...point],time:t});while(pendingSnowPhasePoints.size>48)pendingSnowPhasePoints.delete(pendingSnowPhasePoints.keys().next().value);}
  return v?.time===t&&(v.code>=2&&v.code<=7||allowMissing&&v.code===255)?v.code:null;
 }
 function fusedSnowForSegments(e,segments,start,end,point,now){
  const unknown=null;
- if(!e?.estimateOnly||e.start!==start||e.end!==end||!(e.modelWater>0)||!e.density?.every(Number.isFinite)||e.density[0]<=0||e.density[1]<e.density[0]||!e.fraction?.every(Number.isFinite)||e.fraction[0]<0||e.fraction[1]>1||e.fraction[1]<e.fraction[0]||!Number.isFinite(e.solidFraction)||!Number.isFinite(e.generated)||e.generated>Math.min(start,now)||!segments?.length)return unknown;
+ if(!e?.estimateOnly||e.start!==start||e.end!==end||!(e.modelWater>0)||!e.density?.every(Number.isFinite)||e.density[0]<=0||e.density[1]<e.density[0]||!e.fraction?.every(Number.isFinite)||e.fraction[0]<0||e.fraction[1]>1||e.fraction[1]<e.fraction[0]||!Number.isFinite(e.solidFraction)||!Number.isFinite(e.generated)||e.generated>now||e.generated>start&&!(e.lateCurrent===true&&start<now&&now<end)||!segments?.length)return unknown;
  // A model's solid fraction and temperature-dependent density are applied
  // to the actual forecast water, never the independent full model amount.
  // Exact observed phase at the five-minute scan takes priority over that
  // fraction, and a past model fallback is explicitly an analysis estimate.
- let cursor=start,lo=0,hi=0,estimate=0,observed=0,forecast=0,estimatedPhase=0;
+ let cursor=start,lo=0,hi=0,estimate=0,observed=0,forecast=0,estimatedPhase=0,knownObservedWinter=0;
+ const late=e.generated>start,unresolved=[];
  const rows=[];
  for(const r of segments){if(r.start!==cursor||r.end<=r.start||r.end>end||!Number.isFinite(r.amount)||r.amount<0)return unknown;cursor=r.end;
   if(!['DWD RADOLAN RY','DWD RV','DWD RV · zeitnahe Ersatzschätzung','Modell'].includes(r.source))return unknown;
@@ -3936,14 +3964,28 @@ function fusedSnowForSegments(e,segments,start,end,point,now){
   if(code===7){fraction=[1,1];best=1;}
   else if([2,3,4,5].includes(code)){fraction=[0,0];best=0;}
   else if(code===6){if(!(best>0&&best<1))return unknown;fraction=[0,1];}
+  else if(late&&r.amount>0&&(past||r.end<=now)){
+   // Publication during this hour may inform its rest forecast, never the
+   // already elapsed phase. Retain the proven disjoint rows; await exact
+   // HYMEC for unknown positive measured water or an elapsed RV substitute.
+   if(past)observed+=r.amount;else forecast+=r.amount;
+   const row={start:r.start,end:r.end,source:r.source,amount:r.amount,code:null,range:null,estimate:null};rows.push(row);unresolved.push(row);continue;
+  }
   else if(past&&r.amount>0){estimatedPhase+=r.amount;}
+  if(past&&(code===6||code===7))knownObservedWinter+=r.amount;
   // No positive radar rate may be assigned a model-derived snow amount
   // if the supporting model water / solid fraction is absent.
   const low=r.amount*fraction[0]*e.density[0],high=r.amount*fraction[1]*e.density[1],central=r.amount*best*(e.density[0]+e.density[1])/2;
   lo+=low;hi+=high;estimate+=central;if(past)observed+=r.amount;else forecast+=r.amount;
   rows.push({start:r.start,end:r.end,source:r.source,amount:r.amount,code,range:[low,high],estimate:central});
  }
- return cursor===end?{start,end,range:[lo,hi],estimate,observedWater:observed,forecastWater:forecast,estimatedPhase,hasSolidSignal:e.snowWater>0||rows.some(r=>r.code===6||r.code===7),model:e.model,run:e.run,sourceKey:e.sourceKey,rows,ground:e.ground,estimateOnly:true}:null;
+ // A measured RY ledger can have a single 0.01 mm unresolved wet scan
+ // while exact co-timed winter phases cover the other measurable water.
+ // Bound that measured amount from zero to entirely solid, not a phase
+ // attribution or a late model reconstruction. Other gaps remain partial.
+ const bounded=late&&unresolved.length===1&&unresolved[0].source==='DWD RADOLAN RY'&&unresolved[0].amount<=.01+1e-10&&knownObservedWinter>0&&knownObservedWinter>=.8*observed;
+ if(bounded){const row=unresolved[0];row.range=[0,row.amount*e.density[1]];hi+=row.range[1];}
+ return cursor===end?{start,end,range:[lo,hi],estimate,observedWater:observed,forecastWater:forecast,estimatedPhase,hasSolidSignal:e.snowWater>0||rows.some(r=>r.code===6||r.code===7),model:e.model,run:e.run,sourceKey:e.sourceKey,rows,ground:e.ground,estimateOnly:true,lateCurrent:late,partial:unresolved.length>0&&!bounded,unresolvedObservedWater:unresolved.filter(r=>r.source==='DWD RADOLAN RY').reduce((n,r)=>n+r.amount,0)}:null;
 }
 // The displayed live RY and the rolling RADOLAN history are independent
 // downloads of the same observational product. Use a valid, exact 5-minute
@@ -6868,7 +6910,7 @@ function realLiveTime(){
  if(liveHourlyMode()){const d=new Date();d.setUTCHours(liveTempHour,0,0,0);d.setUTCDate(d.getUTCDate()+liveTempDay);return d}
  return new Date(liveLayer==='snowcover'?Date.now():nowcastLayers.has(liveLayer)?typedRadarTime():radarBaseTime()+liveMinute*60000);
 }
-const satelliteFrames=createSatelliteArchive(()=>{scheduleMap();scheduleHomeMaps()},decodeRadarPoints);
+const satelliteFrames=createSatelliteArchive(()=>{scheduleMap();scheduleHomeMaps();flushPendingSnowPhases()},decodeRadarPoints);
 let lastSatelliteSelection, selectionStarted = 0;
 let satelliteTimelineAnchor=null,satelliteControlAnchor=null;
 function satelliteRvEndpoint(anchor,run=satelliteRvRun,now=Date.now()){
