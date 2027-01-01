@@ -7,11 +7,11 @@ from urllib.error import HTTPError
 
 WORKER='wetter-warning-preview'
 ORIGIN='https://wetter-warning-preview.colinheinz07-f9f.workers.dev'
-PRIOR_PREFIX='b78a33e4-f110-4c71-9dcf-4f909940afbe'
-PRIOR_UI_SOURCE='2f269b337f77ae4db356e1ac196e0011d5181ec0'
+PRIOR_PREFIX='b8d69b46-e78e-4a2a-bbfb-8143cde55da6'
+PRIOR_UI_SOURCE='3f5044e235a524ee068145a2a411b794e222e8d9'
 PRIOR_SOURCE='c5b617bd3e56c07bcf3eb6d1f618bcb909600c40'
-UI='3f5044e235a524ee068145a2a411b794e222e8d9'
-UI_TREE='e424e6f1c0229330fbf0169d3407d3ceb79d156d'
+UI='9f7d8f9a8a1ffb895ee9d38ea5ce5930abe17c91'
+UI_TREE='cb79ec8fdc5638b203ed8307a39ac3791a52cab0'
 VERSION=re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
 PREVIOUS_CHANGED=('app.js','mobile-design.css','national-warnings.js','observations.js','satellite-timeline.js','weather-icons.js','warning-terrain.js','national-warnings.css')
 CHANGED=PREVIOUS_CHANGED
