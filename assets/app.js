@@ -3461,7 +3461,7 @@ function historicalSnowAnalysis(h,allowPartial=false){
  // separate gauge-adjusted RW hour without adding or replacing either.
  let cursor=h.start,sum=0;for(const r of h.segments){if(r.start!==cursor||r.end<=cursor||r.end>h.end||!Number.isFinite(r.amount)||r.amount<0||!['DWD RADOLAN RW','DWD RADOLAN RY'].includes(r.source))return null;sum+=r.amount;cursor=r.end;}
  if(cursor!==h.end||Math.abs(sum-h.rain)>1e-8)return null;
- const snow=a.phase===7?e.total:a.winter?.snow??0,mixed=a.phase===6?e.total:a.winter?.mixed??0;if(e.incompatible&&!(snow+mixed>0))return null;
+ const snow=a.phase===7?e.total:a.winter?.snow??0,mixed=a.phase===6?e.total:a.winter?.mixed??0;
  if(![snow,mixed,e.rain,e.drizzle].every(v=>Number.isInteger(v)&&v>=0)||snow+mixed+e.rain+e.drizzle>e.total)return null;
  const unresolved=e.total-snow-mixed-e.rain-e.drizzle;
  // A small residual of demonstrably measured water does not erase the
@@ -3480,9 +3480,16 @@ function historicalSnowAnalysis(h,allowPartial=false){
  const exactWater=h.segments.length===12&&h.segments.every(r=>r.source==='DWD RADOLAN RY'&&r.end-r.start===300000)&&Math.abs(h.rain-e.total/100)<1e-8;
  const smallResidualBound=unresolved>0&&snow+mixed>0&&temp&&exactWater&&unresolvedWater*1.6<.25;
  const partial=unresolved>0&&snow+mixed+e.rain+e.drizzle<.8*e.total&&!onePackingIncrement&&!smallResidualBound;
- if(unresolved>0&&(!(snow+mixed>0)||partial&&!allowPartial))return null;
+ // A predominantly measured liquid hour does not prove zero snowfall when
+ // a tiny part of the measured water has unclassified phase. Bound that
+ // residual only, without diagnosing snow; carry the range to aggregation.
+ // The .25 cm bound is half the smallest display increment, not a warning
+ // criterion, and is evaluated before rounding using conservative density.
+ const boundedLiquidResidual=unresolved>0&&snow+mixed===0&&temp&&e.rain+e.drizzle>=.8*e.total&&unresolvedWater*1.6<.25;
+ if(e.incompatible&&!(snow+mixed>0)&&!boundedLiquidResidual)return null;
+ if(unresolved>0&&(!(snow+mixed>0)&&!boundedLiquidResidual||partial&&!allowPartial))return null;
  if(rec.reports.some(c=>![...(e.rain+e.drizzle>0?[2,3]:[]),...(mixed>0?[6]:[]),...(snow>0?[7]:[])].includes(c)))return null;
- if(!(snow+mixed>0))return {range:[0,0],source:'Zeitgleiche RY/HymecNG-Flüssigphase',observedWater:h.rain};
+ if(!(snow+mixed>0)&&!unresolved)return {range:[0,0],source:'Zeitgleiche RY/HymecNG-Flüssigphase',observedWater:h.rain};
  if(!temp)return null;
  return {range:[h.rain*snow/e.total*ratio(Math.max(...temp)),h.rain*(snow+mixed+(partial?0:unresolved))/e.total*ratio(Math.min(...temp))],source:'RADOLAN-Wasseräquivalent und RY/HymecNG-Phasenanteile · temperaturabhängige Neuschneeschätzung'+(partial?' · quantifizierter Winteranteil, Restphase offen':unresolved?' · phasenoffener Rest nur als Mengenobergrenze':''),observedWater:h.rain,unresolvedWater,partial};
 }

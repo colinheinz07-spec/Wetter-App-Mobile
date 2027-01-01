@@ -479,6 +479,8 @@ jobs:
           WEATHER_BROWSER: ${{ matrix.engine }}
       - name: Replay current-hour snowfall from a late model and exact archived phase scans
         run: node scripts/test-current-snow-browser.cjs
+        env:
+          WEATHER_BROWSER: ${{ matrix.engine }}
       - name: Replay resolved liquid and winter mass in historical daily total
         run: node scripts/test-history-resolved-mass-browser.cjs
         env:
