@@ -1,0 +1,21 @@
+'use strict';
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),vm=require('node:vm');
+const s=fs.readFileSync(process.argv[2]||path.resolve(__dirname,'../assets/app.js'),'utf8'),slice=(a,b)=>{const i=s.indexOf(a),j=s.indexOf(b,i);assert(i>=0&&j>i,a);return s.slice(i,j);};
+const fixture=JSON.parse(fs.readFileSync(path.join(__dirname,'fixtures/gfs-phase-map-20270101.json'),'utf8'));
+const code=slice('function frameHumidity','function fogCondition')+slice('function diagnoseLiquidPhase','function precipitationTier')+slice('function precipitationWaterTolerance','function dailyWeatherFrame')+slice('function phaseCodeFromModel','function localRadarPhaseDetail')+slice('function radarProfilePhase','const radarTransportCache')+slice('function mapInterval','const nativeFieldQueue=')+slice('function realModelValue','async function snapshotMetadata')+slice('function combinedWeatherSample','function combinedWeatherPixel')+slice('function newSnowInterval','function sumFreshSnow');
+const ctx=vm.createContext({frameVal:(f,id)=>f?ctx.api.realModelValue(f.d,{id},...f.point,f.hour):NaN,isNightAt:()=>false,fogCondition:()=>null,cloudWeather:()=>({icon:'06_bedeckt',condition:'Bedeckt'}),console});
+vm.runInContext(code+'\nglobalThis.api={realModelValue,modelPhaseAtPoint,combinedWeatherSample,radarModelPhase,gfsPhaseSupportFor,gfsMapPhaseRequirements,mapFieldRequirements,gfsSnowTraceSignal,newSnowInterval};',ctx);
+const api=ctx.api;
+const scales={ptype:1,gfsIntervalFlags:1,gfsFrozenPercent:.1,gfsPrecipRate:.1,rainTotal:.1,temp2:.1,tground:.1,rh2:.1};
+const mk=(c,legacy=false)=>{const h=c.h,hs=[h-1,h],grid={nx:1,ny:1,west:c.point[0],south:c.point[1],step:.25,scale:.1,missing:-32768},decoded=new Map(),frames={};for(const t of hs){const row=c.fields[t];frames[t]={};for(const k of Object.keys(scales)){const v=legacy&&k==='ptype'?row.oldPtype:row[k];if(v==null)continue;decoded.set(t+'/'+k,Int16Array.of(Math.round(v/scales[k])));frames[t][k]=true;}}return {model:'GFS',run:fixture.run,generated:fixture.generated,ptypeBasis:legacy?undefined:'gfs-phase-endstep-instant-v1',gfsPhaseSupport:legacy?undefined:{schema:1,product:'gfs-phase-support-v1',run:fixture.run,generated:fixture.generated,instantFields:['gfsFrozenPercent','gfsPrecipRate'],intervalFlags:{[h]:c.window}},scales,hours:hs,grid,decoded,frames,nativeMap:true};};
+for(const c of fixture.cases){const d=mk(c),h=c.h,point=c.point,frame={d,hour:h,point,time:Date.parse(d.run)+h*3600000},amount=c.fields[h].rainTotal-c.fields[h-1].rainTotal,wet=amount>1e-8;
+ assert.equal(api.modelPhaseAtPoint(frame,wet),c.expectedInterval,c.name+' point');assert.equal(api.combinedWeatherSample(d,...point,h,1).phase,c.expectedInterval,c.name+' map');
+ const radar=(forecast,mm=d)=>api.radarModelPhase([{d:mm,hour:h,forecast,cells:new Uint8Array(1),fieldValues:Object.fromEntries(Object.keys(scales).map(k=>[k,mm.decoded.get(h+'/'+k)]))}],...point);
+ assert.equal(radar(true),c.expectedInstant,c.name+' forecast wet radar');assert.equal(radar(false),1,c.name+' observed radar not model phase');
+ const legacy=mk(c,true);assert.equal(api.modelPhaseAtPoint({...frame,d:legacy},wet),wet?1:0,c.name+' legacy interval unknown');assert.equal(radar(true,legacy),1,c.name+' legacy mean not instant');
+ const bad={...d,gfsPhaseSupport:{...d.gfsPhaseSupport,run:'wrong'}};assert.equal(api.gfsPhaseSupportFor(bad,h),null);assert.equal(radar(true,bad),1);
+ if(!wet&&c.expectedInstant===7)assert(api.gfsSnowTraceSignal(frame,{...frame,hour:h-1}),c.name+' no false zero snow');
+ assert(Number.isNaN(api.newSnowInterval({frame,before:{...frame,hour:h-1},amount:Math.max(0,amount),hours:1},true,false)),c.name+' no unsupported new-snow amount');
+ assert(api.mapFieldRequirements(d,{id:'weathercombo'},h).length<=24);assert(!api.gfsMapPhaseRequirements(legacy,h).some(([,k])=>k.startsWith('gfs')));
+}
+console.log('PASS 7 exact NOAA GFS native source cases: map/point shared interval phase, time-bound wet instant nowcast, trace, mixed-time and legacy safeguards; no observed phase invented.');

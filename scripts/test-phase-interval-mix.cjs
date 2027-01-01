@@ -33,12 +33,12 @@ const cases=[
  ['Balderschwang-IFS','2026-12-24T11:00:00Z',5.583333333333334,1.4666666666666668,'Regen und Schnee'],
  ['Balderschwang-IFS','2026-12-24T23:00:00Z',10.916666666666666,3.033333333333333,'Regen und Schnee'],
  ['Fischen-IFS','2026-12-25T05:00:00Z',7.483333333333333,1.922133333333334,'Regen und Schnee'],
- ['Fischen-GFS','2026-12-25T05:00:00Z',11.81666666666667,1.7482333333333333,'Regen und Schnee'],
  ['Balderschwang-ICON','2026-12-25T05:00:00Z',13.5,1.8850000000000002,'Regen und Schnee']
 ];
 for(const [id,t,rain,snow,text] of cases){
  const x=sixHour(id,t);near(x.rain,rain);near(x.snow,snow);assert.equal(x.weather.condition,text);assert.equal(w.summaryPhase(x.weather),'mixed_interval');assert.equal(x.weather.icon,'29_schneeregen_2');const asset=globalThis.WeatherIcons.registeredAsset(x.weather);assert.ok(asset&&/^(rain|snow)_/.test(asset),JSON.stringify({loc:x.d.point,t,asset,w:x.weather}));
 }
+const oldGfs=sixHour('Fischen-GFS','2026-12-25T05:00:00Z');near(oldGfs.rain,11.81666666666667);assert(Number.isNaN(oldGfs.snow));assert.equal(w.summaryPhase(oldGfs.weather),'unknown');
 const ib=fixture['Balderschwang-IFS'],end18={d:ib,hour:18,time:Date.parse(ib.run)+18*HOUR_MS};
 assert.equal(ib.vals[18].ptype,1);near(ib.vals[18].snowWaterTotal-ib.vals[12].snowWaterTotal,4.4);assert.match(w.frameWeather(end18,true).source,/Intervallende: Regen/);
 const pure=sixHour('Fischen-ICON-rain','2026-12-24T14:00:00Z');assert.equal(w.summaryPhase(pure.weather),'rain');near(pure.snow,0);
@@ -53,4 +53,4 @@ const hz={...sr.frame.d,vals:{...sr.frame.d.vals,[sr.frame.hour]:{...sr.frame.d.
 const fr={...sr,frame:{...sr.frame,d:hz},amount:4};assert.equal(w.summaryPhase(w.forecastIcon([fr,lr],fr.amount+lr.amount,6,99)),'freezing');
 const hd={...sr.frame.d,vals:{...sr.frame.d.vals,[sr.frame.hour]:{...sr.frame.d.vals[sr.frame.hour],ww:89}}};
 const hail={...sr,frame:{...sr.frame,d:hd},amount:10};assert.equal(w.summaryPhase(w.frameWeather(hail.frame,true)),'hail');assert.equal(w.summaryPhase(w.forecastIcon([hail,lr],hail.amount+lr.amount,6,99)),'hail');
-console.log('PASS five actual published mixed-rain/snow sections, pure-rain control, competing-family overlap, explicit freezing/hail protection; quantities unchanged');
+console.log('PASS four actual published mixed-rain/snow sections, legacy GFS phase/snow mass unsupported without timing evidence, pure-rain control, competing-family overlap, explicit freezing/hail protection; quantities unchanged');

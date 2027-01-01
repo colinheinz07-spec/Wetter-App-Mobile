@@ -180,12 +180,12 @@ console.log('PASS warm zero SWE, genuinely unresolved cold liquid, positive-temp
  const d={model:'GFS',run:'2026-12-26T06:00:00Z',hours:[66,72,78],vals:{66:{ptype:1,rainTotal:5.5,temp2:3.6,dew:2,rh2:89.3,tground:2.8},72:{ptype:0,rainTotal:5.6,temp2:2.7,dew:1.6,rh2:92.8,tground:1.7,rainrate:.1/6},78:{ptype:0,rainTotal:5.6,temp2:5.3,dew:.8,rh2:72.7,tground:4.7}}};
  const frame={d,hour:72};
  const w=nw.frameWeather(frame);
- assert.equal(nw.summaryPhase(w),'rain');assert.match(w.source,/benachbarte Flüssigphase/);
- assert.equal(w.estimatedPhase,true);
+ assert.equal(nw.summaryPhase(w),'unknown');assert.match(w.source,/zeitlich nicht ausreichend/);
+ assert.equal(w.phaseUnavailable,true,'legacy averaged GFS neighbor is not a wet instant');
  d.vals[78].ptype=5;
  assert.equal(nw.summaryPhase(nw.frameWeather(frame)),'unknown','contrary solid evidence prevents liquid estimate');
 }
-console.log('PASS actual ICON-EU anchor, GFS dry endpoint plus same-run explicit neighboring liquid and contradictory-solid control');
+console.log('PASS actual ICON-EU anchor, legacy GFS neighboring phase cannot establish a wet instant; contradictory-solid control');
 
 // Live regression: Freilingen 7.8347E/50.5592N, 01 Jan 2027 00–06 MEZ.
 // Original packed nearest-cell fields from immutable Wetter-App snapshots:
@@ -224,7 +224,7 @@ console.log('PASS actual ICON-EU anchor, GFS dry endpoint plus same-run explicit
   ['IFS ptype not delivered; SWE retained',{IFS:['ptype']},'mixed_interval'],
   ['NOAA ptype not delivered; IFS phase + SWE retained',{GFS:['ptype']},'mixed_interval'],
   ['both ptype fields absent; SWE retained',{IFS:['ptype'],GFS:['ptype']},'mixed_interval'],
-  ['ECMWF phase and SWE absent; NOAA phase retained',{IFS:['ptype','snowWaterTotal']},'snow'],
+  ['ECMWF phase and SWE absent; legacy NOAA phase lacks instant proof',{IFS:['ptype','snowWaterTotal']},'unknown'],
   ['all ECMWF/NOAA phase-bearing fields absent',{IFS:['ptype','snowWaterTotal'],GFS:['ptype']},'unknown']
  ]){
   const intervals=specs.flatMap(spec=>{
@@ -271,7 +271,7 @@ console.log('PASS actual ICON-EU anchor, GFS dry endpoint plus same-run explicit
  assert.equal(improved,11);assert.equal(unresolved,5);
  const row=fixture[0],h=row.hours.at(-1),p=row.hours[0],make=(valuesBefore,valuesAfter)=>{const d={...row,vals:{[p]:{...row.vals[p],...valuesBefore},[h]:{...row.vals[h],rainrate:row.amount/(h-p),...valuesAfter}}};return nw.frameWeather({d,hour:h,point:d.point})};
  for(const [name,b,a] of [['missing prior freezing',{freezing:undefined},{}],['cold previous ground',{tground:-1},{}],['cold current ground',{},{tground:-1}],['frozen prior endpoint',{ptype:5},{}],['no prior ptype',{ptype:undefined},{}],['low freezing level',{},{freezing:row.vals[h].orog+200}],['missing terrain',{},{orog:undefined}],['no explicit dry endpoint',{},{ptype:undefined}]])assert.equal(nw.summaryPhase(make(b,a)),'unknown',name);
- assert.equal(nw.summaryPhase(make({},{ptype:3})),'freezing');assert.equal(nw.summaryPhase(make({},{ptype:5})),'snow');
+ assert.equal(nw.summaryPhase(make({},{ptype:3})),'unknown');assert.equal(nw.summaryPhase(make({},{ptype:5})),'unknown');
  console.log('PASS 11 actual warm GFS phase recoveries, 5 still unsupported, and 10 guards');
 }
 
