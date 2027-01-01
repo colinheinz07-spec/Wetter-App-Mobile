@@ -4041,11 +4041,35 @@ function localPrecipitationHour(point,start,now,block=null,current=null){
   const historicalGust=historicalGustForHour(history,start,end);if(historicalGust)values.gust=historicalGust.value;
   for(const id of ['cloud','wind','winddir','dew','rh2','slp','visibility','snowDepth']){const valid=history.filter(r=>Number.isFinite(r.values[id]));if(valid.length)values[id]=valid.at(-1).values[id];}
   const measuredTemps=history.map(r=>r.values.temp2).filter(Number.isFinite),native=p?.nativeIntervals?.length===1?p.nativeIntervals[0]:null,nativeGenerated=Date.parse(native?.frame?.d?.generated);
-  const modelTemps=native&&native.start===start&&native.end===end&&native.hours===1&&native.before?.d===native.frame?.d&&!native.before?.interpolated&&!native.frame?.interpolated&&native.before?.time===start&&native.frame?.time===end&&Number.isFinite(nativeGenerated)&&nativeGenerated<=start?[frameVal(native.before,'temp2'),frameVal(native.frame,'temp2')].filter(Number.isFinite):[];
+  let modelTemps=native&&native.start===start&&native.end===end&&native.hours===1&&native.before?.d===native.frame?.d&&!native.before?.interpolated&&!native.frame?.interpolated&&native.before?.time===start&&native.frame?.time===end&&Number.isFinite(nativeGenerated)&&nativeGenerated<=start?[frameVal(native.before,'temp2'),frameVal(native.frame,'temp2')].filter(Number.isFinite):[];
+  // A run issued after this observed hour began cannot supply historical
+  // thermal evidence. Select an earlier existing native run instead, with
+  // both exact endpoints and publication before the hour; never use hindsight.
+  if(modelTemps.length!==2&&!measuredTemps.length&&!Number.isFinite(temperature)&&typeof forecastCandidates==='function'){
+   for(const d of forecastCandidates(start,end,now,point)){
+    const generated=Date.parse(d.generated);if(!Number.isFinite(generated)||generated<Date.parse(d.run)||generated>start||d.hours[1]!==1)continue;
+    const a=frameAt(d,point,start),b=frameAt(d,point,end);if(!a||!b||a.interpolated||b.interpolated||a.time!==start||b.time!==end)continue;
+    const v=[frameVal(a,'temp2'),frameVal(b,'temp2')];if(validatedSnowTemperatureSpan(v)){modelTemps=v;break;}
+   }
+  }
   const snowTemperatureSpan=validatedSnowTemperatureSpan([...measuredTemps,...(Number.isFinite(temperature)?[temperature]:[]),...modelTemps]);
   return {start,end,point,frame:null,snowTemperatureSpan,temperature,modelTemperature:NaN,cloud:values.cloud,observed:sample?.kind==='direct',temperatureEstimated:sample?.kind==='estimate',historical:true,historicalValues:values,historicalGust,rain,weather:historicalHourWeather(history,rain,point,start,end,null,segments,now),rainSource:'RADOLAN · Beobachtung',segments};
  }
- const nativeSnow=nativeSnowModelEstimate(p,start,end,now,true),fused=nativeSnow&&segments.some(r=>r.source.startsWith('DWD RV')||r.source==='DWD RADOLAN RY'&&r.amount>0)?fusedSnowForSegments(nativeSnow,segments,start,end,point,now):null;
+ const nativeSnow=nativeSnowModelEstimate(p,start,end,now,true);
+ let fusionBasis=nativeSnow;
+ // RV can forecast precipitation in an interval where the preferred model
+ // is dry. Its zero total cannot define a solid fraction. Use an earlier
+ // eligible wet native run of the same model only when independently
+ // validated snow/total fields exist and NO positive model remainder would
+ // be reweighted. The RV amount itself is not changed or double-counted.
+ if(!(fusionBasis?.modelWater>0)&&p?.data&&model===0&&segments.some(r=>r.source==='DWD RV'&&r.amount>0)&&segments.every(r=>r.source!=='Modell'||r.amount===0)&&typeof forecastCandidates==='function'){
+  for(const d of forecastCandidates(start,end,now,point)){
+   if(d===p.data||d.model!==p.data.model||Date.parse(d.run)>=Date.parse(p.data.run)||Date.parse(d.generated)>Math.min(start,now)||d.hours[1]!==1)continue;
+   const candidate=nativeSnowModelEstimate(forecastPeriod(point,start,now,end,d,true),start,end,now,true);
+   if(candidate?.modelWater>0){fusionBasis=candidate;break;}
+  }
+ }
+ const fused=fusionBasis&&segments.some(r=>r.source.startsWith('DWD RV')||r.source==='DWD RADOLAN RY'&&r.amount>0)?fusedSnowForSegments(fusionBasis,segments,start,end,point,now):null;
  return applyCurrentHour({start,end,frame:f,temperatureFrame:temperatureModel?.frame,temperatureFrames:temperatureModel?.frames,temperatureSource:elapsed?(sample?.source||'Keine örtliche Temperaturbeobachtung'):(temperatureModel?.source||'Prognose fehlt'),point,temperature,modelTemperature,cloud:frameVal(f,'cloud'),observed:sample?.kind==='direct',temperatureEstimated:sample?.kind==='estimate',rain,...modelSnowForSegments(p,segments,start,end),fusedSnowEstimate:fused,modelSnowEstimate:fused?null:nativeSnowModelEstimate(p,start,end,now),weather,model:p?.model,step:p?.step,raster:p?.raster,rainSource,radarUsed,segments},current);
 }
 // Observation-anchored short-range forecast. Use the same run's model
