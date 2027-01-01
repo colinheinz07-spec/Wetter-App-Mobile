@@ -390,7 +390,7 @@ def prepare_hourly(model,ends):
     if any((row[3]&(lev>0)&(lev<255)).any() for row,lev in zip(rl_basis,rl)):
         clear_rl,_,_,clear_rl_basis=hourly_precip_levels(short_rain,orogs,with_short_basis=True,short_only=True,short_uncertain=ambiguity,clear_only=True)
     else:clear_rl=rl;clear_rl_basis=rl_basis
-    result={};ice=ice_series(f,times,3600)
+    result={};ice=ice_series(f,times,3600,model['model'])
     for i,t in enumerate(times):
         temp=field_value(f,t,'temp2');gust=field_value(f,t,'gust')
         wind=levels(gust,WIND_LOW);high=levels(gust,WIND_HIGH);wind[terrain>=800]=high[terrain>=800]
@@ -400,7 +400,7 @@ def prepare_hourly(model,ends):
         if frozen_upper is not None and not np.isfinite(frozen_upper).any():frozen_upper=None
         ice_evidence=ice_episode(f,t,3600) if ((causes&4)>0).any() else None
         result[t]={'frost':(frost_level(temp),temp),'snow':(sl[i],snow[i]),'snowBasis':sl_basis[i],'rain':(rl[i],short_rain[i]),'shortRainBasis':rl_basis[i],'shortRainClearLevel':clear_rl[i],'shortRainClearBasis':clear_rl_basis[i],'durationrainClearBasis':clear_dl[i],'durationrain':(dl[i],rain[i]),'wind':(wind,gust),
-                   'freezing':(freezing_level(f,t),frozen_amount),'freezingUpper':frozen_upper,
+                   'freezing':(freezing_level(f,t),frozen_amount),'freezingUpper':frozen_upper,'freezingEndpointOnly':ifs_endpoint_only(model['model'],f,t,3600),
                    'ice':(ice_level(f,t,3600,causes,episode=ice_evidence),causes.astype(np.float32)),
                    'iceEpisode':ice_evidence if ice_evidence is not None and (ice_evidence[0]>=3).any() else None,'iceDetails':ice_details(f,t,3600,causes) if (causes>0).any() else None,'freezingGround':field_value(f,t,'tground') if (freezing_level(f,t)==2).any() else None,'durationrainBasis':dl_basis[i]}
     return result
@@ -452,8 +452,11 @@ def hourly_block(models,hourly,end,codes,pack):
         for j in range(3):
             members=[np.where(ok,rows[j][0],255).astype(np.uint8) for m,rows,ok in usable]
             chosen=combine(family_arrays([m for m,r,ok in usable],members),k)
+            if k=='freezing':
+                verified=combine(interval_supported_codes([m for m,r,ok in usable],members,[hourly_by_model[id(m)][times[j]].get('freezingEndpointOnly',np.zeros(N,bool)) for m,r,ok in usable]),k)
+                chosen=retain_freezing_risk(chosen,verified)
             if k=='ice':
-                direct=family_arrays([m for m,r,ok in usable],[np.where(ok,((rows[j][1].astype(np.uint8)&23)>0).astype(np.uint8),255).astype(np.uint8) for m,rows,ok in usable])
+                direct=family_arrays([m for m,r,ok in usable],[np.where(ok,((rows[j][1].astype(np.uint8)&19)>0)|(((rows[j][1].astype(np.uint8)&4)>0)&~hourly_by_model[id(m)][times[j]].get('freezingEndpointOnly',np.zeros(N,bool))),255).astype(np.uint8) for m,rows,ok in usable])
                 positive_direct=sum(a==1 for a in direct)
                 agreed=(positive_direct>=2)&(positive_direct>sum(a!=255 for a in direct)/2)
                 chosen[(chosen>=21)&(chosen<=25)&agreed]-=10
@@ -481,7 +484,7 @@ def hourly_block(models,hourly,end,codes,pack):
             values=np.full(N,np.nan,np.float32);lo=np.full(N,np.inf,np.float32);hi=np.full(N,-np.inf,np.float32)
             extra=[np.full(N,np.nan,np.float32) for _ in (*SNOW_PROVENANCE,*SNOW_TIMING_PROVENANCE)] if k=='snow' else [];used={}
             rain_extra=[np.full(N,np.nan,np.float32) for _ in (*RAIN_PROVENANCE,DURATION_AMBIGUITY)] if k=='durationrain' else []
-            surface=[np.full(N,np.nan,np.float32) for _ in range(4)] if k in ('ice','freezing') else [];selected=np.zeros(N,bool)
+            surface=[np.full(N,np.nan,np.float32) for _ in range(5)] if k in ('ice','freezing') else [];selected=np.zeros(N,bool)
             sb=[np.full(N,np.nan,np.float32) for _ in SHORT_BASIS_FIELDS] if k=='rain' else []
             for m,rows,ok in sorted(usable,key=lambda u:u[0]['step']):
                 a,v=rows[j];match=ok&(a>0)&(a<255)&np.isfinite(v)&(a>=chosen%10)
@@ -496,6 +499,8 @@ def hourly_block(models,hourly,end,codes,pack):
                     else:
                         details=evidence.get('freezingGround')
                         if details is not None:surface[0][hit]=details[hit]
+                    phase_only=evidence.get('freezingEndpointOnly',np.zeros(N,bool))
+                    surface[4][hit]=phase_only[hit] if k=='freezing' else (phase_only&((v.astype(np.uint8)&19)==0)&((v.astype(np.uint8)&4)>0))[hit]
                     upper=evidence.get('freezingUpper')
                     if upper is not None:
                         if k=='ice':surface[3][hit&((v.astype(np.uint8)&4)>0)]=upper[hit&((v.astype(np.uint8)&4)>0)]
@@ -558,7 +563,7 @@ def hourly_block(models,hourly,end,codes,pack):
         metrics={'snow':('lo','hi'),'ice':('iceAmount','iceHours'),'durationrain':('durationrainBasis','durationrainBasisHours')}.get(k)
         result[k]=[dict(code=pack(np.where(refined,a,254).astype(np.uint8)),value=num(np.where(refined,v,np.nan)),**({metrics[0]:num(np.where(refined,l,np.nan)),metrics[1]:num(np.where(refined,h,np.nan))} if metrics else {})) for a,v,l,h in blocks]
         if k in ('ice','freezing'):
-            for row,extra in zip(result[k],ice_extra):row.update({key:num(np.where(refined,x,np.nan)) for key,x in zip(('iceGround','icePrecip','icePrecipHours','freezingUpper'),extra) if key!='freezingUpper' or (refined&np.isfinite(x)).any()})
+            for row,extra in zip(result[k],ice_extra):row.update({key:num(np.where(refined,x,np.nan)) for key,x in zip(('iceGround','icePrecip','icePrecipHours','freezingUpper','freezingEndpointOnly' if k=='freezing' else 'iceEndpointOnly'),extra) if (key not in ('freezingUpper','freezingEndpointOnly','iceEndpointOnly') or (refined&np.isfinite(x)&((x>0) if key.endswith('EndpointOnly') else True)).any())})
         if k=='snow':
             for row,extra in zip(result[k],snow_extra):row.update({key:num(np.where(refined,x,np.nan)) for key,x in zip((*SNOW_PROVENANCE,*SNOW_TIMING_PROVENANCE),extra) if key not in SNOW_TIMING_PROVENANCE or (refined&np.isfinite(x)).any()})
         if k=='rain':
@@ -881,6 +886,34 @@ def freezing_phase(fields,t):
     other=np.isin(ww,[51,53,55,61,63,65,68,69,70,71,72,73,74,75,77,80,81,82,83,84,85,86,95,96,99])|np.isin(pt,[1,5,6,7,8])
     return explicit&~other,explicit&other
 
+def ifs_endpoint_only(model,fields,end,seconds=10800):
+    """IFS ptype is instantaneous. A positive total in its preceding native
+    interval supplies a possible amount basis, not a confirmed freezing amount.
+    A zero/missing total does not exclude freezing drizzle at the instant and
+    must remain a signal, but cannot independently establish an interval vote
+    or persistent liquid wetness. Direct DWD observation logic is untouched.
+    """
+    if model!='IFS':return np.zeros(N,bool)
+    freeze,conflict=freezing_phase(fields,end)
+    pt=field_value(fields,end,'ptype');ww=field_value(fields,end,'ww')
+    total=freezing_interval_total(fields,end,seconds)
+    return freeze&np.isin(pt,[3,12])&~np.isin(ww,[56,57,66,67])&(~np.isfinite(total)|(total<=0))
+
+
+def interval_supported_codes(models,arrays,unsupported):
+    # Keep every family and its original denominator. An endpoint-only positive
+    # stays a risk and is ineligible as an interval-confirming positive vote.
+    return family_arrays(models,[np.where(mask&(a>0)&(a<255),0,a).astype(np.uint8)
+                                 for a,mask in zip(arrays,unsupported)])
+
+
+def retain_freezing_risk(chosen,verified):
+    # A full agreement still needs its previous independent valid-family rule.
+    # Preserve the endpoint-level risk even if it cannot establish a full interval.
+    qualified=(chosen>=11)&(chosen<=15)
+    unsupported=qualified&~((verified>=11)&(verified<=15)&(verified>=chosen))
+    return np.where(unsupported,np.where((verified>=11)&(verified<=15),verified,chosen%10),chosen).astype(np.uint8)
+
 def freezing_level(fields,end):
     freeze,conflict=freezing_phase(fields,end)
     ww=field_value(fields,end,'ww');pt=field_value(fields,end,'ptype')
@@ -973,7 +1006,7 @@ def ice_level(fields,end,seconds=10800,causes=None,episode=None):
         level[hit]=np.maximum(level[hit],severe[hit])
     return level
 
-def ice_causes(fields,end,seconds=10800):
+def ice_causes(fields,end,seconds=10800,model=None):
     ground=field_value(fields,end,'tground');rh=field_value(fields,end,'rh2')
     ww=field_value(fields,end,'ww');pt=field_value(fields,end,'ptype')
     amount=delta(fields,end,'rainTotal',seconds);previous=delta(fields,end-seconds,'rainTotal',seconds)
@@ -985,6 +1018,7 @@ def ice_causes(fields,end,seconds=10800):
     previous_liquid=np.isin(before_ww,[51,53,55,61,63,65,80,81,82,95,96,99])|np.isin(before_pt,[1])
     previous_freeze,previous_conflict=freezing_phase(fields,end-seconds)
     previous_liquid &= ~previous_conflict
+    previous_freeze &= ~ifs_endpoint_only(model,fields,end-seconds,seconds)
     wet=frozen&~freeze&~snow&((liquid&(amount>=.1))|(previous_liquid&(previous>=.1))|previous_freeze)
     mixed=np.isin(ww,[68,69,83,84])|np.isin(pt,[7,8])
     slush=mixed&~freeze&(amount>=.1)&np.isfinite(ground)&(ground<=1)
@@ -993,18 +1027,28 @@ def ice_causes(fields,end,seconds=10800):
     # Do not silently reinterpret conflicting phase as snow, rain or rime.
     return np.where(conflict,0,wet.astype(np.uint8)|(snow_ice.astype(np.uint8)<<1)|(freeze.astype(np.uint8)<<2)|(rime.astype(np.uint8)<<3)|(slush.astype(np.uint8)<<4)).astype(np.uint8)
 
-def ice_series(fields,times,seconds):
+def ice_series(fields,times,seconds,model=None):
     """Track modeled freezing wetness while continuous modeled surface is frozen.
     A data gap is unknown, not proof of thaw. No road observation is implied."""
-    result={};carry=np.zeros(N,dtype=bool);last=None
+    result={};carry=np.zeros(N,dtype=bool);possible=np.zeros(N,dtype=bool);last=None
     for t in times:
-        if last is not None and t-last!=seconds:carry[:]=False
-        causes=ice_causes(fields,t,seconds)
+        if last is not None and t-last!=seconds:carry[:]=False;possible[:]=False
+        causes=ice_causes(fields,t,seconds,model)
         ground=field_value(fields,t,'tground')
         # No invented values across missing or thawing ground temperatures.
-        carry &= np.isfinite(ground)&(ground<=0)
+        frozen=np.isfinite(ground)&(ground<=0);carry&=frozen;possible&=frozen
         causes=np.where(carry,causes|1,causes).astype(np.uint8)
-        carry |= ((causes&4)>0)&np.isfinite(ground)&(ground<=0)
+        if model=='IFS':
+            # Unquantified trace freezing may leave residual slippery surfaces.
+            # Preserve a potential (bit32), never pretend wetness was proven.
+            legacy=ice_causes(fields,t,seconds)
+            uncertain=(possible|(((legacy&1)>0)&((causes&1)==0)))&frozen&((causes&1)==0)
+            causes=np.where(uncertain,causes|32,causes).astype(np.uint8)
+            endpoint=ifs_endpoint_only(model,fields,t,seconds)
+            possible |= ((causes&4)>0)&frozen&endpoint
+        else:endpoint=np.zeros(N,bool)
+        carry |= ((causes&4)>0)&frozen&~endpoint
+        possible &= ~carry
         result[t]=causes;last=t
     return result
 
@@ -1251,7 +1295,7 @@ def build(now,models,ends,watch=False,hail=None,prepared=None,hourly=None,near_h
             terrain=np.where(np.isfinite(terrain),terrain,field_value(m['fields'],e,'orog'))
             if np.isfinite(terrain).all():break
     terrain_packed=pack(np.where(np.isfinite(terrain),np.clip(np.rint(terrain),-32767,32767),-32768).astype('<i2'))
-    coarse_ice=[ice_series(m['fields'],ends,10800) for m in models]
+    coarse_ice=[ice_series(m['fields'],ends,10800,m['model']) for m in models]
     all_models,all_prepared,all_hourly,all_ice=models,prepared,hourly,coarse_ice
     used_ifs={}
     for ei,end in enumerate(ends):
@@ -1269,6 +1313,9 @@ def build(now,models,ends,watch=False,hail=None,prepared=None,hourly=None,near_h
             row['stormrain']=np.where(conv&(row['rain']<255),np.maximum(np.where(row['stormrain']<255,row['stormrain'],0),row['rain']),row['stormrain'])
             row['storm']=np.where(conv,np.maximum(row['storm'],np.where(row['stormrain']<255,row['stormrain'],0)),row['storm'])
         codes={k:combine(family_arrays(models,[r[k] for r in rows]),k) for k in TYPES}
+        endpoint_only=[ifs_endpoint_only(m['model'],m['fields'],end) for m in models]
+        freezing_verified=combine(interval_supported_codes(models,[r['freezing'] for r in rows],endpoint_only),'freezing')
+        codes['freezing']=retain_freezing_risk(codes['freezing'],freezing_verified)
         # Single-model indications remain risks. Independent family agreement
         # is a minimum prerequisite for a model-based warning.
         # CAPE/CIN plus precipitation are ingredients, not proof of a storm.
@@ -1288,7 +1335,7 @@ def build(now,models,ends,watch=False,hail=None,prepared=None,hourly=None,near_h
             codes[hazard][needs]=np.where((clear[needs]>=11)&(clear[needs]<=15),clear[needs],codes[hazard][needs]%10)
         # Agreement on wet/snow/ice precipitation justifies a forecast warning;
         # humidity alone remains a risk (road surface state is not measured).
-        direct=family_arrays(models,[np.where(row['ice']==255,255,(causes[end]&23)>0).astype(np.uint8) for causes,row in zip(coarse_ice,rows)])
+        direct=family_arrays(models,[np.where(row['ice']==255,255,((causes[end]&19)>0)|(((causes[end]&4)>0)&~endpoint)).astype(np.uint8) for causes,row,endpoint in zip(coarse_ice,rows,endpoint_only)])
         direct_ice=sum(a==1 for a in direct);valid_ice=sum(a!=255 for a in direct)
         codes['ice'][(codes['ice']>=21)&(codes['ice']<=25)&(direct_ice>=2)&(direct_ice>valid_ice/2)]-=10
         hail_size=(hail or {}).get(end)
@@ -1369,15 +1416,17 @@ def build(now,models,ends,watch=False,hail=None,prepared=None,hourly=None,near_h
         # Select one actual family contributor for cause, surface and local amount.
         for hazard in ('ice','freezing'):
             used={};selected=np.zeros(N,bool);ground=np.full(N,np.nan,np.float32);amount=ground.copy();hours=ground.copy();cause=ground.copy();upper=ground.copy()
-            c=codes[hazard];target=c%10
+            c=codes[hazard];target=c%10;endpoint_metric=ground.copy()
             for model,row in priority:
                 a=row[hazard];family='DWD' if model['model'].startswith('ICON') else model['model']
                 taken=used.get(family,np.zeros(N,bool));contributor=(a!=255)&~taken;used[family]=taken|(a!=255)
                 hit=contributor&(a>0)&(a<255)&(c<255)&(target>0)&(a>=target)&~selected;selected|=hit
                 if not hit.any():continue
                 f=model['fields']
+                endpoint_metric[hit]=ifs_endpoint_only(model['model'],f,end)[hit]
                 if hazard=='ice':
                     causes=coarse_ice[next(i for i,m in enumerate(models) if m is model)][end]
+                    endpoint_metric[hit]=endpoint_metric[hit]*(((causes&19)==0)&((causes&4)>0))[hit]
                     g,v,h=ice_details(f,end,10800,causes)
                     cause[hit]=causes[hit];ground[hit]=g[hit];amount[hit]=v[hit];hours[hit]=h[hit]
                     fz=hit&((causes&4)>0)
@@ -1387,6 +1436,7 @@ def build(now,models,ends,watch=False,hail=None,prepared=None,hourly=None,near_h
                     ground[hit]=g[hit];amount[hit]=v[hit]
                     upper[hit]=freezing_upper(f,end,10800,v)[hit]
             keys=[('iceGround',ground),('icePrecip',amount),('icePrecipHours',hours),('iceCause',cause),('iceFreezingUpper',upper)] if hazard=='ice' else [('freezingGround',ground),('freezing',amount),('freezingUpper',upper)]
+            if (endpoint_metric==1).any():keys.append(('iceEndpointOnly' if hazard=='ice' else 'freezingEndpointOnly',endpoint_metric))
             for key,values in keys:
                 if key in ('freezingUpper','iceFreezingUpper') and not np.isfinite(values).any():continue
                 metrics[key]=pack(np.where(np.isfinite(values)&(np.abs(values)<3276),np.rint(values*10),-32768).astype('<i2'))
@@ -1499,6 +1549,20 @@ DETAIL_PACKET_LIMIT=10*1024*1024
 def write_warning_payload(p,d,limit,mode,terrain_packet=None):
     payload=json.dumps(d,separators=(',',':')).encode()
     initial=len(payload);dropped=False
+    if len(payload)>limit:
+        # New optional endpoint marker must not displace any already supported
+        # quantity, timing, or upper-bound evidence. Code remains risk.
+        removed=False
+        for period in d['periods']:
+            for key in ('freezingEndpointOnly','iceEndpointOnly'):
+                if key in period.get('metrics',{}):period['metrics'].pop(key);removed=True
+            for row in [r for k in ('ice','freezing') for r in period.get('hourly',{}).get(k,[])]:
+                for key in ('freezingEndpointOnly','iceEndpointOnly'):
+                    if key in row:row.pop(key);removed=True
+        if removed:
+            dropped=True
+            print('Endpoint-only metadata omitted for packet size',p,len(payload),flush=True)
+            payload=json.dumps(d,separators=(',',':')).encode()
     if len(payload)>limit:
         # New snow timing is optional, never displace the existing quantities.
         removed=False
