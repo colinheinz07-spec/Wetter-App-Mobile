@@ -44,6 +44,7 @@ async function github(env,t,method,inputs){
  return r.status===204?null:r.json();
 }
 import {allSourceShadow} from './all-model-source-probe.mjs';
+import {IMAGERY_CRON,scheduledImagerySlot,imageryForSlot} from './imagery-five-minute.mjs';
 // Read-only source hints; hourly coordinator and importers remain sole publishers.
 const SOURCE_CRON='*/5 * * * *',SOURCE_SLOT=300000;
 export function scheduledSourceSlot(controller,now){
@@ -63,12 +64,12 @@ export async function shadowForSlot({controller,now,enabled,head,peekCooldown,wr
 }
 // Cron identities deliberately disjoint, including the two deliveries at :00.
 // No one five-minute delivery starts the hourly workflows.
-export function triggerKind(controller){return controller?.cron===SOURCE_CRON?'source':controller?.cron===CRON?'hourly':'unknown';}
+export function triggerKind(controller){return controller?.cron===SOURCE_CRON?'source':controller?.cron===CRON?'hourly':controller?.cron===IMAGERY_CRON?'imagery':'unknown';}
 export default {
  async fetch(request,env){
   if(request.method!=='GET'||new URL(request.url).pathname!=='/health')return new Response('Not found',{status:404});
   const configured=!!env.GITHUB_TOKEN&&typeof env.MODEL_RECOVERY_DB?.prepare==='function',enabled=env.MODEL_HOURLY_ENABLED==='true';
-  return Response.json({status:enabled&&configured?'configured':'not_enabled',enabled,configured,cron:'0 * * * *',sourceProbeCron:SOURCE_CRON,sourceProbeMode:'read_only',sourceProbeCronStatus:'expected_dashboard_configuration_not_asserted',targets:TARGETS.map(t=>t.repo+'/'+t.workflow),note:'Configured does not prove publication. Check the coordinator publication report.'},{status:enabled&&configured?200:503,headers:{'Cache-Control':'no-store'}});
+  return Response.json({status:enabled&&configured?'configured':'not_enabled',enabled,configured,cron:'0 * * * *',sourceProbeCron:SOURCE_CRON,sourceProbeMode:'read_only',sourceProbeCronStatus:'expected_dashboard_configuration_not_asserted',imageryCron:IMAGERY_CRON,imageryCronStatus:'expected_dashboard_configuration_not_asserted',imageryMode:'existing_workflow_dispatch_not_publication',targets:TARGETS.map(t=>t.repo+'/'+t.workflow),note:'Configured does not prove publication. Check the coordinator publication report.'},{status:enabled&&configured?200:503,headers:{'Cache-Control':'no-store'}});
  },
  async scheduled(controller,env){
   const kind=triggerKind(controller);
@@ -81,6 +82,16 @@ export default {
     head:url=>fetch(url,{method:'HEAD',redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(6500)})});
    console.log('weather-model-source-hints',JSON.stringify({...report,scheduledTime:controller.scheduledTime}));return;
   }
+  // BEGIN dedicated imagery trigger (separate Cloudflare invocation)
+  if(kind==='imagery'){
+   const now=Date.now(),slot=scheduledImagerySlot(controller,now);
+   const report=await imageryForSlot({slot,now,enabled:env.MODEL_HOURLY_ENABLED==='true',clock:Date.now,
+    github:(t,method,inputs)=>github(env,t,method,inputs),reserve:(key,time)=>reserveRecoverySlot(env.MODEL_RECOVERY_DB,key,time)});
+   console.log('weather-live-imagery-five-minute',JSON.stringify({...report,scheduledTime:controller.scheduledTime}));
+   if(['failed_or_unknown','lock_unavailable'].includes(report.state))throw Error('Imagery trigger failed; hourly recovery retained');
+   return;
+  }
+  // END dedicated imagery trigger
   if(kind!=='hourly'){console.log('weather-model-unknown-trigger');return;}
   const now=Date.now(),slot=scheduledHour(controller,now);
   const report=await fullHour({slot,now,enabled:env.MODEL_HOURLY_ENABLED==='true',
