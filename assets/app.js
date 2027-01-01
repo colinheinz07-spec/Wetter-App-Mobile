@@ -5896,34 +5896,54 @@ function homeWarnings(ws){
  const overview=risks.length?' · '+risks.join(' · '):'',levelText=current&&level!==peak?(current.state==='observed'?'Aktuell beobachtet L':current.state==='analysis'?'Aktuelle Analyse L':'Aktuelle Warnprognose L')+level+' · Ereignis bis L'+peak:variable?'bis L'+peak:'L'+peak+' '+warningNames[peak];
  return '<button class="warning" id="go-local-warning" type="button">'+(level>=2?ui('alert',25):'')+'<div><b>'+liveEscape(variable?w.type:warningDisplayName({...w,level}))+' · '+levelText+'</b><div class="warning-window">'+warningTime(w.start,w.end)+(w.riskPhases?.length?' · Warn-/Risikophasen siehe Details':'')+'</div><p>'+(active.length?'Aktuell beobachtet: '+[...new Set(active)].join(' · ')+' · ':'')+'Nicht amtliche Wetterwarnung von WetterNah · '+ws.length+' Ereignisse'+overview+'</p></div>'+ui('chevron',18)+'</button>';
 }
+// Group the overview by meteorological hazard, not by event object identity.
+// This is an overview only: independent events remain separate in the ledger
+// and their exact, sometimes disjoint, warning/risk phases remain inspectable.
+function homeRiskDayGroups(ws,start,end,riskEnd){
+ const groups=new Map(),rank={observed:0,forecast:1,analysis:2,risk:3};
+ const valid=p=>validWarningPhase(p)&&Object.hasOwn(rank,p.state);
+ const riskEligible=(w,p)=>p.state!=='risk'||p.start<riskEnd&&start<riskEnd||localWarningKind(w)==='snow'&&(w.snowEvidence===true||w.sourceWindows?.some(x=>x.snowEvidence===true&&x.start<p.end&&x.end>p.start));
+ for(const w of localWarningEvents(ws)||[]){
+  if(typeof w?.type!=='string')continue;
+  const ledger=Array.isArray(w.phases),phases=ledger?w.phases:Array.isArray(w.riskIntervals)&&w.state==='risk'?w.riskIntervals.map(p=>({...p,state:'risk'})):[w];
+  const eligible=phases.filter(p=>valid(p)&&p.end>start&&p.start<end&&riskEligible(w,p));
+  if(!eligible.length)continue;
+  const kind=localWarningKind(w)||w.type,contextOnly=localRiskContextOnly(w),key=kind;
+  if(!groups.has(key))groups.set(key,{kind,type:w.type,events:[],level:0,riskLevel:0,state:'risk',contextOnly:true,hasRisk:false,hasWarning:false,warningStates:new Set()});
+  const g=groups.get(key),levels=eligible.filter(p=>p.state!=='risk'),risks=eligible.filter(p=>p.state==='risk');
+  g.events.push({event:w,phases,eligible,contextOnly,ledger});
+  g.contextOnly&&=contextOnly;g.hasRisk||=risks.length>0;g.hasWarning||=levels.length>0;for(const p of levels)g.warningStates.add(p.state);
+  if(levels.length){const peak=levels.reduce((a,b)=>a.level>b.level||a.level===b.level&&rank[a.state]<=rank[b.state]?a:b);if(peak.level>g.level||peak.level===g.level&&rank[peak.state]<rank[g.state]){g.level=peak.level;g.state=peak.state;g.type=w.type;g.representative=w;}}
+  if(!contextOnly&&risks.length){const max=Math.max(...risks.map(p=>p.level));if(max>g.riskLevel){g.riskLevel=max;if(!g.hasWarning){g.type=w.type;g.representative=w;}}}
+ }
+ for(const g of groups.values()){
+  if(!g.hasWarning)g.level=g.riskLevel;
+  g.events.sort((a,b)=>Math.min(...a.eligible.map(p=>p.start))-Math.min(...b.eligible.map(p=>p.start)));
+ }
+ return [...groups.values()].sort((a,b)=>rank[a.state]-rank[b.state]||b.level-a.level||a.type.localeCompare(b.type));
+}
+function homeRiskGroupHTML(g,now){
+ const labels={observed:'Beobachtet',analysis:'Analyse',forecast:'Warnprognose',risk:'Potenzial'};
+ const heading=g.contextOnly?g.type:warningDisplayName({...g.representative,...g}),level=g.contextOnly?'':' <span class="home-risk-level" style="color:'+warningColor(g.level)+'">'+(g.events.length>1?'bis ':'')+'L'+g.level+'</span>';
+ const warningStates=['observed','analysis','forecast'].filter(s=>g.warningStates.has(s)).map(s=>labels[s]).join(' / ');
+ const state=g.contextOnly?'Weitere unsichere Zeitfenster':g.hasWarning?warningStates+(g.hasRisk?' und Risiko'+(g.riskLevel&&g.riskLevel!==g.level?' bis L'+g.riskLevel:''):''):labels[g.state];
+ const groups=g.events.map(({event,phases,contextOnly,ledger})=>{
+  // In the legacy fallback, do not claim a continuous interval for disjoint
+  // riskIntervals. Every original interval is listed, including real gaps.
+  const full=ledger&&phases.length>1&&Number.isFinite(event.start)&&Number.isFinite(event.end)&&event.end>event.start?'<b>'+liveEscape(warningTime(event.start,event.end))+'</b>':'';
+  const valid=phases.filter(p=>validWarningPhase(p)&&Object.hasOwn(labels,p.state));
+  const rows=valid.map(p=>'<li>'+liveEscape(contextOnly?warningTime(p.start,p.end)+' · Unsicheres Zeitfenster':eventPhaseText(p,now))+'</li>').join('');
+  return '<li>'+full+(rows?'<ul class="warning-phases">'+rows+'</ul>':'')+'</li>';
+ }).join('');
+ return '<li><details class="hourly-info"><summary>'+liveEscape(heading)+level+' <small>'+liveEscape(state)+(g.events.length>1?' · '+g.events.length+' Zeitfenster':'')+'</small></summary><ul class="warning-phases">'+groups+'</ul><small>Gesamte Ereigniszeiträume; Zwischenzeiten ohne Hinweis sind nicht als Warnung eingestuft. Mengen siehe Warnungsdetails.</small></details></li>';
+}
 function renderHomeRiskOutlook(days,ws,now){
  const node=el('home-risk-outlook');if(!node)return;
  const riskEnd=now+48*HOUR_MS;
- const labels={observed:'Beobachtet',analysis:'Analyse',forecast:'Warnprognose',risk:'Potenzial'};
- const rank={observed:0,forecast:1,analysis:2,risk:3};
  const rows=days.slice(0,3).map((d,i)=>{
-  const start=Math.max(now,d.start),end=d.end,groups=new Map();
-  if(Array.isArray(ws?.events))for(const w of ws.events){
-   if(!Array.isArray(w.phases))continue;
-   const eligible=w.phases.filter(p=>p.end>start&&p.start<end&&(p.state!=='risk'||p.start<riskEnd&&start<riskEnd||w.kind==='snow'&&w.sourceWindows?.some(x=>x.snowEvidence===true&&x.start<p.end&&x.end>p.start)));
-   if(!eligible.length)continue;
-   if(localRiskContextOnly(w)){groups.set('local-risk-context-'+w.kind,{type:w.type,kind:w.kind,state:'risk',level:0,overviewLabel:'Weitere unsichere Zeitfenster',contextOnly:true});continue;}
-   const concrete=eligible.filter(p=>p.state!=='risk'),peak=(concrete.length?concrete:eligible).reduce((a,b)=>a.level>=b.level?a:b);
-   groups.set(w,{...w,level:peak.level,state:peak.state,overviewLabel:concrete.length&&eligible.some(p=>p.state==='risk')?labels[peak.state]+' und Risiko':labels[peak.state]});
-  }
-  for(const w of Array.isArray(ws?.events)?ws.events.filter(e=>!Array.isArray(e.phases)):ws){
-   if(!Object.hasOwn(labels,w.state)||!Number.isInteger(w.level)||w.level<1||w.level>5||!Number.isFinite(w.start)||!Number.isFinite(w.end)||w.end<=w.start||typeof w.type!=='string')continue;
-   const horizon=w.state==='risk'&&!(w.type==='Schneefall'&&w.snowEvidence===true)?riskEnd:Infinity;
-   if(w.end<=start||w.start>=Math.min(end,horizon)||start>=horizon)continue;
-   // An episode may contain both forecast and risk phases. Display only
-   // the actual risk phase intersecting this day, with its own maximum.
-   const dailyLevel=Array.isArray(w.riskIntervals)?Math.max(0,...w.riskIntervals.filter(p=>p.end>start&&p.start<Math.min(end,horizon)).map(p=>p.level)):w.level;
-   if(!dailyLevel)continue;
-   const key=w.state+'|'+w.type;if(!groups.has(key)||groups.get(key).level<dailyLevel)groups.set(key,dailyLevel===w.level?w:{...w,level:dailyLevel});
-  }
-  const events=[...groups.values()].sort((a,b)=>rank[a.state]-rank[b.state]||b.level-a.level||a.type.localeCompare(b.type));
+  const start=Math.max(now,d.start),end=d.end,events=homeRiskDayGroups(ws,start,end,riskEnd);
   return '<li class="home-risk-day"><b>'+liveEscape(i===0?'Heute':localTime(d.start,{weekday:'short',day:'2-digit',month:'2-digit'}))+'</b>'+
-   (events.length?'<ul class="home-risk-events">'+events.map(w=>'<li>'+liveEscape(w.contextOnly?w.type:warningDisplayName(w))+(w.contextOnly?'':' <span class="home-risk-level" style="color:'+warningColor(w.level)+'">L'+w.level+'</span>')+' <small>'+liveEscape(w.overviewLabel||labels[w.state])+'</small></li>').join('')+'</ul>':
+   (events.length?'<ul class="home-risk-events">'+events.map(w=>homeRiskGroupHTML(w,now)).join('')+'</ul>':
     '<span class="small muted">'+(start>=riskEnd?'Noch keine Risikobewertung':'Keine Hinweise aus verfügbaren Daten')+'</span>')+
    (end>riskEnd&&start<riskEnd?'<small class="muted">Nur teilweise abgedeckt</small>':'')+'</li>';
  });
