@@ -3517,6 +3517,9 @@ function snowfallText(cm){const bounds=Array.isArray(cm)?cm:[cm,cm];return quant
 // A possible maximum inferred from a fixed snow/water ratio is not an
 // event amount. Preserve the model-estimated contribution of resolved
 // intervals and identify the unresolved windows without inventing a total.
+function validDisplaySnowEstimate(e,start,end){
+ return !!e&&e.estimateOnly===true&&e.start===start&&e.end===end&&typeof e.sourceKey==='string'&&e.sourceKey.length>0&&Array.isArray(e.range)&&e.range.length===2&&e.range.every(Number.isFinite)&&e.range[0]>=0&&e.range[1]>=e.range[0];
+}
 function forecastSnowCoverage(p){
  if(!p||!(p.end>p.start))return null;
  const unknown=(start,end)=>({start,end,amount:NaN});
@@ -3530,10 +3533,14 @@ function forecastSnowCoverage(p){
  }else if(p.localHours?.length){
   for(const h of p.localHours){const part=forecastSnowCoverage(h);rows.push(...(part?.rows||[unknown(h.start,h.end)]));}
  }else if(p.hasHistory||p.members?.length){rows.push(unknown(p.start,p.end));}
+ // The legacy model-only calculation can be unknown even when the
+ // separate exact-interval fused estimate exists. Keep proved quantities
+ // before testing that legacy flag; do not make a resolved hour disappear
+ // just because some other hour is genuinely incomplete.
+ else if(validDisplaySnowEstimate(p.fusedSnowEstimate,p.start,p.end)){const e=p.fusedSnowEstimate;rows.push({start:p.start,end:p.end,amount:e.range[0],range:e.range,fused:true});}
+ else if(!p.radarUsed&&!p.hasHistory&&validDisplaySnowEstimate(p.modelSnowEstimate,p.start,p.end)){const range=p.modelSnowEstimate.range;rows.push({start:p.start,end:p.end,amount:range[0],range,fused:true});}
  else if(Number.isFinite(p.snowPackingBound)&&p.snowPackingBound>0){rows.push({...unknown(p.start,p.end),packingBound:p.snowPackingBound});}
  else if(p.snowAmountUnknown){rows.push(unknown(p.start,p.end));}
- else if(p.fusedSnowEstimate&&p.fusedSnowEstimate.range?.every(Number.isFinite)){rows.push({start:p.start,end:p.end,amount:p.fusedSnowEstimate.estimate,range:p.fusedSnowEstimate.range,fused:true});}
- else if(!p.radarUsed&&!p.hasHistory&&p.modelSnowEstimate?.range?.every(Number.isFinite)){const range=p.modelSnowEstimate.range;rows.push({start:p.start,end:p.end,amount:range[0],range,fused:true});}
  else if(Number.isFinite(p.newSnow)&&p.newSnow>=0){rows.push({start:p.start,end:p.end,amount:p.newSnow});}
  else if(p.radarUsed){rows.push(unknown(p.start,p.end));}
  else if(p.nativeIntervals?.length){
@@ -3834,10 +3841,26 @@ function representativeHistoricalWinter(a,reports,night){
  const amount=code===7?w.snow:w.mixed,rate=e.total*.12/e.wet;
  return {...measuredPrecipWeather(code,rate,night),source:'Historische RY/HymecNG-Analyse · '+Math.floor(amount*100/e.total)+' % der RY-Menge als '+(code===7?'Schnee':'Schneeregen')+' klassifiziert; mittlere Rate der nassen Scans '+rate.toLocaleString('de-DE',{maximumFractionDigits:2})+' mm/h'};
 }
-function historicalHourWeather(rows,rain,point,start,end,retained=null){
+// Complete, already loaded, exact-time RY/Hymec scans provide the same
+// phase mass evidence as the asynchronous hourly archive. Never use a
+// matching +/-5-minute scan, RW water as raw RY, or an RV forecast.
+function completedRYPhaseEvidence(segments,point,start,end,now){
+ if(!Array.isArray(segments)||segments.length!==12||end-start!==HOUR_MS||end>now||!Array.isArray(point)||point.length!==2||!point.every(Number.isFinite))return null;
+ const amounts={2:0,3:0,6:0,7:0},codes=new Set();let cursor=start,total=0,wet=0,peak=0;
+ for(const row of segments){
+  if(row.source!=='DWD RADOLAN RY'||row.start!==cursor||row.end-row.start!==300000||row.end>end||!Number.isFinite(row.amount)||row.amount<0)return null;
+  cursor=row.end;const packed=Math.round(row.amount*100);if(Math.abs(row.amount*100-packed)>1e-7||packed>=65535)return null;
+  if(!packed)continue;
+  const code=exactObservedSnowPhase(point,row,now);if(![2,3,6,7].includes(code))return null;
+  codes.add(code);amounts[code]+=packed;total+=packed;wet++;peak=Math.max(peak,packed);
+ }
+ if(cursor!==end||!wet||total>=65535)return null;
+ return {phase:codes.size===1?[...codes][0]:null,wet,peak:peak*.12,rate:total*.12/wet,wetFraction:wet/12,evidence:{total,rain:amounts[3],drizzle:amounts[2],wet,incompatible:amounts[6]+amounts[7]>0},winter:{snow:amounts[7],mixed:amounts[6]},exactRYScans:true};
+}
+function historicalHourWeather(rows,rain,point,start,end,retained=null,segments=null,now=Date.now()){ 
  const local=rows.filter(r=>r.time>=start&&r.time<end),clouds=local.map(r=>r.values.cloud).filter(Number.isFinite),cloud=clouds.length?clouds.reduce((a,b)=>a+b)/clouds.length:NaN;
  const cached=cachedHistoricalWeatherEvidence(point,start,end);
- if(Number.isFinite(rain)&&rain>0){const freshArchive=typeof historicalPhaseAt==='function'?historicalPhaseAt(point,start,end):null,archived=freshArchive??retained?.archive;
+ if(Number.isFinite(rain)&&rain>0){const freshArchive=typeof historicalPhaseAt==='function'?historicalPhaseAt(point,start,end):null,archived=freshArchive??retained?.archive??completedRYPhaseEvidence(segments,point,start,end,now);
   const freshReports=[...new Set(local.map(r=>r.values.phase).filter(v=>Number.isInteger(v)&&v>=2&&v<=11))],reportedCodes=freshReports.length?freshReports:(retained?.reports||[]),reported=reportedCodes.length===1?reportedCodes[0]:null;
   const observed=archived?archived.phase:cached.phase,phase=reportedCodes.length>1||reported&&observed&&reported!==observed?null:(observed??reported);
   // Persist the raw exact-hour archive evidence (including diagnosed uncertainty),
@@ -4007,7 +4030,7 @@ function localPrecipitationHour(point,start,now,block=null,current=null){
   const measuredTemps=history.map(r=>r.values.temp2).filter(Number.isFinite),native=p?.nativeIntervals?.length===1?p.nativeIntervals[0]:null,nativeGenerated=Date.parse(native?.frame?.d?.generated);
   const modelTemps=native&&native.start===start&&native.end===end&&native.hours===1&&native.before?.d===native.frame?.d&&!native.before?.interpolated&&!native.frame?.interpolated&&native.before?.time===start&&native.frame?.time===end&&Number.isFinite(nativeGenerated)&&nativeGenerated<=start?[frameVal(native.before,'temp2'),frameVal(native.frame,'temp2')].filter(Number.isFinite):[];
   const snowTemperatureSpan=validatedSnowTemperatureSpan([...measuredTemps,...(Number.isFinite(temperature)?[temperature]:[]),...modelTemps]);
-  return {start,end,point,frame:null,snowTemperatureSpan,temperature,modelTemperature:NaN,cloud:values.cloud,observed:sample?.kind==='direct',temperatureEstimated:sample?.kind==='estimate',historical:true,historicalValues:values,historicalGust,rain,weather:historicalHourWeather(history,rain,point,start,end),rainSource:'RADOLAN · Beobachtung',segments};
+  return {start,end,point,frame:null,snowTemperatureSpan,temperature,modelTemperature:NaN,cloud:values.cloud,observed:sample?.kind==='direct',temperatureEstimated:sample?.kind==='estimate',historical:true,historicalValues:values,historicalGust,rain,weather:historicalHourWeather(history,rain,point,start,end,null,segments,now),rainSource:'RADOLAN · Beobachtung',segments};
  }
  const nativeSnow=nativeSnowModelEstimate(p,start,end,now,true),fused=nativeSnow&&segments.some(r=>r.source.startsWith('DWD RV')||r.source==='DWD RADOLAN RY'&&r.amount>0)?fusedSnowForSegments(nativeSnow,segments,start,end,point,now):null;
  return applyCurrentHour({start,end,frame:f,temperatureFrame:temperatureModel?.frame,temperatureFrames:temperatureModel?.frames,temperatureSource:elapsed?(sample?.source||'Keine örtliche Temperaturbeobachtung'):(temperatureModel?.source||'Prognose fehlt'),point,temperature,modelTemperature,cloud:frameVal(f,'cloud'),observed:sample?.kind==='direct',temperatureEstimated:sample?.kind==='estimate',rain,...modelSnowForSegments(p,segments,start,end),fusedSnowEstimate:fused,modelSnowEstimate:fused?null:nativeSnowModelEstimate(p,start,end,now),weather,model:p?.model,step:p?.step,raster:p?.raster,rainSource,radarUsed,segments},current);
@@ -4255,7 +4278,7 @@ function recoverClosedObservedHours(p,previous,point,acceptedFresh){
    const phase=previousValid?validHistoricalPhaseRecord(prior.phase):null;
    if(h.rain>0&&(!h.weather?.phaseRecord||phase)){
     const rows=globalThis.WeatherObservation?.localHistoricalSurface?.(point,typeof observationHeight==='function'?observationHeight(point):NaN,h.start,h.end)||[];
-    h.weather=historicalHourWeather(rows,h.rain,point,h.start,h.end,phase);
+    h.weather=historicalHourWeather(rows,h.rain,point,h.start,h.end,phase,h.segments);
    }
    if(h.rain===0&&previousValid&&!fresh&&(!h.weather?.icon||h.weather.phase))h.weather=historicalHourWeather([],0,point,h.start,h.end);
   }
