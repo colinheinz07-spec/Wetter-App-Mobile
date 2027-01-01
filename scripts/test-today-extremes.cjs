@@ -157,7 +157,7 @@ assert.equal(ext(t('08:23'),{temperature:{kind:'observation',provenance:'station
 ctx.WeatherObservation.mapField=()=>null;
 clear();assert.equal(ext(t('12:00')).history.find(r=>r.time===rucTime).temperature,1.37,'09 local analysis survives reload with no current feed');
 
-vm.runInContext(clip('function dailySummaryWeather(', 'function forecastDay('),ctx);
+vm.runInContext(clip('function sumFreshSnow(', 'function forecastPeriod(')+clip('function dailySummaryWeather(', 'function forecastDay('),ctx);
 Object.assign(ctx,{forecastAmountText:v=>v+' mm',forecastPrecipAmounts:p=>'Gesamt: '+p.rain,currentWeatherDisplay:w=>w});
 const daySummary=(periods,rain,now=0)=>vm.runInContext('dailySummaryWeather({start:0,periods,rain},now)',Object.assign(ctx,{periods,rain,now}));
 const w=(icon,condition)=>({icon,condition});

@@ -3,7 +3,7 @@ const source=fs.readFileSync(process.argv[2]||'assets/app.js','utf8'),fixture=JS
 const slice=(a,b)=>{const start=source.indexOf(a),end=source.indexOf(b,start);assert.ok(start>=0&&end>start);return source.slice(start,end)};
 const H=3600000,base=Date.parse('2027-01-01T00:00:00+01:00'),hour=h=>base+h*H;
 const ctx={HOUR_MS:H,localFormat:(v,d)=>new Intl.NumberFormat('de-DE',{maximumFractionDigits:d??2}).format(v),localTime:(t,opts)=>new Intl.DateTimeFormat('de-DE',{...opts,timeZone:'Europe/Berlin'}).format(t),newSnowInterval:()=>{throw Error('must not reuse superseded model water')},boundedD2SnowPacking:()=>NaN};
-vm.createContext(ctx);vm.runInContext(slice('function sumFreshSnow(', 'function forecastPrecipText(')+slice('function forecastPrecipAmounts(', 'function forecastPeriod('),ctx);
+vm.createContext(ctx);vm.runInContext(slice('function sumFreshSnow(', 'function forecastPrecipText(')+slice('function forecastSnowCardAmount(', 'function forecastPeriod('),ctx);
 const {forecastSnowCoverage:coverage,snowfallRangeText:show,periodNewSnowBounds:bounds,snowfallCoverageDetail:details}=ctx;
 const approx=(a,b)=>assert.ok(Math.abs(a-b)<1e-8,`${a} != ${b}`);
 const interval=(a,b,extra={})=>({start:hour(a),end:hour(b),...extra});

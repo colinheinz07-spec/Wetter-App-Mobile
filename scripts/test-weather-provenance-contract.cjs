@@ -41,7 +41,7 @@ function slice(from,to){
  return source.slice(a,b);
 }
 const api=vm.runInContext(
- slice('const periodDisplay=','function consensusPeriod(')+'\n'+
+ slice('const periodDisplay=','function consensusPeriod(')+'\n'+slice('function nativeSnowModelEstimate(','function sumFreshSnow(')+'\n'+
  slice('function temperatureForecastAt(','// Colin')+'\n'+
  '({forecastCalendarDays,localPrecipitationHour,hourlyRainWindow,periodDisplay,periodTemperature,clear:()=>dailyTemperatureLedger.clear()})',ctx);
 const failures=[];
