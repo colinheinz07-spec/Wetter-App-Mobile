@@ -244,13 +244,17 @@ function validMcdPacket(d,t=now()){
  const expected='meso_'+new Date(s.observed*1000).toISOString().slice(0,10).replace(/-/g,'')+'_'+new Date(s.observed*1000).toISOString().slice(11,16).replace(':','')+'.xml';
  if(s.sourceFile!==expected)return false;
  const ids=new Set();
- return s.objects.every(o=>o&&o.observed===s.observed&&typeof o.sourceId==='string'&&/^[A-Za-z0-9._-]{1,48}$/.test(o.sourceId)&&o.id==='dwd-mcd:'+s.observed+':'+o.sourceId&&!ids.has(o.id)&&ids.add(o.id)&&validPoint(o.point)&&(o.sourceIntensity===null||Number.isInteger(o.sourceIntensity)&&o.sourceIntensity>=0&&o.sourceIntensity<=5)&&o.diagnostics&&typeof o.diagnostics==='object'&&Object.values(o.diagnostics).every(v=>v===null||Number.isFinite(v)));
+ return s.objects.every(o=>o&&o.observed===s.observed&&typeof o.sourceId==='string'&&/^[A-Za-z0-9._-]{1,48}$/.test(o.sourceId)&&o.id==='dwd-mcd:'+s.observed+':'+o.sourceId&&!ids.has(o.id)&&ids.add(o.id)&&validPoint(o.point)&&(o.sourceIntensity===null||Number.isInteger(o.sourceIntensity)&&o.sourceIntensity>=0&&o.sourceIntensity<=5)&&Array.isArray(o.elevations)&&new Set(o.elevations.map(e=>e?.site)).size===o.elevations.length&&o.elevations.every(e=>s.radarSites.includes(e?.site)&&Array.isArray(e.angles)&&e.angles.length>0&&e.angles.length<=10&&e.angles.every(v=>Number.isFinite(v)&&v>=0&&v<=30))&&o.diagnostics&&typeof o.diagnostics==='object'&&Object.values(o.diagnostics).every(v=>v===null||Number.isFinite(v)));
 }
 function mcdState(d,t=now(),transportError=false){
  if(!validMcdPacket(d,t))return {state:'unavailable',snapshot:null};
  const s=d.snapshot;
  if(transportError||d.check.status==='error'||t-d.check.checkedAt>900||!s||t-s.observed>1200||s.observed>t)return {state:'degraded',snapshot:s||null};
  return {state:'observed',snapshot:s};
+}
+function mcdObservationCoverageText(s){
+ const available=s.radarSites.length,missing=s.missingRadarSites.length;
+ return (missing?available+'/'+(available+missing)+' Radarstandorte · Radarabdeckung eingeschränkt':available+' Radarstandorte')+' · '+s.objects.length+' Radarobjekte (keine Wetterwarnung)'+(missing?' · keine Entwarnung':'');
 }
 function linkedMcdObjects(d,storm,c,t=now(),transportError=false){
  const state=mcdState(d,t,transportError),s=state.snapshot;
@@ -991,7 +995,7 @@ function heightQualifier(d,event,n,stage,actualHeight=NaN){
 }
 function validRisk(d){const g=d?.grid;return d?.schema===1&&(!d.overview||d.tileSize===64&&Number.isFinite(d.detailEnd))&&g&&(g.nx===481&&g.ny===411&&g.step===.02||g.nx===193&&g.ny===165&&g.step===.05||g.nx===241&&g.ny===206&&g.step===.04)&&g.west===5.5&&g.south===47&&Array.isArray(d.models)&&Array.isArray(d.periods)&&d.periods.length<=(g.step===.04?25:17)&&d.periods.every(p=>Number.isFinite(p.start)&&p.end-p.start===10800&&Object.keys(TYPES).every(k=>OPTIONAL.includes(k)&&p.layers?.[k]===undefined||packedShape(p.layers?.[k],1,g.nx*g.ny)))}
 // Export side-effect-free rules for unit tests.
-if(typeof module!=='undefined'&&module.exports){module.exports={TYPES,modelCoverage,displayWarningWindow,decodeRisk,attachAdjacentRisk,renderCausePhases,withActiveWarningPhase,renderActiveWarningPhases,withUpcomingWarningWindow,renderDurationrainPhases,groupOutlookRiskCards,outlookRiskSummary,renderOutlookRiskPhases,durationrainLevelInWindow,timedStage,timedGrid,forecastWindowKey,radarHazards,radarRateDecision,radarSampleAt,radarKind,radarPhaseCode,radarIceForecastIndex,eventsInWindow,alertStage,modelStage,stageMatches,groupWarnings,areaStats,eventSummary,modelLevel,frostLevel,fogStationWarningLevel,fogMapAt,legacyFrostCode,pointInRing,pointInRingIndexed,inPolygons,pickPeriods,cellsForPoint,validRisk,fresh,project,unproject,mapGeometry,districtAt,regionalWarningCoverage,regionalWarningContext,gridContour,cellMaskPath,contourMarkup,composeWarningAreas,complexMask,heightSteps,heightQualifier,hazardTitle,localHazardTitle,iceCauseLabels,wholeTemperature,packedValue,unpackRisk,upcomingPacketBounds,pointPeriods,arraysInWindow,cityMarkup,officialKind,warningGlyph,markerCandidates,collectOfficialMarkers,selectMarkers,markerMarkup,mapView,screenMap,mapPoint,zoomMap,panMap,MAX_ZOOM,MAP_W,MAP_H,stormFresh,validMcdPacket,mcdState,linkedMcdObjects,stormKinds,stormTitle,stormLevel,stormObservationEvidence,direction,stormCorridor,stormHit,normalizeOfficial,regionalDurationMapEvents,durationRainEventWitness,qualifyRegionalMapSnow,regionalMapEvents,regionalWindEventSummary,regionalEventRiskEvidence,localViewEvidence,emptyLocalWarningText,renderRegionalMapPhases,stormComponentLedger,coalesceLinkedStormRecords};return}
+if(typeof module!=='undefined'&&module.exports){module.exports={TYPES,modelCoverage,displayWarningWindow,decodeRisk,attachAdjacentRisk,renderCausePhases,withActiveWarningPhase,renderActiveWarningPhases,withUpcomingWarningWindow,renderDurationrainPhases,groupOutlookRiskCards,outlookRiskSummary,renderOutlookRiskPhases,durationrainLevelInWindow,timedStage,timedGrid,forecastWindowKey,radarHazards,radarRateDecision,radarSampleAt,radarKind,radarPhaseCode,radarIceForecastIndex,eventsInWindow,alertStage,modelStage,stageMatches,groupWarnings,areaStats,eventSummary,modelLevel,frostLevel,fogStationWarningLevel,fogMapAt,legacyFrostCode,pointInRing,pointInRingIndexed,inPolygons,pickPeriods,cellsForPoint,validRisk,fresh,project,unproject,mapGeometry,districtAt,regionalWarningCoverage,regionalWarningContext,gridContour,cellMaskPath,contourMarkup,composeWarningAreas,complexMask,heightSteps,heightQualifier,hazardTitle,localHazardTitle,iceCauseLabels,wholeTemperature,packedValue,unpackRisk,upcomingPacketBounds,pointPeriods,arraysInWindow,cityMarkup,officialKind,warningGlyph,markerCandidates,collectOfficialMarkers,selectMarkers,markerMarkup,mapView,screenMap,mapPoint,zoomMap,panMap,MAX_ZOOM,MAP_W,MAP_H,stormFresh,validMcdPacket,mcdState,mcdObservationCoverageText,linkedMcdObjects,stormKinds,stormTitle,stormLevel,stormObservationEvidence,direction,stormCorridor,stormHit,normalizeOfficial,regionalDurationMapEvents,durationRainEventWitness,qualifyRegionalMapSnow,regionalMapEvents,regionalWindEventSummary,regionalEventRiskEvidence,localViewEvidence,emptyLocalWarningText,renderRegionalMapPhases,stormComponentLedger,coalesceLinkedStormRecords};return}
 const host=document.getElementById('national-warning');if(!host)return;
 let mcdData=null,mcdError=false,mcdChecked=-Infinity,mcdRequest=null;
 let stage='active',filter='all',windowId='all',point=null,risk=null,watchRisk=null,lastRiskGenerated=0,lastWatchGenerated=0,errorWatch=false,stormData=null,selectedStorm=null,request=null,last=0,lastRiskCheck=0,errorR=false,errorStorm=false,showRadar=true;
@@ -1338,7 +1342,7 @@ function mcdSourceText(t){
  const v=mcdState(mcdData,t,mcdError),s=v.snapshot;
  if(v.state==='unavailable')return 'DWD-MCD: Daten nicht verfügbar';
  if(v.state==='degraded')return 'DWD-MCD: Quelle eingeschränkt'+(s?' · letzter Messzeitpunkt '+fmt(s.observed):'')+' · keine Entwarnung';
- return 'DWD-MCD '+fmt(s.observed)+' · '+s.radarSites.length+' Radarstandorte · '+s.objects.length+' Radarobjekte (keine Wetterwarnung)';
+ return 'DWD-MCD '+fmt(s.observed)+' · '+mcdObservationCoverageText(s);
 }
 function mcdDetail(c,t){
  const hits=linkedMcdObjects(mcdData,stormData,c,t,mcdError);

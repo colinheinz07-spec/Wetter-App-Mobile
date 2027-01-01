@@ -1,0 +1,421 @@
+<?xml version="1.0" ?>
+<konrad3d data_model_name="KONRAD3D" data_model_version="1.7">
+	<head>
+		<metadata>
+			<reference_time format="ISO 8601">2026-12-31T19:25:00Z</reference_time>
+			<ensemble_member_id>0</ensemble_member_id>
+		</metadata>
+		<product>
+			<system>KONRAD3D</system>
+			<title>Detection and tracking of convective cells at DWD</title>
+			<creation-date>2026-12-31T19:30:21Z</creation-date>
+			<run>
+				<name>konrad3d_1.8</name>
+				<description>KONRAD3D 1.8 Operational</description>
+				<ensemble_member_id>0</ensemble_member_id>
+			</run>
+			<source>
+				<server>k3d_op1</server>
+				<software-version>POLARA_konrad3d_1.8.005</software-version>
+			</source>
+			<associated_grid_projection>
+				<polara_grid_id>DE4800_WGS84</polara_grid_id>
+				<projection_type>polar_stereographic</projection_type>
+				<earth_axes unit="m">
+					<major_axis>6378137</major_axis>
+					<minor_axis>6356752</minor_axis>
+				</earth_axes>
+				<grid_resolution unit="m">
+					<vertical>250</vertical>
+					<horizontal>250</horizontal>
+				</grid_resolution>
+				<grid_size unit="pixel_in_projection">
+					<row>4800.000</row>
+					<column>4400.000</column>
+				</grid_size>
+				<projection_origin unit="degrees">
+					<latitude>90.00000</latitude>
+					<longitude>10.00000</longitude>
+				</projection_origin>
+				<latitude_of_true_scale unit="degrees">60.00000</latitude_of_true_scale>
+				<distance_upper_left_corner_to_projection_origin unit="m">
+					<x0_offset>-543697</x0_offset>
+					<y0_offset>-3622089</y0_offset>
+				</distance_upper_left_corner_to_projection_origin>
+				<proj4_init_string>+proj=stere +lat_0=90 +lat_ts=60 +lon_0=10 +a=6378137 +b=6356752.3142451802 +no_defs +x_0=543571.83521776402 +y_0=3622213.8619310022</proj4_init_string>
+				<projected_area unit="degrees">
+					<upper_left_corner>55.86209 1.46330</upper_left_corner>
+					<upper_right_corner>55.84544 18.73162</upper_right_corner>
+					<lower_left_corner>45.69643 3.56699</lower_left_corner>
+					<lower_right_corner>45.68461 16.58087</lower_right_corner>
+				</projected_area>
+			</associated_grid_projection>
+		</product>
+		<data>
+			<radar>
+				<source>Zh</source>
+				<type>quality assured radar data</type>
+				<init_time>20261231_1925</init_time>
+				<available_sweeps>
+					<elevations site="asb">0.8 0.5 1.5 2.5 3.5 4.5 5.5 8.0 12.0 17.0 25.0</elevations>
+					<elevations site="boo">0.8 0.5 1.5 2.5 3.5 4.5 5.5 8.0 12.0 17.0 25.0</elevations>
+					<elevations site="drs">0.8 0.5 1.5 2.5 3.5 4.5 5.5 8.0 12.0 17.0 25.0</elevations>
+					<elevations site="eis">0.8 0.5 1.5 2.5 3.5 4.5 5.5 8.0 12.0 17.0 25.0</elevations>
+					<elevations site="fbg">0.8 0.5 1.5 2.5 3.5 4.5 5.5 8.0 12.0 17.0 25.0</elevations>
+					<elevations site="fld">0.8 0.5 1.5 2.5 3.5 4.5 5.5 8.0 12.0 17.0 25.0</elevations>
+					<elevations site="hnr">0.8 0.5 1.5 2.5 3.5 4.5 5.5 8.0 12.0 17.0 25.0</elevations>
+					<elevations site="isn">0.8 0.5 1.5 2.5 3.5 4.5 5.5 8.0 12.0 17.0 25.0</elevations>
+					<elevations site="mem">0.8 0.5 1.5 2.5 3.5 4.5 5.5 8.0 12.0 17.0 25.0</elevations>
+					<elevations site="neu">0.8 0.5 1.5 2.5 3.5 4.5 5.5 8.0 12.0 17.0 25.0</elevations>
+					<elevations site="nhb">0.8 0.5 1.5 2.5 3.5 4.5 5.5 8.0 12.0 17.0 25.0</elevations>
+					<elevations site="oft">0.8 0.5 1.5 2.5 3.5 4.5 5.5 8.0 12.0 17.0 25.0</elevations>
+					<elevations site="pro">0.8 0.5 1.5 2.5 3.5 4.5 5.5 8.0 12.0 17.0 25.0</elevations>
+					<elevations site="ros">0.8 0.5 1.5 2.5 3.5 4.5 5.5 8.0 12.0 17.0 25.0</elevations>
+					<elevations site="tur">0.8 0.5 1.5 2.5 3.5 4.5 5.5 8.0 12.0 17.0 25.0</elevations>
+					<elevations site="umd">0.8 0.5 1.5 2.5 3.5 4.5 5.5 8.0 12.0 17.0 25.0</elevations>
+				</available_sweeps>
+				<missing_sweeps>
+					<elevations site="ess">0.5 0.8 1.5 2.5 3.5 4.5 5.5 8.0 12.0 17.0 25.0</elevations>
+				</missing_sweeps>
+			</radar>
+		</data>
+	</head>
+	<cells reference_time="2026-12-31T19:25:00Z" ensemble_member_id="0">
+		<feature identifier="0" type="3D_reflectivity_feature">
+			<metadata>
+				<identifier>0</identifier>
+				<code>2026123119100000000000</code>
+				<reference_time format="ISO 8601">2026-12-31T19:25:00Z</reference_time>
+				<dimension>3</dimension>
+				<number_2D_features>9</number_2D_features>
+				<contributing_sweeps>
+					<elevations site="asb">0.8 3.5 2.5 1.5 0.5</elevations>
+				</contributing_sweeps>
+			</metadata>
+			<geometry>
+				<covered_area unit="km^2">37.062500</covered_area>
+				<area_growth_rate>0.89</area_growth_rate>
+				<centroid_3d>
+					<geodetic_coordinate>
+						<latitude unit="degrees">53.76937</latitude>
+						<longitude unit="degrees">6.85197</longitude>
+						<height_msl unit="m">626</height_msl>
+					</geodetic_coordinate>
+					<uncertainty_ellipse>
+						<major_axis unit="km">1.160</major_axis>
+						<minor_axis unit="km">0.361</minor_axis>
+						<angle unit="degrees">51.83</angle>
+					</uncertainty_ellipse>
+				</centroid_3d>
+				<echo_top_msl unit="m">1846</echo_top_msl>
+				<echo_bottom_msl unit="m">68</echo_bottom_msl>
+				<vertical_extent unit="m">1778</vertical_extent>
+				<volume unit="km^3">26.640625000</volume>
+				<polygons_projected>
+					<geodetic_coordinates>
+						<polygon no="0" unit="degrees">
+							<latitudes>53.79641 53.79412 53.79400 53.79171 53.79159 53.78930 53.78918 53.78689 53.78629 53.78400 53.77965 53.77736 53.77519 53.77290 53.76421 53.75963 53.75951 53.75721 53.75661 53.74973 53.74960 53.74743 53.74514 53.74502 53.74285 53.73826 53.73609 53.73379 53.73367 53.73138 53.73113 53.72425 53.72412 53.72183 53.72170 53.71953 53.71339 53.71450 53.71245 53.71475 53.71692 53.72150 53.72163 53.72392 53.72416 53.72645 53.72862 53.73321 53.73333 53.73562 53.73574 53.74033 53.74045 53.74503 53.74720 53.75178 53.75190 53.75878 53.75901 53.76130 53.76348 53.77035 53.77058 53.77287 53.77504 53.77733 53.77951 53.79095 53.79312 53.79518 53.79483 53.79688</latitudes>
+							<longitudes>6.87452 6.87105 6.86738 6.86392 6.86025 6.85678 6.85311 6.84965 6.83131 6.82785 6.82825 6.82479 6.82499 6.82153 6.82235 6.81542 6.81176 6.80830 6.78998 6.77961 6.77594 6.77615 6.77269 6.76903 6.76924 6.76233 6.76253 6.75908 6.75542 6.75196 6.74464 6.73429 6.73063 6.72718 6.72352 6.72372 6.73533 6.76826 6.77213 6.77558 6.77538 6.78228 6.78594 6.78940 6.79672 6.80017 6.79997 6.80688 6.81054 6.81400 6.81766 6.82458 6.82824 6.83516 6.83496 6.84188 6.84555 6.85593 6.86326 6.86673 6.86653 6.87692 6.88425 6.88772 6.88752 6.89099 6.89079 6.90813 6.90793 6.90407 6.89306 6.88919</longitudes>
+						</polygon>
+					</geodetic_coordinates>
+				</polygons_projected>
+				<ground_elevation_of_cell_position unit="m">1</ground_elevation_of_cell_position>
+				<accumulated_elevation_change unit="m">0</accumulated_elevation_change>
+				<number_adjacent_cells_depending_on_range>
+					<number_adjacent_cells range="4.000 km">0</number_adjacent_cells>
+					<number_adjacent_cells range="8.000 km">0</number_adjacent_cells>
+					<number_adjacent_cells range="12.000 km">0</number_adjacent_cells>
+					<number_adjacent_cells range="16.000 km">0</number_adjacent_cells>
+					<number_adjacent_cells range="20.000 km">0</number_adjacent_cells>
+					<number_adjacent_cells range="2000.000 km">0</number_adjacent_cells>
+				</number_adjacent_cells_depending_on_range>
+			</geometry>
+			<intensity>
+				<severity unit="severity_points">0</severity>
+				<severity_decimal unit="severity_points">0.14</severity_decimal>
+				<severity_unconsolidated unit="severity_points">0</severity_unconsolidated>
+				<severity_decimal_unconsolidated unit="severity_points">0.14</severity_decimal_unconsolidated>
+				<area_of_projected_polygon_above_threshold unit="km^2">
+					<area_of_projected_polygon threshold="30 dBZ">37.062500</area_of_projected_polygon>
+					<area_of_projected_polygon threshold="35 dBZ">37.062500</area_of_projected_polygon>
+					<area_of_projected_polygon threshold="40 dBZ">37.062500</area_of_projected_polygon>
+					<area_of_projected_polygon threshold="45 dBZ">30.437500</area_of_projected_polygon>
+					<area_of_projected_polygon threshold="50 dBZ">3.937500</area_of_projected_polygon>
+					<area_of_projected_polygon threshold="55 dBZ">0.000000</area_of_projected_polygon>
+					<area_of_projected_polygon threshold="60 dBZ">0.000000</area_of_projected_polygon>
+					<area_of_projected_polygon threshold="65 dBZ">0.000000</area_of_projected_polygon>
+				</area_of_projected_polygon_above_threshold>
+				<area_above_50_dBZ_ratio>0.11</area_above_50_dBZ_ratio>
+				<area_above_55_dBZ_ratio>0.00</area_above_55_dBZ_ratio>
+				<echo_top_threshold unit="m">
+					<echo_top threshold="30 dBZ">1846</echo_top>
+					<echo_top threshold="35 dBZ">1846</echo_top>
+					<echo_top threshold="40 dBZ">1846</echo_top>
+					<echo_top threshold="45 dBZ">1810</echo_top>
+					<echo_top threshold="50 dBZ">621</echo_top>
+					<echo_top threshold="55 dBZ">0</echo_top>
+					<echo_top threshold="60 dBZ">0</echo_top>
+					<echo_top threshold="65 dBZ">0</echo_top>
+				</echo_top_threshold>
+				<volume_above_threshold unit="km^3">
+					<volume threshold="30 dBZ">26.640625000</volume>
+					<volume threshold="35 dBZ">26.640625000</volume>
+					<volume threshold="40 dBZ">26.640625000</volume>
+					<volume threshold="45 dBZ">18.453125000</volume>
+					<volume threshold="50 dBZ">1.750000000</volume>
+					<volume threshold="55 dBZ">0.000000000</volume>
+					<volume threshold="60 dBZ">0.000000000</volume>
+					<volume threshold="65 dBZ">0.000000000</volume>
+				</volume_above_threshold>
+				<volume_above_50_dBZ_ratio>0.07</volume_above_50_dBZ_ratio>
+				<volume_above_55_dBZ_ratio>0.00</volume_above_55_dBZ_ratio>
+				<blue_chimney_mean_vertical_extent unit="m">0</blue_chimney_mean_vertical_extent>
+				<hail_flag>0</hail_flag>
+				<heavy_rain_flag>0</heavy_rain_flag>
+				<gust_flag>0</gust_flag>
+				<gust_flag_without_mesocyclones>0</gust_flag_without_mesocyclones>
+				<maximum_estimated_wind_gust unit="km/h">62.811</maximum_estimated_wind_gust>
+				<cell_based_VIL unit="kg/m^2">2.520</cell_based_VIL>
+				<cell_based_VIL_density unit="g/m^3">1.365</cell_based_VIL_density>
+				<cell_based_VII unit="kg/m^2">0.000</cell_based_VII>
+				<cell_based_VII_density unit="g/m^3">0.000</cell_based_VII_density>
+				<mass unit="db(km^3.z)">151.353</mass>
+				<min_value unit="dBZ">41.65</min_value>
+				<max_value unit="dBZ">52.50</max_value>
+				<average_value unit="dBZ">47.10</average_value>
+				<heavy_rain_potential unit="mm">4.08</heavy_rain_potential>
+				<heavy_rain_potential_accumulation_time unit="min">60</heavy_rain_potential_accumulation_time>
+				<heavy_rain_potential_quality>2</heavy_rain_potential_quality>
+				<number_pixels>486</number_pixels>
+				<trends>
+					<severity_trend unit="severity_points/5min">-0.363</severity_trend>
+					<severity_trend_category unit="severity_trend_category">0</severity_trend_category>
+					<cell_based_VIL_trend unit="(kg/m^2)/5min">-2.56</cell_based_VIL_trend>
+					<max_value_trend unit="dBZ/5min">-1.91</max_value_trend>
+					<area_of_projected_polygon_above_45_dBZ_trend unit="km^2/5min">-9.625</area_of_projected_polygon_above_45_dBZ_trend>
+					<echo_top_45_dBZ_trend unit="m/5min">-1187</echo_top_45_dBZ_trend>
+					<mass_trend unit="db(km^3.z)/5min">-3.480</mass_trend>
+				</trends>
+			</intensity>
+			<hymec>
+				<maximum_near_ground_class>8</maximum_near_ground_class>
+				<echo_top_rain_hail unit="m">-1000000000</echo_top_rain_hail>
+				<echo_top_hail unit="m">-1000000000</echo_top_hail>
+				<echo_top_large_hail unit="m">-1000000000</echo_top_large_hail>
+				<echo_top_hail_total unit="m">-1000000000</echo_top_hail_total>
+				<echo_bottom_rain_hail unit="m">-1000000000</echo_bottom_rain_hail>
+				<echo_bottom_hail unit="m">-1000000000</echo_bottom_hail>
+				<echo_bottom_large_hail unit="m">-1000000000</echo_bottom_large_hail>
+				<echo_bottom_hail_total unit="m">-1000000000</echo_bottom_hail_total>
+				<area_rain_hail unit="km^2">0.000000</area_rain_hail>
+				<area_hail unit="km^2">0.000000</area_hail>
+				<area_large_hail unit="km^2">0.000000</area_large_hail>
+				<area_hail_total unit="km^2">0.000000</area_hail_total>
+				<volume_rain_hail unit="km^3">0.000000000</volume_rain_hail>
+				<volume_hail unit="km^3">0.000000000</volume_hail>
+				<volume_large_hail unit="km^3">0.000000000</volume_large_hail>
+				<volume_hail_total unit="km^3">0.000000000</volume_hail_total>
+			</hymec>
+			<nwp_model>
+				<nwp_model_name>ICON-EU</nwp_model_name>
+				<nwp_init_time format="ISO 8601">2026-12-31T15:00:00Z</nwp_init_time>
+				<nwp_dcape unit="J/kg">71</nwp_dcape>
+				<nwp_mu_cape unit="J/kg">55</nwp_mu_cape>
+				<nwp_mu_cin unit="J/kg">0</nwp_mu_cin>
+				<nwp_mu_lcl_hgt unit="m">307</nwp_mu_lcl_hgt>
+				<nwp_mu_lfc_hgt unit="m">307</nwp_mu_lfc_hgt>
+				<nwp_mu_el_hgt unit="m">6047</nwp_mu_el_hgt>
+				<nwp_lr_500800hPa unit="K/km">-7.755</nwp_lr_500800hPa>
+				<nwp_prcp_water unit="kg/m^2">9</nwp_prcp_water>
+				<nwp_bs_01km unit="m/s">6.045</nwp_bs_01km>
+				<nwp_bs_06km unit="m/s">7.584</nwp_bs_06km>
+				<nwp_bs_eff_mu unit="m/s">6.939</nwp_bs_eff_mu>
+				<nwp_srh_1km_lm unit="m^2 s^-2">20.033</nwp_srh_1km_lm>
+				<nwp_srh_3km_lm unit="m^2 s^-2">5.649</nwp_srh_3km_lm>
+				<nwp_srh_1km_rm unit="m^2 s^-2">57.050</nwp_srh_1km_rm>
+				<nwp_srh_3km_rm unit="m^2 s^-2">77.499</nwp_srh_3km_rm>
+			</nwp_model>
+			<lightning>
+				<lightning_rate unit="strokes/5min">0</lightning_rate>
+				<lightning_density unit="strokes/(5min*km^2)">0.000</lightning_density>
+				<lightning_rate_history unit="strokes/5min">0 2 6</lightning_rate_history>
+				<reference_time_last_lightning_jump format="ISO 8601">not-a-date-time</reference_time_last_lightning_jump>
+				<seconds_since_last_lightning_jump>-1000000000</seconds_since_last_lightning_jump>
+				<number_detected_lightning_jumps>0</number_detected_lightning_jumps>
+			</lightning>
+			<mesocyclone>
+				<mesocyclone_severity_index unit="severity_points">0</mesocyclone_severity_index>
+				<mesocyclone_severity_index_history unit="severity_points">0 0 0</mesocyclone_severity_index_history>
+				<mesocyclone_diameter_equivalent unit="km">-1000000000.000</mesocyclone_diameter_equivalent>
+				<mesocyclone_height_top unit="m">-1000000000</mesocyclone_height_top>
+				<mesocyclone_height_base unit="m">-1000000000</mesocyclone_height_base>
+				<mesocyclone_velocity_rotational_max unit="m/s">-1000000000.000</mesocyclone_velocity_rotational_max>
+				<reference_time_last_mesocyclone format="ISO 8601">not-a-date-time</reference_time_last_mesocyclone>
+				<seconds_since_last_mesocyclone>-1000000000</seconds_since_last_mesocyclone>
+				<number_assigned_mesocyclones>0</number_assigned_mesocyclones>
+			</mesocyclone>
+			<satellite>
+				<cloud_top_height unit="m">-1000000000</cloud_top_height>
+			</satellite>
+			<tracking>
+				<reference_time_first_detection format="ISO 8601">2026-12-31T19:10:00Z</reference_time_first_detection>
+				<number_detections>4</number_detections>
+				<mergers>
+					<merge_event>false</merge_event>
+					<reference_time_last_merge format="ISO 8601">not-a-date-time</reference_time_last_merge>
+					<number_merge_events_along_track>0</number_merge_events_along_track>
+				</mergers>
+				<splits>
+					<split_event>false</split_event>
+					<reference_time_last_split format="ISO 8601">not-a-date-time</reference_time_last_split>
+					<number_split_events_along_track>0</number_split_events_along_track>
+				</splits>
+				<predecessors>
+					<predecessor>
+						<identifier>0</identifier>
+						<code>2026123119100000000000</code>
+						<time format="ISO 8601">2026-12-31T19:20:00Z</time>
+						<probability unit="%">100.00</probability>
+					</predecessor>
+				</predecessors>
+				<cell_speed unit="km/h">62.811</cell_speed>
+			</tracking>
+			<forecast>
+				<centroid_forecasts>
+					<centroid_forecast forecast_time="2026-12-31T19:30:00Z">
+						<geodetic_coordinate>
+							<latitude unit="degrees">53.78376</latitude>
+							<longitude unit="degrees">6.92490</longitude>
+						</geodetic_coordinate>
+						<uncertainty_ellipse>
+							<major_axis unit="km">2.525</major_axis>
+							<minor_axis unit="km">2.264</minor_axis>
+							<angle unit="degrees">0.88</angle>
+						</uncertainty_ellipse>
+					</centroid_forecast>
+					<centroid_forecast forecast_time="2026-12-31T19:35:00Z">
+						<geodetic_coordinate>
+							<latitude unit="degrees">53.79808</latitude>
+							<longitude unit="degrees">6.99787</longitude>
+						</geodetic_coordinate>
+						<uncertainty_ellipse>
+							<major_axis unit="km">5.211</major_axis>
+							<minor_axis unit="km">4.557</minor_axis>
+							<angle unit="degrees">343.93</angle>
+						</uncertainty_ellipse>
+					</centroid_forecast>
+					<centroid_forecast forecast_time="2026-12-31T19:40:00Z">
+						<geodetic_coordinate>
+							<latitude unit="degrees">53.81234</latitude>
+							<longitude unit="degrees">7.07089</longitude>
+						</geodetic_coordinate>
+						<uncertainty_ellipse>
+							<major_axis unit="km">8.496</major_axis>
+							<minor_axis unit="km">7.545</minor_axis>
+							<angle unit="degrees">341.59</angle>
+						</uncertainty_ellipse>
+					</centroid_forecast>
+					<centroid_forecast forecast_time="2026-12-31T19:45:00Z">
+						<geodetic_coordinate>
+							<latitude unit="degrees">53.82654</latitude>
+							<longitude unit="degrees">7.14395</longitude>
+						</geodetic_coordinate>
+						<uncertainty_ellipse>
+							<major_axis unit="km">12.269</major_axis>
+							<minor_axis unit="km">11.087</minor_axis>
+							<angle unit="degrees">340.78</angle>
+						</uncertainty_ellipse>
+					</centroid_forecast>
+					<centroid_forecast forecast_time="2026-12-31T19:50:00Z">
+						<geodetic_coordinate>
+							<latitude unit="degrees">53.84068</latitude>
+							<longitude unit="degrees">7.21706</longitude>
+						</geodetic_coordinate>
+						<uncertainty_ellipse>
+							<major_axis unit="km">16.475</major_axis>
+							<minor_axis unit="km">15.098</minor_axis>
+							<angle unit="degrees">340.39</angle>
+						</uncertainty_ellipse>
+					</centroid_forecast>
+					<centroid_forecast forecast_time="2026-12-31T19:55:00Z">
+						<geodetic_coordinate>
+							<latitude unit="degrees">53.85475</latitude>
+							<longitude unit="degrees">7.29021</longitude>
+						</geodetic_coordinate>
+						<uncertainty_ellipse>
+							<major_axis unit="km">21.073</major_axis>
+							<minor_axis unit="km">19.524</minor_axis>
+							<angle unit="degrees">340.17</angle>
+						</uncertainty_ellipse>
+					</centroid_forecast>
+					<centroid_forecast forecast_time="2026-12-31T20:00:00Z">
+						<geodetic_coordinate>
+							<latitude unit="degrees">53.86877</latitude>
+							<longitude unit="degrees">7.36341</longitude>
+						</geodetic_coordinate>
+						<uncertainty_ellipse>
+							<major_axis unit="km">26.031</major_axis>
+							<minor_axis unit="km">24.330</minor_axis>
+							<angle unit="degrees">340.03</angle>
+						</uncertainty_ellipse>
+					</centroid_forecast>
+					<centroid_forecast forecast_time="2026-12-31T20:05:00Z">
+						<geodetic_coordinate>
+							<latitude unit="degrees">53.88271</latitude>
+							<longitude unit="degrees">7.43665</longitude>
+						</geodetic_coordinate>
+						<uncertainty_ellipse>
+							<major_axis unit="km">31.327</major_axis>
+							<minor_axis unit="km">29.485</minor_axis>
+							<angle unit="degrees">339.93</angle>
+						</uncertainty_ellipse>
+					</centroid_forecast>
+					<centroid_forecast forecast_time="2026-12-31T20:10:00Z">
+						<geodetic_coordinate>
+							<latitude unit="degrees">53.89660</latitude>
+							<longitude unit="degrees">7.50993</longitude>
+						</geodetic_coordinate>
+						<uncertainty_ellipse>
+							<major_axis unit="km">36.940</major_axis>
+							<minor_axis unit="km">34.967</minor_axis>
+							<angle unit="degrees">339.86</angle>
+						</uncertainty_ellipse>
+					</centroid_forecast>
+					<centroid_forecast forecast_time="2026-12-31T20:15:00Z">
+						<geodetic_coordinate>
+							<latitude unit="degrees">53.91042</latitude>
+							<longitude unit="degrees">7.58326</longitude>
+						</geodetic_coordinate>
+						<uncertainty_ellipse>
+							<major_axis unit="km">42.853</major_axis>
+							<minor_axis unit="km">40.758</minor_axis>
+							<angle unit="degrees">339.81</angle>
+						</uncertainty_ellipse>
+					</centroid_forecast>
+					<centroid_forecast forecast_time="2026-12-31T20:20:00Z">
+						<geodetic_coordinate>
+							<latitude unit="degrees">53.92418</latitude>
+							<longitude unit="degrees">7.65663</longitude>
+						</geodetic_coordinate>
+						<uncertainty_ellipse>
+							<major_axis unit="km">49.052</major_axis>
+							<minor_axis unit="km">46.841</minor_axis>
+							<angle unit="degrees">339.77</angle>
+						</uncertainty_ellipse>
+					</centroid_forecast>
+					<centroid_forecast forecast_time="2026-12-31T20:25:00Z">
+						<geodetic_coordinate>
+							<latitude unit="degrees">53.93788</latitude>
+							<longitude unit="degrees">7.73004</longitude>
+						</geodetic_coordinate>
+						<uncertainty_ellipse>
+							<major_axis unit="km">55.525</major_axis>
+							<minor_axis unit="km">53.204</minor_axis>
+							<angle unit="degrees">339.74</angle>
+						</uncertainty_ellipse>
+					</centroid_forecast>
+				</centroid_forecasts>
+			</forecast>
+		</feature>
+	</cells>
+</konrad3d>
