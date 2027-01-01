@@ -42,7 +42,7 @@ function slice(from,to){
 }
 const api=vm.runInContext(
  slice('const periodDisplay=','function consensusPeriod(')+'\n'+slice('function nativeSnowModelEstimate(','function sumFreshSnow(')+'\n'+
- slice('function temperatureForecastAt(','// Colin')+'\n'+
+ slice('function validatedSnowTemperatureSpan(','function historicalSnowAnalysis(')+'\n'+slice('function temperatureForecastAt(','// Colin')+'\n'+
  '({forecastCalendarDays,localPrecipitationHour,hourlyRainWindow,periodDisplay,periodTemperature,clear:()=>dailyTemperatureLedger.clear()})',ctx);
 const failures=[];
 function check(name,run){try{api.clear();fixture.rows=[];fixture.rain=[];fixture.forecastVal=()=>0.23;storage.clear();run();console.log('PASS '+name);}catch(e){failures.push(name);console.error('FAIL '+name+'\n  '+e.message);}}
