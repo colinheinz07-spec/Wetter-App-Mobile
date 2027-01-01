@@ -145,6 +145,20 @@ const {pathToFileURL}=require('node:url');
    await page.locator('#map-full-close').click();
    await page.waitForSelector('#page-weather.active');
 
+   // Reproduce two distinct model-risk windows from the immutable 01 Jan
+   // Freilingen warning packet, using the existing home DOM and renderer.
+   const riskWindows=require('./fixtures/home-risk-windows-20270101.json');
+   assert(await page.evaluate(f=>{
+    const H=3600000,start=Date.parse('2026-12-31T23:00:00Z'),days=Array.from({length:3},(_,i)=>({start:start+i*24*H,end:start+(i+1)*24*H}));
+    const ws=[];ws.events=JSON.parse(JSON.stringify(f.events));const before=JSON.stringify(ws.events);
+    renderHomeRiskOutlook(days,ws,f.now);return before===JSON.stringify(ws.events);
+   },riskWindows));
+   const riskDays=page.locator('.home-risk-day');
+   const todayRisks=await riskDays.nth(0).locator('.home-risk-events li').allTextContents(),tomorrowRisks=await riskDays.nth(1).locator('.home-risk-events li').allTextContents();
+   assert.equal(todayRisks.length,2);assert.equal(tomorrowRisks.length,1);
+   assert.match(todayRisks[0],/15:00.*17:00/);assert.match(todayRisks[1],/23:00.*04:00/);assert.match(tomorrowRisks[0],/23:00.*04:00/);
+   assert.ok(todayRisks.every(x=>x.includes('Potenzial')&&x.includes('L1')));
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'risk event windows do not cause horizontal overflow');
    await page.locator('[data-home-risk-open]').click();
    await page.waitForSelector('#page-warnings.active');
    await page.locator('[data-page="expert"]').click();
