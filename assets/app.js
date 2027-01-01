@@ -6180,9 +6180,58 @@ function availableGustSummary(p){
  }
  return {value:p.gust,partial:!Number.isFinite(p.gust),sources:['Prognose'],unverified:p.gustWindowUnverified===true};
 }
-function gustSummaryText(p,digits=0){
+// AIFS has no 10-m gust maximum. A separate verified IFS source can
+// supply a forecast for the same local validity interval without replacing
+// AIFS precipitation, temperature, wind or any warning decision.
+const supplementaryGustCache=new Map(),supplementaryGustPending=new Map();
+function gustProofWindows(m,start,end,now){
+ const g=m?.grid,q=m?.gustIntervalProof,run=Date.parse(m?.run),generated=Date.parse(m?.generated);
+ if(m?.schema!==2||m.model!=='IFS'||m.sourceProduct&&m.sourceProduct!=='ifs-de'||!g||g.scale!==.1||!Number.isFinite(g.step)||Math.abs(g.step-.1)>1e-8||g.nx*g.ny>50000||g.nx<2||g.ny<2||!Number.isInteger(g.nx)||!Number.isInteger(g.ny)||![g.west,g.south].every(Number.isFinite)||g.missing!==-32768||m.scales?.gust!==.1||q?.schema!==1||q.product!=='ifs-native-10m-maximum-v1'||q.run!==m.run||q.generated!==m.generated||!Number.isFinite(run)||!Number.isFinite(generated)||run>now||generated<run||generated>now+5*60000||now-run>modelAgeLimit('IFS')*HOUR_MS||start<now||!(end>start)||end-start>25*HOUR_MS||!Array.isArray(m.hours)||!q.intervals)return null;
+ const rows=[];for(const [key,interval] of Object.entries(q.intervals)){
+  const h=Number(key);if(!Array.isArray(interval)||interval.length!==2||!interval.every(Number.isInteger)||interval[1]!==h||interval[0]<0||interval[0]>=h||h-interval[0]>6||!m.hours.includes(h)||!Array.isArray(m.frames?.[h])||!m.frames[h].includes('gust'))return null;
+  const a=run+interval[0]*HOUR_MS,b=run+h*HOUR_MS;if(a<end&&b>start)rows.push({h,start:a,end:b});
+ }
+ rows.sort((a,b)=>a.start-b.start);let cursor=start;
+ if(!rows.length||rows.length>10||!rows.every(r=>{const a=Math.max(start,r.start),b=Math.min(end,r.end);if(a!==cursor||b<=a)return false;cursor=b;return true;})||cursor!==end)return null;
+ return rows;
+}
+function gustIntervalBounds(rows,start,end){
+ if(!rows?.length||!(end>start))return null;
+ let cursor=start,upper=-Infinity,lower=-Infinity;
+ for(const row of rows){const a=Math.max(start,row.start),b=Math.min(end,row.end);if(a!==cursor||b<=a||!Number.isFinite(row.value)||row.value<0)return null;cursor=b;upper=Math.max(upper,row.value);if(row.start>=start&&row.end<=end)lower=Math.max(lower,row.value);}
+ if(cursor!==end||!Number.isFinite(upper))return null;
+ return {lower:Number.isFinite(lower)?lower:null,upper,exact:lower===upper};
+}
+function supplementalGustKey(point,start,end){return pointKey(point)+'/'+start+'/'+end;}
+function missingAifsGustPeriod(p,now){return !!p&&p.start>=now+120*HOUR_MS&&p.end>p.start&&!Number.isFinite(availableGustSummary(p).value)&&(p.periods?.length?p.periods.every(t=>['AIFS','AIFS-ENS Control'].includes(t.model)&&!Number.isFinite(t.gust)):['AIFS','AIFS-ENS Control'].includes(p.model));}
+function supplementaryGustFor(p,point,now){
+ if(!point||!missingAifsGustPeriod(p,now))return null;const item=supplementaryGustCache.get(supplementalGustKey(point,p.start,p.end));return item&&now-item.checked<120000&&now-Date.parse(item.run)<=modelAgeLimit('IFS')*HOUR_MS?item:null;
+}
+function supplementaryGustText(p,point,now){
+ const item=supplementaryGustFor(p,point,now);if(!item?.bounds)return null;const b=item.bounds;if(b.exact)return localFormat(b.upper,0)+' km/h · IFS-Prognose';if(b.lower!==null)return Math.floor(b.lower)+'–'+Math.ceil(b.upper)+' km/h · IFS-Prognose';return 'bis '+Math.ceil(b.upper)+' km/h im IFS-Modellfenster · genaue Zeit unklar';
+}
+function requestSupplementaryGust(day,point,now){
+ if(!Array.isArray(point)||point.length!==2||!point.every(Number.isFinite)||!missingAifsGustPeriod(day,now)||!day.periods?.length)return;
+ const key=supplementalGustKey(point,day.start,day.end),previous=supplementaryGustCache.get(key);
+ if(supplementaryGustPending.size||previous&&now-previous.checked<120000)return;
+ const task=(async()=>{
+  const m=await nativeMapRead('ifs-de','index.json'),windows=gustProofWindows(m,day.start,day.end,now);if(!windows)return null;
+  const g=m.grid,x=Math.round((point[0]-g.west)/g.step),y=Math.round((point[1]-g.south)/g.step);if(x<0||y<0||x>=g.nx||y>=g.ny)return null;
+  const rows=[];
+  for(let i=0;i<windows.length;i+=2){
+   if(pointKey(homeLocationPoint(location))!==pointKey(point))return null;
+   const pair=await Promise.all(windows.slice(i,i+2).map(async w=>{const d=await nativeMapRead('ifs-de',w.h+'-gust.json.gz',true,m.generated);if(d?.schema!==2||d.run!==m.run||d.generated!==m.generated||d.hour!==w.h||d.field!=='gust'||typeof d.values!=='string')return null;const str=atob(d.values);if(str.length!==g.nx*g.ny*2)return null;const j=2*(y*g.nx+x),v=(str.charCodeAt(j)|(str.charCodeAt(j+1)<<8))<<16>>16;return v>=0?{...w,value:v*m.scales.gust}:null;}));if(pair.some(r=>!r))return null;rows.push(...pair);
+  }
+  const targets=[day,...day.periods].filter(t=>missingAifsGustPeriod(t,now));const checked=Date.now();
+  for(const t of targets){const bounds=gustIntervalBounds(rows.filter(r=>r.start<t.end&&r.end>t.start),t.start,t.end);if(bounds)supplementaryGustCache.set(supplementalGustKey(point,t.start,t.end),{run:m.run,generated:m.generated,checked,bounds});}
+  while(supplementaryGustCache.size>30)supplementaryGustCache.delete(supplementaryGustCache.keys().next().value);
+  return supplementaryGustCache.get(key)||null;
+ })().catch(()=>null).then(item=>{if(!item)supplementaryGustCache.set(key,{checked:Date.now(),run:'',bounds:null});if(item&&activePage==='weather'&&pointKey(homeLocationPoint(location))===pointKey(point))refreshPointUI();}).finally(()=>{supplementaryGustPending.delete(key);while(supplementaryGustCache.size>30)supplementaryGustCache.delete(supplementaryGustCache.keys().next().value);if(activePage==='weather'&&pointKey(homeLocationPoint(location))!==pointKey(point))refreshPointUI();});
+ supplementaryGustPending.set(key,task);
+}
+function gustSummaryText(p,digits=0,point=null,now=Date.now()){
  const g=availableGustSummary(p);
- return Number.isFinite(g.value)?localFormat(g.value,digits)+' km/h'+(g.partial?' · verfügbare Teilwerte'+(g.sources.length?' ('+g.sources.join(' / ')+')':''):'')+(g.unverified?' · Meldeintervall teils nicht belegt':''):'—';
+ return Number.isFinite(g.value)?localFormat(g.value,digits)+' km/h'+(g.partial?' · verfügbare Teilwerte'+(g.sources.length?' ('+g.sources.join(' / ')+')':''):'')+(g.unverified?' · Meldeintervall teils nicht belegt':''):(point?supplementaryGustText(p,point,now):null)||'—';
 }
 function periodRainDetailAmount(p,includeCalculation=true){
  const exact=v=>v<.01?'unter 0,01 mm':localFormat(v,2)+' mm';
@@ -6197,16 +6246,17 @@ function periodRainSourceItems(p){
  const detail=periodRainDetailAmount(p),compact=periodRainDetailAmount(p,false);
  return detail===compact?[]:[['Niederschlag · Rechenwert',detail]];
 }
-function periodDetailHTML(p,j,chance,details,levels={},now=Date.now()){
+function periodDetailHTML(p,j,chance,details,levels={},now=Date.now(),point=null){
  const humidity=Number.isFinite(p.rh2)?p.rh2:periodDetailMean(p,frameHumidity),dew=Number.isFinite(p.dew)?p.dew:periodDetailMean(p,f=>frameVal(f,'dew'));
  const comfort=modelComfort(periodDisplay(p,'mean'),p.wind,humidity),wet=periodWetHours(p),snowWater=periodSnowfallWater(p);
  const wetText=Number.isFinite(wet)?(wet>0?'≈ ':'')+(wet>0?wetDurationText(wet):'0 h')+' von '+p.duration+' h':Number.isFinite(p.rain)?'Zeitlicher Verlauf nicht ausreichend aufgelöst':'—';
  const temperature=representativeSectionTemperature(p,j,now);
  const tempStatus=temperature?.source?.includes('unvollständige')?' · Teilwerte':/Schätzung|geschätzt|interpoliert/i.test(temperature?.source||'')?' · geschätzt':'';
- const items=[['Temperatur · '+sectionTemperatureLabels[j],temperature?temperatureText(temperature.value)+' °C'+tempStatus:'—'],['Niederschlagsart',p.rain===0?'Kein Niederschlag':representativeWeatherDisplay(p.weather)?.condition||'—'],['Neuschnee ('+p.duration+' h)',snowfallRangeText(p)],['Niederschlagsmenge (Wasseräquivalent)',periodRainDetailAmount(p,false)],['Wind (Mittel)',localFormat(p.wind,0)+' km/h'],['Windrichtung (Mittel)',periodWindDirection(p)],['Böen (max.)',gustSummaryText(p)],...warningDetailItems(levels)];
+ const items=[['Temperatur · '+sectionTemperatureLabels[j],temperature?temperatureText(temperature.value)+' °C'+tempStatus:'—'],['Niederschlagsart',p.rain===0?'Kein Niederschlag':representativeWeatherDisplay(p.weather)?.condition||'—'],['Neuschnee ('+p.duration+' h)',snowfallRangeText(p)],['Niederschlagsmenge (Wasseräquivalent)',periodRainDetailAmount(p,false)],['Wind (Mittel)',localFormat(p.wind,0)+' km/h'],['Windrichtung (Mittel)',periodWindDirection(p)],['Böen (max.)',gustSummaryText(p,0,point,now)],...warningDetailItems(levels)];
  const technical=[['Temperaturquelle',liveEscape(temperature?.source||'Keine passenden Daten')],['Phasengrundlage',liveEscape(p.weather?.source||'Keine belastbare Phasengrundlage')],...periodRainSourceItems(p),...snowfallCoverageDetail(p),[chance.label,chance.value],['Niederschlagsdauer (≥ 0,1 mm/h)',wetText],['Gefühlt (Näherung)',Number.isFinite(comfort.value)?temperatureText(comfort.value)+' °C':'Kein gültiger Index'],['Relative Feuchte (Mittel)',localFormat(humidity,0)+' %'],['Taupunkt (Mittel)',temperatureText(dew)+' °C'],['Luftdruck NN (Mittel)',localFormat(p.slp,0)+' hPa'],['Bewölkung (Mittel)',localFormat(p.cloud,0)+' %']];
  if(snowWater>0)technical.push(['Schneefall (Wasseräquivalent)',forecastAmountText(snowWater)]);
  if(availableGustSummary(p).unverified)technical.push(['Böen · Datenqualität','Meldeintervall teils nicht belegt']);
+ const gustProof=point?supplementaryGustFor(p,point,now):null;if(gustProof)technical.push(['Böen · Quelle',liveEscape('IFS · Lauf '+gustProof.run+' · 10-m-Maxima aus vollständig nachgewiesenen Originalintervallen; angeschnittene Intervalle nur als Obergrenze.')]);
  return '<section class="period-detail-panel" id="period-details"><div class="period-detail-heading"><h3>'+forecastPeriodNames[j]+' – '+(representativeWeatherDisplay(p.weather)?.condition||'Wetterdetails')+'</h3><button type="button" data-close-period aria-label="Zeitabschnitt schließen">×</button></div><p class="small muted period-detail-time">'+localIntervalLabel(p.start,p.end)+' Uhr</p>'+(sectionTimeCopy(p,now)?'<p class="small muted">'+sectionTimeCopy(p,now)+'</p>':'')+'<div class="hour-detail period-detail-grid">'+details(items)+'</div><details class="hourly-info period-source-details"><summary>ⓘ Quellen und Details</summary><div class="hour-detail period-detail-grid">'+details(technical)+'</div><p>'+liveEscape(chance.note||'Maximale Intervallwahrscheinlichkeit, nicht die Wahrscheinlichkeit für den gesamten Zeitabschnitt.')+' Niederschlagsdauer aus Radar- und Modellintervallen, kein minutengenauer Ereignisbeginn. Mengenklassen beruhen auf ungerundeten Werten. Wenn die mögliche Neuschneemenge mehrere Klassen umfasst, wird sie als unsicher gekennzeichnet. — = keine passenden Daten. Fehlende Parameter bleiben offen.</p><p>'+liveEscape('Allgemeine Zeitabschnittsdaten: '+(p.model||'Kein Modell verfügbar')+(p.radarUsed?' · RV-Niederschlag':''))+'</p><p class="forecast-origin">'+liveEscape('Temperaturdaten: '+periodTemperatureOrigin(p))+'</p></details></section>';
 
 }
@@ -6288,13 +6338,15 @@ function renderRealWeather(){
  document.querySelector('#page-weather .main-grid')?.classList.add('weather-overview');
  el('weather-left').innerHTML=hero+hourly+homeMapCards('radar');
  const dayExtremes=days.flatMap(d=>[periodDisplay(d,'lo'),periodDisplay(d,'hi')]).filter(Number.isFinite),rangeMin=dayExtremes.length?Math.min(...dayExtremes):NaN,rangeSpan=dayExtremes.length?Math.max(...dayExtremes)-rangeMin:NaN;
+ if(openDay>=0)requestSupplementaryGust(days[openDay],point,now);
  const selectedDayChances=days[openDay]?.periods.map(p=>periodPrecipChance(p,point,now))||[];
  const dayItems=days.map((d,i)=>{const coverage=i===0?(d.highIncomplete?'Temperaturdaten unvollständig':d.highEstimated?'Temperatur aus Ortsanalyse/Schätzung':d.futureDaytimeCount?'Mit Temperaturprognose':''):i===LOCATION_FORECAST_DAYS-1?forecastDayCoverage(d):d.lowIncomplete&&Number.isFinite(d.lo)?'Temperaturdaten unvollständig':'';const uncertainty=[i===2||i===6?forecastDayUncertainty(i):'',i===0?'':coverage].filter(Boolean).join(' · ');const dayGraphic=graphicFor(d),representative=dailySummaryWeather(d,now,dayGraphic),dayLevels=levelsFor(d),icon=coverage&&i===LOCATION_FORECAST_DAYS-1?null:summaryWeatherIcon(representative,d.gust,dayLevels,dayGraphic),dayWarnings=warnings.filter(w=>w.start<d.end&&w.end>d.start),models=[...new Set(d.periods.map(p=>p.model).filter(Boolean))];
   const chances=openDay===i?selectedDayChances:[];
   const blocks=openDay===i?d.periods.map((p,j)=>'<button type="button" class="period period-toggle '+(openPeriod===j?'period-active':'')+'" data-period="'+j+'" aria-expanded="'+(openPeriod===j)+'"'+(openPeriod===j?' aria-controls="period-details"':'')+'><b>'+forecastPeriodNames[j]+'</b><span class="small muted">'+localIntervalLabel(p.start,p.end)+' Uhr</span>'+ (summaryWeatherIcon(p.weather,p.gust,levelsFor(p),graphicFor(p))||'<span class="hour-empty">—</span>')+'<span class="period-condition">'+liveEscape(representativeWeatherDisplay(p.weather)?.condition||'Wetter nicht verfügbar')+'</span>'+sectionTemperatureHTML(p,j,now)+'<span class="rain">'+forecastPrecipAmounts(p,{withSnow:true})+'</span>'+(periodCardChance(p,chances[j])?'<span class="small muted period-chance">'+periodCardChance(p,chances[j])+'</span>':'')+periodWarningBadge(withoutSymbolWarnings(dayWarnings.filter(w=>w.start<p.end&&w.end>p.start)))+ui('chevron',16,'period-chevron')+'</button>').join(''):'';
-  const periodPanel=openDay===i&&openPeriod>=0?periodDetailHTML(d.periods[openPeriod],openPeriod,chances[openPeriod],details,levelsFor(d.periods[openPeriod]),now):'';
-  const dailyDetails=details([['Neuschnee ('+d.duration+' h)',snowfallRangeText(d)],['Niederschlag ('+d.duration+' h · Wasseräquivalent)',periodRainDetailAmount(d,false)],['Wind (Mittel)',localFormat(d.wind)+' km/h'],['Böen (Maximum)',gustSummaryText(d)]]);
-  const dailySources=details([['Phasengrundlage',liveEscape(representative?.source||'Keine belastbare Phasengrundlage')],...periodRainSourceItems(d),...snowfallCoverageDetail(d),['Niederschlagsquelle',d.balance?'DWD RW / RY + RV / Modell':d.periods.some(p=>p.radarUsed)?'DWD RV + Modell':'Modell'],['Modelle',liveEscape(models.join(' / ')||'Keine Daten')+(d.blended?' · Modellmittel':d.temperatureMapped?' · Rasterabbildung':d.temperatureNative?' · Originalraster':' · Modellraster')],['Tagestiefstwert (00–24 Uhr)',temperatureText(periodDisplay(d,'lo'))+' °C'+temperatureExtremeTime(d.minHour)+((d.balance?d.highIncomplete:d.lowIncomplete)&&Number.isFinite(d.lo)?' · Teilwerte':'')],['Tageshöchstwert (00–24 Uhr)',temperatureText(periodDisplay(d,'hi'))+' °C'+temperatureExtremeTime(d.maxHour)+(d.highIncomplete?' · Teilwerte':'')+(d.balance?(d.highEstimated?' · örtliche Analyse/Schätzung':'')+(d.futureDaytimeCount?' · mit Restprognose':''):'')],['Luftdruck (Mittel)',localFormat(d.slp)+' hPa'],['Bewölkung (Mittel)',localFormat(d.cloud)+' %'],...(availableGustSummary(d).unverified?[['Böen · Datenqualität','Meldeintervall teils nicht belegt']]:[])]);
+  const periodPanel=openDay===i&&openPeriod>=0?periodDetailHTML(d.periods[openPeriod],openPeriod,chances[openPeriod],details,levelsFor(d.periods[openPeriod]),now,point):'';
+  const dailyDetails=details([['Neuschnee ('+d.duration+' h)',snowfallRangeText(d)],['Niederschlag ('+d.duration+' h · Wasseräquivalent)',periodRainDetailAmount(d,false)],['Wind (Mittel)',localFormat(d.wind)+' km/h'],['Böen (Maximum)',gustSummaryText(d,0,point,now)]]);
+  const dailyGustProof=supplementaryGustFor(d,point,now);
+  const dailySources=details([...(dailyGustProof?[['Böen · Quelle',liveEscape('IFS · Lauf '+dailyGustProof.run+' · 10-m-Maxima aus Originalintervallen; Randintervalle begrenzen die zeitliche Zuordnung.')]]:[]),['Phasengrundlage',liveEscape(representative?.source||'Keine belastbare Phasengrundlage')],...periodRainSourceItems(d),...snowfallCoverageDetail(d),['Niederschlagsquelle',d.balance?'DWD RW / RY + RV / Modell':d.periods.some(p=>p.radarUsed)?'DWD RV + Modell':'Modell'],['Modelle',liveEscape(models.join(' / ')||'Keine Daten')+(d.blended?' · Modellmittel':d.temperatureMapped?' · Rasterabbildung':d.temperatureNative?' · Originalraster':' · Modellraster')],['Tagestiefstwert (00–24 Uhr)',temperatureText(periodDisplay(d,'lo'))+' °C'+temperatureExtremeTime(d.minHour)+((d.balance?d.highIncomplete:d.lowIncomplete)&&Number.isFinite(d.lo)?' · Teilwerte':'')],['Tageshöchstwert (00–24 Uhr)',temperatureText(periodDisplay(d,'hi'))+' °C'+temperatureExtremeTime(d.maxHour)+(d.highIncomplete?' · Teilwerte':'')+(d.balance?(d.highEstimated?' · örtliche Analyse/Schätzung':'')+(d.futureDaytimeCount?' · mit Restprognose':''):'')],['Luftdruck (Mittel)',localFormat(d.slp)+' hPa'],['Bewölkung (Mittel)',localFormat(d.cloud)+' %'],...(availableGustSummary(d).unverified?[['Böen · Datenqualität','Meldeintervall teils nicht belegt']]:[])]);
 
   const lo=periodDisplay(d,'lo'),hi=periodDisplay(d,'hi'),range=dayTemperatureRange(lo,hi,rangeMin,rangeSpan);
   return '<button class="day real-day" data-day="'+i+'" aria-expanded="'+(openDay===i)+'" aria-description="'+liveEscape(forecastDayUncertainty(i))+'"><div><div class="dayname">'+(i===0?'Heute':localTime(d.start,{weekday:'long'}))+periodWarningBadge(icon?dayWarnings.filter(w=>!(w.kind==='wind'&&dayLevels.wind)&&!(w.kind==='storm'&&(dayLevels.storm>=3||/gewitter/.test(representative?.icon||'')))):dayWarnings,true)+'</div><div class="daydate">'+localTime(d.start,{day:'2-digit',month:'2-digit'})+dayCardRain(d)+'</div>'+(uncertainty?'<div class="small muted">'+uncertainty+'</div>':'')+'<span class="day-model" hidden>'+(models.join(' / ')||'Keine Daten')+(d.blended?' · Modellmittel':d.temperatureMapped?' · Rasterabbildung':d.temperatureNative?' · Originalraster':' · Modellraster')+'</span></div><span class="day-icon">'+(icon||'—')+'</span><div class="tempgroup">'+forecastTemperature(lo,'low',i===0?(d.highIncomplete||d.highEstimated):d.lowIncomplete,'Tagestiefstwert')+range+forecastTemperature(hi,'high',i===0&&(d.highIncomplete||d.highEstimated),'Tageshöchstwert')+'</div>'+ui('chevron',18,'chev')+'</button>'+(openDay===i?'<div class="day-open">'+warningEventCards(warnings,d.start,d.end).map(warningLine).join('')+'<div class="period-grid">'+blocks+'</div>'+periodPanel+'<div class="hour-detail">'+dailyDetails+'</div><details class="hourly-info"><summary>ⓘ Prognoseinformationen</summary><div class="hour-detail">'+dailySources+'</div><p class="day-summary">Zeitabschnitt antippen für Details. Heute beziehen sich Tiefst- und Höchstwert auf den lokalen Kalendertag: verfügbare Ortsbeobachtungen oder gekennzeichnete Analysen bis jetzt und nur noch zukünftige Restprognosen. Vergangene Prognosen ergänzen keine Beobachtungslücken. Die vier Werte zeigen das Nachttief, 09 Uhr, das Nachmittagshoch und 21 Uhr. Die Tageskarte nennt bei Datenlücken nur die belegte Teilmenge. Das Tagessymbol zeigt das überwiegende Wetter, bei lückenhaften historischen Wetterzuständen vor allem die Restprognose. Für Folgetage: Tagestiefst- und Tageshöchstwert über den lokalen Kalendertag. Das Nachtminimum ist separat. — = Eingangsdaten fehlen. Extremwerte zwischen den verfügbaren Zeitpunkten können abweichen. Die Millimeterangabe enthält das Wasseräquivalent aller Niederschlagsarten. Neuschnee in Zentimetern ist eine separate Höhenangabe und wird nicht addiert. Die Mengenklassen werden für Tag und Abschnitte separat aus den ungerundeten Summen bestimmt; die angezeigten Klassengrenzen sind daher nicht addierbar.</p></details>'+(!Number.isFinite(d.rain)?'<p class="small muted">Tagesmenge erst bei vollständiger Datenabdeckung.</p>':'')+'</div>':'');});
@@ -6343,7 +6395,7 @@ function renderRealWeather(){
    b.classList.toggle('period-active',active);b.setAttribute('aria-expanded',String(active));
    if(active)b.setAttribute('aria-controls','period-details');else b.removeAttribute('aria-controls');
   });
-  if(openPeriod>=0)grid.insertAdjacentHTML('afterend',periodDetailHTML(p,j,selectedDayChances[j],details,levelsFor(p),now));
+  if(openPeriod>=0)grid.insertAdjacentHTML('afterend',periodDetailHTML(p,j,selectedDayChances[j],details,levelsFor(p),now,point));
   bindPeriodClose();grid.querySelector('[data-period="'+j+'"]')?.focus({preventScroll:true});
  }
  function bindPeriodClose(){const close=document.querySelector('[data-close-period]');if(close)close.onclick=()=>selectPeriod(openPeriod)}
