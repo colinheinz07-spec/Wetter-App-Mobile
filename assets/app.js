@@ -3354,8 +3354,8 @@ function newSnowInterval(r,waterOnly=false,useForecastProof=false){
 // interval, substitute a snowpack field, or infer solid mass from a WW code.
 function nativeSnowModelEstimate(p,start,end,now){
  if(!(start>=now&&end-start===HOUR_MS&&p?.step===1&&p.start===start&&p.end===end&&p.nativeIntervals?.length===1))return null;
- const r=p.nativeIntervals[0],f=r.frame,b=r.before,d=f?.d,run=Date.parse(d?.run);
- if(!d||p.data!==d||b?.d!==d||f.interpolated||b.interpolated||!Array.isArray(f.point)||f.point.length!==2||!f.point.every(Number.isFinite)||!Array.isArray(b.point)||b.point.length!==2||!b.point.every((v,i)=>v===f.point[i])||r.start!==start||r.end!==end||r.hours!==1||f.hour!==b.hour+1||f.time!==end||b.time!==start||!Number.isFinite(run)||run>now||!Number.isFinite(p.rain)||p.rain<0||now-run>modelAgeLimit(d.model)*HOUR_MS)return null;
+ const r=p.nativeIntervals[0],f=r.frame,b=r.before,d=f?.d,run=Date.parse(d?.run),generated=Date.parse(d?.generated);
+ if(!d||p.data!==d||b?.d!==d||f.interpolated||b.interpolated||!Array.isArray(f.point)||f.point.length!==2||!f.point.every(Number.isFinite)||!Array.isArray(b.point)||b.point.length!==2||!b.point.every((v,i)=>v===f.point[i])||r.start!==start||r.end!==end||r.hours!==1||f.hour!==b.hour+1||f.time!==end||b.time!==start||!Number.isFinite(run)||run>now||!Number.isFinite(generated)||generated<run||generated>now||!Number.isFinite(p.rain)||p.rain<0||now-run>modelAgeLimit(d.model)*HOUR_MS)return null;
  const scale=id=>{const s=d.scales?.[id];return Number.isFinite(s)&&s>0?s:NaN;};
  const delta=id=>{const a=frameVal(b,id),z=frameVal(f,id);return Number.isFinite(a)&&Number.isFinite(z)&&a>=0&&z>=a?z-a:NaN;};
  const total=delta('rainTotal'),rainScale=scale('rainTotal');if(!Number.isFinite(total)||!Number.isFinite(rainScale)||!Number.isFinite(r.amount)||Math.abs(total-p.rain)>1e-7||Math.abs(total-r.amount)>1e-7)return null;
@@ -4612,7 +4612,7 @@ function localSnowRiskTiming(p,now,level){
   const a=Math.max(start,r.start),b=Math.min(end,r.end),d=r.frame?.d;
   if(!d||r.before?.d!==d||r.estimated||r.hours!==1||r.end-r.start!==HOUR_MS||a!==cursor||b<=a||source&&d!==source)return null;
   source=d;cursor=b;
-  const w=newSnowInterval(r,true);
+  const w=newSnowInterval(r,true,true); // prefer the verified same-run hourly D2 proof before a coarse anchor
   // A finite zero is established by cumulative solid water, a known-dry
   // interval, or a consistent native liquid phase. Unknown is never dry.
   if(w===0){knownDry=true;continue;}

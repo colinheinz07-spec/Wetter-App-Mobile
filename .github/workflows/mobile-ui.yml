@@ -228,6 +228,7 @@ jobs:
       - run: node scripts/test-hourly-d2-mixed-proof-20270101.cjs
       - run: node scripts/test-current-day-snow-partial-20270101.cjs
       - run: node scripts/test-model-snow-alternative-20270101.cjs
+      - run: node scripts/test-model-snow-point-proof-20270101.cjs
         if: success() || failure()
       - run: node scripts/test-local-snow-windows-p0.cjs
         if: success() || failure()
