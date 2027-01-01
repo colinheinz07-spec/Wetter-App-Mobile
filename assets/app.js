@@ -3462,12 +3462,18 @@ function historicalSnowAnalysis(h){
  let cursor=h.start,sum=0;for(const r of h.segments){if(r.start!==cursor||r.end<=cursor||r.end>h.end||!Number.isFinite(r.amount)||r.amount<0||!['DWD RADOLAN RW','DWD RADOLAN RY'].includes(r.source))return null;sum+=r.amount;cursor=r.end;}
  if(cursor!==h.end||Math.abs(sum-h.rain)>1e-8)return null;
  const snow=a.phase===7?e.total:a.winter?.snow??0,mixed=a.phase===6?e.total:a.winter?.mixed??0;if(e.incompatible&&!(snow+mixed>0))return null;
- if(![snow,mixed,e.rain,e.drizzle].every(v=>Number.isInteger(v)&&v>=0)||snow+mixed+e.rain+e.drizzle!==e.total)return null;
+ if(![snow,mixed,e.rain,e.drizzle].every(v=>Number.isInteger(v)&&v>=0)||snow+mixed+e.rain+e.drizzle>e.total)return null;
+ const unresolved=e.total-snow-mixed-e.rain-e.drizzle;
+ // A small residual of demonstrably measured water does not erase the
+ // observed snowfall. Only when a winter phase represents at least 80%
+ // of the entire measured amount, bound the unresolved mass from zero to
+ // its total, not a phase guess. A larger unresolved share remains open.
+ if(unresolved>0&&(Math.max(snow,mixed)<.8*e.total||!(snow+mixed>0)))return null;
  if(rec.reports.some(c=>![...(e.rain+e.drizzle>0?[2,3]:[]),...(mixed>0?[6]:[]),...(snow>0?[7]:[])].includes(c)))return null;
  if(!(snow+mixed>0))return {range:[0,0],source:'Zeitgleiche RY/HymecNG-Flüssigphase',observedWater:h.rain};
  const temp=validatedSnowTemperatureSpan(h.snowTemperatureSpan);if(!temp)return null;
  const ratio=t=>Math.max(4,Math.min(16,7-t*1.2))/10;
- return {range:[h.rain*snow/e.total*ratio(Math.max(...temp)),h.rain*(snow+mixed)/e.total*ratio(Math.min(...temp))],source:'RADOLAN-Wasseräquivalent und RY/HymecNG-Phasenanteile · temperaturabhängige Neuschneeschätzung',observedWater:h.rain};
+ return {range:[h.rain*snow/e.total*ratio(Math.max(...temp)),h.rain*(snow+mixed+unresolved)/e.total*ratio(Math.min(...temp))],source:'RADOLAN-Wasseräquivalent und RY/HymecNG-Phasenanteile · temperaturabhängige Neuschneeschätzung'+(unresolved?' · phasenoffener Rest nur als Mengenobergrenze':''),observedWater:h.rain,unresolvedWater:h.rain*unresolved/e.total};
 }
 function displaySnowBounds(p){
  if(!p)return null;if(!(p.end>p.start))return periodNewSnowBounds(p);
@@ -3593,7 +3599,7 @@ function snowfallRangeText(p){
 }
 function historicalWinterDetails(p){
  const leaves=q=>q.periods?.length?q.periods.flatMap(leaves):q.localHours?.length?q.localHours.flatMap(leaves):[q];
- const rows=leaves(p).filter(h=>h.historical&&h.weather?.phaseRecord?.archive?.winter).flatMap(h=>{const a=h.weather.phaseRecord.archive,w=a.winter,e=a.evidence;if(!e||a.wetFraction!==e.wet/12||!(w.snow+w.mixed>0)||w.snow+w.mixed>e.total)return [];return [localTime(h.start,{hour:'2-digit',minute:'2-digit'})+'–'+localTime(h.end,{hour:'2-digit',minute:'2-digit'})+': '+(w.snow>0?localFormat(w.snow/100,2)+' mm als Schnee klassifiziert':'')+(w.snow>0&&w.mixed>0?', ':'')+(w.mixed>0?localFormat(w.mixed/100,2)+' mm als Schneeregen klassifiziert':'')];});
+ const rows=leaves(p).filter(h=>h.historical&&h.weather?.phaseRecord?.archive?.winter).flatMap(h=>{const a=h.weather.phaseRecord.archive,w=a.winter,e=a.evidence;if(!e||a.wetFraction!==e.wet/12||!(w.snow+w.mixed>0)||w.snow+w.mixed>e.total)return [];return [localTime(h.start,{hour:'2-digit',minute:'2-digit'})+'–'+localTime(h.end,{hour:'2-digit',minute:'2-digit'})+': '+(w.snow>0?localFormat(w.snow/100,2)+' mm als Schnee klassifiziert':'')+(w.snow>0&&w.mixed>0?', ':'')+(w.mixed>0?localFormat(w.mixed/100,2)+' mm als Schneeregen klassifiziert':'')+(e.total>e.rain+e.drizzle+w.snow+w.mixed?' · '+localFormat((e.total-e.rain-e.drizzle-w.snow-w.mixed)/100,2)+' mm übrige Phase nicht bestimmt':'')];});
  return rows.length?[['RY/HymecNG · beobachtetes Wasseräquivalent',rows.join('; ')+' · Schneeregenanteil nicht in fest/flüssig aufgelöst. Keine Neuschneehöhenmessung; nicht zur RW-Menge addieren.']]:[];
 }
 function snowfallCoverageDetail(p){
@@ -3840,11 +3846,11 @@ function historicalSectionLiquid(hours){
  return representativeHistoricalLiquid(evidence);
 }
 function representativeHistoricalWinter(a,reports,night){
- const e=a?.evidence,w=a?.winter;if(!e||!w||!(e.total>0)||!(e.wet>0)||a.wetFraction!==e.wet/12||![w.snow,w.mixed].every(v=>Number.isInteger(v)&&v>=0)||e.rain+e.drizzle+w.snow+w.mixed!==e.total)return null;
- const code=w.snow>=.8*e.total?7:w.mixed>=.8*e.total?6:null;
+ const e=a?.evidence,w=a?.winter;if(!e||!w||!(e.total>0)||!(e.wet>0)||a.wetFraction!==e.wet/12||![w.snow,w.mixed,e.rain,e.drizzle].every(v=>Number.isInteger(v)&&v>=0)||e.rain+e.drizzle+w.snow+w.mixed>e.total)return null;
+ const unresolved=e.total-e.rain-e.drizzle-w.snow-w.mixed,code=w.snow>=.8*e.total?7:w.mixed>=.8*e.total?6:null;
  if(!code||reports.some(c=>c!==code))return null;
  const amount=code===7?w.snow:w.mixed,rate=e.total*.12/e.wet;
- return {...measuredPrecipWeather(code,rate,night),source:'Historische RY/HymecNG-Analyse · '+Math.floor(amount*100/e.total)+' % der RY-Menge als '+(code===7?'Schnee':'Schneeregen')+' klassifiziert; mittlere Rate der nassen Scans '+rate.toLocaleString('de-DE',{maximumFractionDigits:2})+' mm/h'};
+ return {...measuredPrecipWeather(code,rate,night),source:'Historische RY/HymecNG-Analyse · '+Math.floor(amount*100/e.total)+' % der RY-Menge als '+(code===7?'Schnee':'Schneeregen')+' klassifiziert'+(unresolved?' · Restphase nicht vollständig bestimmt':'')+'; mittlere Rate der nassen Scans '+rate.toLocaleString('de-DE',{maximumFractionDigits:2})+' mm/h'};
 }
 // Complete, already loaded, exact-time RY/Hymec scans provide the same
 // phase mass evidence as the asynchronous hourly archive. Never use a
