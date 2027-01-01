@@ -1,0 +1,43 @@
+{
+  "snapshot": "c29dd143b14f21da6c44914678340227cd54b397",
+  "sourceSha256": "e90eff465e76d02ddc4fc85b756b40d6aa77adbaddb28efe77518652cf090881",
+  "point": [
+    7.84,
+    50.56
+  ],
+  "now": 1798770840000,
+  "events": [
+    {
+      "kind": "ice",
+      "type": "Glättepotenzial",
+      "state": "risk",
+      "level": 1,
+      "start": 1798812000000,
+      "end": 1798819200000,
+      "phases": [
+        {
+          "start": 1798812000000,
+          "end": 1798819200000,
+          "level": 1,
+          "state": "risk"
+        }
+      ]
+    },
+    {
+      "kind": "ice",
+      "type": "Glättepotenzial",
+      "state": "risk",
+      "level": 1,
+      "start": 1798840800000,
+      "end": 1798858800000,
+      "phases": [
+        {
+          "start": 1798840800000,
+          "end": 1798858800000,
+          "level": 1,
+          "state": "risk"
+        }
+      ]
+    }
+  ]
+}
