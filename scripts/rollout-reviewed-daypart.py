@@ -363,7 +363,7 @@ def selftest():
     try: uploaded_version_metadata(lambda _:None,PRIOR,PRIOR,pause=lambda _:None)
     except RuntimeError: pass
     else: raise AssertionError('Wrong recovery candidate accepted')
-    print('Release guard self-test passed: exact reviewed tree, one exact changed public source path, exact browser-worker hash, unchanged server runtime (no network)')
+    print('Release guard self-test passed: exact reviewed tree, two exact changed public source paths, exact browser-worker hash, unchanged server runtime (no network)')
 
 if __name__=='__main__':
     try: selftest() if sys.argv[1:]==['--self-test'] else main()
