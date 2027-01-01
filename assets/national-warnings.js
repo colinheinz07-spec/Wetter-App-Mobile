@@ -775,16 +775,16 @@ function qualifyRegionalMapSnow(e,tile,snapshot,point,t,quantity){
  const display=q.display&&typeof q.display.line==='string'&&typeof q.display.detail==='string'?q.display:null;
  const warned=(e.regionalEventPhases||[]).filter(p=>p.state!=='risk'),risk=(e.regionalEventPhases||[]).some(p=>p.state==='risk');
  const scope=display&&warned.length&&risk?' Konkrete Warnphase: '+warned.map(p=>displayWarningWindow(p.start,p.end)+' (L'+p.level+')').join('; ')+'. Übrige Zeitfenster: Risiko.':e.regionalEventPhases?' Warn- und Risikophasen siehe Details.':' Warnbasis siehe Details.';
- return {...e,summary:(display?.line||q.line)+scope,...(display?{snowQuantityDetail:display.detail}:{}),...(e.regionalEventPhases?{}:{snowOriginalSummary:e.summary}),snowQuantityScope:q.remaining?'remaining-model-interval':q.exact?'complete-model-interval':'bounded-model-interval'};
+ return {...e,summary:(display?.line||q.line)+scope,...(display?{snowQuantityDetail:display.detail}:{}),...(e.regionalEventPhases?{}:{snowOriginalSummary:e.summary}),snowQuantityScope:q.localDisplay?'local-display-interval':q.remaining?'remaining-model-interval':q.exact?'complete-model-interval':'bounded-model-interval'};
 }
 
 function renderRegionalMapPhases(e){if(!e.regionalEventPhases)return '';
  const names={active:'Aktive Modellwarnprognose',upcoming:'Bevorstehende Warnprognose',risk:'Risiko · keine Warnung'};
  // A verified full-event source ledger can cover all intervals even if the
  // individual warning-product records do not contain additive phase amounts.
- const fullSnow=e.kind==='snow'&&['complete-model-interval','bounded-model-interval'].includes(e.snowQuantityScope);
+ const fullSnow=e.kind==='snow'&&['complete-model-interval','bounded-model-interval','local-display-interval'].includes(e.snowQuantityScope);
  const incompletePhase=fullSnow&&e.sourcePhases.some(p=>Number.isFinite(p.stats?.count)&&p.stats.count>0&&Number.isFinite(p.stats.snowKnown)&&p.stats.snowKnown<p.stats.count);
- const quantityScope=incompletePhase?'<small>Die Neuschneemenge für das Gesamtereignis wurde oben separat aus den Modellfeldern berechnet. Die folgenden Angaben betreffen jeweils den Modellabschnitt und seine Warnschwelle.</small>':'';
+ const quantityScope=incompletePhase?'<small>'+ (e.snowQuantityScope==='local-display-interval'?'Die Ortsmenge oben verwendet die gleichen Zeitintervalle wie die Wetterprognose.':'Die Neuschneemenge für das Gesamtereignis wurde oben separat aus den Modellfeldern berechnet.')+' Die folgenden Angaben betreffen jeweils den Modellabschnitt und seine Warnschwelle.</small>':'';
  return '<div class="nw-cause-phases"><b>Ereignisphasen</b><ol>'+e.regionalEventPhases.map(p=>'<li>'+esc(displayWarningWindow(p.start,p.end))+' · '+names[p.state]+' L'+p.level+'</li>').join('')+'</ol><small>Die Warnstufe gilt nur für die entsprechende Teilphase.</small>'+quantityScope+'<ol>'+e.sourcePhases.map(p=>'<li>'+esc(displayWarningWindow(p.start,p.end))+': '+esc(p.summary)+renderCausePhases(p,p.phaseStage)+'</li>').join('')+'</ol></div>';
 }
 // Under Aktiv, a currently qualifying warning keeps its full event and
