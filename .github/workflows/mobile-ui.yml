@@ -118,6 +118,8 @@ on:
       - 'scripts/test-history-liquid-client.cjs'
       - 'scripts/test-history-liquid-evidence.py'
       - 'scripts/test-history-winter-client.cjs'
+      - 'scripts/test-rv-snow-fusion-20270101.cjs'
+      - 'scripts/fixtures/freilingen-rv-snow-fusion-20270101.json'
       - 'scripts/test-history-winter-evidence.py'
       - 'scripts/fixtures/history-winter-freilingen-20270101.json'
       - 'scripts/test-snow-basis-ui.cjs'
@@ -296,6 +298,8 @@ jobs:
       - run: node scripts/test-history-liquid-client.cjs
         if: success() || failure()
       - run: node scripts/test-history-winter-client.cjs
+        if: success() || failure()
+      - run: node scripts/test-rv-snow-fusion-20270101.cjs
         if: success() || failure()
       - run: node scripts/test-snow-basis-ui.cjs
         if: success() || failure()
