@@ -1,0 +1,75 @@
+{
+  "slot": "2027-01-01T09:10:00.000Z",
+  "originalSentinelTimes": [
+    [
+      "T_2M/r/2027-01-01T06%3A00/s/PT000H00M.grib2",
+      200,
+      "Fri, 01 Jan 2027 08:38:34 GMT"
+    ],
+    [
+      "TOT_PREC/r/2027-01-01T06%3A00/s/PT048H00M.grib2",
+      200,
+      "Fri, 01 Jan 2027 08:50:26 GMT"
+    ],
+    [
+      "TOT_PREC/r/2027-01-01T06%3A00/s/PT120H00M.grib2",
+      200,
+      "Fri, 01 Jan 2027 09:09:04 GMT"
+    ]
+  ],
+  "manifests": [
+    {
+      "id": "icon-eu-de",
+      "path": "generated-native-icon-eu-de/index.json",
+      "sha256": "b54fe6365b92168dce5287ca78e740de2f504a3e9f61fd2f547e5187fb07c9a3",
+      "run": "2027-01-01T00:00:00+00:00"
+    },
+    {
+      "id": "icon-eu",
+      "path": "generated-native-icon-eu/index.json",
+      "sha256": "d02de8e5a5aa9f09bae81329f072adaf27a24cedf301071f329340c1d150b078",
+      "run": "2027-01-01T00:00:00+00:00"
+    }
+  ],
+  "before": [
+    {
+      "workflow": "native-maps.yml",
+      "target": "icon-eu-de",
+      "state": "source_pending"
+    },
+    {
+      "workflow": "native-maps.yml",
+      "target": "icon-eu",
+      "state": "source_pending"
+    }
+  ],
+  "after": [
+    {
+      "workflow": "native-maps.yml",
+      "target": "icon-eu-de",
+      "state": "dispatched"
+    },
+    {
+      "workflow": "native-maps.yml",
+      "target": "icon-eu",
+      "state": "dispatched"
+    }
+  ],
+  "workerDispatch": [
+    {
+      "slot_utc": "2027-01-01T09:10:00.000Z",
+      "mode": "source_probe",
+      "probe_products": "[\"icon-eu-de\",\"icon-eu\"]"
+    }
+  ],
+  "dataDispatch": [
+    {
+      "workflow": "native-maps.yml",
+      "inputs": {
+        "product": "icon-eu-de",
+        "products": "[\"icon-eu-de\",\"icon-eu\"]"
+      }
+    }
+  ],
+  "simulatedOnly": true
+}

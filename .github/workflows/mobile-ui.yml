@@ -69,6 +69,7 @@ on:
       - 'scripts/test-cloudflare-updater.mjs'
       - 'scripts/test-model-recovery-d1.mjs'
       - 'scripts/test-model-hourly-worker.mjs'
+      - 'scripts/test-ifs-main-early-recovery.mjs'
       - 'scripts/test-all-model-source-probe.mjs'
       - 'scripts/test-model-hourly-deployed-baseline-shadow.mjs'
       - 'scripts/build-model-hourly-single-bundle.mjs'
@@ -177,6 +178,7 @@ jobs:
         if: success() || failure()
       - run: node scripts/test-cloudflare-updater.mjs
       - run: node scripts/test-model-hourly-worker.mjs
+      - run: node scripts/test-ifs-main-early-recovery.mjs
         if: success() || failure()
       - run: node scripts/test-all-model-source-probe.mjs
         if: success() || failure()
