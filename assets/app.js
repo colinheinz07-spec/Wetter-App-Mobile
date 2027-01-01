@@ -3109,8 +3109,22 @@ function summaryPhase(w){
 function displayPrecipPhase(kind,tier,showers=false,night=false,rate=NaN){
  return precipitationWeather(kind,rate,{tier,showers,night,drizzleIntensity:true});
 }
+// The source-bound native D2 hourly snowfall ledger contains additional
+// solid water information even when the point WW code describes ordinary
+// rain. Use the same exact interval evidence that determines Neuschnee;
+// never claim simultaneous sleet or temporal ordering from its water mass.
+function forecastIntervalWeather(r){
+ const w=frameWeather(r.frame,true);
+ if(r.estimated||r.hours!==1||!['rain','drizzle'].includes(summaryPhase(w))||typeof forecastD2SnowProofWater!=='function')return w;
+ const f=r.frame,b=r.before;
+ if(!Number.isFinite(r.start)||!Number.isFinite(r.end)||b?.time!==r.start||f?.time!==r.end||r.end-r.start!==3600000||!Number.isFinite(r.amount)||r.amount<=0)return w;
+ const solid=forecastD2SnowProofWater(r),scale=id=>f.d?.scales?.[id]??.1,solidTol=scale('snowGspTotal')+scale('snowConTotal'),liquidTol=precipitationWaterTolerance(f,true);
+ if(!Number.isFinite(solid)||solid<=solidTol+1e-8||r.amount-solid<=liquidTol)return w;
+ const fraction=solid/r.amount,phase=precipitationWeather('mixed_interval',r.amount,{tier:precipitationTier(r.amount),showers:false,night:false,drizzleIntensity:true});
+ return {...w,...phase,rank:Math.max(w.rank||0,3),source:[w.source,'Stündlicher, quellgebundener Schnee-Wasseranteil aus ICON-D2 · Reihenfolge innerhalb der Stunde nicht aufgelöst'].filter(Boolean).join(' · '),solidWaterFraction:fraction,representativePhase:fraction>.5?'snow':'rain',representativeIntensity:phase.intensity};
+}
 function forecastIcon(rows,total,hours,cloud=NaN,night=false){
- const entries=rows.map(r=>({...r,w:frameWeather(r.frame,true)})),valid=entries.filter(r=>r.w.icon),wet=entries.filter(r=>r.amount>0&&Number.isFinite(r.hours)&&r.hours>0),special=valid.filter(r=>/gewitter|gefrierender_regen/.test(r.w.icon)&&r.amount>0&&!r.w.estimatedPhase);
+ const entries=rows.map(r=>({...r,w:forecastIntervalWeather(r)})),valid=entries.filter(r=>r.w.icon),wet=entries.filter(r=>r.amount>0&&Number.isFinite(r.hours)&&r.hours>0),special=valid.filter(r=>/gewitter|gefrierender_regen/.test(r.w.icon)&&r.amount>0&&!r.w.estimatedPhase);
  const make=(icon,condition)=>({icon,condition,source:'Ortsprognose · '+hours+' h'});
  if(special.length){
   const chosen=special.sort((a,b)=>b.w.rank-a.w.rank)[0],w=chosen.w,
@@ -3159,7 +3173,7 @@ function forecastIcon(rows,total,hours,cloud=NaN,night=false){
   const significant=mass=>mass>=.1&&mass>=amount*.05;
   if((significant(rainMass)&&significant(snowMass))||significant(mixedMass)&&significant(rainMass+mixedMass)&&significant(snowMass+mixedMass))
    {const rates=wet.filter(r=>['rain','drizzle','snow','mixed_interval'].includes(votePhase(r.w))).map(r=>({rate:(r.originalAmount??r.amount)/r.hours,duration:r.hours*(r.weight??1)})).sort((a,b)=>a.rate-b.rate);let elapsed=0,rate=NaN;const mid=rates.reduce((n,r)=>n+r.duration,0)/2;for(const r of rates){elapsed+=r.duration;rate=r.rate;if(elapsed>=mid)break;}const w=precipitationWeather('mixed_interval',rate);
-   const liquid=rainMass+mixedRain,solid=snowMass+mixedSnow;const unresolved=familyEvidence?mixedUnknown:Math.max(mixedUnknown,amount-liquid-solid);return {...w,...(Math.max(liquid,solid)>unresolved?{representativePhase:liquid>=solid?'rain':'snow',representativeIntensity:w.intensity}:{}),phaseWater:{rain:liquid,snow:solid,unknown:unresolved},temporalPhaseChange:significant(rainMass)&&significant(snowMass),source:'Ortsprognose · '+hours+' h · Zeitlich aufgelöste Regen- und Schneesignale; Phasenbestschätzung'};}
+   const liquid=rainMass+mixedRain,solid=snowMass+mixedSnow;const unresolved=familyEvidence?mixedUnknown:Math.max(mixedUnknown,amount-liquid-solid),temporalPhaseChange=significant(rainMass)&&significant(snowMass),phaseSources=[...new Set(wet.filter(r=>votePhase(r.w)==='mixed_interval').map(r=>r.w.source).filter(Boolean))];return {...w,...(Math.max(liquid,solid)>unresolved?{representativePhase:liquid>=solid?'rain':'snow',representativeIntensity:w.intensity}:{}),phaseWater:{rain:liquid,snow:solid,unknown:unresolved},temporalPhaseChange,source:['Ortsprognose · '+hours+' h',temporalPhaseChange?'Zeitlich aufgelöste Regen- und Schneesignale; Phasenbestschätzung':'Regen- und Schneesignale im selben Modellzeitraum; Reihenfolge nicht aufgelöst',...phaseSources].join(' · ')};}
   const list=kind==='unknown'?wet:selected.list,rateRows=list.map(r=>({rate:(Number.isFinite(r.originalAmount)?r.originalAmount:r.amount)/r.hours,hours:r.hours*(r.weight??1)})).sort((a,b)=>a.rate-b.rate),duration=rateRows.reduce((n,r)=>n+r.hours,0);
   let covered=0,typical=0;for(const r of rateRows){covered+=r.hours;typical=r.rate;if(covered>=duration/2)break;}
   const tier=precipitationTier(typical);
@@ -3490,7 +3504,10 @@ function snowfallCoverageDetail(p){
 }
 function forecastPrecipText(p,hours='',compact=false){
  if(/gefrierender_regen/.test(p.weather?.icon||''))return forecastAmountText(p.rain)+hours;
- const bounds=periodNewSnowBounds(p),snowIcon=/schnee/.test(p.weather?.icon||'')&&!/nebel/.test(p.weather?.icon||'');
+ const bounds=periodNewSnowBounds(p),snowIcon=/schnee/.test(p.weather?.icon||'')&&!/nebel/.test(p.weather?.icon||''),mixed=['mixed','mixed_interval'].includes(p.weather?.phase)||/schneeregen/.test(p.weather?.icon||'')||/^Regen und Schnee/.test(p.weather?.condition||'');
+ // The water-equivalent total includes the solid portion. When both phases
+ // are present, never replace the total by a depth in centimetres.
+ if(mixed||bounds?.[0]>0&&!snowIcon){const rain=forecastAmountText(p.rain),snow=bounds?.[0]>0?'Neuschnee: '+snowfallRangeText(p):'';return rain+(snow?(compact?'<small class="snow-label">'+snow+'</small>':' · '+snow):'')+hours;}
  return bounds?.[0]>0||snowIcon?snowfallRangeText(p)+(compact?'<small class="snow-label">Neuschnee</small>':' Neuschnee')+hours:forecastAmountText(p.rain)+hours;
 }
 // Keep each day/section directly comparable: the total is always water
@@ -3795,7 +3812,11 @@ function localPrecipitationHour(point,start,now,block=null,current=null){
  const explicitWeakPhase=radarUsed&&rain>0&&rain<.1&&f&&!f.interpolated&&frameVal(f,'rainrate')>0&&
   ([50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,77,80,81,82,83,84,85,86,87,88,89,90,95,96,99].includes(frameVal(f,'ww'))||
    [1,3,5,6,7,8,12].includes(frameVal(f,'ptype')));
- let weather=Number.isFinite(rain)?forecastIcon(f&&(!radarUsed||rain>=.1||rain>0&&explicitWeakPhase)?[{frame:f,amount:rain,hours:1}]:[],rain,1,frameVal(f,'cloud'),isNightAt((start+end)/2,point)):frameWeather(f);
+ // Only a completely model-supplied future hour may use its source-bound
+ // native interval for phase. Preserve the existing radar/observation path
+ // and never use a snowfall proof to classify radar-replaced water.
+ const phaseInterval=start>=now&&!radarUsed&&segments.length&&segments.every(s=>s.source==='Modell')?p?.nativeIntervals?.find(r=>r.start===start&&r.end===end&&r.hours===1&&r.frame?.d===f?.d&&r.frame?.hour===f?.hour&&Number.isFinite(r.amount)&&Math.abs(r.amount-rain)<1e-8):null;
+ let weather=Number.isFinite(rain)?forecastIcon(f&&(!radarUsed||rain>=.1||rain>0&&explicitWeakPhase)?[phaseInterval||{frame:f,amount:rain,hours:1}]:[],rain,1,frameVal(f,'cloud'),isNightAt((start+end)/2,point)):frameWeather(f);
  if(!Number.isFinite(rain)&&p?.step>1&&coarse){weather=forecastIcon([coarse],coarse.amount,coarse.hours,frameVal(f,'cloud'),isNightAt((start+end)/2,point));weather={...weather,source:'Modellintervall '+coarse.hours+' h · keine stündlich aufgelöste Niederschlagszeit'};}
  const rainSource=ledger&&start<now?'RADOLAN · Beobachtung + Restprognose ab letztem abgeschlossenen 5-Minuten-Intervall':radarUsed?(segments.every(r=>r.source==='DWD RV')?'DWD RV · Radarprognose':'DWD RV + Modell'):'Modell';
  if(radarUsed&&Number.isFinite(rain))weather={...weather,source:rainSource+(rain>0?' · Niederschlagsart aus Modell, nicht vom Radar bestätigt':'')};
