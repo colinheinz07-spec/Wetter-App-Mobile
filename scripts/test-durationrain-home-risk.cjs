@@ -4,13 +4,13 @@ const src=fs.readFileSync('assets/app.js','utf8'),read=(a,b)=>{const i=src.index
 const H=3600000,now=Date.parse('2026-12-23T12:00:00Z'),point=[10.27,47.46];
 let regional=[];
 const node={querySelector:()=>({})};
-const ctx=vm.createContext({el:()=>node,warningDisplayName:w=>w.type,warningColor:()=>'#fff',liveEscape:s=>s,localTime:()=>'Folgetag',setPage(){},HOUR_MS:H,
+const ctx=vm.createContext({el:()=>node,warningDisplayName:w=>w.type,warningColor:()=>'#fff',warningTime:(a,b)=>a+'–'+b,liveEscape:s=>s,localTime:()=>'Folgetag',setPage(){},HOUR_MS:H,
  liveLocalWeather:()=>({temp2:{kind:'missing',value:NaN}}),WeatherObservation:{fogAt:()=>null,fogPotential:()=>false},pointRadarAt:()=>null,resolveLivePhase:()=>null,
  modelAgeLimit:()=>24,frameVal:(f,id)=>f?.values?.[id]??NaN,frameHumidity:f=>f.values.rh2,
  frostModelSignals:()=>[],convectionModels:()=>[],shortRainLimits:{},longRainLimits:{12:[20,30,45,65,90]},
  warningLevel:(v,lim)=>Number.isFinite(v)?lim.reduce((l,x,i)=>v>=x?i+1:l,0):0,periodNewSnowBounds:()=>null,newSnowInterval:()=>NaN,frameWeather:()=>({icon:'11_regen_1'}),
  WeatherWarningSystem:{pointWarnings:()=>regional}});
-vm.runInContext(read('function snowReferenceLevel','async function fetchHourlyModel')+read('function renderHomeRiskOutlook','function renderLocalWarnings'),ctx);
+vm.runInContext(read('function snowReferenceLevel','async function fetchHourlyModel')+read('function localRiskContextOnly(','function durationRainWitnessLine(')+read('function homeRiskDayGroups','function renderLocalWarnings'),ctx);
 const intervals=Array.from({length:12},(_,i)=>({start:now+i*H,end:now+(i+1)*H,hours:1,amount:2,frame:{d:{model:'ICON-D2',run:new Date(now-H).toISOString()},values:{temp2:5,ww:61,ptype:1,rh2:80}}}));
 const days=[{periods:[{start:now,end:now+12*H,duration:12,nativeIntervals:intervals,weather:{icon:'11_regen_1'}}]}];
 const found=()=>ctx.localWarnings(days,now,400,point).filter(w=>w.type==='Dauerregen');
