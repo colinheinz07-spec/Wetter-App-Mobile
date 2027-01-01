@@ -1,0 +1,242 @@
+{
+  "archiveRef": "3b0e5c565b3a234fc1d932d5cbaa70c66acc681c",
+  "point": [
+    7.84,
+    50.56
+  ],
+  "end": 1798808400,
+  "rawScans": [
+    {
+      "time": 1798805100,
+      "rate": {
+        "Freilingen": 1,
+        "Trier": 7,
+        "Koblenz": 0,
+        "Balderschwang": 0,
+        "Brocken": 0
+      },
+      ".json.gz": "f86d41023c33ddf2b6293213829a35128f834ff22a36024f62b5ab73851a11c8",
+      "phase": {
+        "Freilingen": 2,
+        "Trier": 3,
+        "Koblenz": 2,
+        "Balderschwang": 255,
+        "Brocken": 255
+      },
+      ".phase.json.gz": "0264a1f9a44d2dd01e59423a0964570cc6061c6be011f0fd25ad981d9e3e5220"
+    },
+    {
+      "time": 1798805400,
+      "rate": {
+        "Freilingen": 0,
+        "Trier": 23,
+        "Koblenz": 1,
+        "Balderschwang": 0,
+        "Brocken": 0
+      },
+      ".json.gz": "19cf169381be921cf8280d045b79758fb66f9f41baa9d324986934451d4aa1b3",
+      "phase": {
+        "Freilingen": 2,
+        "Trier": 3,
+        "Koblenz": 2,
+        "Balderschwang": 255,
+        "Brocken": 255
+      },
+      ".phase.json.gz": "ef7df54571bf8369f979a6e788698e8a2820b26f3a2c710b2d86e0943a4ab855"
+    },
+    {
+      "time": 1798805700,
+      "rate": {
+        "Freilingen": 2,
+        "Trier": 6,
+        "Koblenz": 2,
+        "Balderschwang": 0,
+        "Brocken": 0
+      },
+      ".json.gz": "e56297040592b9e203ba84d55169c997db4d6773785e78483301e78af98f0be6",
+      "phase": {
+        "Freilingen": 2,
+        "Trier": 3,
+        "Koblenz": 3,
+        "Balderschwang": 255,
+        "Brocken": 255
+      },
+      ".phase.json.gz": "17ccc6f1e75ff56a4568bf6a2023e672965b9a07006bbc3212d20808a87a811d"
+    },
+    {
+      "time": 1798806000,
+      "rate": {
+        "Freilingen": 2,
+        "Trier": 21,
+        "Koblenz": 3,
+        "Balderschwang": 0,
+        "Brocken": 0
+      },
+      ".json.gz": "123626d2a922a23736e04f8ed3634b3792ad11e2b6a34c8cbdf46018e13d5129",
+      "phase": {
+        "Freilingen": 6,
+        "Trier": 3,
+        "Koblenz": 3,
+        "Balderschwang": 255,
+        "Brocken": 255
+      },
+      ".phase.json.gz": "4cde192073a254056e526ecd8ae9bd637b71d374702116f4da505770617ead09"
+    },
+    {
+      "time": 1798806300,
+      "rate": {
+        "Freilingen": 2,
+        "Trier": 11,
+        "Koblenz": 5,
+        "Balderschwang": 0,
+        "Brocken": 0
+      },
+      ".json.gz": "da15e5028f0e2280d0630ac18aed06c6a2a8c73fb4e9f925c859753c72fb87ae",
+      "phase": {
+        "Freilingen": 6,
+        "Trier": 3,
+        "Koblenz": 3,
+        "Balderschwang": 255,
+        "Brocken": 255
+      },
+      ".phase.json.gz": "c1709e10ceac97229879eaed06a536e406c617d0d1434e6db80f53acbcf55fd1"
+    },
+    {
+      "time": 1798806600,
+      "rate": {
+        "Freilingen": 2,
+        "Trier": 12,
+        "Koblenz": 6,
+        "Balderschwang": 0,
+        "Brocken": 0
+      },
+      ".json.gz": "9b062d31aa172bfce861b8a14054fb5c03ec70a84534705e81b2ee06ba5c563b",
+      "phase": {
+        "Freilingen": 6,
+        "Trier": 3,
+        "Koblenz": 2,
+        "Balderschwang": 255,
+        "Brocken": 255
+      },
+      ".phase.json.gz": "e23392ea787ee98173a84d2ed3f07cc1860e8fd4ac9c9fe2b01aaec15903eaed"
+    },
+    {
+      "time": 1798806900,
+      "rate": {
+        "Freilingen": 3,
+        "Trier": 11,
+        "Koblenz": 4,
+        "Balderschwang": 0,
+        "Brocken": 0
+      },
+      ".json.gz": "855b6f575044bb9cb9b120780582364e8cbf1c96f82d2442b0960c4da99fea98",
+      "phase": {
+        "Freilingen": 6,
+        "Trier": 3,
+        "Koblenz": 3,
+        "Balderschwang": 255,
+        "Brocken": 255
+      },
+      ".phase.json.gz": "99cbbfb1f08da96147ca913f7a7dfeb94dde46d3189323ba580c1b2b4e51aa10"
+    },
+    {
+      "time": 1798807200,
+      "rate": {
+        "Freilingen": 4,
+        "Trier": 8,
+        "Koblenz": 6,
+        "Balderschwang": 0,
+        "Brocken": 0
+      },
+      ".json.gz": "750f8366a1a194fe67e16eb8d472de88e2a6e96cec9f84bdb4b2002692f46271",
+      "phase": {
+        "Freilingen": 6,
+        "Trier": 3,
+        "Koblenz": 3,
+        "Balderschwang": 255,
+        "Brocken": 255
+      },
+      ".phase.json.gz": "eea84396ddb976e5db2607819b2afdcc17f9fd5b6c3835ee28e4ab01723b994b"
+    },
+    {
+      "time": 1798807500,
+      "rate": {
+        "Freilingen": 5,
+        "Trier": 13,
+        "Koblenz": 12,
+        "Balderschwang": 0,
+        "Brocken": 0
+      },
+      ".json.gz": "818d09ffb2bf2c100520d2179cf8db1358388d6231f0fd3256fff3d1fbb7c267",
+      "phase": {
+        "Freilingen": 6,
+        "Trier": 3,
+        "Koblenz": 3,
+        "Balderschwang": 255,
+        "Brocken": 255
+      },
+      ".phase.json.gz": "ff44f8d816454308fa8c6af909658ce68f61b5e97305a83f247febdfb4558d72"
+    },
+    {
+      "time": 1798807800,
+      "rate": {
+        "Freilingen": 6,
+        "Trier": 22,
+        "Koblenz": 8,
+        "Balderschwang": 0,
+        "Brocken": 0
+      },
+      ".json.gz": "938e872c77757ba51b896c10d9dbd4650385549abccfb81d4d77a0db4de01926",
+      "phase": {
+        "Freilingen": 6,
+        "Trier": 3,
+        "Koblenz": 3,
+        "Balderschwang": 255,
+        "Brocken": 255
+      },
+      ".phase.json.gz": "d71a47ee5bc3c8a1430b7c5406bb1456ef51e2779cefdef46fb816f005eb7d97"
+    },
+    {
+      "time": 1798808100,
+      "rate": {
+        "Freilingen": 4,
+        "Trier": 19,
+        "Koblenz": 6,
+        "Balderschwang": 0,
+        "Brocken": 0
+      },
+      ".json.gz": "7455bcd272e9ef27c48c577242af003b7a685a5cc441d191261990e19b6c7e65",
+      "phase": {
+        "Freilingen": 6,
+        "Trier": 3,
+        "Koblenz": 3,
+        "Balderschwang": 255,
+        "Brocken": 255
+      },
+      ".phase.json.gz": "14a7e8a81f7080e50d10d8597faba08e5bf97e8fc3a57568563c28be2ed11043"
+    },
+    {
+      "time": 1798808400,
+      "rate": {
+        "Freilingen": 5,
+        "Trier": 10,
+        "Koblenz": 8,
+        "Balderschwang": 0,
+        "Brocken": 0
+      },
+      ".json.gz": "2fefa8b53d7812abbc1032704d0fdb237efd79d31fc4e021c9124524b368db96",
+      "phase": {
+        "Freilingen": 6,
+        "Trier": 3,
+        "Koblenz": 3,
+        "Balderschwang": 255,
+        "Brocken": 255
+      },
+      ".phase.json.gz": "d6bd130e4795b20dcab5fe760263e5f576de412b7fde0ef692a17f4caa09c059"
+    }
+  ],
+  "radarHistoryRef": "86d2416421f12fea27c06f2f2019983d201c35eb",
+  "rw": 0.3,
+  "packetNote": "Only actual selected point; all other cells intentionally missing for regression.",
+  "packetBase64": "H4sICOirN2sA/zAtMC5qc29uLnRtcADt1sFy00YYAOB32WsNsYknOJrxQY6dxBmX1qRxITdhC1sQZCOJqMDw7pUT6AxtLzk4M5759rRa7epffdrdX19DOV+lH5IQdVphU6wXn+ZViMIqK6t1kc2TmydFskiKJ5tVUqahFcoqKZoOnefHvV6722u3WyHNFz8aet1tw7LImpavoU7LpuvR06apXH+qViHqHt9dVOkmRO2n7SZk/leInm0H5Z/vKt+aWWxDjW6zRZrP01lalNk6b+61Qp3lVVr858524nezi8KBQoAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIE9lWg7vdDK9RpFaIQKwQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQeLFA+eIQBBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQ2I1Avx9aYZMm70MUdhPBUwkQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIPCTwBkPAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgACBnwT6oRU+pEkeokCGAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECjyAwfIQYQhAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIE9kmgH1phs0rKdHSbLdJ8noYonHfL8T/v8MvhdDltx+N4Ofz1xctXB78fn74dT0bTyXp48/HZ9XTd9JyORyeDeDndjlLfkcMgvpmfvPiYvT6+ox6dNNjf2dXvl98+OgwHF+OzyeVZp3e/ieL4+6uo33/S/XRYj4rly9M//zhf7vpsnBwM3rzew7WftUeny2q22lw8aM3/trztxYOTL2+ro3p0NYrj/jaF1VlepcWPHDbr/E8WmzZZLG6yWDnLB7ftZV1Py6P4Oi0PrxIn6SOdnvXFdVzevLocX8lee5ux/p1lx6eTeDObvDmsV7v9Axx2J+8Gnffnl734fDuJZud/+xubVhjpsu0EAA=="
+}

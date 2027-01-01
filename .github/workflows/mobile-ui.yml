@@ -117,6 +117,9 @@ on:
       - 'scripts/test-history-phase-client.cjs'
       - 'scripts/test-history-liquid-client.cjs'
       - 'scripts/test-history-liquid-evidence.py'
+      - 'scripts/test-history-winter-client.cjs'
+      - 'scripts/test-history-winter-evidence.py'
+      - 'scripts/fixtures/history-winter-freilingen-20270101.json'
       - 'scripts/test-snow-basis-ui.cjs'
       - 'scripts/test-snow-timing-packet.cjs'
       - 'scripts/test-snow-timing-provenance.py'
@@ -292,6 +295,8 @@ jobs:
       - run: node scripts/test-history-phase-client.cjs
       - run: node scripts/test-history-liquid-client.cjs
         if: success() || failure()
+      - run: node scripts/test-history-winter-client.cjs
+        if: success() || failure()
       - run: node scripts/test-snow-basis-ui.cjs
         if: success() || failure()
       - run: node scripts/test-snow-timing-packet.cjs
@@ -374,6 +379,7 @@ jobs:
       - run: python scripts/test-phase-summary.py
       - run: python scripts/test-radar-phase-sync.py
       - run: python scripts/test-history-liquid-evidence.py
+      - run: python scripts/test-history-winter-evidence.py
       - run: python scripts/test-retain-radar-history.py
   browser:
     runs-on: ubuntu-latest
