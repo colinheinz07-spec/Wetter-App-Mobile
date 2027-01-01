@@ -593,3 +593,16 @@ const stage=k=>handlers.get('tab-'+k+':click')();
  const invalid=makeOne(11,[254,254,254],[3,2]);assert.equal(active(invalid,0).hazard[0],1);
  console.log('PASS actual original two snow time-window disagreements; coarse timing, explicit rows, unavailable/invalid controls, no new hazard level');
 }
+
+// IFS endpoint quality is optional metadata, not a new hazard or severity.
+{
+ const assert=require('node:assert/strict'),w=require('../assets/national-warnings.js'),start=1799064000,end=start+10800;
+ const pack=(v,width=2)=>{const b=Buffer.alloc(width);width===1?b.writeUInt8(v):b.writeInt16LE(v);return b.toString('base64')};
+ function packet(proof){return {schema:1,grid:{nx:1,ny:1,west:8,south:50,step:.04},periods:[{start,end,warningVersion:3,metricVersion:2,frostThresholdVersion:2,layers:{ice:pack(2,1)},metrics:{ice:pack(40),iceCause:pack(40),icePrecip:pack(0),iceGround:pack(-20),...(proof?{iceEndpointOnly:pack(10)}:{})}}]}}
+ const a=packet(true),b=packet(false);w.decodeRisk(a);w.decodeRisk(b);
+ const current=w.groupWarnings(a.periods,a.grid,'ice',0,'risk')[0],legacy=w.groupWarnings(b.periods,b.grid,'ice',0,'risk')[0];
+ assert.equal(current.code,legacy.code);assert.equal(current.start,legacy.start);assert.equal(current.end,legacy.end);assert.equal(w.modelStage(current.code),'risk');
+ assert.match(current.summary,/momentanes Gefrierphasensignal.*keine durchgehende Dauer/);assert.doesNotMatch(legacy.summary,/momentanes Gefrierphasensignal/);
+ assert.deepEqual(w.iceCauseLabels(32),['mögliche Restglätte nach ungeklärtem Gefrierphasensignal']);
+ console.log('PASS IFS point-time evidence; unchanged risk level and window, legacy metadata compatibility, possible rest ice is not verified wetness');
+}

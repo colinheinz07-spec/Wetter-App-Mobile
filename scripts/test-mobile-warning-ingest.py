@@ -354,3 +354,31 @@ pack=lambda a:r.compact_pack(np.array(a,np.uint8))
 p={'warningVersion':3,'layers':{'snow':pack([11,11,255,0,1,11])},'timing':{'snowStart':pack([2,2,2,2,1,3]),'snowEnd':pack([3,3,3,3,2,2])},'hourly':{'snow':[{'code':pack([254,254,254,254,254,254])},{'code':pack([254,11,254,254,254,254])},{'code':pack([254,0,254,254,254,254])}],'wind':[{'code':pack([11,11,255,0,1,11])}]*3}}
 previous=deepcopy(p);out=r.overview_hourly_codes(p,grid);assert p==previous and out['wind']==p['hourly']['wind'];assert [r.unpack_packet(c['code'],1,grid)[0].tolist() for c in out['snow']]==[[0,254,254,254,0,254],[0,11,254,254,254,254],[254,0,254,254,0,254]]
 print('PASS original snow overview timing projection; unchanged raw parent, explicit hourly rows, unknown states and unrelated hazards')
+
+# IFS 2026-12-31 18 UTC, immutable original +90/+93 at 10.4E/51.9N:
+# ptype12 is instantaneous, accumulated precipitation unchanged (18.8 mm packed,
+# original difference exactly zero); ground -1.9 C. An unquantified signal
+# must remain a risk but cannot establish a full interval or certain wet carry.
+# Other controls below are explicitly synthetic and do not claim a real forecast.
+r.N=1
+E=10800
+f={(0,'rainTotal'):fill(18.8),(E,'rainTotal'):fill(18.8),(E,'ptype'):fill(12),(E,'tground'):fill(-1.9),(E,'rh2'):fill(50),(2*E,'rainTotal'):fill(18.8),(2*E,'ptype'):fill(0),(2*E,'tground'):fill(-2),(2*E,'rh2'):fill(50)}
+assert r.ifs_endpoint_only('IFS',f,E)[0] and r.freezing_level(f,E)[0]==2
+series=r.ice_series(f,[E,2*E],E,'IFS')
+assert series[E][0]&4 and series[2*E][0]&32 and not series[2*E][0]&1
+assert r.ice_level(f,2*E,E,series[2*E])[0]==1
+wet={**f,(E,'rainTotal'):fill(19.),(2*E,'rainTotal'):fill(19.)}
+assert not r.ifs_endpoint_only('IFS',wet,E)[0] and r.ice_series(wet,[E,2*E],E,'IFS')[2*E][0]&1
+assert not r.ifs_endpoint_only('ICON-D2',f,E)[0]
+assert not r.ifs_endpoint_only('IFS',{**f,(E,'ww'):fill(66)},E)[0]
+import itertools
+models=[{'model':'ICON-D2','step':.02},{'model':'ICON-EU','step':.0625},{'model':'IFS','step':.1},{'model':'GFS','step':.25}]
+for states in itertools.product((0,2,255),repeat=4):
+    arr=[fill(v).astype('u1') for v in states];initial=r.combine(r.family_arrays(models,arr),'freezing')
+    for unsupported in (False,True):
+        clear=r.combine(r.interval_supported_codes(models,arr,[np.array([False]),np.array([False]),np.array([unsupported]),np.array([False])]),'freezing')
+        result=r.retain_freezing_risk(initial,clear)
+        assert not (11<=result[0]<=15 and not 11<=initial[0]<=15)
+        assert result[0]>0 if 0<initial[0]<255 else result[0]==initial[0]
+        if not unsupported or states[2]!=2:assert result[0]==initial[0]
+print('PASS: IFS momentary phase remains a risk; possible rest icing distinguished from verified wetness; original independent denominator and no new agreement')
