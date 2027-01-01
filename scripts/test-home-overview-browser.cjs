@@ -145,6 +145,27 @@ const {pathToFileURL}=require('node:url');
    await page.locator('#map-full-close').click();
    await page.waitForSelector('#page-weather.active');
 
+   // Reproduce two distinct model-risk windows from the immutable 01 Jan
+   // Freilingen warning packet, using the existing home DOM and renderer.
+   const riskWindows=require('./fixtures/home-risk-windows-20270101.json');
+   await page.clock.setFixedTime(new Date(riskWindows.now));
+   await page.evaluate(f=>{
+    const warnings=f.events.map(w=>({...w,models:['Regionale Warnanalyse'],eventSource:'regional-model',value:NaN,unit:'',period:(w.end-w.start)/3600000,peakStart:w.start,peakEnd:w.end}));
+    globalThis.__originalWarningSystem=globalThis.WeatherWarningSystem;
+    globalThis.__fixtureRiskWindows=warnings;globalThis.__fixtureRiskInput=JSON.stringify(warnings);
+    globalThis.WeatherWarningSystem={...globalThis.WeatherWarningSystem,pointWarnings:()=>warnings,refreshPoint:()=>{}};
+   },riskWindows);
+   // The app is enclosed in an IIFE. Exercise its ordinary rendering path
+   // through a day-card click and the existing point-warning dependency.
+   await page.locator('[data-day="0"]').click();
+   const riskDays=page.locator('.home-risk-day');
+   const todayRisks=(await riskDays.nth(0).locator('.home-risk-events li').allTextContents()).filter(x=>/Glätte/.test(x)),tomorrowRisks=(await riskDays.nth(1).locator('.home-risk-events li').allTextContents()).filter(x=>/Glätte/.test(x));
+   assert.equal(todayRisks.length,2);assert.equal(tomorrowRisks.length,1);
+   assert.match(todayRisks[0],/15:00.*17:00/);assert.match(todayRisks[1],/23:00.*04:00/);assert.match(tomorrowRisks[0],/23:00.*04:00/);
+   assert.ok(todayRisks.every(x=>x.includes('Potenzial')&&x.includes('L1')));
+   assert.ok(await page.evaluate(()=>JSON.stringify(globalThis.__fixtureRiskWindows)===globalThis.__fixtureRiskInput),'point warning source windows are unchanged');
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'risk event windows do not cause horizontal overflow');
+   await page.evaluate(()=>{globalThis.WeatherWarningSystem=globalThis.__originalWarningSystem;delete globalThis.__originalWarningSystem;delete globalThis.__fixtureRiskWindows;delete globalThis.__fixtureRiskInput});
    await page.locator('[data-home-risk-open]').click();
    await page.waitForSelector('#page-warnings.active');
    await page.locator('[data-page="expert"]').click();

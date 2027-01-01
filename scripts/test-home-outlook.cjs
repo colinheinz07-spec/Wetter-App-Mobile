@@ -60,3 +60,30 @@ context.renderHomeRiskOutlook(days,[
 assert.match(node.innerHTML,/Schneefall/);
 assert.doesNotMatch(node.innerHTML,/Sturm \/ Orkan|Schneefall ohne Nachweis/);
 console.log('PASS: third day surfaces evidenced snowfall under a separate hazard-specific horizon');
+
+// Verified published packet c29dd143... at Freilingen: distinct L1 glätte
+// model risk intervals 15–17 and 23–04 local time. No change in meteorology.
+const windows=require('./fixtures/home-risk-windows-20270101.json');
+const dt=(s)=>Date.parse(s),start=dt('2026-12-31T23:00:00Z');
+const cal=Array.from({length:3},(_,i)=>({start:start+i*24*H,end:start+(i+1)*24*H}));
+context.localRiskContextOnly=()=>false;
+context.warningTime=(a,b)=>new Date(a).toISOString()+' – '+new Date(b).toISOString();
+const real=windows.events;assert.equal(real.length,2);
+assert(real[0].end<real[1].start);assert.equal(real[1].end-real[1].start,5*H);
+const before=JSON.stringify(real);
+const ws=[];ws.events=real;
+context.renderHomeRiskOutlook(cal,ws,windows.now);
+let daysHTML=node.innerHTML.split('<li class="home-risk-day">').slice(1);
+assert.equal((daysHTML[0].match(/Glättepotenzial/g)||[]).length,2);
+assert.equal((daysHTML[1].match(/Glättepotenzial/g)||[]).length,1);
+for(const e of real)assert(daysHTML[0].includes(context.warningTime(e.start,e.end)));
+assert(daysHTML[1].includes(context.warningTime(real[1].start,real[1].end)),'preserve whole cross-midnight event');
+assert.equal((daysHTML[0].match(/Ereignis /g)||[]).length,2);
+assert.equal(JSON.stringify(real),before,'no changes to original event object and phases');
+const mixed={...real[0],phases:[{...real[0].phases[0],end:real[0].start+H,state:'forecast'},{...real[0].phases[0],start:real[0].start+H,state:'risk'}]};
+const mixedWs=[];mixedWs.events=[mixed,real[1]];
+context.renderHomeRiskOutlook(cal,mixedWs,windows.now);
+assert.match(node.innerHTML,/Warnprognose und Risiko · Ereignis/);
+assert.match(node.innerHTML,/Potenzial · Ereignis/);
+assert.equal((node.innerHTML.match(/class="home-risk-day"/g)||[]).length,3);
+console.log('PASS actual geographically matched separate risk windows, unchanged phases, mixed status, cross-midnight label');

@@ -5669,7 +5669,12 @@ function renderHomeRiskOutlook(days,ws,now){
    if(!eligible.length)continue;
    if(localRiskContextOnly(w)){groups.set('local-risk-context-'+w.kind,{type:w.type,kind:w.kind,state:'risk',level:0,overviewLabel:'Weitere unsichere Zeitfenster',contextOnly:true});continue;}
    const concrete=eligible.filter(p=>p.state!=='risk'),peak=(concrete.length?concrete:eligible).reduce((a,b)=>a.level>=b.level?a:b);
-   groups.set(w,{...w,level:peak.level,state:peak.state,overviewLabel:concrete.length&&eligible.some(p=>p.state==='risk')?labels[peak.state]+' und Risiko':labels[peak.state]});
+   // The summary contains distinct event objects, not one row per hazard. The
+   // user must see their original full event windows rather than identical
+   // labels that look like duplicates. Keep day-level severity/status and
+   // exact event identity unchanged; do not extend or merge any event.
+   const overviewTime=Number.isFinite(w.start)&&Number.isFinite(w.end)&&w.end>w.start?warningTime(w.start,w.end):'';
+   groups.set(w,{...w,level:peak.level,state:peak.state,overviewTime,overviewLabel:concrete.length&&eligible.some(p=>p.state==='risk')?labels[peak.state]+' und Risiko':labels[peak.state]});
   }
   for(const w of Array.isArray(ws?.events)?ws.events.filter(e=>!Array.isArray(e.phases)):ws){
    if(!Object.hasOwn(labels,w.state)||!Number.isInteger(w.level)||w.level<1||w.level>5||!Number.isFinite(w.start)||!Number.isFinite(w.end)||w.end<=w.start||typeof w.type!=='string')continue;
@@ -5683,7 +5688,7 @@ function renderHomeRiskOutlook(days,ws,now){
   }
   const events=[...groups.values()].sort((a,b)=>rank[a.state]-rank[b.state]||b.level-a.level||a.type.localeCompare(b.type));
   return '<li class="home-risk-day"><b>'+liveEscape(i===0?'Heute':localTime(d.start,{weekday:'short',day:'2-digit',month:'2-digit'}))+'</b>'+
-   (events.length?'<ul class="home-risk-events">'+events.map(w=>'<li>'+liveEscape(w.contextOnly?w.type:warningDisplayName(w))+(w.contextOnly?'':' <span class="home-risk-level" style="color:'+warningColor(w.level)+'">L'+w.level+'</span>')+' <small>'+liveEscape(w.overviewLabel||labels[w.state])+'</small></li>').join('')+'</ul>':
+   (events.length?'<ul class="home-risk-events">'+events.map(w=>'<li>'+liveEscape(w.contextOnly?w.type:warningDisplayName(w))+(w.contextOnly?'':' <span class="home-risk-level" style="color:'+warningColor(w.level)+'">L'+w.level+'</span>')+' <small>'+liveEscape((w.overviewLabel||labels[w.state])+(w.overviewTime?' · Ereignis '+w.overviewTime:''))+'</small></li>').join('')+'</ul>':
     '<span class="small muted">'+(start>=riskEnd?'Noch keine Risikobewertung':'Keine Hinweise aus verfügbaren Daten')+'</span>')+
    (end>riskEnd&&start<riskEnd?'<small class="muted">Nur teilweise abgedeckt</small>':'')+'</li>';
  });
