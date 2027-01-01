@@ -34,6 +34,9 @@ on:
       - 'scripts/test-home-risk-overview.cjs'
       - 'scripts/fixtures/home-risk-freilingen-20270101.json'
       - 'scripts/test-late-snow-browser.cjs'
+      - 'scripts/test-warning-local-amount-browser.cjs'
+      - 'scripts/test-warning-local-amount-20270101.cjs'
+      - 'scripts/fixtures/freilingen-warning-local-20270101*.json'
       - 'scripts/test-current-snow-browser.cjs'
       - 'scripts/test-current-snow-fusion-20270101.cjs'
       - 'scripts/fixtures/freilingen-current-snow-20270101.json'
@@ -311,6 +314,8 @@ jobs:
         if: success() || failure()
       - run: node scripts/test-current-snow-fusion-20270101.cjs
         if: success() || failure()
+      - run: node scripts/test-warning-local-amount-20270101.cjs
+        if: success() || failure()
       - run: node scripts/test-snow-basis-ui.cjs
         if: success() || failure()
       - run: node scripts/test-snow-timing-packet.cjs
@@ -470,6 +475,10 @@ jobs:
           WEATHER_BROWSER: ${{ matrix.engine }}
       - name: Replay current-hour snowfall from a late model and exact archived phase scans
         run: node scripts/test-current-snow-browser.cjs
+        env:
+          WEATHER_BROWSER: ${{ matrix.engine }}
+      - name: WeatherNah warning full-event local amount replay
+        run: node scripts/test-warning-local-amount-browser.cjs
         env:
           WEATHER_BROWSER: ${{ matrix.engine }}
   deploy-push-preview:
