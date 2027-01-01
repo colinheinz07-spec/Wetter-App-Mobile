@@ -7,11 +7,11 @@ from urllib.error import HTTPError
 
 WORKER='wetter-warning-preview'
 ORIGIN='https://wetter-warning-preview.colinheinz07-f9f.workers.dev'
-PRIOR_PREFIX='21a5b94e-8746-4bbf-ba8e-e3aad99d56d9'
-PRIOR_UI_SOURCE='f3191b486e840aa31e8b3bfa7bcc03b84e9b1df8'
+PRIOR_PREFIX='a7dfd4fc-0124-4bea-b945-23ff7a0bea1b'
+PRIOR_UI_SOURCE='6fe50a7ffdadd57a488b982966832914c5ea6a39'
 PRIOR_SOURCE='c5b617bd3e56c07bcf3eb6d1f618bcb909600c40'
-UI='6fe50a7ffdadd57a488b982966832914c5ea6a39'
-UI_TREE='58bfe7b70b5d5db25c6e44b9a80353fcc7e75063'
+UI='ccd502076900cceb76e3775bc18e63cd211a5928'
+UI_TREE='9d3d74251cb9059f553dd48d3a3fd04d0a7291da'
 VERSION=re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
 PREVIOUS_CHANGED=('app.js','mobile-design.css','national-warnings.js','observations.js','satellite-timeline.js','weather-icons.js','warning-terrain.js','national-warnings.css')
 CHANGED=PREVIOUS_CHANGED
@@ -146,7 +146,7 @@ def verify_reviewed_tree():
     require(re.fullmatch('[a-f0-9]{40}',UI_TREE),'Tree pin is not a full SHA-1')
     require(run_git('rev-parse',UI+'^{tree}').decode().strip()==UI_TREE,'Reviewed UI tree not present')
     require(run_git('diff','--name-only',PRIOR_UI_SOURCE,UI,'--','assets','index.html','manifest.webmanifest','warning-sw.js').decode().splitlines()==['assets/app.js'],
-            'Public UI scope differed from reviewed current-day snow coverage aggregation')
+            'Public UI scope differed from reviewed native snow estimate and local risk timing')
     require(not run_git('diff','--name-only',UI,'HEAD','--','assets','index.html','manifest.webmanifest','warning-sw.js').strip(),'Main does not contain exactly the reviewed public UI (or newer change needs review)')
     html=run_git('show',UI+':index.html')
     render_html(html,{name:run_git('show',UI+':assets/'+name) for name in CHANGED})
