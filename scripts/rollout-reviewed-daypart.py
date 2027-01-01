@@ -7,11 +7,11 @@ from urllib.error import HTTPError
 
 WORKER='wetter-warning-preview'
 ORIGIN='https://wetter-warning-preview.colinheinz07-f9f.workers.dev'
-PRIOR_PREFIX='c013f8d5-2540-47a1-802c-c07446390759'
-PRIOR_UI_SOURCE='a828965ee551cd78d8224571688b70df9607a872'
+PRIOR_PREFIX='0ec2ec98-661e-47eb-9461-115a31bdfa95'
+PRIOR_UI_SOURCE='3ae7b89d60d761400db4e0fd0d6f0d0b6ac42ccc'
 PRIOR_SOURCE='c5b617bd3e56c07bcf3eb6d1f618bcb909600c40'
-UI='3ae7b89d60d761400db4e0fd0d6f0d0b6ac42ccc'
-UI_TREE='b60cee5c9f270b1f31805bdbbf2bd6bbc813de7e'
+UI='764fb3682a79fe7c99ea3c723bda72edce6600a4'
+UI_TREE='e067e24a3fdefa450072c03f15fd8cb1c37fcfac'
 VERSION=re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
 PREVIOUS_CHANGED=('app.js','mobile-design.css','national-warnings.js','observations.js','satellite-timeline.js','weather-icons.js','warning-terrain.js','national-warnings.css')
 CHANGED=PREVIOUS_CHANGED
@@ -145,8 +145,8 @@ def live_data_ready():
 def verify_reviewed_tree():
     require(re.fullmatch('[a-f0-9]{40}',UI_TREE),'Tree pin is not a full SHA-1')
     require(run_git('rev-parse',UI+'^{tree}').decode().strip()==UI_TREE,'Reviewed UI tree not present')
-    require(run_git('diff','--name-only',PRIOR_UI_SOURCE,UI,'--','assets','index.html','manifest.webmanifest','warning-sw.js').decode().splitlines()==['assets/app.js'],
-            'Public UI scope differed from reviewed snow totals and warning overview')
+    require(run_git('diff','--name-only',PRIOR_UI_SOURCE,UI,'--','assets','index.html','manifest.webmanifest','warning-sw.js').decode().splitlines()==['assets/app.js','assets/national-warnings.js'],
+            'Public UI scope differed from reviewed local snow warning amount and map parity')
     require(not run_git('diff','--name-only',UI,'HEAD','--','assets','index.html','manifest.webmanifest','warning-sw.js').strip(),'Main does not contain exactly the reviewed public UI (or newer change needs review)')
     html=run_git('show',UI+':index.html')
     render_html(html,{name:run_git('show',UI+':assets/'+name) for name in CHANGED})
@@ -363,7 +363,7 @@ def selftest():
     try: uploaded_version_metadata(lambda _:None,PRIOR,PRIOR,pause=lambda _:None)
     except RuntimeError: pass
     else: raise AssertionError('Wrong recovery candidate accepted')
-    print('Release guard self-test passed: exact reviewed tree, one exact changed public source path, exact browser-worker hash, unchanged server runtime (no network)')
+    print('Release guard self-test passed: exact reviewed tree, two exact changed public source paths, exact browser-worker hash, unchanged server runtime (no network)')
 
 if __name__=='__main__':
     try: selftest() if sys.argv[1:]==['--self-test'] else main()
