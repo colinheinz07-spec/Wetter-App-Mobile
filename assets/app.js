@@ -3486,9 +3486,9 @@ function displaySnowBounds(p){
  }
  return p.fusedSnowEstimate?.range||(!p.radarUsed&&!p.hasHistory&&p.modelSnowEstimate?.start===p.start&&p.modelSnowEstimate?.end===p.end?p.modelSnowEstimate.range:null)||periodNewSnowBounds(p);
 }
-function displaySnowRange(bounds){
+function displaySnowRange(bounds,wholeCm=false){
  if(!bounds?.every(Number.isFinite)||bounds.length!==2||bounds[0]<0||bounds[1]<bounds[0])return 'Menge unklar';
- const [lo,hi]=bounds;if(hi===0)return '0 cm';const step=hi<=5?.5:hi<=20?1:5,lower=Math.round(lo/step)*step,upper=Math.round(hi/step)*step;if(upper===0)return 'unter '+localFormat(step,1)+' cm';return lower===upper?localFormat(upper,1)+' cm':localFormat(lower,1)+'–'+localFormat(upper,1)+' cm';
+ const [lo,hi]=bounds;if(hi===0)return '0 cm';const step=wholeCm&&hi>=1.5&&hi<=20?1:hi<=5?.5:hi<=20?1:5,lower=Math.round(lo/step)*step,upper=Math.round(hi/step)*step;if(upper===0)return 'unter '+localFormat(step,1)+' cm';return lower===upper?localFormat(upper,1)+' cm':localFormat(lower,1)+'–'+localFormat(upper,1)+' cm';
 }
 function displaySnowWindow(hours,start,end){
  let cursor=start,lo=0,hi=0;for(const h of hours){const a=Math.max(start,h.start),b=Math.min(end,h.end);if(b<=a)continue;if(a!==cursor)return null;
@@ -3590,14 +3590,15 @@ function snowModelEstimateDetail(p){
  return [['Neuschnee · reine Modellprognose',msg+(e.ground>0?' Boden im Modell über 0 °C: teilweise Abschmelzung möglich; nicht die prognostizierte Schneehöhe.':' Neuschneehöhe, nicht vorhandene Schneedecke.')]];
 }
 function containsFusedSnow(p){return !!p&&(!!p.fusedSnowEstimate||!p.radarUsed&&!p.hasHistory&&!!p.modelSnowEstimate||!!historicalSnowAnalysis(p,true)||p.periods?.some(containsFusedSnow)||p.localHours?.some(containsFusedSnow));}
+function dailySnowSummary(p){return Number.isFinite(p?.start)&&Number.isFinite(p?.end)&&p.end-p.start>=20*HOUR_MS;}
 function snowfallRangeText(p){
- const bounds=displaySnowBounds(p),display=bounds&&containsFusedSnow(p)?displaySnowRange(bounds):forecastSnowAmountText(bounds);
+ const bounds=displaySnowBounds(p),display=bounds&&containsFusedSnow(p)?displaySnowRange(bounds,dailySnowSummary(p)):forecastSnowAmountText(bounds);
  if(!['Menge unsicher','Menge unklar'].includes(display))return display;
  // A model-only amount is an alternate forecast, never a fused quantity.
  if(p.modelSnowEstimate?.estimateOnly&&p.modelSnowEstimate.snowWater>0&&p.modelSnowEstimate.range?.[1]>0)return quantityRange(...p.modelSnowEstimate.range,'cm')+' · Modellschätzung';
  const coverage=forecastSnowCoverage(p);
  if(!coverage||!coverage.covered&&!coverage.hasPartial||!coverage.gaps.length||coverage.known===0&&coverage.rows.every(r=>!Number.isFinite(r.amount)||r.observedDry))return display;
- return (containsFusedSnow(p)?displaySnowRange(coverage.knownRange):forecastAmountText(coverage.known,'cm'))+' · Teilmenge';
+ return (containsFusedSnow(p)?displaySnowRange(coverage.knownRange,dailySnowSummary(p)):forecastAmountText(coverage.known,'cm'))+' · Teilmenge';
 }
 function historicalWinterDetails(p){
  const leaves=q=>q.periods?.length?q.periods.flatMap(leaves):q.localHours?.length?q.localHours.flatMap(leaves):[q];
@@ -3618,7 +3619,7 @@ function snowfallCoverageDetail(p){
  const bounded=coverage.rows.filter(r=>Number.isFinite(r.packingBound)),allBounded=coverage.rows.every(r=>Number.isFinite(r.amount)||Number.isFinite(r.packingBound)),upper=bounded.reduce((n,r)=>n+r.packingBound,0);
  if(allBounded&&upper>0)return [['Neuschnee · Modellauflösung','Berechneter Modellbereich '+localFormat(coverage.known,2)+'–'+localFormat(coverage.known+upper,2)+' cm, davon bis '+localFormat(upper,2)+' cm bei gleicher gerundeter Niederschlagsumme nicht exakt auflösbar: '+gaps]];
  const dry=coverage.rows.some(r=>r.observedDry);
- return [['Neuschnee · Datenabdeckung',(containsFusedSnow(p)?'Berechnete Teilmenge: '+displaySnowRange(coverage.knownRange):'Modell-Teilmenge: '+forecastAmountText(coverage.known,'cm'))+(dry?' · vollständig trockene analysierte Zeiträume ohne Neuschnee':'')+' · offen: '+gaps]];
+ return [['Neuschnee · Datenabdeckung',(containsFusedSnow(p)?'Berechnete Teilmenge: '+displaySnowRange(coverage.knownRange,dailySnowSummary(p)):'Modell-Teilmenge: '+forecastAmountText(coverage.known,'cm'))+(dry?' · vollständig trockene analysierte Zeiträume ohne Neuschnee':'')+' · offen: '+gaps]];
 }
 function forecastPrecipText(p,hours='',compact=false){
  if(/gefrierender_regen/.test(p.weather?.icon||''))return forecastAmountText(p.rain)+hours;
@@ -3642,9 +3643,8 @@ function forecastSnowCardAmount(p){
  // explicitly partial range in the card and expanded total. Never show it
  // beside a competing remainder; coverage details retain exact gaps.
  const observedSnow=hours.some(h=>historicalSnowAnalysis(h,true)?.range?.[1]>0||h.fusedSnowEstimate?.observedWater>0&&h.fusedSnowEstimate.range?.[1]>0);
- const result=!observedSnow&&rest&&rest[1]>0?'<span class="forecast-fresh-snow">Noch erwartet: '+displaySnowRange(rest)+' Neuschnee</span>':show?'<span class="forecast-fresh-snow">Neuschnee: '+snowfallRangeText(p)+'</span>':'';
- const alt=!containsFusedSnow(p)&&!p.modelSnowEstimate&&!bounds?snowModelEstimateCaption(snowModelEstimateWindow(p)):'';
- return result+(alt?'<span class="forecast-fresh-snow small">'+alt+' (separat)</span>':'');
+ const result=!observedSnow&&rest&&rest[1]>0?'<span class="forecast-fresh-snow">Noch erwartet: '+displaySnowRange(rest,dailySnowSummary(p))+' Neuschnee</span>':show?'<span class="forecast-fresh-snow">Neuschnee: '+snowfallRangeText(p)+'</span>':'';
+ return result;
 }
 function forecastPrecipAmounts(p,{withSnow=false}={}){
  const rain=Number.isFinite(p.rain)||(!p.localHours?.length&&!p.intervals?.length)?'<span class="forecast-water-equivalent">'+(p.elapsedSection?'Gefallen (Radaranalyse): ':'Gesamt: ')+forecastAmountText(p.rain)+'</span>':dayCardRain({rain:NaN,balance:true,periods:[p]},{withSnow:false});
