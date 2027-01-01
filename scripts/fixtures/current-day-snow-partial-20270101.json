@@ -1,0 +1,511 @@
+{
+  "ref": "https://raw.githubusercontent.com/colinheinz07-spec/Wetter-App/bcf6cb0e2728c1727f8b264c279f0106c0e096ea/",
+  "run": "2027-01-01T09:00:00+00:00",
+  "generated": "2027-01-01T11:03:36.660118+00:00",
+  "tileSha": "e5b082f96ce50da2630ecbdab348c843639d4965de3114d9860642f15d1eefa7",
+  "gridCell": [
+    202,
+    213
+  ],
+  "sourceMapSha": "ddc39143034e1e5734928226f4f5a751f96f510b9b191b2ef33b0c18dbd6c6fb",
+  "sourceIndexSha": "c0ff2fde849dc9633e5eac480c23b0cc8cc68884c4edab7d61f5064c8f97f7b3",
+  "originalPointProofSha": "86e154077de43f758da53868889438a63148d6c9f1e407dc99e898cca5f5f5e0",
+  "rows": [
+    {
+      "h": 4,
+      "localHourEnd": 14,
+      "rain": 1.4000000000000001,
+      "solid": 0.1,
+      "ledgerCm": 0.052000000000000005,
+      "proofSolid": 0.1,
+      "appCm": 0.0472,
+      "previousTemp": 2.3000000000000003,
+      "temp": 1.5,
+      "sourceFields": [
+        {
+          "value": 0.2,
+          "sha": "b2b216ab6703c0542d6f31764937abce6a92cd03077735ee9174e0a27cfbed30"
+        },
+        {
+          "value": 0.0,
+          "sha": "03ad58f1832e14b8f21d10cc1967292b7858070afc0f2dfed483d12ff28c08b0"
+        },
+        {
+          "value": 0.0,
+          "sha": "d87a3de764872a48ca44a8aea37b2b014f792c56ec66d7728ca5ec2e4a2c2555"
+        },
+        {
+          "value": 2.3000000000000003,
+          "sha": "abf60e2d628e0d70e8e6452604cf0e4dfaf5aa8e3f920f8d14dbce106daa6413"
+        },
+        {
+          "value": 1.6,
+          "sha": "dfe582fa52f3fb1313416a85e202c3e795838b376f95525e1f50bedcd93c0188"
+        },
+        {
+          "value": 0.0,
+          "sha": "d816f569760f12abe0d44f5dd7f45a6a615d666f9f6f9381f71334a0ebf2fe1f"
+        },
+        {
+          "value": 0.1,
+          "sha": "b196c2766b99a2c36751f874b7d96dfcc18353c6b6d2f90e0c197495facae9cc"
+        },
+        {
+          "value": 1.5,
+          "sha": "213230f08edff83579f2f98db1fefdeaf1fea04963e757369213f6b85bd27a74"
+        }
+      ]
+    },
+    {
+      "h": 5,
+      "localHourEnd": 15,
+      "rain": 3.8000000000000003,
+      "solid": 2.2,
+      "ledgerCm": 1.4080000000000001,
+      "proofSolid": 2.2,
+      "appCm": 1.276,
+      "previousTemp": 1.5,
+      "temp": 0.5,
+      "sourceFields": [
+        {
+          "value": 1.6,
+          "sha": "dfe582fa52f3fb1313416a85e202c3e795838b376f95525e1f50bedcd93c0188"
+        },
+        {
+          "value": 0.0,
+          "sha": "d816f569760f12abe0d44f5dd7f45a6a615d666f9f6f9381f71334a0ebf2fe1f"
+        },
+        {
+          "value": 0.1,
+          "sha": "b196c2766b99a2c36751f874b7d96dfcc18353c6b6d2f90e0c197495facae9cc"
+        },
+        {
+          "value": 1.5,
+          "sha": "213230f08edff83579f2f98db1fefdeaf1fea04963e757369213f6b85bd27a74"
+        },
+        {
+          "value": 5.4,
+          "sha": "2a58623b52defdb7792fe78cb72b11178a09ab3230bf44cd4839ebc3e63fe267"
+        },
+        {
+          "value": 0.0,
+          "sha": "42fae50d2f918b451b627c1837ff2808dec807c5280053d9b56b473c2720585f"
+        },
+        {
+          "value": 2.3000000000000003,
+          "sha": "8b7c16fed77092d1b8a56164b7128d9032a2036c00345a4c8f0e1c741416d777"
+        },
+        {
+          "value": 0.5,
+          "sha": "a22b5d74b40010bbf8800c62ac4120cac398c982a522f07095e3a54aedbb575b"
+        }
+      ]
+    },
+    {
+      "h": 6,
+      "localHourEnd": 16,
+      "rain": 4.200000000000001,
+      "solid": 3.6999999999999997,
+      "ledgerCm": 2.5012000000000003,
+      "proofSolid": 3.7,
+      "appCm": 2.4346,
+      "previousTemp": 0.5,
+      "temp": 0.2,
+      "sourceFields": [
+        {
+          "value": 5.4,
+          "sha": "2a58623b52defdb7792fe78cb72b11178a09ab3230bf44cd4839ebc3e63fe267"
+        },
+        {
+          "value": 0.0,
+          "sha": "42fae50d2f918b451b627c1837ff2808dec807c5280053d9b56b473c2720585f"
+        },
+        {
+          "value": 2.3000000000000003,
+          "sha": "8b7c16fed77092d1b8a56164b7128d9032a2036c00345a4c8f0e1c741416d777"
+        },
+        {
+          "value": 0.5,
+          "sha": "a22b5d74b40010bbf8800c62ac4120cac398c982a522f07095e3a54aedbb575b"
+        },
+        {
+          "value": 9.600000000000001,
+          "sha": "bc0fddea5d954c55dcf57d5d386d17f6a6ef963f19cc7d8da285166a2ad751ef"
+        },
+        {
+          "value": 0.0,
+          "sha": "0beeb3d248f4ac55d8ddb5d645b79a8e0eacab912aa7ed043242a982f56cb49f"
+        },
+        {
+          "value": 6.0,
+          "sha": "f54a75acd4e43bd71f2eda1aea7f608efbbc5c416e72eedb9a146d019bef96c5"
+        },
+        {
+          "value": 0.2,
+          "sha": "ddbfb5038b3c7fdf8cef9ded4935d39911dcef75cf0ae07a88d8d9dea0deeeaf"
+        }
+      ]
+    },
+    {
+      "h": 7,
+      "localHourEnd": 17,
+      "rain": 2.6999999999999993,
+      "solid": 2.4000000000000004,
+      "ledgerCm": 1.5936000000000001,
+      "proofSolid": 2.4000000000000004,
+      "appCm": 1.608,
+      "previousTemp": 0.2,
+      "temp": 0.30000000000000004,
+      "sourceFields": [
+        {
+          "value": 9.600000000000001,
+          "sha": "bc0fddea5d954c55dcf57d5d386d17f6a6ef963f19cc7d8da285166a2ad751ef"
+        },
+        {
+          "value": 0.0,
+          "sha": "0beeb3d248f4ac55d8ddb5d645b79a8e0eacab912aa7ed043242a982f56cb49f"
+        },
+        {
+          "value": 6.0,
+          "sha": "f54a75acd4e43bd71f2eda1aea7f608efbbc5c416e72eedb9a146d019bef96c5"
+        },
+        {
+          "value": 0.2,
+          "sha": "ddbfb5038b3c7fdf8cef9ded4935d39911dcef75cf0ae07a88d8d9dea0deeeaf"
+        },
+        {
+          "value": 12.3,
+          "sha": "3aace577496dc400c225cf04c28ce8e7a6be48a0e202a7eeb75c4f4f243a50e8"
+        },
+        {
+          "value": 0.0,
+          "sha": "dcd20f21249e88cd2645c68ba3e9fba2327a87d151faa6f851e691e53bc4b5f4"
+        },
+        {
+          "value": 8.4,
+          "sha": "69499520d0777b0162b89c60839c05545b9acae1cfc3402b93007d11d81c83ee"
+        },
+        {
+          "value": 0.30000000000000004,
+          "sha": "d5835656d118a639128ec51b01c0439fc32bf73767c86a14ab14323d67fe3c48"
+        }
+      ]
+    },
+    {
+      "h": 8,
+      "localHourEnd": 18,
+      "rain": 0.8000000000000007,
+      "solid": 0.6999999999999993,
+      "ledgerCm": 0.448,
+      "proofSolid": 0.7000000000000001,
+      "appCm": 0.4563999999999995,
+      "previousTemp": 0.30000000000000004,
+      "temp": 0.5,
+      "sourceFields": [
+        {
+          "value": 12.3,
+          "sha": "3aace577496dc400c225cf04c28ce8e7a6be48a0e202a7eeb75c4f4f243a50e8"
+        },
+        {
+          "value": 0.0,
+          "sha": "dcd20f21249e88cd2645c68ba3e9fba2327a87d151faa6f851e691e53bc4b5f4"
+        },
+        {
+          "value": 8.4,
+          "sha": "69499520d0777b0162b89c60839c05545b9acae1cfc3402b93007d11d81c83ee"
+        },
+        {
+          "value": 0.30000000000000004,
+          "sha": "d5835656d118a639128ec51b01c0439fc32bf73767c86a14ab14323d67fe3c48"
+        },
+        {
+          "value": 13.100000000000001,
+          "sha": "65e141685d01b16b206caf64448ea249e7354c5d06f9f44aabd9572f6babd3d9"
+        },
+        {
+          "value": 0.0,
+          "sha": "1e140bfa26b00210357b903d44ca6f8ec49a70b34831560019ff89c3ae148cf0"
+        },
+        {
+          "value": 9.1,
+          "sha": "c0fe668248157e980b6a4164f2180db5cd0e3eccb40802bd2af30bc90b7520d5"
+        },
+        {
+          "value": 0.5,
+          "sha": "3ad24534aa5d7ebfc994b06ec62142a910b89e2b8cbe121e68eb5a28eb8c0407"
+        }
+      ]
+    },
+    {
+      "h": 9,
+      "localHourEnd": 19,
+      "rain": 0.8999999999999986,
+      "solid": 0.3000000000000007,
+      "ledgerCm": 0.1812,
+      "proofSolid": 0.30000000000000004,
+      "appCm": 0.18660000000000043,
+      "previousTemp": 0.5,
+      "temp": 0.8,
+      "sourceFields": [
+        {
+          "value": 13.100000000000001,
+          "sha": "65e141685d01b16b206caf64448ea249e7354c5d06f9f44aabd9572f6babd3d9"
+        },
+        {
+          "value": 0.0,
+          "sha": "1e140bfa26b00210357b903d44ca6f8ec49a70b34831560019ff89c3ae148cf0"
+        },
+        {
+          "value": 9.1,
+          "sha": "c0fe668248157e980b6a4164f2180db5cd0e3eccb40802bd2af30bc90b7520d5"
+        },
+        {
+          "value": 0.5,
+          "sha": "3ad24534aa5d7ebfc994b06ec62142a910b89e2b8cbe121e68eb5a28eb8c0407"
+        },
+        {
+          "value": 14.0,
+          "sha": "fe1f3a23c973214d13d41eca5819b09568a830be722016fb3af21cdadf592c97"
+        },
+        {
+          "value": 0.0,
+          "sha": "9a9c1929d03d48b8ec5e5328ab6d0adc9c093a3f611683985ff96b7148fe2dae"
+        },
+        {
+          "value": 9.4,
+          "sha": "c7d6e6ee36cfcf8c89216722cbda78e1894b9e47dab01b94858a228a46824765"
+        },
+        {
+          "value": 0.8,
+          "sha": "98b797f3fc75413eec172a4fd2b4febdb156a24b58e899c2935afe9ebb9e7cc5"
+        }
+      ]
+    },
+    {
+      "h": 10,
+      "localHourEnd": 20,
+      "rain": 2.3000000000000007,
+      "solid": 0.7000000000000011,
+      "ledgerCm": 0.41440000000000005,
+      "proofSolid": 0.7000000000000001,
+      "appCm": 0.4186000000000007,
+      "previousTemp": 0.8,
+      "temp": 0.9,
+      "sourceFields": [
+        {
+          "value": 14.0,
+          "sha": "fe1f3a23c973214d13d41eca5819b09568a830be722016fb3af21cdadf592c97"
+        },
+        {
+          "value": 0.0,
+          "sha": "9a9c1929d03d48b8ec5e5328ab6d0adc9c093a3f611683985ff96b7148fe2dae"
+        },
+        {
+          "value": 9.4,
+          "sha": "c7d6e6ee36cfcf8c89216722cbda78e1894b9e47dab01b94858a228a46824765"
+        },
+        {
+          "value": 0.8,
+          "sha": "98b797f3fc75413eec172a4fd2b4febdb156a24b58e899c2935afe9ebb9e7cc5"
+        },
+        {
+          "value": 16.3,
+          "sha": "82378c07d19f6eacd3d729c55fec8a9d63a90c0487ab074b39d255615280485c"
+        },
+        {
+          "value": 0.0,
+          "sha": "8c492f02564d4342140359a197b1071f57f126b9951831c0d9200bccb9e7811e"
+        },
+        {
+          "value": 10.100000000000001,
+          "sha": "284896075056df6176ace3e9c65301d290089d785787f1d31f52692c1bcfafc5"
+        },
+        {
+          "value": 0.9,
+          "sha": "76ee5786c9be6ebf00468169b824645590426459f9981d8d14446ac60dab60c0"
+        }
+      ]
+    },
+    {
+      "h": 11,
+      "localHourEnd": 21,
+      "rain": 1.3999999999999986,
+      "solid": 0.1999999999999993,
+      "ledgerCm": 0.0944,
+      "proofSolid": 0.2,
+      "appCm": 0.10639999999999963,
+      "previousTemp": 0.9,
+      "temp": 1.9000000000000001,
+      "sourceFields": [
+        {
+          "value": 16.3,
+          "sha": "82378c07d19f6eacd3d729c55fec8a9d63a90c0487ab074b39d255615280485c"
+        },
+        {
+          "value": 0.0,
+          "sha": "8c492f02564d4342140359a197b1071f57f126b9951831c0d9200bccb9e7811e"
+        },
+        {
+          "value": 10.100000000000001,
+          "sha": "284896075056df6176ace3e9c65301d290089d785787f1d31f52692c1bcfafc5"
+        },
+        {
+          "value": 0.9,
+          "sha": "76ee5786c9be6ebf00468169b824645590426459f9981d8d14446ac60dab60c0"
+        },
+        {
+          "value": 17.7,
+          "sha": "2a86991fc9a2f66f047a20766989a4612c49a7e58b431eeb7b2b77bb01da8e62"
+        },
+        {
+          "value": 0.2,
+          "sha": "245e3cdea6b7dab68c990fa8e1b96da83e4620bedb2effe6f6e19a3075e19956"
+        },
+        {
+          "value": 10.100000000000001,
+          "sha": "ee43adf490588d587dcb1b3eac5e17afadd9fbd32a1e56ba831dbc457440f9e4"
+        },
+        {
+          "value": 1.9000000000000001,
+          "sha": "636844b34a7526d53075cd1b1299f24d89a1025f2b0d63bd5b6e1e4d5e643a38"
+        }
+      ]
+    },
+    {
+      "h": 12,
+      "localHourEnd": 22,
+      "rain": 0.7000000000000028,
+      "solid": 0.0,
+      "ledgerCm": 0.0,
+      "proofSolid": 0.0,
+      "appCm": 0.0,
+      "previousTemp": 1.9000000000000001,
+      "temp": 2.8000000000000003,
+      "sourceFields": [
+        {
+          "value": 17.7,
+          "sha": "2a86991fc9a2f66f047a20766989a4612c49a7e58b431eeb7b2b77bb01da8e62"
+        },
+        {
+          "value": 0.2,
+          "sha": "245e3cdea6b7dab68c990fa8e1b96da83e4620bedb2effe6f6e19a3075e19956"
+        },
+        {
+          "value": 10.100000000000001,
+          "sha": "ee43adf490588d587dcb1b3eac5e17afadd9fbd32a1e56ba831dbc457440f9e4"
+        },
+        {
+          "value": 1.9000000000000001,
+          "sha": "636844b34a7526d53075cd1b1299f24d89a1025f2b0d63bd5b6e1e4d5e643a38"
+        },
+        {
+          "value": 18.400000000000002,
+          "sha": "bac3e1a7103cd44b90c5e752811641a8d2c0da57677344aa001eacb1e6bedc9a"
+        },
+        {
+          "value": 0.2,
+          "sha": "332b6d12195023c959370a657d7ff7684a756bbfe671ee19d4a141e6a7f31a30"
+        },
+        {
+          "value": 10.100000000000001,
+          "sha": "b80a48ffae2af28a682e4af731bdfb69041150257c919c5342a7c538ed12a3be"
+        },
+        {
+          "value": 2.8000000000000003,
+          "sha": "a51387a1321a2d198a287b352b1b73b236b9a09634ca753f0769be969083f6a7"
+        }
+      ]
+    },
+    {
+      "h": 13,
+      "localHourEnd": 23,
+      "rain": 1.3000000000000007,
+      "solid": 0.0,
+      "ledgerCm": 0.0,
+      "proofSolid": 0.0,
+      "appCm": 0.0,
+      "previousTemp": 2.8000000000000003,
+      "temp": 2.5,
+      "sourceFields": [
+        {
+          "value": 18.400000000000002,
+          "sha": "bac3e1a7103cd44b90c5e752811641a8d2c0da57677344aa001eacb1e6bedc9a"
+        },
+        {
+          "value": 0.2,
+          "sha": "332b6d12195023c959370a657d7ff7684a756bbfe671ee19d4a141e6a7f31a30"
+        },
+        {
+          "value": 10.100000000000001,
+          "sha": "b80a48ffae2af28a682e4af731bdfb69041150257c919c5342a7c538ed12a3be"
+        },
+        {
+          "value": 2.8000000000000003,
+          "sha": "a51387a1321a2d198a287b352b1b73b236b9a09634ca753f0769be969083f6a7"
+        },
+        {
+          "value": 19.700000000000003,
+          "sha": "48bdd262ba74bca2894c8c348218fe6da02f42ea17a4e2e0e16d5ac474bdb395"
+        },
+        {
+          "value": 0.2,
+          "sha": "f9685d2a609db1ba04a5dda64b4952ffabd58e18dfd73fdac428218dbf4036d5"
+        },
+        {
+          "value": 10.100000000000001,
+          "sha": "80d5de8b8996e08ac46e7a7e0ca50aefe906444b53efb3078e8e4890021dc612"
+        },
+        {
+          "value": 2.5,
+          "sha": "5ca87e7228a3003b72bd96a3784b4bb569bfb7d8e2e624a30d7af941f482495d"
+        }
+      ]
+    },
+    {
+      "h": 14,
+      "localHourEnd": 24,
+      "rain": 1.5,
+      "solid": 0.8999999999999986,
+      "ledgerCm": 0.6516000000000001,
+      "proofSolid": 0.9,
+      "appCm": 0.5057999999999991,
+      "previousTemp": 2.5,
+      "temp": -0.2,
+      "sourceFields": [
+        {
+          "value": 19.700000000000003,
+          "sha": "48bdd262ba74bca2894c8c348218fe6da02f42ea17a4e2e0e16d5ac474bdb395"
+        },
+        {
+          "value": 0.2,
+          "sha": "f9685d2a609db1ba04a5dda64b4952ffabd58e18dfd73fdac428218dbf4036d5"
+        },
+        {
+          "value": 10.100000000000001,
+          "sha": "80d5de8b8996e08ac46e7a7e0ca50aefe906444b53efb3078e8e4890021dc612"
+        },
+        {
+          "value": 2.5,
+          "sha": "5ca87e7228a3003b72bd96a3784b4bb569bfb7d8e2e624a30d7af941f482495d"
+        },
+        {
+          "value": 21.200000000000003,
+          "sha": "b55b9b4df632aa319adadeb756f95cdd2b105b01788b4996885310af58d6c718"
+        },
+        {
+          "value": 0.2,
+          "sha": "26d56d25f60dc03df57e49d523be59d959cf59b435c0b82abb1b5ac1161b3a7d"
+        },
+        {
+          "value": 11.0,
+          "sha": "9f32504ba308ca0134c9004a605c37edd0f5e46332717328803f57a6455834ef"
+        },
+        {
+          "value": -0.2,
+          "sha": "8ceb116f8a21d8877a124a69221d415c90a01c7adae2df214f857564334ea1b0"
+        }
+      ]
+    }
+  ],
+  "reproduction": "1 Jan 2027, Freilingen 13:03\u201313:04 MEZ: hourly 15\u201316 2\u20135 cm, 16\u201317 1\u20132 cm, 17\u201318 0\u20130.5 cm; afternoon amount unknown, daily 1\u20132 cm partial; unknown radar-covered 13\u201315 replay conservative, exact client radar packet not reconstructed."
+}

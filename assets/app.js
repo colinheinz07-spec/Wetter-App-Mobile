@@ -3458,16 +3458,22 @@ function snowfallText(cm){const bounds=Array.isArray(cm)?cm:[cm,cm];return quant
 // event amount. Preserve the model-estimated contribution of resolved
 // intervals and identify the unresolved windows without inventing a total.
 function forecastSnowCoverage(p){
- if(!p||!(p.end>p.start)||p.historical||p.elapsedSection||p.hasHistory||p.radarUsed||p.members?.length)return null;
+ if(!p||!(p.end>p.start))return null;
  const unknown=(start,end)=>({start,end,amount:NaN});
  const rows=[];
- if(p.periods?.length){
+ // A history/nowcast flag on a parent is not a gap for every child.
+ // Keep disjoint, independently resolved hours, even if a different hour
+ // lacks snowfall depth. Never fall back to the full model for wet radar.
+ if(p.elapsedSection||p.historical){rows.push(completeDryObservedWater(p)?{start:p.start,end:p.end,amount:0,observedDry:true}:unknown(p.start,p.end));}
+ else if(p.periods?.length){
   for(const q of p.periods){const part=forecastSnowCoverage(q);rows.push(...(part?.rows||[unknown(q.start,q.end)]));}
  }else if(p.localHours?.length){
   for(const h of p.localHours){const part=forecastSnowCoverage(h);rows.push(...(part?.rows||[unknown(h.start,h.end)]));}
- }else if(Number.isFinite(p.snowPackingBound)&&p.snowPackingBound>0){rows.push({...unknown(p.start,p.end),packingBound:p.snowPackingBound});}
+ }else if(p.hasHistory||p.members?.length){rows.push(unknown(p.start,p.end));}
+ else if(Number.isFinite(p.snowPackingBound)&&p.snowPackingBound>0){rows.push({...unknown(p.start,p.end),packingBound:p.snowPackingBound});}
  else if(p.snowAmountUnknown){rows.push(unknown(p.start,p.end));}
  else if(Number.isFinite(p.newSnow)&&p.newSnow>=0){rows.push({start:p.start,end:p.end,amount:p.newSnow});}
+ else if(p.radarUsed){rows.push(unknown(p.start,p.end));}
  else if(p.nativeIntervals?.length){
   for(const r of p.nativeIntervals){const start=Math.max(p.start,r.start),end=Math.min(p.end,r.end);if(end<=start)continue;
    const n=newSnowInterval(r,false,true),packingBound=Number.isFinite(n)?NaN:boundedD2SnowPacking(r);rows.push({start,end,amount:start===r.start&&end===r.end&&Number.isFinite(n)&&n>=0?n:NaN,...(Number.isFinite(packingBound)?{packingBound}:{})});}
@@ -3485,7 +3491,7 @@ function snowfallRangeText(p){
  const bounds=periodNewSnowBounds(p),display=forecastSnowAmountText(bounds);
  if(!['Menge unsicher','Menge unklar'].includes(display))return display;
  const coverage=forecastSnowCoverage(p);
- if(!coverage||!coverage.covered||!coverage.gaps.length)return display;
+ if(!coverage||!coverage.covered||!coverage.gaps.length||coverage.known===0&&coverage.rows.every(r=>!Number.isFinite(r.amount)||r.observedDry))return display;
  return forecastAmountText(coverage.known,'cm')+' · Teilmenge';
 }
 function snowfallCoverageDetail(p){
@@ -3500,7 +3506,8 @@ function snowfallCoverageDetail(p){
  const gaps=coverage.gaps.map(g=>format(g.start)+'–'+format(g.end)).join(', ');
  const bounded=coverage.rows.filter(r=>Number.isFinite(r.packingBound)),allBounded=coverage.rows.every(r=>Number.isFinite(r.amount)||Number.isFinite(r.packingBound)),upper=bounded.reduce((n,r)=>n+r.packingBound,0);
  if(allBounded&&upper>0)return [['Neuschnee · Modellauflösung','Berechneter Modellbereich '+localFormat(coverage.known,2)+'–'+localFormat(coverage.known+upper,2)+' cm, davon bis '+localFormat(upper,2)+' cm bei gleicher gerundeter Niederschlagsumme nicht exakt auflösbar: '+gaps]];
- return [['Neuschnee · Datenabdeckung','Modell-Teilmenge: '+forecastAmountText(coverage.known,'cm')+' · offen: '+gaps]];
+ const dry=coverage.rows.some(r=>r.observedDry);
+ return [['Neuschnee · Datenabdeckung','Modell-Teilmenge: '+forecastAmountText(coverage.known,'cm')+(dry?' · vollständig trockene analysierte Zeiträume ohne Neuschnee':'')+' · offen: '+gaps]];
 }
 function forecastPrecipText(p,hours='',compact=false){
  if(/gefrierender_regen/.test(p.weather?.icon||''))return forecastAmountText(p.rain)+hours;
