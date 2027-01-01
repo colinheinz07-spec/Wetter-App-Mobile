@@ -7,11 +7,11 @@ from urllib.error import HTTPError
 
 WORKER='wetter-warning-preview'
 ORIGIN='https://wetter-warning-preview.colinheinz07-f9f.workers.dev'
-PRIOR_PREFIX='b8d69b46-e78e-4a2a-bbfb-8143cde55da6'
-PRIOR_UI_SOURCE='3f5044e235a524ee068145a2a411b794e222e8d9'
+PRIOR_PREFIX='7a17cbc8-661e-4999-a494-83b21aee0d6e'
+PRIOR_UI_SOURCE='9f7d8f9a8a1ffb895ee9d38ea5ce5930abe17c91'
 PRIOR_SOURCE='c5b617bd3e56c07bcf3eb6d1f618bcb909600c40'
-UI='9f7d8f9a8a1ffb895ee9d38ea5ce5930abe17c91'
-UI_TREE='cb79ec8fdc5638b203ed8307a39ac3791a52cab0'
+UI='a828965ee551cd78d8224571688b70df9607a872'
+UI_TREE='fe3de3ad806e0d3fbdfac00bdc0cb69bd02c95cd'
 VERSION=re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
 PREVIOUS_CHANGED=('app.js','mobile-design.css','national-warnings.js','observations.js','satellite-timeline.js','weather-icons.js','warning-terrain.js','national-warnings.css')
 CHANGED=PREVIOUS_CHANGED
@@ -145,8 +145,8 @@ def live_data_ready():
 def verify_reviewed_tree():
     require(re.fullmatch('[a-f0-9]{40}',UI_TREE),'Tree pin is not a full SHA-1')
     require(run_git('rev-parse',UI+'^{tree}').decode().strip()==UI_TREE,'Reviewed UI tree not present')
-    require(run_git('diff','--name-only',PRIOR_UI_SOURCE,UI,'--','assets','index.html','manifest.webmanifest','warning-sw.js').decode().splitlines()==['assets/app.js'],
-            'Public UI scope differed from reviewed fused radar and snowfall amounts')
+    require(run_git('diff','--name-only',PRIOR_UI_SOURCE,UI,'--','assets','index.html','manifest.webmanifest','warning-sw.js').decode().splitlines()==['assets/app.js','assets/national-warnings.js'],
+            'Public UI scope differed from reviewed snow totals and warning overview')
     require(not run_git('diff','--name-only',UI,'HEAD','--','assets','index.html','manifest.webmanifest','warning-sw.js').strip(),'Main does not contain exactly the reviewed public UI (or newer change needs review)')
     html=run_git('show',UI+':index.html')
     render_html(html,{name:run_git('show',UI+':assets/'+name) for name in CHANGED})
