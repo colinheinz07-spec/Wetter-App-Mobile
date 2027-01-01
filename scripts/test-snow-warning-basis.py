@@ -27,4 +27,13 @@ assert base64.b64decode(first['layers']['snow'])[0]==14 and decode(first['metric
 # Actual GFS hourly point packet replay from same forecast cycle as the 14:55
 # complaint. Single member, regional cell; not a replay of independent-family agreement.
 f=json.loads((root/'fixtures/snow-gfs-berchtesgaden-20261224.json').read_text());run=int(dt.datetime.fromisoformat(f['run']).timestamp());raw={(run+int(h)*3600,k):fill(v) for h,row in f['frames'].items() for k,v in row.items()};ends=[run+3600*h for h in range(3,49,3)];a=r.prepare_events(dict(model='GFS',run=run,step=.25,fields=raw),ends);assert a[0]['snow'][0]==4;assert abs(a[0]['snowBasis'][0]-84.37)<.02;assert a[0]['snowBasisHours'][0]==39;assert a[0]['snowBasisOrog'][0]==1492;assert a[0]['snowAmount'][0]<5
-print('PASS: snow basis transport, unchanged thresholds, family witness, GFS 84.37 cm/39h at 1492m')
+# The historical plain-dictionary replay above deliberately reproduces the
+# old unsupported derivation, not a meteorological quantity proof. The actual
+# source entry point must not promote the legacy categorical mean into SWE.
+legacy=r.gfs_phase_fields_for_source({'model':'GFS'},raw,run,[int(h) for h in f['frames']]);assert legacy.phase_basis=='legacy-risk-only'
+corrected=r.prepare_events(dict(model='GFS',run=run,step=.25,fields=legacy),ends)
+assert np.isnan(corrected[0]['snowBasis'][0]) and np.isnan(corrected[0]['snowAmount'][0]),'unsupported 84.37 cm must remain unknown'
+assert any(0<int(ev['snow'][0])<255 for ev in corrected),'potential snow signal must remain a risk'
+packet=r.build(run,[dict(model='GFS',run=run,step=.25,fields=legacy)],ends,near_hours=24)
+assert all(base64.b64decode(period['layers']['snow'])[0] not in range(11,16) for period in packet['periods']),'legacy-only phase is not a confirmed snow warning'
+print('PASS: unchanged snow thresholds and independent quantitative witness; historical GFS 84.37 cm/39h attribution reproduced and explicitly rejected by corrected source reader; potential risk retained')

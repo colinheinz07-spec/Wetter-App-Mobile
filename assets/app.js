@@ -1604,8 +1604,16 @@ function mapInterval(d,id,h){
  const key=id==='radiation'?'solarTotal':'rainTotal',before=d.hours.filter(t=>t<h&&d.frames?.[t]?.[key]).at(-1);
  return Number.isFinite(before)?h-before:NaN;
 }
+function gfsMapPhaseRequirements(d,h){
+ if(d?.model!=='GFS')return [];
+ const previous=d.hours?.filter(t=>t<h).at(-1);if(!Number.isFinite(previous))return [];
+ const q=gfsPhaseSupportFor(d,h),before=[q?'gfsInstantPtype':'ptype','temp2','rh2','dew','tground','orog','freezing',...(q?['gfsFrozenPercent','gfsPrecipRate']:[])];
+ const at=['tground','orog','freezing',...(q?['gfsInstantPtype','gfsIntervalFlags','gfsFrozenPercent','gfsPrecipRate']:[])];
+ return [...before.filter(k=>d.frames?.[previous]?.[k]).map(k=>[previous,k]),...at.filter(k=>d.frames?.[h]?.[k]).map(k=>[h,k])];
+}
 function mapFieldRequirements(d,p,h){
- if(p.id==='weathercombo'){const interval=mapInterval(d,'rainrate',h);return [[h,'cloud'],[h,'rainTotal'],[Number.isFinite(interval)?h-interval:-1,'rainTotal'],...['ww','ptype','temp2','dew','rh2'].filter(k=>d.frames?.[h]?.[k]).map(k=>[h,k])];}
+ if(p.id==='gfsphase')return gfsMapPhaseRequirements(d,h);
+ if(p.id==='weathercombo'){const interval=mapInterval(d,'rainrate',h);return [[h,'cloud'],[h,'rainTotal'],[Number.isFinite(interval)?h-interval:-1,'rainTotal'],...['ww',...(d.model==='GFS'&&gfsPhaseSupportFor(d,h)?[]:['ptype']),'temp2','dew','rh2'].filter(k=>d.frames?.[h]?.[k]).map(k=>[h,k]),...gfsMapPhaseRequirements(d,h)];}
  if(p.id==='synoptic')return [[h,'z500'],[h,'slp']];
  if(p.id==='syn850')return [[h,'t850'],[h,'slp']];
  if(p.id==='syn500')return [[h,'t500'],[h,'z500']];
@@ -2944,11 +2952,11 @@ function forecastPhaseThermodynamics(f,snowFraction){
  // A deep warm lower layer, warm wetbulb and positive ground at BOTH native
  // interval boundaries allow a conservative liquid best estimate. Do not
  // use this for missing ptype, positive snow mass, or any frozen phase code.
- if(f?.d?.model==='GFS'&&!f.interpolated&&frameVal(f,'ptype')===0&&(!Number.isFinite(snowFraction)||snowFraction===0)){
+ if(f?.d?.model==='GFS'&&!f.interpolated&&gfsThermoVetoType(f)===0&&(!Number.isFinite(snowFraction)||snowFraction===0)){
   const previous=f.d.hours?.filter(h=>h<f.hour).at(-1);
   if(Number.isFinite(previous)&&f.hour-previous<=6){
    const before={...f,hour:previous,time:Date.parse(f.d.run)+previous*3600000};
-   const warmBoundary=frame=>{const surface=frameVal(frame,'orog'),zero=frameVal(frame,'freezing'),type=frameVal(frame,'ptype');return (type===0||type===1)&&wetBulb(frame)>=2&&frameVal(frame,'tground')>=1&&Number.isFinite(surface)&&Number.isFinite(zero)&&zero-surface>=500;};
+   const warmBoundary=frame=>{const surface=frameVal(frame,'orog'),zero=frameVal(frame,'freezing'),type=gfsThermoVetoType(frame);return (type===0||type===1)&&wetBulb(frame)>=2&&frameVal(frame,'tground')>=1&&Number.isFinite(surface)&&Number.isFinite(zero)&&zero-surface>=500;};
    if(warmBoundary(before)&&warmBoundary(f))return {kind:'rain',reason:'Feuchttemperatur, positive Bodentemperatur und modellierte Nullgradgrenze an beiden Intervallgrenzen'};
   }
  }
@@ -2958,7 +2966,7 @@ function forecastPhaseThermodynamics(f,snowFraction){
  // only with warm wetbulb and positive ground; contrary phases abstain.
  if(!Number.isFinite(snowFraction)&&tw>=1.5&&frameVal(f,'tground')>=1&&!f?.interpolated){
   const hours=f.d?.hours||[],i=hours.indexOf(f.hour),near=[hours[i-1],hours[i+1]].filter(h=>Number.isFinite(h)&&Math.abs(h-f.hour)<=6);
-  const codes=near.map(h=>{const n={...f,hour:h},ww=frameVal(n,'ww'),pt=frameVal(n,'ptype');return {liquid:[50,51,52,53,54,55,58,59,60,61,62,63,64,65,80,81,82].includes(ww)||pt===1,contrary:[56,57,66,67,68,69,70,71,72,73,74,75,77,83,84,85,86,87,88,89,90,95,96,99].includes(ww)||[3,5,6,7,8,12].includes(pt)};});
+  const codes=near.map(h=>{const n={...f,hour:h},ww=frameVal(n,'ww'),gfs=f.d?.model==='GFS',pt=gfs?gfsEndpointType(n):frameVal(n,'ptype');return {liquid:gfs?gfsInstantPhaseKind(f.d,h,id=>frameVal(n,id))==='rain':[50,51,52,53,54,55,58,59,60,61,62,63,64,65,80,81,82].includes(ww)||pt===1,contrary:[56,57,66,67,68,69,70,71,72,73,74,75,77,83,84,85,86,87,88,89,90,95,96,99].includes(ww)||[3,5,6,7,8,12].includes(pt)};});
   if(codes.some(c=>c.liquid)&&!codes.some(c=>c.contrary))return {kind:'rain',reason:'Explizite zeitlich benachbarte Flüssigphase im selben Modelllauf, Feuchttemperatur und positive Bodentemperatur'};
  }
  if(tw<=-.3&&coldProfile&&snowFraction!==0)return {kind:'snow',reason:'Feuchttemperatur und durchgehend kalte untere Luftschicht'};
@@ -2977,8 +2985,83 @@ function forecastPhaseThermodynamics(f,snowFraction){
  }
  return null;
 }
+// GFS categorical phase in the original file has two native time bases.
+// A source-bound metadata marker is required before using a field as a
+// momentary phase or an explicitly timed categorical interval. Neither
+// describes the water-equivalent mass of that phase.
+function gfsPhaseSupportFor(d,h){
+ const q=d?.gfsPhaseSupport;
+ return d?.model==='GFS'&&d.ptypeBasis==='gfs-category-legacy-unbound-v0'&&q?.schema===2&&q.product==='gfs-phase-support-v2'&&q.legacyPhaseField==='ptype'&&q.instantPtypeField==='gfsInstantPtype'&&q.run===d.run&&q.generated===d.generated&&d.hours?.includes(h)&&Array.isArray(q.instantFields)&&q.instantFields.every(k=>['gfsInstantPtype','gfsFrozenPercent','gfsPrecipRate'].includes(k))&&q.intervalFlags&&typeof q.intervalFlags==='object'&&!Array.isArray(q.intervalFlags)?q:null;
+}
+function gfsEndpointType(f){
+ const d=f?.d,q=gfsPhaseSupportFor(d,f?.hour);
+ if(!q||f.interpolated||!q.instantFields.includes('gfsInstantPtype')||d.scales?.gfsInstantPtype!==1)return NaN;
+ return frameVal(f,'gfsInstantPtype');
+}
+function gfsThermoVetoType(f){
+ // An unbound legacy category can only veto an independent physically
+ // supported warm-layer estimate. Never establish an instant phase.
+ return gfsPhaseSupportFor(f?.d,f?.hour)?gfsEndpointType(f):frameVal(f,'ptype');
+}
+function gfsPhaseKind(type){return ({1:'rain',3:'freezing',5:'snow',6:'snow',7:'mixed',8:'pellets',12:'freezing_drizzle'})[type]||null;}
+function gfsInstantPhaseKind(d,h,get){
+ const q=gfsPhaseSupportFor(d,h);if(!q||!q.instantFields.includes('gfsPrecipRate')||!q.instantFields.includes('gfsInstantPtype')||d.scales?.gfsPrecipRate!==.1||d.scales?.gfsInstantPtype!==1||!(get('gfsPrecipRate')>0))return null;
+ const kind=gfsPhaseKind(get('gfsInstantPtype')),fraction=q.instantFields.includes('gfsFrozenPercent')&&d.scales?.gfsFrozenPercent===.1?get('gfsFrozenPercent'):NaN;
+ if(fraction>=0&&fraction<=100&&(kind==='rain'&&fraction===100||kind==='snow'&&fraction===0))return null;
+ return kind;
+}
+function gfsIntervalPhaseEvidence(f){
+ const d=f?.d,q=gfsPhaseSupportFor(d,f?.hour);
+ if(!q||f.interpolated)return null;
+ const previous=d.hours.filter(h=>h<f.hour).at(-1);
+ if(!Number.isFinite(previous)||f.hour-previous<=0)return null;
+ const before={...f,hour:previous,time:Date.parse(d.run)+previous*3600000};
+ const a=gfsPhaseKind(gfsEndpointType(before)),b=gfsPhaseKind(gfsEndpointType(f));
+ const rateAvailable=Array.isArray(q.instantFields)&&q.instantFields.includes('gfsPrecipRate')&&d.scales?.gfsPrecipRate===.1;
+ const ra=rateAvailable?frameVal(before,'gfsPrecipRate'):NaN,rb=rateAvailable?frameVal(f,'gfsPrecipRate'):NaN;
+ const pair=q.intervalFlags?.[f.hour],flag=d.scales?.gfsIntervalFlags===1&&Array.isArray(pair)&&pair.length===2&&Number.isInteger(pair[0])&&Number.isInteger(pair[1])&&pair[0]===previous&&pair[1]===f.hour?frameVal(f,'gfsIntervalFlags'):NaN;
+ const exact=({1:'rain',2:'freezing',4:'pellets',8:'snow'})[flag]||null;
+ const fractionAvailable=Array.isArray(q.instantFields)&&q.instantFields.includes('gfsFrozenPercent')&&d.scales?.gfsFrozenPercent===.1;
+ const ca=fractionAvailable?frameVal(before,'gfsFrozenPercent'):NaN,cb=fractionAvailable?frameVal(f,'gfsFrozenPercent'):NaN;
+ const contradictory=(k,c,rate)=>rate>0&&Number.isFinite(c)&&c>=0&&c<=100&&(k==='rain'&&c===100||k==='snow'&&c===0);
+ // A mixed category from the same time is distinct from different
+ // phases at two output times. An averaged window is not a timed hour.
+ const compatible=(k,v)=>!v||k===v||k==='freezing'&&v==='freezing_drizzle';
+ if(exact&&compatible(exact,a)&&compatible(exact,b)&&!contradictory(exact,ca,ra)&&!contradictory(exact,cb,rb))return {kind:exact,reason:'Original-GFS-Phasensignal im passenden Modellintervall; Mengenanteil nicht bestimmt',interval:true};
+ if(a&&a===b&&(ra>0||rb>0)&&!contradictory(b,ca,ra)&&!contradictory(b,cb,rb))return {kind:b,reason:'Original-GFS-Niederschlagsphase an beiden Intervallgrenzen; zeitlicher Verlauf geschätzt',interval:false};
+ return null;
+}
+function gfsWarmIntervalEstimate(f){
+ const d=f?.d;if(d?.model!=='GFS'||f.interpolated||![0,1].includes(gfsThermoVetoType(f)))return null;
+ const previous=d.hours?.filter(h=>h<f.hour).at(-1);if(!Number.isFinite(previous)||f.hour-previous>6)return null;
+ const before={...f,hour:previous,time:Date.parse(d.run)+previous*3600000};
+ const warmBoundary=frame=>{const t=frameVal(frame,'temp2'),rh=frameHumidity(frame),surface=frameVal(frame,'orog'),zero=frameVal(frame,'freezing'),type=gfsThermoVetoType(frame);
+  const tw=Number.isFinite(t)&&t>=-20&&t<=50&&rh>=5&&rh<=100?t*Math.atan(.151977*Math.sqrt(Math.min(rh,99)+8.313659))+Math.atan(t+rh)-Math.atan(rh-1.676331)+.00391838*rh**1.5*Math.atan(.023101*rh)-4.686035:NaN;
+  // Old averaged phase codes are only a veto: no timing or liquid mass
+  // is inferred from them. Both independent physical boundaries must agree.
+  return (type===0||type===1)&&tw>=2&&frameVal(frame,'tground')>=1&&Number.isFinite(surface)&&Number.isFinite(zero)&&zero-surface>=500;};
+ return warmBoundary(before)&&warmBoundary(f)?{kind:'rain',reason:'Feuchttemperatur, positive Bodentemperatur und modellierte Nullgradgrenze an beiden Intervallgrenzen'}:null;
+}
+function gfsIntervalDisplayEvidence(f,estimatePhase=true){
+ const evidence=gfsIntervalPhaseEvidence(f);if(evidence)return evidence;
+ if(!estimatePhase||!f?.d||f.interpolated)return null;
+ const warm=gfsWarmIntervalEstimate(f);if(warm)return warm;
+ if(!gfsPhaseSupportFor(f.d,f.hour))return null;
+ const type=gfsEndpointType(f);
+ return !Number.isFinite(type)||type===0?forecastPhaseThermodynamics(f,modelSnowFraction(f)):null;
+}
+function gfsKindMapCode(kind,get){
+ if(kind==='rain'){const phase=diagnoseLiquidPhase(get('temp2'),get('tground'),get);return phase==='freezing'?5:phase==='unknown'?1:3;}
+ return ({freezing:5,freezing_drizzle:4,snow:7,mixed:6,pellets:11})[kind]||1;
+}
+function gfsSnowTraceSignal(f,before){
+ const d=f?.d;if(d?.model!=='GFS')return false;
+ const snow=v=>[5,6,7].includes(v),q=gfsPhaseSupportFor(d,f.hour);
+ if(!q)return snow(frameVal(f,'ptype')); // only a veto of unsupported exact zero
+ return q.instantFields.includes('gfsPrecipRate')&&d.scales?.gfsPrecipRate===.1&&[f,before].some(x=>x&&snow(gfsEndpointType(x))&&frameVal(x,'gfsPrecipRate')>0)||['snow','mixed'].includes(gfsIntervalPhaseEvidence(f)?.kind);
+}
 function frameWeather(f,daytime=false,estimatePhase=true){
- const rain=frameVal(f,'rainrate'),cloud=frameVal(f,'cloud'),ww=frameVal(f,'ww'),type=frameVal(f,'ptype'),vis=frameVal(f,'visibility');
+ const rain=frameVal(f,'rainrate'),cloud=frameVal(f,'cloud'),ww=frameVal(f,'ww'),type=f?.d?.model==='GFS'?gfsEndpointType(f):frameVal(f,'ptype'),vis=frameVal(f,'visibility');
  const night=!daytime&&f&&isNightAt(f.time,f.point);
  const make=(icon,condition,rank=0,source='Modellparameter')=>({icon,condition,rank,source});
  const classify=(w,rank,source,options={})=>({...w,rank,source,...options});
@@ -3038,6 +3121,22 @@ function frameWeather(f,daytime=false,estimatePhase=true){
  // IFS provides precipitation type, not the ICON weather code. The phase
  // refers to the model time; the rate is the preceding model interval.
  const phaseSource=(f?.d?.model||'Modell')+'-Niederschlagsart';
+ if(f?.d?.model==='GFS'&&rain===0&&!f.interpolated){
+  const k=gfsInstantPhaseKind(f.d,f.hour,id=>frameVal(f,id));
+  if(k){const w=k==='rain'?guardedLiquid(k,1,false,'GFS · momentane Phase am Modellzeitpunkt',2):fromPhase(k,1,false,'GFS · momentane Phase am Modellzeitpunkt',k.startsWith('freezing')?6:3);return {...w,estimatedPhase:true,gfsPhaseEstimate:true,instantPhaseOnly:true};}
+  const fog=fogCondition(f);if(fog)return fog;
+  return Number.isFinite(cloud)?{...cloudWeather(cloud,night),source:'Modell-Bewölkung'}:make(null,'Wetterzustand nicht verfügbar');
+ }
+ if(f?.d?.model==='GFS'&&rain>0&&!f.interpolated){
+  const evidence=gfsIntervalDisplayEvidence(f,estimatePhase);
+  if(evidence){
+   const k=evidence.kind,w=k==='rain'?guardedLiquid(k,1,false,'GFS · '+evidence.reason,2):fromPhase(k,1,false,'GFS · '+evidence.reason,k.startsWith('freezing')?6:k==='snow'||k==='mixed'?4:3);
+   return {...w,estimatedPhase:true,gfsPhaseEstimate:true};
+  }
+  // Old averaged categories have no trustworthy timing metadata. Do not
+  // interpret them as an instantaneous phase or a preceding phase amount.
+  return {...make('69_niederschlag_unbestimmt','Niederschlag · Art nicht sicher bestimmbar',2,'GFS · Phasensignal zeitlich nicht ausreichend zugeordnet'),phaseUnavailable:true};
+ }
  // ECMWF ptype describes the endpoint, not all precipitation since the
  // previous output step. Do not ignore a separately resolved snowfall
  // accumulation from that same interval, or label it wholly as rain.
@@ -3152,8 +3251,9 @@ function forecastIcon(rows,total,hours,cloud=NaN,night=false){
    const start=edges[i-1],end=edges[i],active=temporal.filter(r=>r.start<=start&&r.end>=end).map(r=>({...r,amount:r.amount*(end-start)/(r.end-r.start)}));
    const phases=rankedPhases(active),winner=phases[0];
    if(!winner||phases[1]&&winner.score<=phases[1].score+1e-8)continue;
-   if(['rain','drizzle'].includes(winner.kind))rainMass+=winner.amount;
-   if(winner.kind==='snow')snowMass+=winner.amount;
+   const mass=winner.list.filter(r=>!r.w.gfsPhaseEstimate).reduce((sum,r)=>sum+r.amount,0);
+   if(['rain','drizzle'].includes(winner.kind))rainMass+=mass;
+   if(winner.kind==='snow')snowMass+=mass;
    if(winner.kind==='mixed_interval'){mixedMass+=winner.amount;for(const r of winner.list){const fraction=r.w.solidWaterFraction;if(Number.isFinite(fraction)&&fraction>=0&&fraction<=1){mixedRain+=r.amount*(1-fraction);mixedSnow+=r.amount*fraction;}else mixedUnknown+=r.amount;}}
   }
   const significant=mass=>mass>=.1&&mass>=amount*.05;
@@ -3309,6 +3409,11 @@ function newSnowInterval(r,waterOnly=false,useForecastProof=false){
   if(anchored!==null){if(!Number.isFinite(anchored))return NaN;water=anchored;}
  }
  if(!Number.isFinite(water)){
+  // GFS snowWater is existing snow cover, not snowfall accumulation.
+  // Instantaneous/averaged categories and CPOFP cannot establish the mass
+  // in this interval; a positive categorical phase may coexist with a
+  // rounded zero total. Preserve an independently established dry zero only.
+  if(f.d.model==='GFS')return r.amount===0&&!gfsSnowTraceSignal(f,b)?0:NaN;
   if(r.amount===0)return 0;
   if(!Number.isFinite(r.amount)||r.amount<0)return NaN;
   const ww=frameVal(f,'ww'),type=frameVal(f,'ptype');
@@ -3430,6 +3535,7 @@ function periodNewSnowBounds(p){
   const v=newSnowInterval(r,false,true),fraction=(b-a)/(r.end-r.start);
   if(Number.isFinite(v)){lo+=v*fraction;hi+=v*fraction;}
   else if(Number.isFinite(boundedD2SnowPacking(r))){hi+=boundedD2SnowPacking(r);}
+  else if(r.frame?.d?.model==='GFS'&&r.amount===0&&r.frame.d.scales?.rainTotal===.1&&gfsSnowTraceSignal(r.frame,r.before)){hi+=.16*fraction;}
   else if(Number.isFinite(r.amount)&&r.amount>=0){hi+=r.amount*1.6*fraction;}
   else break;
   cursor=b;
@@ -3794,7 +3900,7 @@ function localPrecipitationHour(point,start,now,block=null,current=null){
  // an isolated radar echo. Amounts and warning logic are unchanged.
  const explicitWeakPhase=radarUsed&&rain>0&&rain<.1&&f&&!f.interpolated&&frameVal(f,'rainrate')>0&&
   ([50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,77,80,81,82,83,84,85,86,87,88,89,90,95,96,99].includes(frameVal(f,'ww'))||
-   [1,3,5,6,7,8,12].includes(frameVal(f,'ptype')));
+   (f.d.model==='GFS'?!!gfsIntervalPhaseEvidence(f):[1,3,5,6,7,8,12].includes(frameVal(f,'ptype'))));
  let weather=Number.isFinite(rain)?forecastIcon(f&&(!radarUsed||rain>=.1||rain>0&&explicitWeakPhase)?[{frame:f,amount:rain,hours:1}]:[],rain,1,frameVal(f,'cloud'),isNightAt((start+end)/2,point)):frameWeather(f);
  if(!Number.isFinite(rain)&&p?.step>1&&coarse){weather=forecastIcon([coarse],coarse.amount,coarse.hours,frameVal(f,'cloud'),isNightAt((start+end)/2,point));weather={...weather,source:'Modellintervall '+coarse.hours+' h · keine stündlich aufgelöste Niederschlagszeit'};}
  const rainSource=ledger&&start<now?'RADOLAN · Beobachtung + Restprognose ab letztem abgeschlossenen 5-Minuten-Intervall':radarUsed?(segments.every(r=>r.source==='DWD RV')?'DWD RV · Radarprognose':'DWD RV + Modell'):'Modell';
@@ -5093,13 +5199,14 @@ function localWarnings(days,now,elevation=NaN,point=null){
   if(fogLevel)add('Nebel',fogLevel,r.start,r.end,v*1000,'m',r.hours,[f.d.model],'Modellierte Sichtweite, keine bestätigte Messung. Besonders in Muldenlagen lokale Abweichungen möglich.');
   if(!fogLevel&&typeof WeatherObservation!=='undefined'&&WeatherObservation.fogPotential(t,frameVal(f,'dew'),frameHumidity(f),frameVal(f,'wind')))add('Nebelpotenzial',1,r.start,r.end,NaN,'',r.hours,[f.d.model],'Taupunkt nahe der 2-m-Temperatur und schwacher Wind; besonders in Muldenlagen. Keine bestätigte Sichtweite.','risk');
   if([95,96,99].includes(ww))single(r,'Gewitterhinweis',1,NaN,'');
-  if([56,57,66,67].includes(ww)||[3,12].includes(frameVal(f,'ptype')))add('Glättegefahr',1,r.start,r.end,NaN,'',r.hours,[f.d.model],'Ursache: Eisregen / gefrierender Sprühregen möglich.','risk');
+  const gfsKind=f.d.model==='GFS'?gfsIntervalPhaseEvidence(f)?.kind:null;
+  if([56,57,66,67].includes(ww)||(f.d.model==='GFS'?['freezing','freezing_drizzle'].includes(gfsKind):[3,12].includes(frameVal(f,'ptype'))))add('Glättegefahr',1,r.start,r.end,NaN,'',r.hours,[f.d.model],'Ursache: Eisregen / gefrierender Sprühregen möglich.'+(f.d.model==='GFS'?' Genaues Gefrierzeitfenster und Menge nicht belegt.':''),'risk');
   const ground=frameVal(f,'tground'),recent=intervals.filter(q=>q.end<=r.end&&q.end>=r.start-3*HOUR_MS&&q.amount>=.1);
-  const liquid=recent.some(q=>[51,53,55,61,63,65,80,81,82].includes(frameVal(q.frame,'ww'))||frameVal(q.frame,'ptype')===1);
-  const snowWet=recent.some(q=>[70,71,72,73,74,75,77,85,86].includes(frameVal(q.frame,'ww'))||[5,6].includes(frameVal(q.frame,'ptype')));
+  const liquid=recent.some(q=>q.frame.d.model==='GFS'?gfsIntervalPhaseEvidence(q.frame)?.kind==='rain':[51,53,55,61,63,65,80,81,82].includes(frameVal(q.frame,'ww'))||frameVal(q.frame,'ptype')===1);
+  const snowWet=recent.some(q=>q.frame.d.model==='GFS'?gfsIntervalPhaseEvidence(q.frame)?.kind==='snow':[70,71,72,73,74,75,77,85,86].includes(frameVal(q.frame,'ww'))||[5,6].includes(frameVal(q.frame,'ptype')));
   const rh=frameHumidity(f);
   if(Number.isFinite(ground)&&ground<=0&&(recent.length||rh>=95)){
-   const mixed=[68,69,83,84].includes(ww)||[7,8].includes(frameVal(f,'ptype'));const cause=mixed?'Schneematsch möglich':liquid?'Überfrierende Nässe möglich':snowWet?'Schneeglätte möglich':rh>=95?'Reifglätte möglich':'Glätte möglich';
+   const mixed=f.d.model==='GFS'?gfsKind==='mixed':[68,69,83,84].includes(ww)||[7,8].includes(frameVal(f,'ptype'));const cause=mixed?'Schneematsch möglich':liquid?'Überfrierende Nässe möglich':snowWet?'Schneeglätte möglich':rh>=95?'Reifglätte möglich':'Glätte möglich';
    add('Glättepotenzial',1,r.start,r.end,ground,'°C',r.hours,[f.d.model],cause+' · modellierte Bodentemperatur '+temperatureText(ground)+' °C; Straßentemperatur und tatsächliche Nässe nicht gemessen.','risk');
   }
  }
@@ -5143,12 +5250,12 @@ function localWarnings(days,now,elevation=NaN,point=null){
  }
  if(point)for(let start=Math.floor(now/(3*HOUR_MS))*3*HOUR_MS;start<now+48*HOUR_MS;start+=3*HOUR_MS){const end=start+3*HOUR_MS,all=frostModelSignals(point,Math.max(start,now),end,now),wet=all.filter(m=>m.value<0);if(wet.length>=2&&wet.length>all.length/2){const v=wet.find(m=>m.model==='ICON-D2')?.value??wet.map(m=>m.value).sort((a,b)=>a-b)[Math.floor(wet.length/2)];add('Luftfrost',frostLevel(v),Math.max(start,now),end,v,'°C',3,wet.map(m=>m.model),wet.length+' von '+all.length+' verfügbaren unabhängigen Modellfamilien zeigen Luftfrost.');}}
  if(point)for(const day of days)for(const p of day.periods||[]){if(p.end<=now)continue;const models=convectionModels(point,p.start,p.end,now);if(models.length)add('Gewitterpotenzial',1,Math.max(now,p.start),p.end,NaN,'',p.duration,models,models.length>1?'Mehrere unabhängige Modellfamilien zeigen konvektive Signale.':'Leicht erhöhtes Potenzial: Signal einer Modellfamilie.');}
- const rainAmount=r=>{if(!Number.isFinite(r.amount))return NaN;if(r.amount===0)return 0;const f=r.frame,w=frameWeather(f,true,false),t=frameVal(f,'temp2'),ww=frameVal(f,'ww'),ptype=frameVal(f,'ptype');if(/schnee|gefrierender_regen/.test(w.icon||'')||[5,6,7,8,3,12].includes(ptype))return NaN;return [51,53,55,61,63,65,80,81,82,95,96,99].includes(ww)||ptype===1||t>2?r.amount:NaN};
+ const rainAmount=r=>{if(!Number.isFinite(r.amount))return NaN;if(r.amount===0)return 0;const f=r.frame,w=frameWeather(f,true,false),t=frameVal(f,'temp2'),ww=frameVal(f,'ww'),ptype=frameVal(f,'ptype');if(f.d.model==='GFS')return summaryPhase(w)==='rain'?r.amount:NaN;if(/schnee|gefrierender_regen/.test(w.icon||'')||[5,6,7,8,3,12].includes(ptype))return NaN;return [51,53,55,61,63,65,80,81,82,95,96,99].includes(ww)||ptype===1||t>2?r.amount:NaN};
  const rainfall=intervals.map(rainAmount);
  for(const [type,matrix] of [['Starkregen',shortRainLimits],['Dauerregen',longRainLimits]])for(const [h,limits] of Object.entries(matrix))for(let i=0;i<intervals.length;i++){
-  const start=intervals[i].start,target=start+Number(h)*HOUR_MS;let end=start,sum=0;const models=new Set();
-  for(let j=i;j<intervals.length&&end<target;j++){const r=intervals[j],a=rainfall[j];if(r.start!==end||r.end>target||!Number.isFinite(a))break;sum+=a;end=r.end;models.add(r.frame.d.model)}
-  if(end===target)add(type,warningLevel(sum,limits),start,end,sum,'mm',Number(h),[...models]);
+  const start=intervals[i].start,target=start+Number(h)*HOUR_MS;let end=start,sum=0,uncertain=false;const models=new Set();
+  for(let j=i;j<intervals.length&&end<target;j++){const r=intervals[j],a=rainfall[j];if(r.start!==end||r.end>target||!Number.isFinite(a))break;sum+=a;end=r.end;models.add(r.frame.d.model);uncertain||=r.frame.d.model==='GFS'&&a>0}
+  if(end===target)add(type,warningLevel(sum,limits),start,end,uncertain?NaN:sum,'mm',Number(h),[...models],uncertain?'Mögliche Obergrenze des Flüssiganteils: '+sum.toLocaleString('de-DE',{maximumFractionDigits:1})+' l/m² in '+h+' h; Niederschlagsphase nicht vollständig aufgelöst.':'',uncertain?'risk':'forecast');
  }
  // Merge overlapping windows of the same hazard, keeping the peak basis level
  // and the exact triggering metric/interval. Never propagate a point warning regionally.
@@ -5312,7 +5419,7 @@ function stormSymbolWindowModel(d,point,start,end){
   // If a known solid/freezing/mixed signal or ambiguous normal-liquid mass
   // exists, refuse rain severity rather than treating total LWE as rain.
   const contrary=Number.isFinite(phase)&&phase!==1||[56,57,66,67,68,69,70,71,72,73,74,75,77,83,84,85,86].includes(ww)||Number.isFinite(solid)&&solid>0;
-  const clear=raw===0||Number.isFinite(raw)&&explicitLiquid&&!contrary&&diagnoseLiquidPhase(t,ground,id=>frameVal(f,id))==='rain';
+  const clear=raw===0||f.d.model!=='GFS'&&Number.isFinite(raw)&&explicitLiquid&&!contrary&&diagnoseLiquidPhase(t,ground,id=>frameVal(f,id))==='rain';
   const gust=occurrence?frameVal(f,'gust'):NaN,rain=clear?raw:NaN;
   portions.push({occurrence,span,gust,rain});
  }
@@ -7328,7 +7435,11 @@ function modelMapPhaseCode(ww,type,t,td,rh,wet=true,get=null){
  return phaseCodeFromModel(ww,type,t,td,rh,wet,get);
 }
 function modelPhaseAtPoint(f,wet=true){
- if(!f)return 1;
+ if(!f)return 1;if(!wet)return 0;
+ if(f.d?.model==='GFS'){
+  const evidence=gfsIntervalDisplayEvidence(f);
+  return evidence?gfsKindMapCode(evidence.kind,id=>frameVal(f,id)):1;
+ }
  return modelMapPhaseCode(frameVal(f,'ww'),frameVal(f,'ptype'),frameVal(f,'temp2'),frameVal(f,'dew'),frameVal(f,'rh2'),wet,id=>frameVal(f,id));
 }
 function localRadarPhaseDetail(f,radar,point,now){
@@ -7347,24 +7458,27 @@ function radarPhaseModels(at,forecast=false,directOnly=false){
  const models=['ICON-D2','ICON-EU','IFS','GFS'],out=[],basic=['temp2','dew','rh2','ww','ptype'],profile=['orog','t975','z975','t950','z950','t925','z925','t900','z900','t850','z850'];
  for(const model of models){
   const candidates=[...new Set([...mapModelRuns(model,true),...mapModelRuns(model,false),...modelRuns(model)])];
-  const maxAge=(forecast&&['IFS','GFS'].includes(model)?4*60:90)*60000;
+  const maxAge=(model==='GFS'?30:forecast&&model==='IFS'?4*60:90)*60000;
   for(const d of candidates.filter(d=>!d.pointLocation&&Date.parse(d.run)<=Date.now()&&Date.now()-Date.parse(d.run)<=modelAgeLimit(model)*3600000&&d.hours.some(h=>mapLeadTime(d,h)<=at&&at-mapLeadTime(d,h)<=maxAge&&d.frames[h]?.temp2))){
   const hour=d.hours.filter(h=>mapLeadTime(d,h)<=at&&d.frames[h]?.temp2).at(-1),time=mapLeadTime(d,hour);
   if(!Number.isFinite(time)||at-time>maxAge)continue;
+  if(model==='GFS'&&(!forecast||!gfsPhaseSupportFor(d,hour)?.instantFields.includes('gfsPrecipRate')))continue;
+  const basicFields=model==='GFS'?[...basic.filter(k=>k!=='ptype'),'gfsInstantPtype','gfsPrecipRate','gfsFrozenPercent','tground']:basic;
   // Keep the expensive profile request restricted to one eligible product,
   // even when earlier candidates are still waiting for their basic inputs.
   const canUseProfile=forecast&&out.length===0;
   const wantsProfile=canUseProfile&&d.nativeMap&&!profileOwner&&profile.some(id=>d.frames[hour]?.[id]&&!d.decoded.has(hour+'/'+id));
   if(wantsProfile)profileOwner=d;
-  const ids=canUseProfile?[...basic,...(wantsProfile||!d.nativeMap?profile:profile.filter(id=>d.decoded.has(hour+'/'+id)))]:basic;
-  if(d.nativeMap&&out.length<2)for(const id of ids)if(d.frames[hour]?.[id]&&!d.decoded.has(hour+'/'+id))fetchNativeMapFields(d,{id,interval:0},hour,basic.includes(id));
+  const ids=canUseProfile?[...basicFields,...(wantsProfile||!d.nativeMap?profile:profile.filter(id=>d.decoded.has(hour+'/'+id)))]:basicFields;
+  if(d.nativeMap&&out.length<2)for(const id of ids)if(d.frames[hour]?.[id]&&!d.decoded.has(hour+'/'+id))fetchNativeMapFields(d,{id,interval:0},hour,basicFields.includes(id));
   const ready=ids.filter(id=>d.nativeMap?d.decoded.has(hour+'/'+id):typeof d.frames[hour]?.[id]==='string');
   // A bare temperature field cannot diagnose the phase and must not occupy
   // one of the two priority slots, which would prevent ready fallback model
   // inputs from being fetched. A phase code or supported wet-bulb basis is needed.
-  if(!ready.includes('ww')&&!ready.includes('ptype')&&(directOnly||!(ready.includes('temp2')&&(ready.includes('rh2')||ready.includes('dew')))))continue;
+  if(model==='GFS'){if(!ready.includes('gfsInstantPtype')||!ready.includes('gfsPrecipRate'))continue;}
+  else if(!ready.includes('ww')&&!ready.includes('ptype')&&(directOnly||!(ready.includes('temp2')&&(ready.includes('rh2')||ready.includes('dew')))))continue;
   const key=[d.model,d.file||'',d.run,d.generated,hour,ready.join(',')].join('/');let cells=radarModelCellCache.get(key);if(!cells){cells=new Uint8Array(d.grid.nx*d.grid.ny);radarModelCellCache.set(key,cells);while(radarModelCellCache.size>8)radarModelCellCache.delete(radarModelCellCache.keys().next().value)}
-  out.push({d,hour,time,key,cells,fieldValues:d.nativeMap?Object.fromEntries(ready.map(id=>[id,d.decoded.get(hour+'/'+id)])):null});break;
+  out.push({d,hour,time,key,cells,forecast,fieldValues:d.nativeMap?Object.fromEntries(ready.map(id=>[id,d.decoded.get(hour+'/'+id)])):null});break;
   }
  }
  if(!out.length){fetchNativeMapModel('IFS',false,true);fetchNativeMapModel('GFS',false,false);}
@@ -7397,6 +7511,10 @@ function radarModelPhase(models,lon,lat){
    // These are five scalar fields at the same cell. Avoid recalculating
    // coordinates and running general derived-parameter logic five times.
    const get=id=>{const d=m.d;if(!d.nativeMap)return realModelValue(d,{id},lon,lat,m.hour);const v=m.fieldValues?.[id]?.[n],scale=id==='ww'?1:d.scales?.[id]??g.scale;return v===undefined||v===g.missing||!(scale>0)?NaN:v*scale};
+   if(m.d.model==='GFS'){
+    const kind=m.forecast?gfsInstantPhaseKind(m.d,m.hour,get):null;
+    m.cells[n]=gfsKindMapCode(kind,get);if(m.cells[n]>1)return m.cells[n];continue;
+   }
    const ww=get('ww'),type=get('ptype'),temp=get('temp2');
    let base=phaseCodeFromModel(ww,type,temp,get('dew'),get('rh2'),true,get);
    // Liquid-coded precipitation near/below freezing is not automatically snow.
@@ -7597,7 +7715,7 @@ function forecastRadarModelPhase(frame,x,y,witness=null){
   if(!m.directPhaseCells[n]){
    const get=id=>{if(!d.nativeMap)return realModelValue(d,{id},lon,lat,m.hour);const v=m.fieldValues?.[id]?.[n],scale=id==='ww'?1:d.scales?.[id]??q.scale;return v===undefined||v===q.missing||!(scale>0)?NaN:v*scale};
    const ww=get('ww'),type=get('ptype');
-   const direct=[50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,77,80,81,82,83,84,85,86,87,88,89,90,96,99].includes(ww)||[1,3,5,6,7,8,12].includes(type);
+   const direct=d.model==='GFS'?!!gfsInstantPhaseKind(d,m.hour,get):[50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,77,80,81,82,83,84,85,86,87,88,89,90,96,99].includes(ww)||[1,3,5,6,7,8,12].includes(type);
    // RV intensity alone cannot confirm hail, graupel or ice pellets. A
    // model-only hail code may instead indicate a shower potential. Leave
    // these ambiguous echoes open until observations support them.
@@ -7894,7 +8012,10 @@ function drawRealLiveField(ctx,b,fast){
   return;
  }
  const w=Math.max(2,Math.round(b.w/(fast?5:2))),h=Math.max(2,Math.round(b.h/(fast?5:2))),c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d'),im=x.createImageData(w,h);
- if(['types','snowfall'].includes(liveLayer)&&d.nativeMap)for(const key of ['temp2','dew','rh2','ww','ptype'])if(d.frames[hour]?.[key]&&!d.decoded.has(hour+'/'+key))fetchNativeMapFields(d,{id:key,interval:0},hour);
+ if(['types','snowfall'].includes(liveLayer)&&d.nativeMap){
+  for(const key of ['temp2','dew','rh2','ww','ptype'])if(d.frames[hour]?.[key]&&!d.decoded.has(hour+'/'+key))fetchNativeMapFields(d,{id:key,interval:0},hour);
+  if(d.model==='GFS'&&!nativeFieldsReady(d,{id:'gfsphase'},hour))fetchNativeMapFields(d,{id:'gfsphase'},hour);
+ }
  const param=id==='rainrate'?{...p,mapIntervalHours:mapInterval(d,id,hour)}:p;
  for(let j=0;j<h;j++)for(let i=0;i<w;i++){const pos=lonlat((i+.5)/w*b.w,(j+.5)/h*b.h,b),v=realModelValue(d,param,...pos,hour),s=liveLayer==='temperature'?{temp:v}:['wind','gust'].includes(liveLayer)?{wind:v}:liveLayer==='radar'?{rate:v}:{cover:v};if(!Number.isFinite(v))continue;
   let color;if(['types','snowfall'].includes(liveLayer)){if(v<=0)continue;const f={d,hour,time:info.model.time,point:pos},code=modelPhaseAtPoint(f,true);if(liveLayer==='snowfall'&&![6,7].includes(code))continue;color=(ownRadarColors[code]||ownRadarColors[1])[liveLayer==='types'?2:ownRadarTier(v)]}else color=liveColor(liveLayer,s);if(!color)continue;const rgb=rgbForLive(color),n=(j*w+i)*4;im.data[n]=rgb[0];im.data[n+1]=rgb[1];im.data[n+2]=rgb[2];im.data[n+3]=255;
@@ -8339,7 +8460,7 @@ function drawSynopticOverlay(ctx,b,p){
 function combinedWeatherSample(d,lon,lat,h,interval){
  const read=id=>realModelValue(d,{id},lon,lat,h);
  const cloud=read('cloud'),rate=realModelValue(d,{id:'rainrate',mapIntervalHours:interval},lon,lat,h);
- const phase=Number.isFinite(rate)&&rate>0?modelMapPhaseCode(read('ww'),read('ptype'),read('temp2'),read('dew'),read('rh2'),true,read):0;
+ const phase=Number.isFinite(rate)&&rate>0?(d.model==='GFS'?modelPhaseAtPoint({d,hour:h,time:Date.parse(d.run)+h*3600000,point:[lon,lat]},true):modelMapPhaseCode(read('ww'),read('ptype'),read('temp2'),read('dew'),read('rh2'),true,read)):0;
  return {cloud,rate,phase};
 }
 function combinedWeatherPixel(sample,phaseColors){

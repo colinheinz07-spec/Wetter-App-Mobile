@@ -82,7 +82,12 @@ def hourly_snow(fields,end):
     water=np.fmax(water,delta(fields,end,'snowGspTotal',3600)+delta(fields,end,'snowConTotal',3600))
     temp=field_value(fields,end,'temp2');precip=delta(fields,end,'rainTotal',3600)
     ww=field_value(fields,end,'ww');pt=field_value(fields,end,'ptype');pure=np.isin(ww,[70,71,72,73,74,75,77,85,86])|np.isin(pt,[5,6])
-    water=np.where(np.isfinite(water),water,np.where(precip==0,0,np.where(pure,precip,np.nan)))
+    fallback=np.where(precip==0,0,np.where(pure,precip,np.nan))
+    if isinstance(fields,GFSPhaseFields):
+        fallback=np.where((precip==0)&~gfs_phase_signal(fields,end,3600,'snow'),0,np.nan)
+        before=field_value(fields,end-3600,'temp2')
+        temp=np.where(np.isfinite(before)&np.isfinite(temp),(before+temp)/2,np.where(np.isfinite(temp),temp,before))
+    water=np.where(np.isfinite(water),water,fallback)
     return np.where(water==0,0,water*np.clip(7-temp*1.2,4,16)/10)
 
 def block_snow(fields,end):
@@ -272,7 +277,7 @@ def prepare_events(model,ends):
             clear_short=(clear_amount,clear_hours.astype(np.uint8),clear_end.astype(np.int8),clear_uncertain)
         else:clear_level=basis_level;clear_short=main_short
         long,basis,basis_hours,basis_end,event_start,event_end,event_amount,long_ambiguous=long_windows[i]
-        result.append(dict(snow=np.where(np.isfinite(a)&(a>=.1),np.maximum(1,snow_level),np.where(np.isfinite(a),0,255)).astype(np.uint8),snowAmount=a,snowDuration=d,snowBasis=snow_basis,snowBasisHours=snow_hours,snowBasisOrog=orog,snowStart=start,snowEnd=finish,durationrain=long,durationrainBasis=basis,durationrainBasisHours=basis_hours,durationrainBasisEnd=basis_end,durationrainEventStart=event_start,durationrainEventEnd=event_end,durationrainEventAmount=event_amount,durationrainAmbiguous=long_ambiguous,durationrainClearBasis=clear_long[i],rain=short,shortRainAmbiguous=basis_ambiguous,shortRainClearLevel=clear_level,shortRainClearBasis=clear_short,shortRainBasis=main_short,shortRainAmounts=(short_rain[i],one),durationrainAmount=rain[i],rainStau=stau_signal(f,e,ra,long)))
+        result.append(dict(snow=gfs_snow_risk_level(f,e,10800,np.where(np.isfinite(a)&(a>=.1),np.maximum(1,snow_level),np.where(np.isfinite(a),0,255)).astype(np.uint8)),snowAmount=a,snowDuration=d,snowBasis=snow_basis,snowBasisHours=snow_hours,snowBasisOrog=orog,snowStart=start,snowEnd=finish,durationrain=long,durationrainBasis=basis,durationrainBasisHours=basis_hours,durationrainBasisEnd=basis_end,durationrainEventStart=event_start,durationrainEventEnd=event_end,durationrainEventAmount=event_amount,durationrainAmbiguous=long_ambiguous,durationrainClearBasis=clear_long[i],rain=short,shortRainAmbiguous=basis_ambiguous,shortRainClearLevel=clear_level,shortRainClearBasis=clear_short,shortRainBasis=main_short,shortRainAmounts=(short_rain[i],one),durationrainAmount=rain[i],rainStau=stau_signal(f,e,ra,long)))
     return result
 
 # Native hourly event analysis, independent from the 3-hour transport blocks.
@@ -390,19 +395,19 @@ def prepare_hourly(model,ends):
     if any((row[3]&(lev>0)&(lev<255)).any() for row,lev in zip(rl_basis,rl)):
         clear_rl,_,_,clear_rl_basis=hourly_precip_levels(short_rain,orogs,with_short_basis=True,short_only=True,short_uncertain=ambiguity,clear_only=True)
     else:clear_rl=rl;clear_rl_basis=rl_basis
-    result={};ice=ice_series(f,times,3600)
+    result={};ice=ice_series(f,times,3600,model['model'])
     for i,t in enumerate(times):
         temp=field_value(f,t,'temp2');gust=field_value(f,t,'gust')
         wind=levels(gust,WIND_LOW);high=levels(gust,WIND_HIGH);wind[terrain>=800]=high[terrain>=800]
         causes=ice[t]
         frozen_amount=freezing_amount(f,t,3600)
-        frozen_upper=freezing_upper(f,t,3600,frozen_amount) if (freezing_level(f,t)==2).any() else None
+        frozen_upper=freezing_upper(f,t,3600,frozen_amount) if (freezing_level(f,t,3600)==2).any() else None
         if frozen_upper is not None and not np.isfinite(frozen_upper).any():frozen_upper=None
         ice_evidence=ice_episode(f,t,3600) if ((causes&4)>0).any() else None
-        result[t]={'frost':(frost_level(temp),temp),'snow':(sl[i],snow[i]),'snowBasis':sl_basis[i],'rain':(rl[i],short_rain[i]),'shortRainBasis':rl_basis[i],'shortRainClearLevel':clear_rl[i],'shortRainClearBasis':clear_rl_basis[i],'durationrainClearBasis':clear_dl[i],'durationrain':(dl[i],rain[i]),'wind':(wind,gust),
-                   'freezing':(freezing_level(f,t),frozen_amount),'freezingUpper':frozen_upper,
+        result[t]={'frost':(frost_level(temp),temp),'snow':(gfs_snow_risk_level(f,t,3600,sl[i]),snow[i]),'snowBasis':sl_basis[i],'rain':(rl[i],short_rain[i]),'shortRainBasis':rl_basis[i],'shortRainClearLevel':clear_rl[i],'shortRainClearBasis':clear_rl_basis[i],'durationrainClearBasis':clear_dl[i],'durationrain':(dl[i],rain[i]),'wind':(wind,gust),
+                   'freezing':(freezing_level(f,t,3600),frozen_amount),'freezingUpper':frozen_upper,'freezingEndpointOnly':ifs_endpoint_only(model['model'],f,t,3600),
                    'ice':(ice_level(f,t,3600,causes,episode=ice_evidence),causes.astype(np.float32)),
-                   'iceEpisode':ice_evidence if ice_evidence is not None and (ice_evidence[0]>=3).any() else None,'iceDetails':ice_details(f,t,3600,causes) if (causes>0).any() else None,'freezingGround':field_value(f,t,'tground') if (freezing_level(f,t)==2).any() else None,'durationrainBasis':dl_basis[i]}
+                   'iceEpisode':ice_evidence if ice_evidence is not None and (ice_evidence[0]>=3).any() else None,'iceDetails':ice_details(f,t,3600,causes) if (causes>0).any() else None,'freezingGround':field_value(f,t,'tground') if (freezing_level(f,t,3600)==2).any() else None,'durationrainBasis':dl_basis[i]}
     return result
 
 def verified_rain_level(row,ev,kind):
@@ -445,6 +450,10 @@ def hourly_block(models,hourly,end,codes,pack):
             if not all(t in h for t in times):continue
             rows=[h[t][k] for t in times]
             complete=np.logical_and.reduce([a<255 for a,v in rows])
+            if isinstance(m['fields'],GFSPhaseFields) and k in ('snow','ice','freezing','rain','durationrain'):
+                # Partial phase evidence may support a risk, never an agreement.
+                # Missing individual hours remain 255 in members, not zeros.
+                complete=np.logical_or.reduce([a<255 for a,v in rows])
             if complete.any():usable.append((m,rows,complete))
         if not usable:continue
         refined=np.logical_or.reduce([ok for m,r,ok in usable])
@@ -452,8 +461,21 @@ def hourly_block(models,hourly,end,codes,pack):
         for j in range(3):
             members=[np.where(ok,rows[j][0],255).astype(np.uint8) for m,rows,ok in usable]
             chosen=combine(family_arrays([m for m,r,ok in usable],members),k)
+            if k in ('snow','freezing'):
+                vote_models=[m for m,r,ok in usable];vote_arrays=list(members)
+                extra=[hourly_by_model[id(m)][times[j]].get('freezingEndpointOnly',np.zeros(N,bool)) for m,r,ok in usable] if k=='freezing' else None
+                for m in models:
+                    if isinstance(m['fields'],GFSPhaseFields) and not any(m is v for v in vote_models):
+                        vote_models.append(m);vote_arrays.append(np.full(N,255,np.uint8))
+                        if extra is not None:extra.append(np.zeros(N,bool))
+                basis=[hourly_by_model[id(m)].get(times[j],{}).get('snowBasis') for m in vote_models] if k=='snow' else None
+                verified=combine(gfs_family_verified(vote_models,vote_arrays,times[j],3600,k,extra,snow_basis=basis),k)
+                chosen=retain_freezing_risk(chosen,verified)
             if k=='ice':
-                direct=family_arrays([m for m,r,ok in usable],[np.where(ok,((rows[j][1].astype(np.uint8)&23)>0).astype(np.uint8),255).astype(np.uint8) for m,rows,ok in usable])
+                vote_models=[m for m,r,ok in usable];votes=[np.where(ok,((rows[j][1].astype(np.uint8)&19)>0)|(((rows[j][1].astype(np.uint8)&4)>0)&~hourly_by_model[id(m)][times[j]].get('freezingEndpointOnly',np.zeros(N,bool))),255).astype(np.uint8) for m,rows,ok in usable]
+                for m in models:
+                    if isinstance(m['fields'],GFSPhaseFields) and not any(m is v for v in vote_models):vote_models.append(m);votes.append(np.full(N,255,np.uint8))
+                direct=gfs_family_verified(vote_models,votes,times[j],3600,'ice')
                 positive_direct=sum(a==1 for a in direct)
                 agreed=(positive_direct>=2)&(positive_direct>sum(a!=255 for a in direct)/2)
                 chosen[(chosen>=21)&(chosen<=25)&agreed]-=10
@@ -466,6 +488,7 @@ def hourly_block(models,hourly,end,codes,pack):
             else:
                 # Do not refine a warning to a single model when a second valid family explicitly disagrees.
                 corroborated&=sum(a!=255 for a in family_arrays([m for m,r,ok in usable],members))==1
+                if k=='snow':corroborated&=~gfs_present_hourly(models,times[j])
             chosen[corroborated]+=30
             if k in ('rain','durationrain'):
                 verified=[np.where(ok,verified_rain_level(rows[j][0],hourly_by_model[id(m)][times[j]],k),255).astype(np.uint8) for m,rows,ok in usable]
@@ -481,7 +504,7 @@ def hourly_block(models,hourly,end,codes,pack):
             values=np.full(N,np.nan,np.float32);lo=np.full(N,np.inf,np.float32);hi=np.full(N,-np.inf,np.float32)
             extra=[np.full(N,np.nan,np.float32) for _ in (*SNOW_PROVENANCE,*SNOW_TIMING_PROVENANCE)] if k=='snow' else [];used={}
             rain_extra=[np.full(N,np.nan,np.float32) for _ in (*RAIN_PROVENANCE,DURATION_AMBIGUITY)] if k=='durationrain' else []
-            surface=[np.full(N,np.nan,np.float32) for _ in range(4)] if k in ('ice','freezing') else [];selected=np.zeros(N,bool)
+            surface=[np.full(N,np.nan,np.float32) for _ in range(5)] if k in ('ice','freezing') else [];selected=np.zeros(N,bool)
             sb=[np.full(N,np.nan,np.float32) for _ in SHORT_BASIS_FIELDS] if k=='rain' else []
             for m,rows,ok in sorted(usable,key=lambda u:u[0]['step']):
                 a,v=rows[j];match=ok&(a>0)&(a<255)&np.isfinite(v)&(a>=chosen%10)
@@ -496,6 +519,8 @@ def hourly_block(models,hourly,end,codes,pack):
                     else:
                         details=evidence.get('freezingGround')
                         if details is not None:surface[0][hit]=details[hit]
+                    phase_only=evidence.get('freezingEndpointOnly',np.zeros(N,bool))
+                    surface[4][hit]=phase_only[hit] if k=='freezing' else (phase_only&((v.astype(np.uint8)&19)==0)&((v.astype(np.uint8)&4)>0))[hit]
                     upper=evidence.get('freezingUpper')
                     if upper is not None:
                         if k=='ice':surface[3][hit&((v.astype(np.uint8)&4)>0)]=upper[hit&((v.astype(np.uint8)&4)>0)]
@@ -552,13 +577,26 @@ def hourly_block(models,hourly,end,codes,pack):
         else:
             # Complete hourly data from independent families may invalidate an obsolete coarse warning.
             coverage=sum(a!=255 for a in family_arrays([m for m,r,ok in usable],[np.where(ok,0,255).astype(np.uint8) for m,r,ok in usable]))
-            refined &= ~((parent_hit&~any_hit)&(coverage<2))
+            # A source-defined coarse GFS phase risk is not a confirmed
+            # hour. If the finer products cannot place that risk in any
+            # hour, preserve the original coarse *risk* (254 inheritance),
+            # not a false all-clear or an invented hourly confirmation.
+            parent_risk=((codes[k]>=1)&(codes[k]<=5))|((codes[k]>=21)&(codes[k]<=25));coarse_unplaced=np.zeros(N,bool)
+            for m in models:
+                f=m['fields']
+                if not isinstance(f,GFSPhaseFields):continue
+                if k=='freezing':coarse_unplaced|=gfs_phase_signal(f,end,10800,'freezing')
+                else:
+                    cause=ice_causes(f,end,10800);ground=field_value(f,end,'tground')
+                    previous=(delta(f,end-10800,'rainTotal',10800)>0)&gfs_phase_signal(f,end-10800,10800,'rain')
+                    coarse_unplaced|=(cause>0)|((ground<=0)&previous)
+            refined &= ~((parent_hit&~any_hit)&((coverage<2)|(parent_risk&coarse_unplaced)))
         if not refined.any():continue
         def num(a):return pack(np.where(np.isfinite(a)&(np.abs(a)<3276),np.rint(a*10),-32768).astype('<i2'))
         metrics={'snow':('lo','hi'),'ice':('iceAmount','iceHours'),'durationrain':('durationrainBasis','durationrainBasisHours')}.get(k)
         result[k]=[dict(code=pack(np.where(refined,a,254).astype(np.uint8)),value=num(np.where(refined,v,np.nan)),**({metrics[0]:num(np.where(refined,l,np.nan)),metrics[1]:num(np.where(refined,h,np.nan))} if metrics else {})) for a,v,l,h in blocks]
         if k in ('ice','freezing'):
-            for row,extra in zip(result[k],ice_extra):row.update({key:num(np.where(refined,x,np.nan)) for key,x in zip(('iceGround','icePrecip','icePrecipHours','freezingUpper'),extra) if key!='freezingUpper' or (refined&np.isfinite(x)).any()})
+            for row,extra in zip(result[k],ice_extra):row.update({key:num(np.where(refined,x,np.nan)) for key,x in zip(('iceGround','icePrecip','icePrecipHours','freezingUpper','freezingEndpointOnly' if k=='freezing' else 'iceEndpointOnly'),extra) if (key not in ('freezingUpper','freezingEndpointOnly','iceEndpointOnly') or (refined&np.isfinite(x)&((x>0) if key.endswith('EndpointOnly') else True)).any())})
         if k=='snow':
             for row,extra in zip(result[k],snow_extra):row.update({key:num(np.where(refined,x,np.nan)) for key,x in zip((*SNOW_PROVENANCE,*SNOW_TIMING_PROVENANCE),extra) if key not in SNOW_TIMING_PROVENANCE or (refined&np.isfinite(x)).any()})
         if k=='rain':
@@ -730,6 +768,126 @@ def valid_ifs_short_manifest(m,branch,now,max_age):
                     m.get('sourceProduct')==branch and m.get('sourceResolutionDegrees')==.25))
     except (KeyError,ValueError,TypeError,OverflowError):return False
 
+# GFS phase fields need the original validity-time and interval semantics.
+# Only a validated generation-specific marker may activate this path. The
+# previous source version stays byte compatible until its successor is ready.
+GFS_SUPPORT_FIELDS={'gfsInstantPtype':1,'gfsIntervalFlags':1,'gfsFrozenPercent':.1,'gfsPrecipRate':.1}
+class GFSPhaseFields(dict):
+    def __init__(self,fields,run,windows,phase_basis='v2-timed'):
+        super().__init__(fields);self.run=run;self.phase_windows=dict(windows);self.has_legacy=any(k[1]=='gfsLegacyPtype' for k in fields);self.phase_basis=phase_basis
+
+
+def gfs_support_fields(m,h):
+    q=m.get('gfsPhaseSupport')
+    if m.get('model')!='GFS' or m.get('ptypeBasis')!='gfs-category-legacy-unbound-v0' or not isinstance(q,dict) or q.get('schema')!=2 or q.get('product')!='gfs-phase-support-v2' or q.get('legacyPhaseField')!='ptype' or q.get('instantPtypeField')!='gfsInstantPtype' or q.get('run')!=m.get('run') or q.get('generated')!=m.get('generated'):return set()
+    fs=q.get('instantFields');win=q.get('intervalFlags');keys=m.get('frames',{}).get(str(h),());scales=m.get('scales',{})
+    if not isinstance(fs,list) or not isinstance(win,dict) or not all(k in ('gfsInstantPtype','gfsFrozenPercent','gfsPrecipRate') for k in fs):return set()
+    out={k for k in fs if k in keys and scales.get(k)==GFS_SUPPORT_FIELDS[k]}
+    pair=win.get(str(h))
+    if isinstance(pair,list) and len(pair)==2 and type(pair[0]) is int and type(pair[1]) is int and 0<=pair[0]<h and pair[1]==h and 'gfsIntervalFlags' in keys and scales.get('gfsIntervalFlags')==1:out.add('gfsIntervalFlags')
+    return out
+
+
+def gfs_phase_fields_for_source(m,fields,run,hours):
+    """Rolling fallback cannot reinterpret the old untimed categorical mean
+    as a wet instant or snowfall amount. Preserve independent fields and
+    expose missing phase evidence, not dry weather or a confirmed warning.
+    """
+    q=m.get('gfsPhaseSupport');valid=(m.get('model')=='GFS' and m.get('ptypeBasis')=='gfs-category-legacy-unbound-v0' and isinstance(q,dict) and q.get('schema')==2 and q.get('product')=='gfs-phase-support-v2' and q.get('legacyPhaseField')=='ptype' and q.get('instantPtypeField')=='gfsInstantPtype' and q.get('run')==m.get('run') and q.get('generated')==m.get('generated') and isinstance(q.get('instantFields'),list) and all(k in ('gfsInstantPtype','gfsFrozenPercent','gfsPrecipRate') for k in q['instantFields']) and isinstance(q.get('intervalFlags'),dict))
+    phase_fields={'ptype',*GFS_SUPPORT_FIELDS}
+    if not valid:
+        model_handoff_log('GFS','legacy_phase_basis_unavailable',run=run)
+        checked={k:v for k,v in fields.items() if k[1] not in phase_fields}
+        # Old categorical wire values can indicate possible occurrences only.
+        # Retain this explicitly separate, never as the internal instant ptype.
+        # This protects prior risks across an unexpected source rollback.
+        checked.update({(t,'gfsLegacyPtype'):v for (t,k),v in fields.items() if k=='ptype'})
+        return GFSPhaseFields(checked,run,{},phase_basis='legacy-risk-only')
+    permitted={run+h*3600:gfs_support_fields(m,h) for h in hours}
+    checked={k:v for k,v in fields.items() if k[1]!='ptype' and (k[1] not in GFS_SUPPORT_FIELDS or k[1] in permitted.get(k[0],set()))}
+    # Only the new exact, separately named field may become the internal
+    # validity-time category. The wire legacy field is never a fallback.
+    for (t,k),value in tuple(checked.items()):
+        if k=='gfsInstantPtype':checked[(t,'ptype')]=value
+    windows={run+h*3600:run+q['intervalFlags'][str(h)][0]*3600 for h in hours if 'gfsIntervalFlags' in permitted[run+h*3600] and (run+h*3600,'gfsIntervalFlags') in checked}
+    return GFSPhaseFields(checked,run,windows)
+
+
+def gfs_legacy_risk_signal(fields,end,seconds,kind):
+    """Unbound category supports only an uncertain occurrence, no exact
+    phase mass or vote. Examine the native outputs in the window, not a
+    stale category at its preceding boundary. Never used with valid v2.
+    """
+    if not isinstance(fields,GFSPhaseFields) or not fields.has_legacy:return np.zeros(N,bool)
+    codes={'snow':(5,6,7),'freezing':(3,12),'rain':(1,7)}[kind]
+    result=np.zeros(N,bool)
+    for t in range(end-seconds+3600,end+1,3600):
+        value=fields.get((t,'gfsLegacyPtype'))
+        if value is not None:result|=np.isin(value,codes)
+    return result
+
+
+def gfs_phase_signal(fields,end,seconds,kind,overlap_risk=False):
+    """Time-bound phase evidence, not a phase mass or a warning decision.
+    A shorter exact interval or an instantaneous endpoint can support risk.
+    Never assign a multi-hour average flag as a specific-hour phase. An
+    overlapping source window may support a possible risk in a wet hour,
+    never an exact phase, amount, or an extra confirming family.
+    """
+    if not isinstance(fields,GFSPhaseFields):return np.zeros(N,bool)
+    start=end-seconds;bit={'snow':8,'freezing':2,'rain':1}[kind]
+    codes={'snow':(5,6,7),'freezing':(3,12),'rain':(1,7)}[kind];possible=np.zeros(N,bool)
+    for t in range(start,end+1,3600):
+        value=fields.get((t,'ptype'))
+        if value is not None:possible|=np.isin(value,codes)
+    wet=delta(fields,end,'rainTotal',seconds)>0 if overlap_risk else np.zeros(N,bool)
+    for finish,begin in fields.phase_windows.items():
+        inside=begin>=start and finish<=end and finish>begin
+        overlap=begin<end and finish>start and (overlap_risk or seconds>=10800)
+        if not (inside or overlap):continue
+        raw=fields.get((finish,'gfsIntervalFlags'))
+        if raw is None:continue
+        valid=np.isfinite(raw)&(raw>=0)&(raw<=15)&(raw==np.floor(raw))
+        signal=valid&((np.where(valid,raw,0).astype(np.uint8)&bit)>0)
+        possible|=signal if inside or seconds>=10800 else signal&wet
+    # A legacy source rollback is uncertainty, not dry weather. It can
+    # retain potential risks but gfs_phase_occurrence never uses this field.
+    return possible|gfs_legacy_risk_signal(fields,end,seconds,kind)
+
+
+def gfs_missing_snow_mass(fields,end,seconds):
+    if not isinstance(fields,GFSPhaseFields):return np.zeros(N,bool)
+    direct=delta(fields,end,'snowWaterTotal',seconds)
+    parts=delta(fields,end,'snowGspTotal',seconds)+delta(fields,end,'snowConTotal',seconds)
+    return ~np.isfinite(direct)&~np.isfinite(parts)
+
+
+def gfs_snow_risk_level(fields,end,seconds,baseline):
+    if not isinstance(fields,GFSPhaseFields):return baseline
+    raw=delta(fields,end,'rainTotal',seconds)
+    # A model's momentary snowfall and positive native precipitation rate
+    # can support a risk even when the rounded interval total is zero. It
+    # cannot prove a positive accumulated amount or a continuous event.
+    trace=gfs_legacy_risk_signal(fields,end,seconds,'snow')
+    for t in range(end-seconds,end+1,3600):
+        trace|=np.isin(field_value(fields,t,'ptype'),(5,6,7))&(field_value(fields,t,'gfsPrecipRate')>0)
+    risk=gfs_missing_snow_mass(fields,end,seconds)&gfs_phase_signal(fields,end,seconds,'snow',overlap_risk=True)&(~np.isfinite(raw)|(raw>0)|trace)
+    # The all-water amount at the established ratio is only a possible
+    # severity upper estimate; never expose it as an actual snowfall amount.
+    a=field_value(fields,end-seconds,'temp2');b=field_value(fields,end,'temp2');mean=np.where(np.isfinite(a)&np.isfinite(b),(a+b)/2,np.where(np.isfinite(b),b,a))
+    upper=np.where(np.isfinite(raw),raw*np.clip(7-mean*1.2,4,16)/10,np.nan)
+    lev=snow_reference(upper,seconds/3600,field_value(fields,end,'orog'))
+    upper_risk=np.maximum(1,np.where(lev==255,0,lev))
+    return np.where(risk,np.maximum(np.where(baseline==255,0,baseline),upper_risk),baseline).astype(np.uint8)
+
+
+def gfs_phase_only_mask(fields,end,seconds,kind):
+    if not isinstance(fields,GFSPhaseFields):return np.zeros(N,bool)
+    if kind=='snow':return gfs_missing_snow_mass(fields,end,seconds)
+    if kind=='freezing':return np.ones(N,bool)
+    if kind=='ice':return np.ones(N,bool)
+    return np.zeros(N,bool)
+
 def load_model(name,branch,max_age,now,ends,require_complete=False,_coherence_retry=False,_native_bytes=None):
     root=ROOT+branch+'/'
     bundle_enabled=os.environ.get('WETTERNAH_WARNING_BUNDLE')=='1'
@@ -771,16 +929,31 @@ def load_model(name,branch,max_age,now,ends,require_complete=False,_coherence_re
         except Exception as e:
             print(name,h,k,str(e)[:100],flush=True);return (run+h*3600,k),None
     jobs=[(h,k) for h in hours for k in FIELDS if k in m['frames'][str(h)] and (run+h*3600 in ends or run+h*3600 in targets and k in ('rainTotal','convTotal','temp2','ww','ptype','tground','rh2','snowWaterTotal','snowGspTotal','snowConTotal') or run+h*3600 in hourly_rain and k in ('rainTotal','temp2','gust','ww','ptype','tground','rh2','snowWaterTotal','snowGspTotal','snowConTotal'))]
+    # New GFS evidence is loaded only from its exact manifest/packet generation,
+    # and only at the already selected leads. Unknown optional support cannot
+    # invalidate or fake the legacy core product.
+    optional_phase_jobs=[(h,k) for h in hours for k in sorted(gfs_support_fields(m,h))] if name=='GFS' else []
     # Model surface height is time-invariant and may only be published at
     # initialization (IFS short 0.25°). Keep it an optional static input:
     # never fail an otherwise complete native/fallback import for this field.
     dynamic_jobs=list(jobs)
+    jobs.extend(optional_phase_jobs)
     static_job=next(((h,'orog') for h in m['hours'] if 'orog' in m['frames'][str(h)]),None)
     if static_job is not None and not any(k=='orog' for h,k in jobs):jobs.append(static_job)
     if bundle_enabled and jobs:
         from warning_bundle import WarningBundle
         try:
             bundle=WarningBundle(read_bulk_bytes,root,native_bytes,[f'{h}-{k}.json.gz' for h,k in dynamic_jobs],read_shard_bytes=read_bytes)
+            # A missing optional phase packet must not cause a full model
+            # failure or raw-file fanout after a successful bundle handoff.
+            absent=set()
+            for h,k in optional_phase_jobs:
+                name_=f'{h}-{k}.json.gz'
+                if name_ in bundle.files:bundle.needed.add(name_)
+                else:absent.add((h,k))
+            if absent:
+                jobs=[j for j in jobs if j not in absent]
+                model_handoff_log(name,'optional_gfs_phase_fields_missing',branch=branch,count=len(absent))
             # Optional static height is read from the exact shard when present;
             # otherwise at most one legacy field request, not a bulk fallback.
             if static_job is not None:
@@ -833,6 +1006,7 @@ def load_model(name,branch,max_age,now,ends,require_complete=False,_coherence_re
         model_handoff_log(name,'fallback_validated',branch=branch,run=run,
                           requestedFields=len(jobs))
 
+    if name=='GFS':fields=gfs_phase_fields_for_source(m,fields,run,hours)
     return dict(model=name,run=run,fields=fields,step=g['step'],sourceProduct=branch,cacheComplete=bundle is not None and len(fields)==len(jobs) and len(jobs)>0,**optional_d2_snow_provenance(name,branch,m,native_bytes))
 
 def levels(v,limits):
@@ -868,6 +1042,7 @@ def fresh_snow_cm(fields,end):
     mixed=np.isin(ww,[68,69,83,84])|np.isin(pt,[7,8])
     pure=(np.isin(ww,[70,71,72,73,74,75,77,85,86])|np.isin(pt,[5,6]))&~mixed
     fallback=np.where(precip==0,0,np.where(pure,precip,np.nan))
+    if isinstance(fields,GFSPhaseFields):fallback=np.where((precip==0)&~gfs_phase_signal(fields,end,10800,'snow'),0,np.nan)
     water=np.where(np.isfinite(water),water,fallback)
     t0=field_value(fields,end-10800,'temp2');t1=field_value(fields,end,'temp2')
     t=np.where(np.isfinite(t0)&np.isfinite(t1),(t0+t1)/2,np.where(np.isfinite(t1),t1,t0))
@@ -881,17 +1056,124 @@ def freezing_phase(fields,t):
     other=np.isin(ww,[51,53,55,61,63,65,68,69,70,71,72,73,74,75,77,80,81,82,83,84,85,86,95,96,99])|np.isin(pt,[1,5,6,7,8])
     return explicit&~other,explicit&other
 
-def freezing_level(fields,end):
+def ifs_endpoint_only(model,fields,end,seconds=10800):
+    """IFS ptype is instantaneous. A positive total in its preceding native
+    interval supplies a possible amount basis, not a confirmed freezing amount.
+    A zero/missing total does not exclude freezing drizzle at the instant and
+    must remain a signal, but cannot independently establish an interval vote
+    or persistent liquid wetness. Direct DWD observation logic is untouched.
+    """
+    if model!='IFS':return np.zeros(N,bool)
+    freeze,conflict=freezing_phase(fields,end)
+    pt=field_value(fields,end,'ptype');ww=field_value(fields,end,'ww')
+    total=freezing_interval_total(fields,end,seconds)
+    return freeze&np.isin(pt,[3,12])&~np.isin(ww,[56,57,66,67])&(~np.isfinite(total)|(total<=0))
+
+
+def interval_supported_codes(models,arrays,unsupported):
+    # Keep every family and its original denominator. An endpoint-only positive
+    # stays a risk and is ineligible as an interval-confirming positive vote.
+    return family_arrays(models,[np.where(mask&(a>0)&(a<255),0,a).astype(np.uint8)
+                                 for a,mask in zip(arrays,unsupported)])
+
+
+def gfs_phase_occurrence(fields,end,seconds,kind):
+    """Independent *occurrence* support, never a phase-specific amount.
+
+    Use a positive native accumulation with matching, wet instantaneous
+    endpoints or an original categorical interval fully inside this window.
+    An overlapping mean, zero total or a momentary signal alone cannot vote.
+    The mean may indicate mixed phases: only the occurrence is supported.
+    """
+    if not isinstance(fields,GFSPhaseFields):return np.zeros(N,bool)
+    start=end-seconds;bit={'snow':8,'freezing':2,'rain':1}[kind]
+    codes={'snow':(5,6,7),'freezing':(3,12),'rain':(1,7)}[kind]
+    yes=np.zeros(N,bool)
+    for t in range(start+3600,end+1,3600):
+        a=field_value(fields,t-3600,'ptype');b=field_value(fields,t,'ptype')
+        both=np.isin(a,codes)&np.isin(b,codes)
+        rate=(field_value(fields,t-3600,'gfsPrecipRate')>0)|(field_value(fields,t,'gfsPrecipRate')>0)
+        yes|=both&rate&(delta(fields,t,'rainTotal',3600)>0)
+    for finish,begin in fields.phase_windows.items():
+        if not (start<=begin<finish<=end):continue
+        raw=fields.get((finish,'gfsIntervalFlags'))
+        if raw is None:continue
+        valid=np.isfinite(raw)&(raw>=0)&(raw<=15)&(raw==np.floor(raw))
+        # A category in a source-defined window bounds occurrence but says
+        # nothing about the exact minute, duration or mass of that phase.
+        yes|=valid&((np.where(valid,raw,0).astype(np.uint8)&bit)>0)&(delta(fields,finish,'rainTotal',finish-begin)>0)
+    return yes
+
+
+def gfs_family_verified(models,arrays,end,seconds,kind,additional=None,snow_basis=None):
+    verified=[]
+    # Snowfall occurrence alone cannot corroborate a quantitative severity.
+    # For L1 only, require another independent model with positive snowfall
+    # amount and a positive snow vote. L2+ still requires two amount votes.
+    peer_snow=np.zeros(N,bool)
+    if kind=='snow' and any(isinstance(m['fields'],GFSPhaseFields) for m in models):
+        family_seen={}
+        for i in sorted(range(len(models)),key=lambda i:models[i]['step']):
+            m,a=models[i],arrays[i]
+            if isinstance(m['fields'],GFSPhaseFields):continue
+            family='DWD' if m['model'].startswith('ICON') else m['model'];seen=family_seen.get(family,np.zeros(N,bool));contributor=(a!=255)&~seen;family_seen[family]=seen|(a!=255)
+            basis=snow_basis[i] if snow_basis is not None else None
+            if basis is None:continue
+            amount,hours,orog=basis[:3];lev=snow_reference(amount,hours,orog)
+            peer_snow|=contributor&(a>0)&(a<255)&np.isfinite(amount)&(amount>0)&(lev>=1)&(lev<255)
+    for i,(m,a) in enumerate(zip(models,arrays)):
+        fields=m['fields'];mask=gfs_phase_only_mask(fields,end,seconds,kind)
+        if additional is not None:mask=mask|additional[i]
+        if isinstance(fields,GFSPhaseFields):
+            known=np.isfinite(field_value(fields,end,'ptype'))
+            if fields.has_legacy:known|=np.isfinite(field_value(fields,end,'gfsLegacyPtype'))
+            valid=(a!=255)|known
+            positive=(a>0)&(a<255)
+            if kind=='snow':
+                occurrence=gfs_phase_occurrence(fields,end,seconds,'snow')&peer_snow
+                fallback=np.where(positive&occurrence,1,0)
+            elif kind=='freezing':
+                occurrence=gfs_phase_occurrence(fields,end,seconds,'freezing')
+                fallback=np.where(positive&occurrence,np.minimum(a,2),0)
+            elif kind=='ice':
+                causes=ice_causes(fields,end,seconds)
+                snow=gfs_phase_occurrence(fields,end,seconds,'snow');freezing=gfs_phase_occurrence(fields,end,seconds,'freezing');rain=gfs_phase_occurrence(fields,end,seconds,'rain')
+                occurrence=(((causes&1)>0)&rain)|(((causes&2)>0)&snow)|(((causes&4)>0)&freezing)|(((causes&16)>0)&(snow|rain))
+                fallback=np.where(positive&occurrence,1,0)
+            else:fallback=np.zeros(N,np.uint8)
+            verified.append(np.where(mask&valid,fallback,a).astype(np.uint8))
+        else:verified.append(np.where(mask&(a!=255),0,a).astype(np.uint8))
+    return family_arrays(models,verified)
+
+
+def gfs_present_hourly(models,end):
+    present=np.zeros(N,bool)
+    for m in models:
+        if isinstance(m['fields'],GFSPhaseFields):
+            present|=np.isfinite(field_value(m['fields'],end,'ptype'))
+            if m['fields'].has_legacy:present|=np.isfinite(field_value(m['fields'],end,'gfsLegacyPtype'))
+    return present
+
+
+def retain_freezing_risk(chosen,verified):
+    # A full agreement still needs its previous independent valid-family rule.
+    # Preserve the endpoint-level risk even if it cannot establish a full interval.
+    qualified=(chosen>=11)&(chosen<=15)
+    unsupported=qualified&~((verified>=11)&(verified<=15)&(verified>=chosen))
+    return np.where(unsupported,np.where((verified>=11)&(verified<=15),verified,chosen%10),chosen).astype(np.uint8)
+
+def freezing_level(fields,end,seconds=10800):
     freeze,conflict=freezing_phase(fields,end)
     ww=field_value(fields,end,'ww');pt=field_value(fields,end,'ptype')
-    return categorical((np.isfinite(ww)|np.isfinite(pt))&~conflict,freeze,2)
+    extra=gfs_phase_signal(fields,end,seconds,'freezing',overlap_risk=True)&~conflict
+    return categorical(((np.isfinite(ww)|np.isfinite(pt))&~conflict)|extra,freeze|extra,2)
 
 # Provisional own severity criteria: liquid-equivalent freezing precipitation,
 # not ice thickness, and not an official DWD warning threshold.
 ICE_EPISODES=((3,3,3.0),(4,4,8.0),(5,6,15.0))
 def ice_episode(fields,end,seconds=10800):
     level=np.zeros(N,np.uint8);amount=np.full(N,np.nan,np.float32);duration=np.full(N,np.nan,np.float32)
-    if seconds not in (3600,10800):return level,amount,duration
+    if seconds not in (3600,10800) or isinstance(fields,GFSPhaseFields):return level,amount,duration
     def freezing(t):
         return freezing_phase(fields,t)[0]
     # Native hourly amounts only; a 3h total must never be split or assigned to freezing rain.
@@ -934,6 +1216,12 @@ def freezing_upper(fields,end,seconds,exact):
     # Quantify the available *total* when the frozen-liquid share is not
     # resolved. Preserve the categorical hazard and exact quantities.
     good=freezing_phase(fields,end)[0]&~np.isfinite(exact)
+    if isinstance(fields,GFSPhaseFields):
+        good=(freezing_level(fields,end,seconds)==2)&~np.isfinite(exact)
+        total=freezing_interval_total(fields,end,seconds)
+        # Two rounded cumulative endpoints can hide up to 0.1 mm. This is
+        # the total water *upper* bound only, including the packing margin.
+        return np.where(good&np.isfinite(total)&(total>=0),np.ceil((total+.1)*10-1e-5)/10,np.nan)
     if not good.any():return np.full(N,np.nan,np.float32)
     total=freezing_interval_total(fields,end,seconds)
     good&=total>0
@@ -942,7 +1230,7 @@ def freezing_upper(fields,end,seconds,exact):
 
 def freezing_amount(fields,end,seconds=10800):
     # Both endpoints of every native hour must independently indicate freezing phase.
-    if seconds not in (3600,10800):return np.full(N,np.nan,np.float32)
+    if seconds not in (3600,10800) or isinstance(fields,GFSPhaseFields):return np.full(N,np.nan,np.float32)
     rows=[]
     for t in range(end-seconds+3600,end+1,3600):
         a=delta(fields,t,'rainTotal',3600)
@@ -959,6 +1247,7 @@ def ice_details(fields,end,seconds,causes):
     amount=np.where((causes&18)>0,precip,np.nan)
     amount=np.where((causes&4)>0,freezing_amount(fields,end,seconds),amount)
     amount=np.where(np.isfinite(amount)&(amount>=0),amount,np.nan)
+    if isinstance(fields,GFSPhaseFields):amount=np.full(N,np.nan,np.float32)
     return ground,amount,np.where(np.isfinite(amount),seconds/3600,np.nan)
 
 def ice_level(fields,end,seconds=10800,causes=None,episode=None):
@@ -973,7 +1262,7 @@ def ice_level(fields,end,seconds=10800,causes=None,episode=None):
         level[hit]=np.maximum(level[hit],severe[hit])
     return level
 
-def ice_causes(fields,end,seconds=10800):
+def ice_causes(fields,end,seconds=10800,model=None):
     ground=field_value(fields,end,'tground');rh=field_value(fields,end,'rh2')
     ww=field_value(fields,end,'ww');pt=field_value(fields,end,'ptype')
     amount=delta(fields,end,'rainTotal',seconds);previous=delta(fields,end-seconds,'rainTotal',seconds)
@@ -985,6 +1274,13 @@ def ice_causes(fields,end,seconds=10800):
     previous_liquid=np.isin(before_ww,[51,53,55,61,63,65,80,81,82,95,96,99])|np.isin(before_pt,[1])
     previous_freeze,previous_conflict=freezing_phase(fields,end-seconds)
     previous_liquid &= ~previous_conflict
+    previous_freeze &= ~ifs_endpoint_only(model,fields,end-seconds,seconds)
+    if isinstance(fields,GFSPhaseFields):
+        # A previous possible phase does not establish a wet road surface.
+        previous_freeze[:]=False;previous_liquid[:]=False
+        freeze|=gfs_phase_signal(fields,end,seconds,'freezing',overlap_risk=True)&~conflict
+        snow|=gfs_phase_signal(fields,end,seconds,'snow',overlap_risk=True)&(amount>0)
+        liquid|=gfs_phase_signal(fields,end,seconds,'rain',overlap_risk=True)&(amount>0)
     wet=frozen&~freeze&~snow&((liquid&(amount>=.1))|(previous_liquid&(previous>=.1))|previous_freeze)
     mixed=np.isin(ww,[68,69,83,84])|np.isin(pt,[7,8])
     slush=mixed&~freeze&(amount>=.1)&np.isfinite(ground)&(ground<=1)
@@ -993,18 +1289,62 @@ def ice_causes(fields,end,seconds=10800):
     # Do not silently reinterpret conflicting phase as snow, rain or rime.
     return np.where(conflict,0,wet.astype(np.uint8)|(snow_ice.astype(np.uint8)<<1)|(freeze.astype(np.uint8)<<2)|(rime.astype(np.uint8)<<3)|(slush.astype(np.uint8)<<4)).astype(np.uint8)
 
-def ice_series(fields,times,seconds):
+def gfs_completed_freezing_risk(fields,t):
+    """A completed native mean-category window indicates possible trace
+    freezing precipitation, even if the tenths-mm packed total is unchanged.
+    No exact time, positive amount, wet road or independent warning vote.
+    Only preserve potential residual icing while a valid ground remains frozen.
+    """
+    if not isinstance(fields,GFSPhaseFields):return np.zeros(N,bool)
+    frozen=field_value(fields,t,'tground')<=0
+    # An unbound category from an older native output is not evidence of
+    # exact freezing-rain timing or wetness. It can only seed the same
+    # explicitly possible residual-icing flag while ground stays frozen.
+    legacy=fields.get((t,'gfsLegacyPtype')) if fields.has_legacy else None
+    if legacy is not None:return np.isin(legacy,(3,12))&frozen
+    start=fields.phase_windows.get(t);raw=fields.get((t,'gfsIntervalFlags'))
+    if start is None or start>=t or raw is None:return np.zeros(N,bool)
+    valid=np.isfinite(raw)&(raw>=0)&(raw<=15)&(raw==np.floor(raw))
+    return valid&((np.where(valid,raw,0).astype(np.uint8)&2)>0)&frozen
+
+
+def ice_series(fields,times,seconds,model=None):
     """Track modeled freezing wetness while continuous modeled surface is frozen.
     A data gap is unknown, not proof of thaw. No road observation is implied."""
-    result={};carry=np.zeros(N,dtype=bool);last=None
+    result={};carry=np.zeros(N,dtype=bool);possible=np.zeros(N,dtype=bool);last=None
     for t in times:
-        if last is not None and t-last!=seconds:carry[:]=False
-        causes=ice_causes(fields,t,seconds)
+        if last is not None and t-last!=seconds:carry[:]=False;possible[:]=False
+        causes=ice_causes(fields,t,seconds,model)
         ground=field_value(fields,t,'tground')
         # No invented values across missing or thawing ground temperatures.
-        carry &= np.isfinite(ground)&(ground<=0)
+        frozen=np.isfinite(ground)&(ground<=0);carry&=frozen;possible&=frozen
         causes=np.where(carry,causes|1,causes).astype(np.uint8)
-        carry |= ((causes&4)>0)&np.isfinite(ground)&(ground<=0)
+        if model=='IFS':
+            # Unquantified trace freezing may leave residual slippery surfaces.
+            # Preserve a potential (bit32), never pretend wetness was proven.
+            legacy=ice_causes(fields,t,seconds)
+            uncertain=(possible|(((legacy&1)>0)&((causes&1)==0)))&frozen&((causes&1)==0)
+            causes=np.where(uncertain,causes|32,causes).astype(np.uint8)
+            endpoint=ifs_endpoint_only(model,fields,t,seconds)
+            possible |= ((causes&4)>0)&frozen&endpoint
+        elif isinstance(fields,GFSPhaseFields):
+            endpoint=np.ones(N,bool)
+            prior_liquid=(delta(fields,t-seconds,'rainTotal',seconds)>0)&gfs_phase_signal(fields,t-seconds,seconds,'rain',overlap_risk=True)
+            # Use only already completed native windows, never distribute a
+            # multi-hour average into earlier exact hours. At the first
+            # forecast interval the preceding valid endpoint can initialize
+            # possible residual icing; subsequent unknown/thawed ground clears it.
+            completed=np.zeros(N,bool)
+            for stamp in range(t-seconds,t+1,3600):
+                evidence=gfs_completed_freezing_risk(fields,stamp)
+                # Do not carry across a missing or positive ground endpoint.
+                for later in range(stamp+3600,t+1,3600):evidence &= field_value(fields,later,'tground')<=0
+                completed|=evidence
+            causes=np.where((possible|prior_liquid|completed)&frozen,causes|32,causes).astype(np.uint8)
+            possible |= (((causes&4)>0)|completed)&frozen
+        else:endpoint=np.zeros(N,bool)
+        carry |= ((causes&4)>0)&frozen&~endpoint
+        possible &= ~carry
         result[t]=causes;last=t
     return result
 
@@ -1073,6 +1413,13 @@ def native_rain_inputs(fields,t):
     if not all((e,'rainTotal') in fields for e in (t-3600,t)):
         z=np.full(N,np.nan,np.float32);return z,np.zeros(N,bool),z,bits
     raw=delta(fields,t,'rainTotal',3600)
+    if isinstance(fields,GFSPhaseFields):
+        # Direct total is a possible ordinary-liquid upper bound, not a
+        # resolved phase mass. Native time-mean evidence cannot be treated
+        # as an unambiguous single-hour liquid fraction.
+        signal=gfs_phase_signal(fields,t,3600,'rain',overlap_risk=True)
+        normal=np.where(raw==0,0,np.where(signal&(raw>0),raw,np.nan)).astype(np.float32)
+        return normal,np.isfinite(normal)&(normal>0),raw,bits
     if not bits.any():return np.where(raw==0,0,np.nan).astype(np.float32),np.zeros(N,bool),raw,bits
     part=normal_rain_partition(fields,t,3600,raw)
     normal=native_rain_amount(fields,t,raw,part,bits)
@@ -1087,6 +1434,16 @@ def short_rain_components(fields,end):
     inputs=[native_rain_inputs(fields,t) for t in times]
     native,native_bad,raw,bits=(np.stack(v) for v in zip(*inputs))
     complete=np.isfinite(native).all(axis=0)
+    if isinstance(fields,GFSPhaseFields):
+        raw3=delta(fields,end,'rainTotal')
+        signal=gfs_phase_signal(fields,end,10800,'rain',overlap_risk=True)
+        coarse=np.where(raw3==0,0,np.where(signal&(raw3>0),raw3,np.nan)).astype(np.float32)
+        peak_idx=np.argmax(np.where(np.isfinite(native),native,-np.inf),axis=0)
+        peak=np.max(np.where(np.isfinite(native),native,-np.inf),axis=0)
+        one=np.where((peak>0)|(complete&(peak==0)),peak,np.nan).astype(np.float32)
+        one_uncertain=np.isfinite(one)&(one>0);coarse_uncertain=np.isfinite(coarse)&(coarse>0)
+        no_clear=np.full(N,np.nan,np.float32);no_offset=np.zeros(N,np.int8)
+        return coarse,one,(peak_idx-2).astype(np.int8),one_uncertain,coarse_uncertain,coarse_uncertain,no_clear,no_offset
     conflicts=(np.isfinite(raw)&(raw>.05)&np.isfinite(native)&(native<raw-.05)).any(axis=0)
     freezing=np.zeros(N,bool);rain_seen=np.zeros(N,bool);all_phase_known=np.ones(N,bool)
     for i,t in enumerate(times):
@@ -1184,6 +1541,7 @@ def analyze(fields,end,short_amounts=None,duration_level=None):
     snow_levels=categorical(phase_known|np.isfinite(snow_cm),snow_signal)
     snow_ref=snow_reference(snow_cm,3,orog)
     snow_levels=np.where(snow_signal&(snow_ref<255),np.maximum(snow_levels,snow_ref),snow_levels).astype(np.uint8)
+    snow_levels=gfs_snow_risk_level(fields,end,10800,snow_levels)
     storm=np.where(conv,np.maximum(1,np.maximum(np.where(conv_gust<255,conv_gust,0),np.where(conv_rain<255,conv_rain,0))),storm).astype(np.uint8)
     dew=val('dew');meanwind=val('wind');spread=t-dew
     fog_known=np.isfinite(t)&np.isfinite(dew)&np.isfinite(meanwind)
@@ -1251,7 +1609,7 @@ def build(now,models,ends,watch=False,hail=None,prepared=None,hourly=None,near_h
             terrain=np.where(np.isfinite(terrain),terrain,field_value(m['fields'],e,'orog'))
             if np.isfinite(terrain).all():break
     terrain_packed=pack(np.where(np.isfinite(terrain),np.clip(np.rint(terrain),-32767,32767),-32768).astype('<i2'))
-    coarse_ice=[ice_series(m['fields'],ends,10800) for m in models]
+    coarse_ice=[ice_series(m['fields'],ends,10800,m['model']) for m in models]
     all_models,all_prepared,all_hourly,all_ice=models,prepared,hourly,coarse_ice
     used_ifs={}
     for ei,end in enumerate(ends):
@@ -1269,6 +1627,12 @@ def build(now,models,ends,watch=False,hail=None,prepared=None,hourly=None,near_h
             row['stormrain']=np.where(conv&(row['rain']<255),np.maximum(np.where(row['stormrain']<255,row['stormrain'],0),row['rain']),row['stormrain'])
             row['storm']=np.where(conv,np.maximum(row['storm'],np.where(row['stormrain']<255,row['stormrain'],0)),row['storm'])
         codes={k:combine(family_arrays(models,[r[k] for r in rows]),k) for k in TYPES}
+        endpoint_only=[ifs_endpoint_only(m['model'],m['fields'],end) for m in models]
+        freezing_verified=combine(gfs_family_verified(models,[r['freezing'] for r in rows],end,10800,'freezing',endpoint_only),'freezing')
+        codes['freezing']=retain_freezing_risk(codes['freezing'],freezing_verified)
+        snow_basis=[tuple(ev[ei][k] for k in ('snowBasis','snowBasisHours','snowBasisOrog')) if all(k in ev[ei] for k in ('snowBasis','snowBasisHours','snowBasisOrog')) else None for ev in prepared]
+        snow_verified=combine(gfs_family_verified(models,[r['snow'] for r in rows],end,10800,'snow',snow_basis=snow_basis),'snow')
+        codes['snow']=retain_freezing_risk(codes['snow'],snow_verified)
         # Single-model indications remain risks. Independent family agreement
         # is a minimum prerequisite for a model-based warning.
         # CAPE/CIN plus precipitation are ingredients, not proof of a storm.
@@ -1288,7 +1652,7 @@ def build(now,models,ends,watch=False,hail=None,prepared=None,hourly=None,near_h
             codes[hazard][needs]=np.where((clear[needs]>=11)&(clear[needs]<=15),clear[needs],codes[hazard][needs]%10)
         # Agreement on wet/snow/ice precipitation justifies a forecast warning;
         # humidity alone remains a risk (road surface state is not measured).
-        direct=family_arrays(models,[np.where(row['ice']==255,255,(causes[end]&23)>0).astype(np.uint8) for causes,row in zip(coarse_ice,rows)])
+        direct=gfs_family_verified(models,[np.where(row['ice']==255,255,((causes[end]&19)>0)|(((causes[end]&4)>0)&~endpoint)).astype(np.uint8) for causes,row,endpoint in zip(coarse_ice,rows,endpoint_only)],end,10800,'ice')
         direct_ice=sum(a==1 for a in direct);valid_ice=sum(a!=255 for a in direct)
         codes['ice'][(codes['ice']>=21)&(codes['ice']<=25)&(direct_ice>=2)&(direct_ice>valid_ice/2)]-=10
         hail_size=(hail or {}).get(end)
@@ -1369,15 +1733,17 @@ def build(now,models,ends,watch=False,hail=None,prepared=None,hourly=None,near_h
         # Select one actual family contributor for cause, surface and local amount.
         for hazard in ('ice','freezing'):
             used={};selected=np.zeros(N,bool);ground=np.full(N,np.nan,np.float32);amount=ground.copy();hours=ground.copy();cause=ground.copy();upper=ground.copy()
-            c=codes[hazard];target=c%10
+            c=codes[hazard];target=c%10;endpoint_metric=ground.copy()
             for model,row in priority:
                 a=row[hazard];family='DWD' if model['model'].startswith('ICON') else model['model']
                 taken=used.get(family,np.zeros(N,bool));contributor=(a!=255)&~taken;used[family]=taken|(a!=255)
                 hit=contributor&(a>0)&(a<255)&(c<255)&(target>0)&(a>=target)&~selected;selected|=hit
                 if not hit.any():continue
                 f=model['fields']
+                endpoint_metric[hit]=ifs_endpoint_only(model['model'],f,end)[hit]
                 if hazard=='ice':
                     causes=coarse_ice[next(i for i,m in enumerate(models) if m is model)][end]
+                    endpoint_metric[hit]=endpoint_metric[hit]*(((causes&19)==0)&((causes&4)>0))[hit]
                     g,v,h=ice_details(f,end,10800,causes)
                     cause[hit]=causes[hit];ground[hit]=g[hit];amount[hit]=v[hit];hours[hit]=h[hit]
                     fz=hit&((causes&4)>0)
@@ -1387,6 +1753,7 @@ def build(now,models,ends,watch=False,hail=None,prepared=None,hourly=None,near_h
                     ground[hit]=g[hit];amount[hit]=v[hit]
                     upper[hit]=freezing_upper(f,end,10800,v)[hit]
             keys=[('iceGround',ground),('icePrecip',amount),('icePrecipHours',hours),('iceCause',cause),('iceFreezingUpper',upper)] if hazard=='ice' else [('freezingGround',ground),('freezing',amount),('freezingUpper',upper)]
+            if (endpoint_metric==1).any():keys.append(('iceEndpointOnly' if hazard=='ice' else 'freezingEndpointOnly',endpoint_metric))
             for key,values in keys:
                 if key in ('freezingUpper','iceFreezingUpper') and not np.isfinite(values).any():continue
                 metrics[key]=pack(np.where(np.isfinite(values)&(np.abs(values)<3276),np.rint(values*10),-32768).astype('<i2'))
@@ -1476,7 +1843,7 @@ def build(now,models,ends,watch=False,hail=None,prepared=None,hourly=None,near_h
     grid=dict(GRID,step=.04,nx=241,ny=206) if watch else GRID
     # Only the near-risk top-level source inventory needs the optional
     # quantity pointer. Do not duplicate it in every period or watch tile.
-    summary=[{**source_summary(m),**({'snowLedgerSource':m['snowLedgerSource']} if not watch and m.get('snowLedgerSource') else {})} for m in all_models if m['model']!='IFS']
+    summary=[{**source_summary(m),**({'snowLedgerSource':m['snowLedgerSource']} if not watch and m.get('snowLedgerSource') else {}),**({'phaseEvidence':m['fields'].phase_basis} if isinstance(m['fields'],GFSPhaseFields) else {})} for m in all_models if m['model']!='IFS']
     # One family in the packet summary. Exact per-period source remains visible.
     representatives=sorted(used_ifs.values(),key=lambda m:(-m['run'],m['step']))
     if not representatives and len([m for m in all_models if m['model']=='IFS'])==1:representatives=[source_summary(m) for m in all_models if m['model']=='IFS']
@@ -1499,6 +1866,20 @@ DETAIL_PACKET_LIMIT=10*1024*1024
 def write_warning_payload(p,d,limit,mode,terrain_packet=None):
     payload=json.dumps(d,separators=(',',':')).encode()
     initial=len(payload);dropped=False
+    if len(payload)>limit:
+        # New optional endpoint marker must not displace any already supported
+        # quantity, timing, or upper-bound evidence. Code remains risk.
+        removed=False
+        for period in d['periods']:
+            for key in ('freezingEndpointOnly','iceEndpointOnly'):
+                if key in period.get('metrics',{}):period['metrics'].pop(key);removed=True
+            for row in [r for k in ('ice','freezing') for r in period.get('hourly',{}).get(k,[])]:
+                for key in ('freezingEndpointOnly','iceEndpointOnly'):
+                    if key in row:row.pop(key);removed=True
+        if removed:
+            dropped=True
+            print('Endpoint-only metadata omitted for packet size',p,len(payload),flush=True)
+            payload=json.dumps(d,separators=(',',':')).encode()
     if len(payload)>limit:
         # New snow timing is optional, never displace the existing quantities.
         removed=False
