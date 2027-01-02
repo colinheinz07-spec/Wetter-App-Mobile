@@ -39,6 +39,10 @@ on:
       - 'scripts/fixtures/freilingen-warning-local-20270101*.json'
       - 'scripts/test-current-snow-browser.cjs'
       - 'scripts/test-native-mass-browser.cjs'
+      - 'scripts/test-temp-source-rank*.cjs'
+      - 'scripts/fixtures/freilingen-temp-source-20270102.json'
+      - 'scripts/fixtures/temp-*-20270102*'
+      - 'scripts/fixtures/temp-ruc-*-5-5.json.gz'
       - 'scripts/fixtures/d2-native-mass-20270101-*'
       - 'scripts/test-history-resolved-mass-browser.cjs'
       - 'scripts/test-history-resolved-mass-20270101.cjs'
@@ -276,6 +280,7 @@ jobs:
       - run: node scripts/test-daypart-history.cjs
       - run: node scripts/test-history-map.cjs
         if: success() || failure()
+      - run: node scripts/test-temp-source-rank.cjs
       - run: node scripts/test-today-extremes.cjs
         if: success() || failure()
       - run: node scripts/test-closed-radar-sections.cjs
@@ -489,6 +494,10 @@ jobs:
           WEATHER_BROWSER: ${{ matrix.engine }}
       - name: Replay native trace precipitation mass and phase
         run: node scripts/test-native-mass-browser.cjs
+        env:
+          WEATHER_BROWSER: ${{ matrix.engine }}
+      - name: Replay native station and RUC temperature precedence in daily extrema
+        run: node scripts/test-temp-source-rank-browser.cjs
         env:
           WEATHER_BROWSER: ${{ matrix.engine }}
       - name: WeatherNah warning full-event local amount replay

@@ -4680,8 +4680,11 @@ function dailyTemperatureRecord(point,day,now,sample=null){
  return row;
 }
 function mergeDayTemperatureSamples(row,entries){
- const rank={estimate:0,analysis:1,observation:2,direct:2},byTime=new Map(row.samples.map(r=>[r.time,r]));
- for(const r of entries){const old=byTime.get(r.time);if(!old||rank[r.kind]>=rank[old.kind])byTime.set(r.time,r);}
+ // The live headline already uses supported nearby/spatial SYNOP estimates.
+ // Keep that same observation-based estimate at its original source time,
+ // ahead of a co-timed model analysis but never ahead of a direct measurement.
+ const rank=r=>r.kind==='estimate'&&['spatial','station-nearby'].includes(r.provenance)?2:({estimate:0,analysis:1,observation:3,direct:3}[r.kind]??-1),byTime=new Map(row.samples.map(r=>[r.time,r]));
+ for(const r of entries){const old=byTime.get(r.time);if(!old||rank(r)>=rank(old))byTime.set(r.time,r);}
  // A local day with a 5-minute analysis cadence can have 300 timestamps
  // on the autumn DST transition; allow headroom for off-grid observations.
  row.samples=[...byTime.values()].sort((a,b)=>a.time-b.time).slice(-600);
