@@ -7,11 +7,11 @@ from urllib.error import HTTPError
 
 WORKER='wetter-warning-preview'
 ORIGIN='https://wetter-warning-preview.colinheinz07-f9f.workers.dev'
-PRIOR_PREFIX='9f475e73-99a8-43c9-bd53-f7ece9d9f1e3'
-PRIOR_UI_SOURCE='b0e492af59af3ee9619dfb71c10da877a6a93c89'
+PRIOR_PREFIX='7fac8092-39f7-47a2-a050-695dfcfc65a0'
+PRIOR_UI_SOURCE='f2039d96bdd63319753b4c624736db1ea588f00d'
 PRIOR_SOURCE='c5b617bd3e56c07bcf3eb6d1f618bcb909600c40'
-UI='f2039d96bdd63319753b4c624736db1ea588f00d'
-UI_TREE='1c4b621ebc01f3b7173ea30ad5669a1c109d2853'
+UI='8a100a40c944ae2a85b894133390890e538b9f77'
+UI_TREE='e0143f0b4858a8d2f7bce9ee7b2841688ac534ef'
 VERSION=re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
 PREVIOUS_CHANGED=('app.js','mobile-design.css','national-warnings.js','observations.js','satellite-timeline.js','weather-icons.js','warning-terrain.js','national-warnings.css')
 CHANGED=PREVIOUS_CHANGED
@@ -146,7 +146,7 @@ def verify_reviewed_tree():
     require(re.fullmatch('[a-f0-9]{40}',UI_TREE),'Tree pin is not a full SHA-1')
     require(run_git('rev-parse',UI+'^{tree}').decode().strip()==UI_TREE,'Reviewed UI tree not present')
     require(run_git('diff','--name-only',PRIOR_UI_SOURCE,UI,'--','assets','index.html','manifest.webmanifest','warning-sw.js').decode().splitlines()==['assets/app.js'],
-            'Public UI scope differed from reviewed source-exact hourly native precipitation correction')
+            'Public UI scope differed from reviewed observation temperature source ranking correction')
     require(not run_git('diff','--name-only',UI,'HEAD','--','assets','index.html','manifest.webmanifest','warning-sw.js').strip(),'Main does not contain exactly the reviewed public UI (or newer change needs review)')
     html=run_git('show',UI+':index.html')
     render_html(html,{name:run_git('show',UI+':assets/'+name) for name in CHANGED})
@@ -254,7 +254,7 @@ def main():
              'assets':{'directory':'../../../public','run_worker_first':['/api/*']}}
         config=w/'wrangler.jsonc'
         config.write_text(json.dumps(cfg)); config.chmod(0o600)
-        result=subprocess.run([str(runtime/'.bin'/'wrangler'),'versions','upload','--config',str(config),'--message','Reviewed D2 mixed precipitation interval; unchanged Worker backend'],cwd=w,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=110)
+        result=subprocess.run([str(runtime/'.bin'/'wrangler'),'versions','upload','--config',str(config),'--message','Reviewed local temperature source ranking; unchanged Worker backend'],cwd=w,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=110)
         if result.returncode:
             # Do not publish expanded Wrangler or provider logs, which may contain configuration.
             code=re.search(r'\[code:\s*(\d+)\]',result.stdout)
