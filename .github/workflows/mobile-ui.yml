@@ -22,6 +22,8 @@ on:
       - 'scripts/fixtures/freilingen-cloud-conflict-20261206.json'
       - 'scripts/fixtures/freilingen-cloud-conflict-20261227.json'
       - 'scripts/test-local-warning-signals.cjs'
+      - 'scripts/test-observed-snow-warning-*.cjs'
+      - 'scripts/fixtures/freilingen-observed-snow-warning-20270101-02.json'
       - 'scripts/test-fog-warning-local-matrix.cjs'
       - 'scripts/test-phase-reducer-freilingen.cjs'
       - 'scripts/test-local-snow-windows-p0.cjs'
@@ -244,6 +246,8 @@ jobs:
       - run: node scripts/test-freilingen-real-cloud-20261227.cjs
         if: success() || failure()
       - run: node scripts/test-local-warning-signals.cjs
+        if: success() || failure()
+      - run: node scripts/test-observed-snow-warning-20270102.cjs
         if: success() || failure()
       - run: node scripts/test-fog-warning-local-matrix.cjs
         if: success() || failure()
@@ -498,6 +502,10 @@ jobs:
           WEATHER_BROWSER: ${{ matrix.engine }}
       - name: Replay native station and RUC temperature precedence in daily extrema
         run: node scripts/test-temp-source-rank-browser.cjs
+        env:
+          WEATHER_BROWSER: ${{ matrix.engine }}
+      - name: Replay observed trace snow without a phase-only L1 warning
+        run: node scripts/test-observed-snow-warning-browser.cjs
         env:
           WEATHER_BROWSER: ${{ matrix.engine }}
       - name: WeatherNah warning full-event local amount replay
