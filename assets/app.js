@@ -1757,7 +1757,16 @@ function realModelValue(d,p,lon,lat,h){
  const diagnostic=derivedPointValue(p.id,id=>read(h,id));if(diagnostic!==null)return diagnostic;
  if(p.id==='rainrate'||(/^rain\d+$/.test(p.id))){
   const interval=p.id==='rainrate'?(p.mapIntervalHours??mapInterval(d,p.id,h)):p.interval;
-  if(!Number.isFinite(interval)||h<interval)return NaN;const amount=read(h,'rainTotal')-read(h-interval,'rainTotal');
+  if(!Number.isFinite(interval)||h<interval)return NaN;
+  if(d.pointNative&&d.nativeMassRecords&&typeof nativeMassForFrame==='function'&&Number.isInteger(interval)&&Number.isInteger(h)&&d.hours?.[1]===1){
+   let sum=0,used=false,valid=true;const point=[lon,lat],run=Date.parse(d.run);
+   for(let q=h-interval+1;q<=h;q++){
+    const mass=nativeMassForFrame({d,hour:q,time:run+q*3600000,point}),delta=mass?mass[0]:read(q,'rainTotal')-read(q-1,'rainTotal');
+    if(mass)used=true;if(!Number.isFinite(delta)||delta<-.5)valid=false;else sum+=Math.max(0,delta);
+   }
+   if(used)return valid?sum/(p.id==='rainrate'?interval:1):NaN;
+  }
+  const amount=read(h,'rainTotal')-read(h-interval,'rainTotal');
   if(amount<-.5)return NaN;return Math.max(0,amount)/(p.id==='rainrate'?interval:1);
  }
  if(p.id==='radiation'||p.id==='conv'||p.id==='strat'){
@@ -1997,11 +2006,43 @@ function validatePointManifest(m,model){
 }
 function pointCell(m,p){const g=m.grid,x=Math.round((p[0]-g.west)/g.step),y=Math.round((p[1]-g.south)/g.step),s=m.tileSize;if(x<0||y<0||x>=g.nx||y>=g.ny)return null;const tx=Math.floor(x/s),ty=Math.floor(y/s),nx=Math.min(s,g.nx-tx*s),ny=Math.min(s,g.ny-ty*s);return {key:tx+'-'+ty,n:(y%s)*nx+x%s,nx,ny,x,y}}
 const packPointCell=v=>btoa(String.fromCharCode(v&255,(v>>8)&255));
+function decodeNativeIntervalMass(m,t,cell){
+ const g=m?.grid,s=m?.sourceGrid,ext=m?.nativeIntervalMass;
+ if(m?.model!=='ICON-D2'||m?.schema!==3||ext?.schema!==1||ext.codec!=='bitmap-f32le-shuffle8'||ext.unit!=='mm'||ext.intervalHours!==1||ext.sourceGridUUID!==s?.uuid||s?.type!=='unstructured_grid'||s?.mapping!=='nearest-cell-center'||!/^[a-f0-9]{32}$/.test(s?.uuid||'')||m.hours?.[0]!==0||!m.hours.every((h,i)=>h===i)||m.hours.at(-1)>48||t?.schema!==3||t.run!==m.run||t.generated!==m.generated||t.key!==cell?.key||!g||!Number.isInteger(cell.n)||!Number.isInteger(cell.nx)||!Number.isInteger(cell.ny)||cell.nx<1||cell.ny<1||cell.nx>m.tileSize||cell.ny>m.tileSize||cell.n<0||cell.n>=cell.nx*cell.ny)return null;
+ const n=cell.nx*cell.ny,offset=Math.ceil(n/8),data=t.nativeIntervalMassV1;if(!data||typeof data!=='object'||Array.isArray(data))return null;
+ let result={};for(const [key,val] of Object.entries(data)){
+  const h=Number(key);if(!Number.isInteger(h)||h<1||!m.hours.includes(h)||String(h)!==key||typeof val!=='string'||val.length>4*Math.ceil((offset+8*n)/3)||!m.frames?.[h]?.includes('rainTotal')||!m.frames[h]?.includes('snowConTotal')||!m.frames[h]?.includes('snowGspTotal')||!m.frames?.[h-1]?.includes('rainTotal')||!m.frames[h-1]?.includes('snowConTotal')||!m.frames[h-1]?.includes('snowGspTotal'))return null;
+  let bytes;try{bytes=Uint8Array.from(atob(val),c=>c.charCodeAt(0))}catch{return null}if(bytes.length<offset||btoa(String.fromCharCode(...bytes))!==val)return null;
+  if(n%8&&bytes[offset-1]>>> (n%8))return null;
+  let count=0,rank=0,found=false;for(let i=0;i<n;i++)if(bytes[i>>3]&(1<<(i&7))){if(i===cell.n){rank=count;found=true;}count++;}
+  if(count===0||bytes.length!==offset+8*count)return null;
+  // Reject invalid/nonphysical pairs anywhere in a packet; malformed data
+  // cannot masquerade as zero or bypass prior classification checks.
+  const decoded=new DataView(new ArrayBuffer(8));for(let i=0;i<count;i++){
+   for(let b=0;b<8;b++)decoded.setUint8(b,bytes[offset+b*count+i]);const water=decoded.getFloat32(0,true),solid=decoded.getFloat32(4,true);if(!Number.isFinite(water)||!Number.isFinite(solid)||water<0||solid<0||solid>water+1e-8)return null;if(found&&i===rank)result[h]=[water,solid];
+  }
+ }
+ return result;
+}
+// Only exact native forecast point intervals, never observations or radar.
+function nativeMassForFrame(f,before=null){
+ const d=f?.d,h=f?.hour,run=Date.parse(d?.run),m=d?.nativeIntervalMass;
+ if(!d?.pointNative||d.model!=='ICON-D2'||d.grid?.nx!==1||d.grid?.ny!==1||d.grid.scale!==.1||m?.schema!==1||m.codec!=='bitmap-f32le-shuffle8'||m.unit!=='mm'||m.intervalHours!==1||m.sourceGridUUID!==d.sourceGrid?.uuid||d.sourceGrid?.type!=='unstructured_grid'||d.sourceGrid?.mapping!=='nearest-cell-center'||!Number.isInteger(h)||h<1||h>48||!d.hours?.includes(h-1)||!d.hours?.includes(h)||f.interpolated||!Number.isFinite(run)||f.time!==run+h*3600000||!f.point||!d.pointLocation||pointKey(f.point)!==pointKey(d.pointLocation))return null;
+ const b=before||{...f,hour:h-1,time:f.time-3600000};
+ if(b.d!==d||b.interpolated||b.hour!==h-1||b.time!==f.time-3600000||!b.point||pointKey(b.point)!==pointKey(f.point))return null;
+ const pair=d.nativeMassRecords?.[h];if(!Array.isArray(pair)||pair.length!==2||!pair.every(Number.isFinite)||pair[0]<0||pair[1]<0||pair[1]>pair[0]+1e-8)return null;
+ const delta=id=>{if(d.scales?.[id]!==.1)return NaN;const a=frameVal(b,id),v=frameVal(f,id);return Number.isFinite(a)&&Number.isFinite(v)&&a>=0&&v>=0?v-a:NaN;};
+ const total=delta('rainTotal'),solid=delta('snowGspTotal')+delta('snowConTotal');
+ if(!Number.isFinite(total)||!Number.isFinite(solid)||Math.abs(total-pair[0])>.1+1e-8||Math.abs(solid-pair[1])>.2+1e-8)return null;
+ if(!(solid>total+1e-8||pair[0]>0&&pair[0]<.1&&total>0&&Math.abs(solid)<1e-8||pair[0]>0&&Math.abs(total)<1e-8))return null;
+ return pair;
+}
 function pointDataset(m,t,p,cell){
  if(t?.schema!==3||t.run!==m.run||t.generated!==m.generated||t.key!==cell.key)throw Error('Modelllauf des Ortsrasters stimmt nicht');
  const frames={},len=4*Math.ceil(cell.nx*cell.ny*2/3);
  for(const h of m.hours){const f=t.frames?.[h];if(!f||!m.frames[h].every(k=>typeof f[k]==='string'&&f[k].length===len))throw Error('Unvollständiges Ortsraster');frames[h]={};for(const k of m.frames[h]){const v=packedCell(f[k],cell.n);if(v===undefined)throw Error('Ungültige Gitterzelle');frames[h][k]=packPointCell(v)}}
- return {...m,schema:1,pointNative:true,pointLocation:[...p],grid:{...m.grid,west:m.grid.west+cell.x*m.grid.step,south:m.grid.south+cell.y*m.grid.step,nx:1,ny:1},frames};
+ const nativeMassRecords=typeof decodeNativeIntervalMass==='function'?decodeNativeIntervalMass(m,t,cell):null;
+ return {...m,schema:1,pointNative:true,pointLocation:[...p],grid:{...m.grid,west:m.grid.west+cell.x*m.grid.step,south:m.grid.south+cell.y*m.grid.step,nx:1,ny:1},frames,...(nativeMassRecords?{nativeMassRecords}:{})};
 }
 function compactLocationRun(d,p){
  if(d.pointNative||d.pointLocation)return d;const g=d.grid,x=Math.round((p[0]-g.west)/g.step),y=Math.round((p[1]-g.south)/g.step);if(x<0||y<0||x>=g.nx||y>=g.ny)return null;const n=y*g.nx+x,frames={};
@@ -2113,6 +2154,7 @@ function frameVal(f,id,interval=0){
   if(!['temp2','dew','wind','slp','cloud','snowdepth','visibility','rh2'].includes(id))return NaN;
   const a=frameVal(f.before,id,interval),b=frameVal(f.after,id,interval);return Number.isFinite(a)&&Number.isFinite(b)?a+(b-a)*f.fraction:NaN;
  }
+ if(id==='rainrate'&&typeof nativeMassForFrame==='function'){const mass=nativeMassForFrame(f);if(mass)return mass[0];}
  if(['temp2','tmin','tmax'].includes(id)){const v=nativeTemperatureValue(f.d,f.point,f.hour,id);if(v!==null)return v;}
  return realPoint(f.d,f.point,id,f.hour,interval);
 }
@@ -2907,6 +2949,7 @@ function modelSnowFraction(f,resolveAnchors=false){
  const previous=f.d.hours?.filter(h=>h<f.hour).at(-1);
  if(!Number.isFinite(previous))return NaN;
  const before={...f,hour:previous,time:Date.parse(f.d.run)+previous*3600000};
+ const mass=typeof nativeMassForFrame==='function'?nativeMassForFrame(f,before):null;if(mass)return mass[0]>0?Math.min(1,mass[1]/mass[0]):NaN;
  const delta=id=>{const a=frameVal(before,id),b=frameVal(f,id);return a>=0&&b>=0&&b-a>=-.05?Math.max(0,b-a):NaN;};
  const total=delta('rainTotal'),snow=delta('snowWaterTotal'),components=delta('snowGspTotal')+delta('snowConTotal');
  let water=Number.isFinite(snow)?snow:components;
@@ -3009,7 +3052,7 @@ function frameWeather(f,daytime=false,estimatePhase=true){
  };
  Object.assign(codes,{50:codes[51],52:codes[53],54:codes[55],58:['11_regen_1','Leichter Regen mit Nieselregen',2],59:['12_regen_2','Regen mit Nieselregen',3],60:codes[61],62:codes[63],64:codes[65],68:['28_schneeregen_1','Leichter Schneeregen',3],69:[rain>=4?'30_schneeregen_3':'29_schneeregen_2','Schneeregen',4],70:codes[71],72:codes[73],74:codes[75],83:['29_schneeregen_2','Schneeregenschauer',3],84:['30_schneeregen_3','Kräftige Schneeregenschauer',4],87:['31_graupel','Graupelschauer',4],88:['31_graupel','Starke Graupelschauer',5],89:['32_hagel','Hagelschauer',5],90:['32_hagel','Starke Hagelschauer',6]});
  if(estimatePhase&&rain>0&&[50,51,52,53,54,55,58,59,60,61,62,63,64,65,80,81,82].includes(ww)&&!f?.interpolated){
-  const prior=f.d?.hours?.filter(h=>h<f.hour).at(-1),before={...f,hour:prior},delta=id=>{const a=frameVal(before,id),b=frameVal(f,id);return Number.isFinite(prior)&&a>=0&&b>=a?b-a:NaN;},whole=delta('snowWaterTotal'),components=delta('snowGspTotal')+delta('snowConTotal'),solid=Number.isFinite(whole)?whole:components,scale=id=>f.d?.scales?.[id]??.1,tol=Number.isFinite(whole)?scale('snowWaterTotal'):scale('snowGspTotal')+scale('snowConTotal');
+  const prior=f.d?.hours?.filter(h=>h<f.hour).at(-1),before={...f,hour:prior},delta=id=>{const a=frameVal(before,id),b=frameVal(f,id);return Number.isFinite(prior)&&a>=0&&b>=a?b-a:NaN;},whole=delta('snowWaterTotal'),components=delta('snowGspTotal')+delta('snowConTotal'),exactMass=typeof nativeMassForFrame==='function'?nativeMassForFrame(f,{...before,time:f.time-3600000}):null,solid=exactMass?exactMass[1]:Number.isFinite(whole)?whole:components,scale=id=>f.d?.scales?.[id]??.1,tol=Number.isFinite(whole)?scale('snowWaterTotal'):scale('snowGspTotal')+scale('snowConTotal');
   if(Number.isFinite(solid)&&solid>tol+1e-8&&modelSnowFraction(f)>0)return fromPhase('mixed_interval',2,false,'DWD-Wettercode WW: Regen · Schnee-Wasseräquivalent im selben Intervall',3);
  }
  if(Number.isInteger(ww)&&ww>=45&&codes[ww]){
@@ -3312,7 +3355,9 @@ function newSnowInterval(r,waterOnly=false,useForecastProof=false){
  if(!f?.d||b.d!==f.d||!(r.hours>0))return NaN;
  const delta=id=>{const a=frameVal(b,id),z=frameVal(f,id);return a>=0&&z>=0&&z-a>=-.05?Math.max(0,z-a):NaN};
  const total=delta('snowWaterTotal'),components=delta('snowGspTotal')+delta('snowConTotal');
- let water=Number.isFinite(total)?total:components;
+ const nativeMass=r.hours===1&&r.start===b.time&&r.end===f.time&&typeof nativeMassForFrame==='function'?nativeMassForFrame(f,b):null;
+ if(nativeMass&&(!Number.isFinite(r.amount)||Math.abs(r.amount-nativeMass[0])>=1e-8))return NaN;
+ let water=nativeMass?nativeMass[1]:Number.isFinite(total)?total:components;
  if(useForecastProof&&!Number.isFinite(water)){
   const proven=forecastD2SnowProofWater(r);
   if(Number.isNaN(proven))return NaN;
@@ -3335,7 +3380,7 @@ function newSnowInterval(r,waterOnly=false,useForecastProof=false){
  }
  // A solid-water increment cannot exceed the total water increment from the
  // same model interval. Reject inconsistent fields instead of creating snow.
- const allWater=delta('rainTotal');
+ const allWater=nativeMass&&Math.abs(r.amount-nativeMass[0])<1e-8?nativeMass[0]:delta('rainTotal');
  if(Number.isFinite(allWater)&&Number.isFinite(water)){
   if(allWater===0&&water>0)return NaN; // sub-resolution contradictory totals; unknown, not zero
   const tolerance=precipitationWaterTolerance(f,!Number.isFinite(total)&&Number.isFinite(components));
@@ -3358,10 +3403,10 @@ function nativeSnowModelEstimate(p,start,end,now,allowCurrent=false){
  if(!d||p.data!==d||b?.d!==d||f.interpolated||b.interpolated||!Array.isArray(f.point)||f.point.length!==2||!f.point.every(Number.isFinite)||!Array.isArray(b.point)||b.point.length!==2||!b.point.every((v,i)=>v===f.point[i])||r.start!==start||r.end!==end||r.hours!==1||f.hour!==b.hour+1||f.time!==end||b.time!==start||!Number.isFinite(run)||run>Math.min(now,start)||!Number.isFinite(generated)||generated<run||generated>(allowCurrent&&start<now&&now<end?now:Math.min(now,start))||!Number.isFinite(p.rain)||p.rain<0||now-run>modelAgeLimit(d.model)*HOUR_MS)return null;
  const scale=id=>{const s=d.scales?.[id];return Number.isFinite(s)&&s>0?s:NaN;};
  const delta=id=>{const a=frameVal(b,id),z=frameVal(f,id);return Number.isFinite(a)&&Number.isFinite(z)&&a>=0&&z>=a?z-a:NaN;};
- const total=delta('rainTotal'),rainScale=scale('rainTotal');if(!Number.isFinite(total)||!Number.isFinite(rainScale)||!Number.isFinite(r.amount)||Math.abs(total-p.rain)>1e-7||Math.abs(total-r.amount)>1e-7)return null;
+ const sourceMass=typeof nativeMassForFrame==='function'?nativeMassForFrame(f,b):null,total=sourceMass?sourceMass[0]:delta('rainTotal'),rainScale=scale('rainTotal');if(!Number.isFinite(total)||!Number.isFinite(rainScale)||!Number.isFinite(r.amount)||Math.abs(total-p.rain)>1e-7||Math.abs(total-r.amount)>1e-7)return null;
  const snow=delta('snowWaterTotal'),g=delta('snowGspTotal'),c=delta('snowConTotal'),components=g+c,componentScale=scale('snowGspTotal')+scale('snowConTotal'),totalScale=scale('snowWaterTotal');
  if(Number.isFinite(snow)&&Number.isFinite(components)&&(!Number.isFinite(totalScale+componentScale)||Math.abs(snow-components)>totalScale+componentScale+1e-8))return null;
- let water=Number.isFinite(snow)?snow:components,error=Number.isFinite(snow)?totalScale:componentScale,method=Number.isFinite(snow)?'explizites Schnee-Wasseräquivalent':'explizite feste Modellniederschlagsanteile';
+ let water=sourceMass?sourceMass[1]:Number.isFinite(snow)?snow:components,error=sourceMass?componentScale:Number.isFinite(snow)?totalScale:componentScale,method=sourceMass?'originaler stündlicher ICON-D2-Wasseranteil':Number.isFinite(snow)?'explizites Schnee-Wasseräquivalent':'explizite feste Modellniederschlagsanteile';
  if(!Number.isFinite(water)){const proof=forecastD2SnowProofWater(r);if(!Number.isFinite(proof))return null;water=proof;error=.2;method='lauf- und rastergebundener D2-Schneenachweis';}
  if(!Number.isFinite(error)||water<0||water>total+rainScale+error+1e-8||total===0&&water>0)return null;
  const t0=frameVal(b,'temp2'),t1=frameVal(f,'temp2'),ground=[frameVal(b,'tground'),frameVal(f,'tground')].filter(Number.isFinite);
@@ -3682,7 +3727,7 @@ function forecastPeriod(point,start,now,end=start+6*HOUR_MS,preferred=null,exact
   const native=d.hours.filter(h=>h>=Math.floor(a/step)*step&&h<=Math.ceil(b/step)*step).map(hour=>({d,hour,time:run+hour*HOUR_MS,point}));
   const rows=[first,...native.filter(f=>f.time>start&&f.time<end),last];
   if(!rows.every(f=>Number.isFinite(frameVal(f,'temp2'))))continue;
-  const nativeIntervals=native.slice(1).map((frame,i)=>{const delta=frameVal(frame,'rainTotal')-frameVal(native[i],'rainTotal');return {frame,before:native[i],start:native[i].time,end:frame.time,hours:step,amount:delta>=-.5?Math.max(0,delta):NaN}});
+  const nativeIntervals=native.slice(1).map((frame,i)=>{const mass=typeof nativeMassForFrame==='function'?nativeMassForFrame(frame,native[i]):null,delta=frameVal(frame,'rainTotal')-frameVal(native[i],'rainTotal');return {frame,before:native[i],start:native[i].time,end:frame.time,hours:step,amount:mass?mass[0]:delta>=-.5?Math.max(0,delta):NaN}});
   const intervals=nativeIntervals.map(r=>{const s=Math.max(start,r.start),e=Math.min(end,r.end),hours=(e-s)/HOUR_MS;return {...r,start:s,end:e,hours,amount:r.amount*hours/r.hours,estimated:hours!==r.hours}}).filter(r=>r.hours>0);
   const rain=intervals.map(r=>r.amount);
   const mean=id=>{const vals=rows.map(f=>frameVal(f,id));return vals.every(Number.isFinite)?vals.slice(1).reduce((sum,v,i)=>sum+(v+vals[i])/2*(rows[i+1].time-rows[i].time),0)/(end-start):NaN};
@@ -5698,7 +5743,7 @@ function stormSymbolWindowModel(d,point,start,end){
   const occurrence=[95,96,99].includes(ww)||(conv>=.5&&cape>=500&&Number.isFinite(cin)&&Math.abs(cin)<=125);
   const known=Number.isFinite(ww)||[conv,cape,cin].every(Number.isFinite);
   if(!known&&!occurrence)return null;
-  const t=frameVal(f,'temp2'),ground=frameVal(f,'tground'),rawBefore=frameVal(before,'rainTotal'),rawAfter=frameVal(f,'rainTotal'),raw=Number.isFinite(rawBefore)&&Number.isFinite(rawAfter)&&rawBefore>=0&&rawAfter>=rawBefore?rawAfter-rawBefore:NaN;
+  const t=frameVal(f,'temp2'),ground=frameVal(f,'tground'),rawBefore=frameVal(before,'rainTotal'),rawAfter=frameVal(f,'rainTotal'),exactMass=typeof nativeMassForFrame==='function'?nativeMassForFrame(f,before):null,raw=exactMass?exactMass[0]:Number.isFinite(rawBefore)&&Number.isFinite(rawAfter)&&rawBefore>=0&&rawAfter>=rawBefore?rawAfter-rawBefore:NaN;
   const phase=frameVal(f,'ptype'),solid=modelSnowFraction(f);const explicitLiquid=phase===1||[51,53,55,61,63,65,80,81,82].includes(ww)||solid===0&&[95,96,99].includes(ww);
   // If a known solid/freezing/mixed signal or ambiguous normal-liquid mass
   // exists, refuse rain severity rather than treating total LWE as rain.
@@ -6515,6 +6560,13 @@ function periodSnowfallWater(p){
  if(p.members?.length){const vals=p.members.map(periodSnowfallWater);return vals.every(Number.isFinite)?vals.reduce((s,v)=>s+v,0)/vals.length:NaN}
  const rows=p.rows||[],first=rows[0],last=rows.at(-1);
  if(!first||!last||first.interpolated||last.interpolated||first.d!==last.d||!rows.every(f=>f.d===first.d))return NaN;
+ const intervals=p.nativeIntervals||[];
+ if(first.d?.pointNative&&first.d.model==='ICON-D2'&&typeof nativeMassForFrame==='function'&&intervals.some(r=>nativeMassForFrame(r.frame,r.before))){
+  let cursor=p.start,sum=0;for(const r of intervals){const a=Math.max(p.start,r.start),b=Math.min(p.end,r.end);if(b<=a)continue;if(a!==cursor||a!==r.start||b!==r.end)return NaN;const mass=nativeMassForFrame(r.frame,r.before);
+   const diff=id=>frameVal(r.frame,id)-frameVal(r.before,id),swe=diff('snowWaterTotal'),components=diff('snowGspTotal')+diff('snowConTotal'),value=mass?mass[1]:Number.isFinite(swe)?swe:components;
+   if(!Number.isFinite(value)||value<0||value>r.amount+precipitationWaterTolerance(r.frame,true))return NaN;sum+=value;cursor=b;
+  }return cursor===p.end?sum:NaN;
+ }
  const diff=id=>frameVal(last,id)-frameVal(first,id);
  const total=diff('snowWaterTotal'),components=diff('snowGspTotal')+diff('snowConTotal'),value=Number.isFinite(total)?total:components;
  return Number.isFinite(value)&&value>=-.05?Math.max(0,value):NaN;

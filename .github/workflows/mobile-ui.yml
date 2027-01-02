@@ -38,6 +38,8 @@ on:
       - 'scripts/test-warning-local-amount-20270101.cjs'
       - 'scripts/fixtures/freilingen-warning-local-20270101*.json'
       - 'scripts/test-current-snow-browser.cjs'
+      - 'scripts/test-native-mass-browser.cjs'
+      - 'scripts/fixtures/d2-native-mass-20270101-*'
       - 'scripts/test-history-resolved-mass-browser.cjs'
       - 'scripts/test-history-resolved-mass-20270101.cjs'
       - 'scripts/fixtures/freilingen-history-resolved-mass-20270101.json'
@@ -483,6 +485,10 @@ jobs:
           WEATHER_BROWSER: ${{ matrix.engine }}
       - name: Replay resolved liquid and winter mass in historical daily total
         run: node scripts/test-history-resolved-mass-browser.cjs
+        env:
+          WEATHER_BROWSER: ${{ matrix.engine }}
+      - name: Replay native trace precipitation mass and phase
+        run: node scripts/test-native-mass-browser.cjs
         env:
           WEATHER_BROWSER: ${{ matrix.engine }}
       - name: WeatherNah warning full-event local amount replay
