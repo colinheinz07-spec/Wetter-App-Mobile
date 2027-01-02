@@ -3355,7 +3355,7 @@ function newSnowInterval(r,waterOnly=false,useForecastProof=false){
  if(!f?.d||b.d!==f.d||!(r.hours>0))return NaN;
  const delta=id=>{const a=frameVal(b,id),z=frameVal(f,id);return a>=0&&z>=0&&z-a>=-.05?Math.max(0,z-a):NaN};
  const total=delta('snowWaterTotal'),components=delta('snowGspTotal')+delta('snowConTotal');
- const nativeMass=useForecastProof&&r.hours===1&&r.start===b.time&&r.end===f.time&&typeof nativeMassForFrame==='function'?nativeMassForFrame(f,b):null;
+ const nativeMass=r.hours===1&&r.start===b.time&&r.end===f.time&&typeof nativeMassForFrame==='function'?nativeMassForFrame(f,b):null;
  if(nativeMass&&(!Number.isFinite(r.amount)||Math.abs(r.amount-nativeMass[0])>=1e-8))return NaN;
  let water=nativeMass?nativeMass[1]:Number.isFinite(total)?total:components;
  if(useForecastProof&&!Number.isFinite(water)){

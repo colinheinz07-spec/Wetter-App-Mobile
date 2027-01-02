@@ -25,7 +25,7 @@ const runReplay=({manifest,tile})=>{
   const newer=putPointRun(point,regenerated);
   localStorage.setItem(pointStoreKey,JSON.stringify({key,runs:[d]}));pointModelCache.delete(key);restorePointWeather(point);
   const restored=pointModelCache.get(key)?.[0],restoredFrame=frameAt(restored,point,end),restoredPair=nativeMassForFrame(restoredFrame);
-  results.push({n,exact,rain:p.rain,snow:newSnowInterval(p.intervals[0],true,true),amount2:whole.rain,previous:forecastPeriod(point,start-HOUR_MS,Date.now(),start,d,true).rain,phase:summaryPhase(p.weather),icon:p.weather.icon,condition:p.weather.condition,old:oldForecast.rain,oldMass:nativeMassForFrame(frameAt(old,point,end)),invalidMass:nativeMassForFrame(frameAt(invalid,point,end)),malformedMass:nativeMassForFrame(frameAt(malformed,point,end)),unchanged,newer,restoredPair,wrongPoint:nativeMassForFrame({...f,point:[point[0]+manifest.grid.step,point[1]]})});
+  results.push({n,exact,rain:p.rain,snow:newSnowInterval(p.intervals[0],true,true),defaultSnow:newSnowInterval(p.intervals[0],true),amount2:whole.rain,previous:forecastPeriod(point,start-HOUR_MS,Date.now(),start,d,true).rain,phase:summaryPhase(p.weather),icon:p.weather.icon,condition:p.weather.condition,old:oldForecast.rain,oldMass:nativeMassForFrame(frameAt(old,point,end)),invalidMass:nativeMassForFrame(frameAt(invalid,point,end)),malformedMass:nativeMassForFrame(frameAt(malformed,point,end)),unchanged,newer,restoredPair,wrongPoint:nativeMassForFrame({...f,point:[point[0]+manifest.grid.step,point[1]]})});
   if(n===514){
    // The quick/current packet covers +0...+12 only; the +22 correction
    // must never leak across the two cache namespaces or model runs.
@@ -46,7 +46,7 @@ const runReplay=({manifest,tile})=>{
  await page.goto(origin+'/',{waitUntil:'load'});await page.waitForSelector('.hourly');
  const report=await page.evaluate(args=>globalThis.__nativeMassReplay(args),{manifest,tile});
  const expected=[[514,.0234375,0],[467,.015625,.0009765625],[495,.0078125,.0009765625],[561,.078125,.0411376953125]];
- for(let i=0;i<report.length;i++){const r=report[i],[n,water,solid]=expected[i];assert.equal(r.n,n);assert.deepEqual(r.exact,[water,solid]);assert.equal(r.rain,water);assert.equal(r.snow,solid);assert.ok(Math.abs(r.amount2-r.previous-water)<1e-8,JSON.stringify(r));assert.ok(r.icon&&r.condition,JSON.stringify(r));assert.equal(r.oldMass,null);assert.equal(r.invalidMass,null);assert.equal(r.malformedMass,null);assert.notEqual(r.old,water);assert.equal(r.wrongPoint,null);assert.equal(r.unchanged,false);assert.equal(r.newer,true);assert.deepEqual(r.restoredPair,[water,solid]);}
+ for(let i=0;i<report.length;i++){const r=report[i],[n,water,solid]=expected[i];assert.equal(r.n,n);assert.deepEqual(r.exact,[water,solid]);assert.equal(r.rain,water);assert.equal(r.snow,solid);assert.equal(r.defaultSnow,solid);assert.ok(Math.abs(r.amount2-r.previous-water)<1e-8,JSON.stringify(r));assert.ok(r.icon&&r.condition,JSON.stringify(r));assert.equal(r.oldMass,null);assert.equal(r.invalidMass,null);assert.equal(r.malformedMass,null);assert.notEqual(r.old,water);assert.equal(r.wrongPoint,null);assert.equal(r.unchanged,false);assert.equal(r.newer,true);assert.deepEqual(r.restoredPair,[water,solid]);}
  // Exact absent snowfall doesn't prove an atmospheric phase near zero.
  assert.equal(report[0].quickHours,13);assert.equal(report[0].quickOutside,0);assert.notEqual(report[0].phase,'snow');assert.notEqual(report[0].phase,'mixed_interval');
  assert.equal(report[3].phase,'snow');
